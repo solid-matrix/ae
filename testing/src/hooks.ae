@@ -1,0 +1,111 @@
+// Low-level compiler-emitted test runtime hooks (only present in `ae test` builds).
+// Zero dependency on `ae/os`; works identically across Windows, Linux, and macOS.
+
+@import("__ae_test_fail")
+func raw_test_fail(msg: &readonly u8, len: usize) cdecl;
+
+@import("__ae_test_abort")
+func raw_test_abort(msg: &readonly u8, len: usize) cdecl: never;
+
+@import("__ae_test_log")
+func raw_test_log(msg: &readonly u8, len: usize) cdecl;
+
+@public
+func fail(msg: String) {
+    if (msg.len == 0u) {
+        let fallback: String = "test failed";
+        raw_test_fail(fallback.data, fallback.len);
+        return;
+    }
+    raw_test_fail(msg.data, msg.len);
+}
+
+@public
+func abort(msg: String): never {
+    if (msg.len == 0u) {
+        let fallback: String = "test aborted";
+        raw_test_abort(fallback.data, fallback.len);
+    }
+    raw_test_abort(msg.data, msg.len);
+}
+
+@public
+func log(msg: String) {
+    raw_test_log(msg.data, msg.len);
+}
+
+// =========================================================================
+// Internal stack-buffer formatting helpers (zero heap allocation)
+// =========================================================================
+
+@internal
+func w_str(w: &Writer, s: String) {
+    let st = Writer::write_string(w, s);
+    let _unused: bool = Status$[Error]::is_ok(st);
+}
+
+@internal
+func w_u64(w: &Writer, v: u64) {
+    let st = u64::format(w, v, "");
+    let _unused: bool = Status$[Error]::is_ok(st);
+}
+
+@internal
+func w_i64(w: &Writer, v: i64) {
+    let st = i64::format(w, v, "");
+    let _unused: bool = Status$[Error]::is_ok(st);
+}
+
+@internal
+func w_usize(w: &Writer, v: usize) {
+    let st = usize::format(w, v, "");
+    let _unused: bool = Status$[Error]::is_ok(st);
+}
+
+@internal
+func w_f64(w: &Writer, v: f64) {
+    let st = f64::format(w, v, "");
+    let _unused: bool = Status$[Error]::is_ok(st);
+}
+
+@internal
+func w_f32(w: &Writer, v: f32) {
+    let st = f32::format(w, v, "");
+    let _unused: bool = Status$[Error]::is_ok(st);
+}
+
+@internal
+func w_quoted_preview(w: &Writer, s: String) {
+    w_str(w, "\"");
+    let max_preview = 128u;
+    if (s.len <= max_preview) {
+        w_str(w, s);
+    } else {
+        w_str(w, String{ data = s.data, len = max_preview });
+        w_str(w, "...(len=");
+        w_usize(w, s.len);
+        w_str(w, ")");
+    }
+    w_str(w, "\"");
+}
+
+@internal
+func w_msg_suffix(w: &Writer, msg: String) {
+    if (msg.len > 0u) {
+        w_str(w, " | ");
+        w_str(w, msg);
+    }
+}
+
+@internal
+func emit_simple_failure(fatal: bool, label: String, msg: String) {
+    let buf = @var_uninit([512u]u8);
+    let w = @var(Writer::of_array$[512u](buf));
+    w_str(w, label);
+    w_msg_suffix(w, msg);
+    let out = Writer::buffered_string(w);
+    if (fatal) {
+        abort(out);
+    }
+    fail(out);
+}

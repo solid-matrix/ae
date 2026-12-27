@@ -1,0 +1,161 @@
+// Exact IEEE 754 mathematical constants for f64 and f32.
+
+/// 圆周率 π（`f64`）。
+@public
+let PI_F64: f64 = @bitcast(f64, 0x4009_21FB_5444_2D18_u64);
+
+/// 2π（`f64`）。
+@public
+let TAU_F64: f64 = @bitcast(f64, 0x4019_21FB_5444_2D18_u64);
+
+/// π / 2（`f64`）。
+@public
+let FRAC_PI_2_F64: f64 = @bitcast(f64, 0x3FF9_21FB_5444_2D18_u64);
+
+/// π / 3（`f64`）。
+@public
+let FRAC_PI_3_F64: f64 = @bitcast(f64, 0x3FF0_C152_382D_7366_u64);
+
+/// π / 4（`f64`）。
+@public
+let FRAC_PI_4_F64: f64 = @bitcast(f64, 0x3FE9_21FB_5444_2D18_u64);
+
+/// π / 6（`f64`）。
+@public
+let FRAC_PI_6_F64: f64 = @bitcast(f64, 0x3FE0_C152_382D_7366_u64);
+
+/// π / 8（`f64`）。
+@public
+let FRAC_PI_8_F64: f64 = @bitcast(f64, 0x3FD9_21FB_5444_2D18_u64);
+
+/// 1 / π（`f64`）。
+@public
+let FRAC_1_PI_F64: f64 = @bitcast(f64, 0x3FD4_5F30_6DC9_C883_u64);
+
+/// 2 / π（`f64`）。
+@public
+let FRAC_2_PI_F64: f64 = @bitcast(f64, 0x3FE4_5F30_6DC9_C883_u64);
+
+/// 2 / √π（`f64`）。
+@public
+let FRAC_2_SQRT_PI_F64: f64 = @bitcast(f64, 0x3FF2_0DD7_5042_9B6D_u64);
+
+/// 自然常数 e（`f64`）。
+@public
+let E_F64: f64 = @bitcast(f64, 0x4005_BF0A_8B14_5769_u64);
+
+/// ln(2)（`f64`）。
+@public
+let LN_2_F64: f64 = @bitcast(f64, 0x3FE6_2E42_FEFA_39EF_u64);
+
+/// ln(10)（`f64`）。
+@public
+let LN_10_F64: f64 = @bitcast(f64, 0x4002_6BB1_BBB5_5516_u64);
+
+/// log₂(e)（`f64`）。
+@public
+let LOG2_E_F64: f64 = @bitcast(f64, 0x3FF7_1547_652B_82FE_u64);
+
+/// log₂(10)（`f64`）。
+@public
+let LOG2_10_F64: f64 = @bitcast(f64, 0x400A_934F_0979_A371_u64);
+
+/// log₁₀(e)（`f64`）。
+@public
+let LOG10_E_F64: f64 = @bitcast(f64, 0x3FDB_CB7B_1526_E50E_u64);
+
+/// log₁₀(2)（`f64`）。
+@public
+let LOG10_2_F64: f64 = @bitcast(f64, 0x3FD3_4413_509F_79FF_u64);
+
+/// √2（`f64`）。
+@public
+let SQRT_2_F64: f64 = @bitcast(f64, 0x3FF6_A09E_667F_3BCD_u64);
+
+/// 1 / √2（`f64`）。
+@public
+let FRAC_1_SQRT_2_F64: f64 = @bitcast(f64, 0x3FE6_A09E_667F_3BCD_u64);
+
+/// 黄金比例 φ = (1 + √5) / 2（`f64`）。
+@public
+let PHI_F64: f64 = @bitcast(f64, 0x3FF9_E377_9B97_F4A8_u64);
+
+/// 圆周率 π（`f32`）。
+@public
+let PI_F32: f32 = @bitcast(f32, 0x4049_0FDB_u32);
+
+/// 2π（`f32`）。
+@public
+let TAU_F32: f32 = @bitcast(f32, 0x40C9_0FDB_u32);
+
+/// π / 2（`f32`）。
+@public
+let FRAC_PI_2_F32: f32 = @bitcast(f32, 0x3FC9_0FDB_u32);
+
+/// π / 3（`f32`）。
+@public
+let FRAC_PI_3_F32: f32 = @bitcast(f32, 0x3F86_0A92_u32);
+
+/// π / 4（`f32`）。
+@public
+let FRAC_PI_4_F32: f32 = @bitcast(f32, 0x3F49_0FDB_u32);
+
+/// π / 6（`f32`）。
+@public
+let FRAC_PI_6_F32: f32 = @bitcast(f32, 0x3F06_0A92_u32);
+
+/// π / 8（`f32`）。
+@public
+let FRAC_PI_8_F32: f32 = @bitcast(f32, 0x3EC9_0FDB_u32);
+
+/// 1 / π（`f32`）。
+@public
+let FRAC_1_PI_F32: f32 = @bitcast(f32, 0x3EA2_F983_u32);
+
+/// 2 / π（`f32`）。
+@public
+let FRAC_2_PI_F32: f32 = @bitcast(f32, 0x3F22_F983_u32);
+
+/// 2 / √π（`f32`）。
+@public
+let FRAC_2_SQRT_PI_F32: f32 = @bitcast(f32, 0x3F90_6EBB_u32);
+
+/// 自然常数 e（`f32`）。
+@public
+let E_F32: f32 = @bitcast(f32, 0x402D_F854_u32);
+
+/// ln(2)（`f32`）。
+@public
+let LN_2_F32: f32 = @bitcast(f32, 0x3F31_7218_u32);
+
+/// ln(10)（`f32`）。
+@public
+let LN_10_F32: f32 = @bitcast(f32, 0x4013_5D8E_u32);
+
+/// log₂(e)（`f32`）。
+@public
+let LOG2_E_F32: f32 = @bitcast(f32, 0x3FB8_AA3B_u32);
+
+/// log₂(10)（`f32`）。
+@public
+let LOG2_10_F32: f32 = @bitcast(f32, 0x4054_9A78_u32);
+
+/// log₁₀(e)（`f32`）。
+@public
+let LOG10_E_F32: f32 = @bitcast(f32, 0x3EDE_5BD9_u32);
+
+/// log₁₀(2)（`f32`）。
+@public
+let LOG10_2_F32: f32 = @bitcast(f32, 0x3E9A_209B_u32);
+
+/// √2（`f32`）。
+@public
+let SQRT_2_F32: f32 = @bitcast(f32, 0x3FB5_04F3_u32);
+
+/// 1 / √2（`f32`）。
+@public
+let FRAC_1_SQRT_2_F32: f32 = @bitcast(f32, 0x3F35_04F3_u32);
+
+/// 黄金比例 φ = (1 + √5) / 2（`f32`）。
+@public
+let PHI_F32: f32 = @bitcast(f32, 0x3FCF_1BBD_u32);

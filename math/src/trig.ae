@@ -1,0 +1,946 @@
+// Trigonometric and inverse trigonometric functions (fdlibm/musl algorithms
+// with exact integer Payne-Hanek range reduction for arbitrarily large arguments).
+
+/// `sincos_f64` 的联合计算结果。
+///
+/// ## Fields
+/// - `sin`: 正弦值 `sin(x)`。
+/// - `cos`: 余弦值 `cos(x)`。
+@public
+struct SincosF64 {
+    sin: f64,
+    cos: f64,
+}
+
+/// `sincos_f32` 的联合计算结果。
+///
+/// ## Fields
+/// - `sin`: 正弦值 `sin(x)`。
+/// - `cos`: 余弦值 `cos(x)`。
+@public
+struct SincosF32 {
+    sin: f32,
+    cos: f32,
+}
+
+// 1280 bits of 2 / pi (40 x 32-bit big-endian words) for exact Payne-Hanek reduction.
+@internal
+let TWO_OVER_PI_U32: &readonly [40u]u32 = @const([40u]u32{
+    0xA2F9_836E_u32,
+    0x4E44_1529_u32,
+    0xFC27_57D1_u32,
+    0xF534_DDC0_u32,
+    0xDB62_9599_u32,
+    0x3C43_9041_u32,
+    0xFE51_63AB_u32,
+    0xDEBB_C561_u32,
+    0xB724_6E3A_u32,
+    0x424D_D2E0_u32,
+    0x0649_2EEA_u32,
+    0x09D1_921C_u32,
+    0xFE1D_EB1C_u32,
+    0xB129_A73E_u32,
+    0xE882_35F5_u32,
+    0x2EBB_4484_u32,
+    0xE99C_7026_u32,
+    0xB45F_7E41_u32,
+    0x3991_D639_u32,
+    0x8353_39F4_u32,
+    0x9C84_5F8B_u32,
+    0xBDF9_283B_u32,
+    0x1FF8_97FF_u32,
+    0xDE05_980F_u32,
+    0xEF2F_118B_u32,
+    0x5A0A_6D1F_u32,
+    0x6D36_7ECF_u32,
+    0x27CB_09B7_u32,
+    0x4F46_3F66_u32,
+    0x9E5F_EA2D_u32,
+    0x7527_BAC7_u32,
+    0xEBE5_F17B_u32,
+    0x3D07_39F7_u32,
+    0x8A52_92EA_u32,
+    0x6BFB_5FB1_u32,
+    0x1F8D_5D08_u32,
+    0x5603_3046_u32,
+    0xFC7B_6BAB_u32,
+    0xF0CF_BC20_u32,
+    0x9AF4_361D_u32,
+});
+
+// High-precision pi/2 splits
+@internal
+let TRIG_PI_HI: f64 = @bitcast(f64, 0x4009_21FB_5444_2D18_u64);
+
+@internal
+let TRIG_PI_LO: f64 = @bitcast(f64, 0x3CA1_A626_3314_5C07_u64);
+
+@internal
+let TRIG_PIO2_HI: f64 = @bitcast(f64, 0x3FF9_21FB_5444_2D18_u64);
+
+@internal
+let TRIG_PIO2_LO: f64 = @bitcast(f64, 0x3C91_A626_3314_5C07_u64);
+
+@internal
+let TRIG_PIO4_HI: f64 = @bitcast(f64, 0x3FE9_21FB_5444_2D18_u64);
+
+@internal
+let TRIG_PIO4_LO: f64 = @bitcast(f64, 0x3C81_A626_3314_5C07_u64);
+
+@internal
+let TRIG_PIO2_1: f64 = @bitcast(f64, 0x3FF9_21FB_5440_0000_u64);
+
+@internal
+let TRIG_PIO2_1T: f64 = @bitcast(f64, 0x3DD0_B461_1A62_6331_u64);
+
+@internal
+let TRIG_PIO2_2: f64 = @bitcast(f64, 0x3DD0_B461_1A60_0000_u64);
+
+@internal
+let TRIG_PIO2_2T: f64 = @bitcast(f64, 0x3BA3_198A_2E03_7073_u64);
+
+@internal
+let TRIG_PIO2_3: f64 = @bitcast(f64, 0x3BA3_198A_2E00_0000_u64);
+
+@internal
+let TRIG_PIO2_3T: f64 = @bitcast(f64, 0x397B_839A_2520_49C1_u64);
+
+// sin / cos / tan kernel polynomial coefficients
+@internal
+let SIN_S1: f64 = @bitcast(f64, 0xBFC5_5555_5555_5549_u64);
+
+@internal
+let SIN_S2: f64 = @bitcast(f64, 0x3F81_1111_1110_F8A6_u64);
+
+@internal
+let SIN_S3: f64 = @bitcast(f64, 0xBF2A_01A0_19C1_61D5_u64);
+
+@internal
+let SIN_S4: f64 = @bitcast(f64, 0x3EC7_1DE3_57B1_FE7D_u64);
+
+@internal
+let SIN_S5: f64 = @bitcast(f64, 0xBE5A_E5E6_8A2B_9CEB_u64);
+
+@internal
+let SIN_S6: f64 = @bitcast(f64, 0x3DE5_D93A_5ACF_D57C_u64);
+
+@internal
+let COS_C1: f64 = @bitcast(f64, 0x3FA5_5555_5555_554C_u64);
+
+@internal
+let COS_C2: f64 = @bitcast(f64, 0xBF56_C16C_16C1_5177_u64);
+
+@internal
+let COS_C3: f64 = @bitcast(f64, 0x3EFA_01A0_19CB_1590_u64);
+
+@internal
+let COS_C4: f64 = @bitcast(f64, 0xBE92_7E4F_809C_52AD_u64);
+
+@internal
+let COS_C5: f64 = @bitcast(f64, 0x3E21_EE9E_BDB4_B1C4_u64);
+
+@internal
+let COS_C6: f64 = @bitcast(f64, 0xBDA8_FAE9_BE88_38D4_u64);
+
+@internal
+let TAN_T0: f64 = @bitcast(f64, 0x3FD5_5555_5555_5563_u64);
+
+@internal
+let TAN_T1: f64 = @bitcast(f64, 0x3FC1_1111_1110_FE7A_u64);
+
+@internal
+let TAN_T2: f64 = @bitcast(f64, 0x3FAB_A1BA_1BB3_41FE_u64);
+
+@internal
+let TAN_T3: f64 = @bitcast(f64, 0x3F96_64F4_8406_D637_u64);
+
+@internal
+let TAN_T4: f64 = @bitcast(f64, 0x3F82_26E3_E96E_8493_u64);
+
+@internal
+let TAN_T5: f64 = @bitcast(f64, 0x3F6D_6D22_C956_0328_u64);
+
+@internal
+let TAN_T6: f64 = @bitcast(f64, 0x3F57_DBC8_FEE0_8315_u64);
+
+@internal
+let TAN_T7: f64 = @bitcast(f64, 0x3F43_44D8_F2F2_6501_u64);
+
+@internal
+let TAN_T8: f64 = @bitcast(f64, 0x3F30_26F7_1A8D_1068_u64);
+
+@internal
+let TAN_T9: f64 = @bitcast(f64, 0x3F14_7E88_A037_92A6_u64);
+
+@internal
+let TAN_T10: f64 = @bitcast(f64, 0x3F12_B80F_32F0_A7E9_u64);
+
+@internal
+let TAN_T11: f64 = @bitcast(f64, 0xBEF3_75CB_DB60_5373_u64);
+
+@internal
+let TAN_T12: f64 = @bitcast(f64, 0x3EFB_2A70_74BF_7AD4_u64);
+
+// asin / acos [5/4] Chebyshev rational coefficients on [0, 0.25] (<= 1 ULP)
+@internal
+let ASIN_PS0: f64 = @bitcast(f64, 0x3FC5_5555_5555_5555_u64);
+
+@internal
+let ASIN_PS1: f64 = @bitcast(f64, 0xBFD4_B849_1FA8_C722_u64);
+
+@internal
+let ASIN_PS2: f64 = @bitcast(f64, 0x3FC9_6D34_4143_C63C_u64);
+
+@internal
+let ASIN_PS3: f64 = @bitcast(f64, 0xBFA4_0BC9_27BF_4278_u64);
+
+@internal
+let ASIN_PS4: f64 = @bitcast(f64, 0x3F48_DD88_9836_7E13_u64);
+
+@internal
+let ASIN_PS5: f64 = @bitcast(f64, 0x3F01_20E7_241A_65E7_u64);
+
+@internal
+let ASIN_QS1: f64 = @bitcast(f64, 0xC003_23D0_7158_2EF3_u64);
+
+@internal
+let ASIN_QS2: f64 = @bitcast(f64, 0x4000_014B_E8BC_8746_u64);
+
+@internal
+let ASIN_QS3: f64 = @bitcast(f64, 0xBFE5_A715_F50A_7FA1_u64);
+
+@internal
+let ASIN_QS4: f64 = @bitcast(f64, 0x3FB3_36F7_ACC2_BC43_u64);
+
+// atan coefficients and breakpoint tables (0.5, 1.0, 1.5, +Inf)
+@internal
+let ATAN_HI: &readonly [4u]f64 = @const([4u]f64{
+    @bitcast(f64, 0x3FDD_AC67_0561_BB4F_u64),
+    @bitcast(f64, 0x3FE9_21FB_5444_2D18_u64),
+    @bitcast(f64, 0x3FEF_730B_D281_F69B_u64),
+    @bitcast(f64, 0x3FF9_21FB_5444_2D18_u64),
+});
+
+@internal
+let ATAN_LO: &readonly [4u]f64 = @const([4u]f64{
+    @bitcast(f64, 0x3C7A_2B7F_222F_65E2_u64),
+    @bitcast(f64, 0x3C81_A626_3314_5C07_u64),
+    @bitcast(f64, 0x3C70_0788_7AF0_CBBD_u64),
+    @bitcast(f64, 0x3C91_A626_3314_5C07_u64),
+});
+
+@internal
+let ATAN_T0: f64 = @bitcast(f64, 0x3FD5_5555_5555_550D_u64);
+
+@internal
+let ATAN_T1: f64 = @bitcast(f64, 0xBFC9_9999_9998_EBC4_u64);
+
+@internal
+let ATAN_T2: f64 = @bitcast(f64, 0x3FC2_4924_9200_83FF_u64);
+
+@internal
+let ATAN_T3: f64 = @bitcast(f64, 0xBFBC_71C6_FE23_1671_u64);
+
+@internal
+let ATAN_T4: f64 = @bitcast(f64, 0x3FB7_45CD_C54C_206E_u64);
+
+@internal
+let ATAN_T5: f64 = @bitcast(f64, 0xBFB3_B0F2_AF74_9A6D_u64);
+
+@internal
+let ATAN_T6: f64 = @bitcast(f64, 0x3FB1_0D66_A0D0_3D51_u64);
+
+@internal
+let ATAN_T7: f64 = @bitcast(f64, 0xBFAD_DE2D_52DE_FD9A_u64);
+
+@internal
+let ATAN_T8: f64 = @bitcast(f64, 0x3FA9_7B4B_2476_0DEB_u64);
+
+@internal
+let ATAN_T9: f64 = @bitcast(f64, 0xBFA2_B444_2C6A_6C2F_u64);
+
+@internal
+let ATAN_T10: f64 = @bitcast(f64, 0x3F90_AD3A_E322_DA11_u64);
+
+// =========================================================================
+// Range reduction modulo pi/2 (fast path + exact Payne-Hanek for large |x|)
+// =========================================================================
+
+@internal
+struct RemPio2F64 {
+    q: i32,
+    hi: f64,
+    lo: f64,
+}
+
+// Extract a 64-bit window [top_bit .. top_bit - 63] from big-endian 11-limb array P[0..10]
+// where bit 0 is LSB of P[10] and bit 351 is MSB of P[0].
+@internal
+func limbs_extract_u64(limbs: &readonly [11u]u32, top_bit: usize): u64 {
+    let out = @var(0_u64);
+    let bi = @var(0u);
+    while (*bi < 64u) {
+        let bit_pos = top_bit - *bi;
+        let word_from_lsb = bit_pos >> 5u;
+        let bit_in_word = bit_pos & 31u;
+        let limb = *(limbs[10u - word_from_lsb]);
+        let bit = @itoi(u64, (limb >> bit_in_word) & 1_u32);
+        set out = (*out << 1u) | bit;
+        set bi = *bi + 1u;
+    }
+    return *out;
+}
+
+// Exact integer Payne-Hanek reduction for any positive finite x >= pi/4.
+@internal
+func rem_pio2_payne_hanek(ax: f64): RemPio2F64 {
+    let u = @bitcast(u64, ax);
+    let e = @itoi(i32, (u >> 52u) & 0x7FF_u64) - 1023_i32;
+    let m = (u & 0x000F_FFFF_FFFF_FFFF_u64) | 0x0010_0000_0000_0000_u64;
+
+    let j0_i = @var(0_i32);
+    if (e > 54_i32) {
+        set j0_i = (e - 54_i32) / 32_i32;
+    }
+    let j0 = @itoi(usize, *j0_i);
+
+    // Multiply 53-bit m by 9 words W[j0..j0+8] (288 bits) -> 11 big-endian u32 limbs P[0..10].
+    let limbs = @var([11u]u32{ 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32 });
+    let carry = @var(0_u64);
+    let k = @var(9u);
+    while (*k > 0u) {
+        set k = *k - 1u;
+        let w = @itoi(u64, *(TWO_OVER_PI_U32[j0 + *k]));
+        let prod = mul_u64_wide(m, w);
+        let low = (prod.lo & 0xFFFF_FFFF_u64) + (*carry & 0xFFFF_FFFF_u64);
+        set limbs[*k + 2u] = @itoi(u32, low & 0xFFFF_FFFF_u64);
+        set carry = (prod.hi << 32u) + (prod.lo >> 32u) + (*carry >> 32u) + (low >> 32u);
+    }
+    set limbs[1u] = @itoi(u32, *carry & 0xFFFF_FFFF_u64);
+    set limbs[0u] = @itoi(u32, *carry >> 32u);
+
+    // Binary point bit index (weight 2^0), counted from LSB of limbs[10].
+    let bp = @itoi(usize, 32_i32 * (*j0_i + 9_i32) - (e - 52_i32));
+
+    // Extract quadrant q = bits [bp+1 .. bp] (2 bits).
+    let w_b0 = bp >> 5u;
+    let i_b0 = bp & 31u;
+    let b0 = (*(limbs[10u - w_b0]) >> i_b0) & 1_u32;
+    let bp1 = bp + 1u;
+    let w_b1 = bp1 >> 5u;
+    let i_b1 = bp1 & 31u;
+    let b1 = (*(limbs[10u - w_b1]) >> i_b1) & 1_u32;
+    let q = @var(@itoi(i32, (b1 << 1u) | b0));
+
+    // Extract 192 fractional bits below bp into (f0, f1, f2).
+    let f0 = @var(limbs_extract_u64(limbs, bp - 1u));
+    let f1 = @var(limbs_extract_u64(limbs, bp - 65u));
+    let f2 = @var(limbs_extract_u64(limbs, bp - 129u));
+
+    let neg = @var(false);
+    if ((*f0 >> 63u) != 0_u64) {
+        // Fraction >= 0.5: round quadrant up and negate 192-bit fraction (2^192 - F).
+        set q = (*q + 1_i32) & 3_i32;
+        set neg = true;
+        let nf2 = (~*f2) + 1_u64;
+        let c2 = @var(0_u64);
+        if (nf2 == 0_u64) {
+            set c2 = 1_u64;
+        }
+        let nf1 = (~*f1) + *c2;
+        let c1 = @var(0_u64);
+        if (*c2 != 0_u64 && nf1 == 0_u64) {
+            set c1 = 1_u64;
+        }
+        let nf0 = (~*f0) + *c1;
+        set f0 = nf0;
+        set f1 = nf1;
+        set f2 = nf2;
+    }
+
+    if (*f0 == 0_u64 && *f1 == 0_u64 && *f2 == 0_u64) {
+        return RemPio2F64{ q = *q, hi = 0.0_f64, lo = 0.0_f64 };
+    }
+
+    // Normalize (f0, f1, f2) so bit 63 of f0 is set.
+    let f_exp = @var(-1_i32);
+    if (*f0 == 0_u64) {
+        set f0 = *f1;
+        set f1 = *f2;
+        set f2 = 0_u64;
+        set f_exp = *f_exp - 64_i32;
+        if (*f0 == 0_u64) {
+            set f0 = *f1;
+            set f1 = 0_u64;
+            set f_exp = *f_exp - 64_i32;
+        }
+    }
+    let lz = u64::leading_zeros(*f0);
+    if (lz > 0_u32) {
+        let s = @itoi(usize, lz);
+        set f0 = (*f0 << s) | (*f1 >> (64u - s));
+        set f1 = (*f1 << s) | (*f2 >> (64u - s));
+        set f_exp = *f_exp - @itoi(i32, lz);
+    }
+
+    // Convert normalized 106 bits into double-double f_dd = f_hi + f_lo.
+    let top53 = *f0 >> 11u;
+    let next53 = ((*f0 & 0x7FF_u64) << 42u) | (*f1 >> 22u);
+    let f_hi = ldexp_f64(@itof(f64, top53), *f_exp - 52_i32);
+    let f_lo = ldexp_f64(@itof(f64, next53), *f_exp - 105_i32);
+    let f_dd = two_sum_f64(f_hi, f_lo);
+    let y_dd = dd_mul_f64(f_dd, DdF64{ hi = TRIG_PIO2_HI, lo = TRIG_PIO2_LO });
+    if (*neg) {
+        return RemPio2F64{ q = *q, hi = -y_dd.hi, lo = -y_dd.lo };
+    }
+    return RemPio2F64{ q = *q, hi = y_dd.hi, lo = y_dd.lo };
+}
+
+// Reduce any finite x into quadrant q (mod 4) and remainder hi + lo in [-pi/4, pi/4].
+@internal
+func rem_pio2_f64(x: f64): RemPio2F64 {
+    let ax = f64::abs(x);
+    let neg_x = f64::is_sign_negative(x);
+
+    // Fast medium-range Cody-Waite path for pi/4 < |x| < 2^19 * pi/2.
+    if (ax < 823549.6645826428_f64) {
+        let fn_val = round_even_f64(ax * FRAC_2_PI_F64);
+        let n = @ftoi(i32, fn_val);
+        let r = @var(ax - fn_val * TRIG_PIO2_1);
+        let w = @var(fn_val * TRIG_PIO2_1T);
+        let y0 = @var(*r - *w);
+        let y1 = @var((*r - *y0) - *w);
+
+        // If significant cancellation occurred, perform 2nd/3rd Cody-Waite steps.
+        let er = @itoi(i32, (@bitcast(u64, ax) >> 52u) & 0x7FF_u64);
+        let ey = @itoi(i32, (@bitcast(u64, *y0) >> 52u) & 0x7FF_u64);
+        if (er - ey > 16_i32) {
+            let t = *r;
+            set w = fn_val * TRIG_PIO2_2;
+            set r = t - *w;
+            let w2 = fn_val * TRIG_PIO2_2T - ((t - *r) - *w);
+            set y0 = *r - w2;
+            set y1 = (*r - *y0) - w2;
+            let ey2 = @itoi(i32, (@bitcast(u64, *y0) >> 52u) & 0x7FF_u64);
+            if (er - ey2 > 49_i32) {
+                let t2 = *r;
+                set w = fn_val * TRIG_PIO2_3;
+                set r = t2 - *w;
+                let w3 = fn_val * TRIG_PIO2_3T - ((t2 - *r) - *w);
+                set y0 = *r - w3;
+                set y1 = (*r - *y0) - w3;
+            }
+        }
+        if (neg_x) {
+            return RemPio2F64{ q = (-n) & 3_i32, hi = -*y0, lo = -*y1 };
+        }
+        return RemPio2F64{ q = n & 3_i32, hi = *y0, lo = *y1 };
+    }
+
+    let ph = rem_pio2_payne_hanek(ax);
+    if (neg_x) {
+        return RemPio2F64{ q = (-ph.q) & 3_i32, hi = -ph.hi, lo = -ph.lo };
+    }
+    return ph;
+}
+
+// =========================================================================
+// Kernel trig polynomials on [-pi/4, pi/4]
+// =========================================================================
+
+@internal
+func k_sin_f64(x: f64, y: f64): f64 {
+    let z = x * x;
+    let w = z * z;
+    let r = SIN_S2 + z * (SIN_S3 + z * SIN_S4) + z * w * (SIN_S5 + z * SIN_S6);
+    let v = z * x;
+    if (y == 0.0_f64) {
+        return x + v * (SIN_S1 + z * r);
+    }
+    return x - ((z * (0.5_f64 * y - v * r) - y) - v * SIN_S1);
+}
+
+@internal
+func k_cos_f64(x: f64, y: f64): f64 {
+    let z = x * x;
+    let w = z * z;
+    let r = z * (COS_C1 + z * (COS_C2 + z * COS_C3))
+        + (w * w) * (COS_C4 + z * (COS_C5 + z * COS_C6));
+    let hz = 0.5_f64 * z;
+    let w1 = 1.0_f64 - hz;
+    return w1 + (((1.0_f64 - w1) - hz) + (z * r - x * y));
+}
+
+@internal
+func k_tan_f64(x: f64, y: f64, odd: bool): f64 {
+    let ax = f64::abs(x);
+    let neg_x = f64::is_sign_negative(x);
+    let large = ax >= 0.67434_f64;
+
+    let rx = @var(x);
+    let ry = @var(y);
+    if (large) {
+        let sy = @var(y);
+        if (neg_x) {
+            set sy = -y;
+        }
+        set rx = TRIG_PIO4_HI - ax;
+        set ry = TRIG_PIO4_LO - *sy;
+        let t_sum = two_sum_f64(*rx, *ry);
+        set rx = t_sum.hi;
+        set ry = t_sum.lo;
+    }
+
+    let z = *rx * *rx;
+    let w = z * z;
+    let r = TAN_T1 + w * (TAN_T3 + w * (TAN_T5 + w * (TAN_T7 + w * (TAN_T9 + w * TAN_T11))));
+    let v = z * (TAN_T2 + w * (TAN_T4 + w * (TAN_T6 + w * (TAN_T8 + w * (TAN_T10 + w * TAN_T12)))));
+    let s = z * *rx;
+    let r_adj = *ry + z * (s * (r + v) + *ry) + s * TAN_T0;
+    let w_sum = *rx + r_adj;
+
+    if (large) {
+        let res = @var(0.0_f64);
+        if (!odd) {
+            set res = 1.0_f64 - (2.0_f64 * w_sum) / (1.0_f64 + w_sum);
+        } else {
+            set res = -1.0_f64 - (2.0_f64 * w_sum) / (1.0_f64 - w_sum);
+        }
+        if (neg_x) {
+            return -*res;
+        }
+        return *res;
+    }
+
+    if (!odd) {
+        return w_sum;
+    }
+    // Compute -1 / tan(x + y) with extra precision.
+    let a = @bitcast(f64, @bitcast(u64, w_sum) & 0xFFFF_FFFF_0000_0000_u64);
+    let b = r_adj - (a - *rx);
+    let z_inv = -1.0_f64 / w_sum;
+    let z_hi = @bitcast(f64, @bitcast(u64, z_inv) & 0xFFFF_FFFF_0000_0000_u64);
+    return z_hi + z_inv * (1.0_f64 + z_hi * a + z_hi * b);
+}
+
+// =========================================================================
+// Primary trig functions (sin / cos / sincos / tan)
+// =========================================================================
+
+/// 计算正弦 `sin(x)`（`x` 为弧度，任意有限大值均经 Payne-Hanek 精确归约）。
+@public
+func sin_f64(x: f64): f64 {
+    if (f64::is_nan(x) || f64::is_infinite(x)) {
+        return f64::NAN;
+    }
+    let ax = f64::abs(x);
+    if (ax <= TRIG_PIO4_HI) {
+        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+            // |x| < 2^-27: sin(x) == x (also preserves ±0.0).
+            return x;
+        }
+        return k_sin_f64(x, 0.0_f64);
+    }
+    let rem = rem_pio2_f64(x);
+    if (rem.q == 0_i32) {
+        return k_sin_f64(rem.hi, rem.lo);
+    }
+    if (rem.q == 1_i32) {
+        return k_cos_f64(rem.hi, rem.lo);
+    }
+    if (rem.q == 2_i32) {
+        return -k_sin_f64(rem.hi, rem.lo);
+    }
+    return -k_cos_f64(rem.hi, rem.lo);
+}
+
+/// 计算正弦 `sin(x)`（`x` 为弧度）。
+@public
+func sin_f32(x: f32): f32 {
+    return @ftof(f32, sin_f64(@ftof(f64, x)));
+}
+
+/// 计算余弦 `cos(x)`（`x` 为弧度，任意有限大值均经 Payne-Hanek 精确归约）。
+@public
+func cos_f64(x: f64): f64 {
+    if (f64::is_nan(x) || f64::is_infinite(x)) {
+        return f64::NAN;
+    }
+    let ax = f64::abs(x);
+    if (ax <= TRIG_PIO4_HI) {
+        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+            return 1.0_f64;
+        }
+        return k_cos_f64(x, 0.0_f64);
+    }
+    let rem = rem_pio2_f64(x);
+    if (rem.q == 0_i32) {
+        return k_cos_f64(rem.hi, rem.lo);
+    }
+    if (rem.q == 1_i32) {
+        return -k_sin_f64(rem.hi, rem.lo);
+    }
+    if (rem.q == 2_i32) {
+        return -k_cos_f64(rem.hi, rem.lo);
+    }
+    return k_sin_f64(rem.hi, rem.lo);
+}
+
+/// 计算余弦 `cos(x)`（`x` 为弧度）。
+@public
+func cos_f32(x: f32): f32 {
+    return @ftof(f32, cos_f64(@ftof(f64, x)));
+}
+
+/// 一次归约同时计算 `sin(x)` 与 `cos(x)`（`x` 为弧度）。
+@public
+func sincos_f64(x: f64): SincosF64 {
+    if (f64::is_nan(x) || f64::is_infinite(x)) {
+        return SincosF64{ sin = f64::NAN, cos = f64::NAN };
+    }
+    let ax = f64::abs(x);
+    if (ax <= TRIG_PIO4_HI) {
+        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+            return SincosF64{ sin = x, cos = 1.0_f64 };
+        }
+        return SincosF64{ sin = k_sin_f64(x, 0.0_f64), cos = k_cos_f64(x, 0.0_f64) };
+    }
+    let rem = rem_pio2_f64(x);
+    let s = k_sin_f64(rem.hi, rem.lo);
+    let c = k_cos_f64(rem.hi, rem.lo);
+    if (rem.q == 0_i32) {
+        return SincosF64{ sin = s, cos = c };
+    }
+    if (rem.q == 1_i32) {
+        return SincosF64{ sin = c, cos = -s };
+    }
+    if (rem.q == 2_i32) {
+        return SincosF64{ sin = -s, cos = -c };
+    }
+    return SincosF64{ sin = -c, cos = s };
+}
+
+/// 一次归约同时计算 `sin(x)` 与 `cos(x)`（`x` 为弧度）。
+@public
+func sincos_f32(x: f32): SincosF32 {
+    let sc = sincos_f64(@ftof(f64, x));
+    return SincosF32{ sin = @ftof(f32, sc.sin), cos = @ftof(f32, sc.cos) };
+}
+
+/// 计算正切 `tan(x)`（`x` 为弧度）。
+@public
+func tan_f64(x: f64): f64 {
+    if (f64::is_nan(x) || f64::is_infinite(x)) {
+        return f64::NAN;
+    }
+    let ax = f64::abs(x);
+    if (ax <= TRIG_PIO4_HI) {
+        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+            return x;
+        }
+        return k_tan_f64(x, 0.0_f64, false);
+    }
+    let rem = rem_pio2_f64(x);
+    return k_tan_f64(rem.hi, rem.lo, (rem.q & 1_i32) != 0_i32);
+}
+
+/// 计算正切 `tan(x)`（`x` 为弧度）。
+@public
+func tan_f32(x: f32): f32 {
+    return @ftof(f32, tan_f64(@ftof(f64, x)));
+}
+
+/// 计算精确半周期正弦 `sin(π * x)`（对任意整数 `n` 严格返回与 `n` 同号的 `±0.0`，无 π 截断误差）。
+@public
+func sinpi_f64(x: f64): f64 {
+    if (f64::is_nan(x) || f64::is_infinite(x)) {
+        return f64::NAN;
+    }
+    if (x == 0.0_f64) {
+        return x;
+    }
+    let ax = f64::abs(x);
+    if (ax >= @bitcast(f64, 0x4330_0000_0000_0000_u64)) {
+        // |x| >= 2^52: all IEEE 754 f64 values are integers.
+        return f64::copysign(0.0_f64, x);
+    }
+    let kf = round_even_f64(x);
+    let r = x - kf;
+    if (r == 0.0_f64) {
+        return f64::copysign(0.0_f64, x);
+    }
+    let k_odd = classify_int_f64(kf) == 1_i32;
+    let ar = f64::abs(r);
+    let pi_dd = DdF64{ hi = TRIG_PI_HI, lo = TRIG_PI_LO };
+    let res = @var(0.0_f64);
+    if (ar <= 0.25_f64) {
+        let p = dd_mul_f64(DdF64{ hi = r, lo = 0.0_f64 }, pi_dd);
+        set res = k_sin_f64(p.hi, p.lo);
+    } else {
+        let t = 0.5_f64 - ar;
+        let p = dd_mul_f64(DdF64{ hi = t, lo = 0.0_f64 }, pi_dd);
+        set res = f64::copysign(k_cos_f64(p.hi, p.lo), r);
+    }
+    if (k_odd) {
+        return -*res;
+    }
+    return *res;
+}
+
+/// 计算精确半周期正弦 `sin(π * x)`（对任意整数严格返回 `±0.0`）。
+@public
+func sinpi_f32(x: f32): f32 {
+    return @ftof(f32, sinpi_f64(@ftof(f64, x)));
+}
+
+/// 计算精确半周期余弦 `cos(π * x)`（对任意半整数 `n + 0.5` 严格返回 `+0.0`，无 π 截断误差）。
+@public
+func cospi_f64(x: f64): f64 {
+    if (f64::is_nan(x) || f64::is_infinite(x)) {
+        return f64::NAN;
+    }
+    let ax = f64::abs(x);
+    if (ax >= @bitcast(f64, 0x4340_0000_0000_0000_u64)) {
+        // |x| >= 2^53: all IEEE 754 f64 values are even integers.
+        return 1.0_f64;
+    }
+    if (ax >= @bitcast(f64, 0x4330_0000_0000_0000_u64)) {
+        if ((@bitcast(u64, ax) & 1_u64) != 0_u64) {
+            return -1.0_f64;
+        }
+        return 1.0_f64;
+    }
+    let kf = round_even_f64(ax);
+    let r = f64::abs(ax - kf);
+    if (r == 0.5_f64) {
+        return 0.0_f64;
+    }
+    let k_odd = classify_int_f64(kf) == 1_i32;
+    let pi_dd = DdF64{ hi = TRIG_PI_HI, lo = TRIG_PI_LO };
+    let res = @var(0.0_f64);
+    if (r <= 0.25_f64) {
+        let p = dd_mul_f64(DdF64{ hi = r, lo = 0.0_f64 }, pi_dd);
+        set res = k_cos_f64(p.hi, p.lo);
+    } else {
+        let t = 0.5_f64 - r;
+        let p = dd_mul_f64(DdF64{ hi = t, lo = 0.0_f64 }, pi_dd);
+        set res = k_sin_f64(p.hi, p.lo);
+    }
+    if (k_odd) {
+        return -*res;
+    }
+    return *res;
+}
+
+/// 计算精确半周期余弦 `cos(π * x)`（对任意半整数严格返回 `+0.0`）。
+@public
+func cospi_f32(x: f32): f32 {
+    return @ftof(f32, cospi_f64(@ftof(f64, x)));
+}
+
+// =========================================================================
+// Inverse trig functions (asin / acos / atan / atan2)
+// =========================================================================
+
+@internal
+func asin_rat_f64(z: f64): f64 {
+    let p = z * (ASIN_PS0 + z * (ASIN_PS1 + z * (ASIN_PS2 + z * (ASIN_PS3 + z * (ASIN_PS4 + z * ASIN_PS5)))));
+    let q = 1.0_f64 + z * (ASIN_QS1 + z * (ASIN_QS2 + z * (ASIN_QS3 + z * ASIN_QS4)));
+    return p / q;
+}
+
+/// 计算反正弦 `asin(x)`，返回 `[-π/2, π/2]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
+@public
+func asin_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    let ax = f64::abs(x);
+    if (ax > 1.0_f64) {
+        return f64::NAN;
+    }
+    if (ax == 1.0_f64) {
+        return f64::copysign(TRIG_PIO2_HI + TRIG_PIO2_LO, x);
+    }
+    if (ax < 0.5_f64) {
+        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
+            return x;
+        }
+        return x + x * asin_rat_f64(x * x);
+    }
+
+    let z = 0.5_f64 * (1.0_f64 - ax);
+    let s = f64::sqrt(z);
+    let r = asin_rat_f64(z);
+    let t = @var(0.0_f64);
+    if (ax > 0.975_f64) {
+        set t = TRIG_PIO2_HI - (2.0_f64 * (s + s * r) - TRIG_PIO2_LO);
+    } else {
+        let df = @bitcast(f64, @bitcast(u64, s) & 0xFFFF_FFFF_0000_0000_u64);
+        let c = (z - df * df) / (s + df);
+        let p = s * r + c;
+        let q = TRIG_PIO2_LO - 2.0_f64 * p;
+        set t = TRIG_PIO2_HI - 2.0_f64 * df + q;
+    }
+    return f64::copysign(*t, x);
+}
+
+/// 计算反正弦 `asin(x)`，返回 `[-π/2, π/2]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
+@public
+func asin_f32(x: f32): f32 {
+    return @ftof(f32, asin_f64(@ftof(f64, x)));
+}
+
+/// 计算反余弦 `acos(x)`，返回 `[0, π]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
+@public
+func acos_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    let ax = f64::abs(x);
+    if (ax > 1.0_f64) {
+        return f64::NAN;
+    }
+    if (ax == 1.0_f64) {
+        if (x > 0.0_f64) {
+            return 0.0_f64;
+        }
+        return PI_F64;
+    }
+    if (ax < 0.5_f64) {
+        if (@bitcast(u64, ax) < 0x3C60_0000_0000_0000_u64) {
+            return TRIG_PIO2_HI + TRIG_PIO2_LO;
+        }
+        return TRIG_PIO2_HI - (x - (TRIG_PIO2_LO - x * asin_rat_f64(x * x)));
+    }
+    if (x < 0.0_f64) {
+        let z = 0.5_f64 * (1.0_f64 + x);
+        let s = f64::sqrt(z);
+        let p = s * asin_rat_f64(z);
+        let q = TRIG_PIO2_LO - p;
+        return 2.0_f64 * (TRIG_PIO2_HI - (s - q));
+    }
+    let z = 0.5_f64 * (1.0_f64 - x);
+    let s = f64::sqrt(z);
+    let df = @bitcast(f64, @bitcast(u64, s) & 0xFFFF_FFFF_0000_0000_u64);
+    let c = (z - df * df) / (s + df);
+    let p = s * asin_rat_f64(z) + c;
+    return 2.0_f64 * (df + p);
+}
+
+/// 计算反余弦 `acos(x)`，返回 `[0, π]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
+@public
+func acos_f32(x: f32): f32 {
+    return @ftof(f32, acos_f64(@ftof(f64, x)));
+}
+
+/// 计算反正切 `atan(x)`，返回 `[-π/2, π/2]` 内的弧度（保留 `±0.0` 符号）。
+@public
+func atan_f64(x: f64): f64 {
+    if (f64::is_nan(x) || x == 0.0_f64) {
+        return x;
+    }
+    let ax = f64::abs(x);
+    let u = @bitcast(u64, ax);
+    if (u >= 0x4410_0000_0000_0000_u64) {
+        // |x| >= 2^66 (includes +Inf)
+        return f64::copysign(*(ATAN_HI[3u]) + *(ATAN_LO[3u]), x);
+    }
+
+    let id = @var(0u);
+    let has_id = @var(false);
+    let t = @var(ax);
+    if (ax < 0.4375_f64) {
+        if (u < 0x3E20_0000_0000_0000_u64) {
+            // |x| < 2^-29
+            return x;
+        }
+    } else {
+        set has_id = true;
+        if (ax < 1.1875_f64) {
+            if (ax < 0.6875_f64) {
+                set id = 0u;
+                set t = (2.0_f64 * ax - 1.0_f64) / (2.0_f64 + ax);
+            } else {
+                set id = 1u;
+                set t = (ax - 1.0_f64) / (ax + 1.0_f64);
+            }
+        } else if (ax < 2.4375_f64) {
+            set id = 2u;
+            set t = (ax - 1.5_f64) / (1.0_f64 + 1.5_f64 * ax);
+        } else {
+            set id = 3u;
+            set t = -1.0_f64 / ax;
+        }
+    }
+
+    let z = *t * *t;
+    let w = z * z;
+    let s1 = z * (ATAN_T0 + w * (ATAN_T2 + w * (ATAN_T4 + w * (ATAN_T6 + w * (ATAN_T8 + w * ATAN_T10)))));
+    let s2 = w * (ATAN_T1 + w * (ATAN_T3 + w * (ATAN_T5 + w * (ATAN_T7 + w * ATAN_T9))));
+    let res = @var(0.0_f64);
+    if (!*has_id) {
+        set res = *t - *t * (s1 + s2);
+    } else {
+        set res = *(ATAN_HI[*id]) - ((*t * (s1 + s2) - *(ATAN_LO[*id])) - *t);
+    }
+    return f64::copysign(*res, x);
+}
+
+/// 计算反正切 `atan(x)`，返回 `[-π/2, π/2]` 内的弧度。
+@public
+func atan_f32(x: f32): f32 {
+    return @ftof(f32, atan_f64(@ftof(f64, x)));
+}
+
+/// 计算四象限反正切 `atan2(y, x)`，返回 `[-π, π]` 内的弧度，完整遵循 IEEE 754 边界规则。
+@public
+func atan2_f64(y: f64, x: f64): f64 {
+    if (f64::is_nan(x) || f64::is_nan(y)) {
+        return f64::NAN;
+    }
+    let y_neg = f64::is_sign_negative(y);
+    let x_neg = f64::is_sign_negative(x);
+
+    if (y == 0.0_f64) {
+        if (!x_neg) {
+            return y;
+        }
+        return f64::copysign(PI_F64, y);
+    }
+    if (x == 0.0_f64) {
+        return f64::copysign(FRAC_PI_2_F64, y);
+    }
+    if (f64::is_infinite(x)) {
+        if (f64::is_infinite(y)) {
+            if (!x_neg) {
+                return f64::copysign(FRAC_PI_4_F64, y);
+            }
+            return f64::copysign(3.0_f64 * FRAC_PI_4_F64, y);
+        }
+        if (!x_neg) {
+            return f64::copysign(0.0_f64, y);
+        }
+        return f64::copysign(PI_F64, y);
+    }
+    if (f64::is_infinite(y)) {
+        return f64::copysign(FRAC_PI_2_F64, y);
+    }
+
+    let z = atan_f64(f64::abs(y / x));
+    if (!x_neg) {
+        return f64::copysign(z, y);
+    }
+    let pi_lo = 2.0_f64 * TRIG_PIO2_LO;
+    let res = PI_F64 - (z - pi_lo);
+    if (y_neg) {
+        return -res;
+    }
+    return res;
+}
+
+/// 计算四象限反正切 `atan2(y, x)`，返回 `[-π, π]` 内的弧度。
+@public
+func atan2_f32(y: f32, x: f32): f32 {
+    return @ftof(f32, atan2_f64(@ftof(f64, y), @ftof(f64, x)));
+}

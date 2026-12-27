@@ -1,0 +1,375 @@
+// Tests for constants, rounding, float decomposition, scaling, remainders, FMA,
+// stepping, interpolation, midpoint, angle conversion, and approximate equality.
+
+@internal
+func test_ulp_diff_f64(actual: f64, expected_bits: u64): u64 {
+    let ab = f64::to_bits(actual);
+    // Require matching sign for non-zero values (or both zero).
+    if (ab == expected_bits) {
+        return 0_u64;
+    }
+    let a_ord = @bitcast(i64, ab);
+    let b_ord = @bitcast(i64, expected_bits);
+    let ak = a_ord ^ @bitcast(i64, @bitcast(u64, a_ord >> 63u) >> 1u);
+    let bk = b_ord ^ @bitcast(i64, @bitcast(u64, b_ord >> 63u) >> 1u);
+    let diff = @var(0_u64);
+    if (ak >= bk) {
+        set diff = @bitcast(u64, ak) - @bitcast(u64, bk);
+    } else {
+        set diff = @bitcast(u64, bk) - @bitcast(u64, ak);
+    }
+    return *diff;
+}
+
+@internal
+func test_assert_ulp_f64(actual: f64, expected_bits: u64, max_ulp: u64, msg: String) {
+    testing::assert(!f64::is_nan(actual), msg);
+    let ulp = test_ulp_diff_f64(actual, expected_bits);
+    if (ulp > max_ulp) {
+        testing::assert_u64_eq(f64::to_bits(actual), expected_bits, msg);
+    }
+}
+
+@internal
+func test_assert_bits_f64(actual: f64, expected_bits: u64, msg: String) {
+    testing::assert_u64_eq(f64::to_bits(actual), expected_bits, msg);
+}
+
+@internal
+func test_assert_bits_f32(actual: f32, expected_bits: u32, msg: String) {
+    testing::assert_u64_eq(@itoi(u64, f32::to_bits(actual)), @itoi(u64, expected_bits), msg);
+}
+
+@test
+func test_constants_exact() {
+    // All 20 f64 constants (bit-exact 0 ULP)
+    test_assert_bits_f64(PI_F64, 0x4009_21FB_5444_2D18_u64, "PI_F64");
+    test_assert_bits_f64(TAU_F64, 0x4019_21FB_5444_2D18_u64, "TAU_F64");
+    test_assert_bits_f64(FRAC_PI_2_F64, 0x3FF9_21FB_5444_2D18_u64, "FRAC_PI_2_F64");
+    test_assert_bits_f64(FRAC_PI_3_F64, 0x3FF0_C152_382D_7366_u64, "FRAC_PI_3_F64");
+    test_assert_bits_f64(FRAC_PI_4_F64, 0x3FE9_21FB_5444_2D18_u64, "FRAC_PI_4_F64");
+    test_assert_bits_f64(FRAC_PI_6_F64, 0x3FE0_C152_382D_7366_u64, "FRAC_PI_6_F64");
+    test_assert_bits_f64(FRAC_PI_8_F64, 0x3FD9_21FB_5444_2D18_u64, "FRAC_PI_8_F64");
+    test_assert_bits_f64(FRAC_1_PI_F64, 0x3FD4_5F30_6DC9_C883_u64, "FRAC_1_PI_F64");
+    test_assert_bits_f64(FRAC_2_PI_F64, 0x3FE4_5F30_6DC9_C883_u64, "FRAC_2_PI_F64");
+    test_assert_bits_f64(FRAC_2_SQRT_PI_F64, 0x3FF2_0DD7_5042_9B6D_u64, "FRAC_2_SQRT_PI_F64");
+    test_assert_bits_f64(E_F64, 0x4005_BF0A_8B14_5769_u64, "E_F64");
+    test_assert_bits_f64(LN_2_F64, 0x3FE6_2E42_FEFA_39EF_u64, "LN_2_F64");
+    test_assert_bits_f64(LN_10_F64, 0x4002_6BB1_BBB5_5516_u64, "LN_10_F64");
+    test_assert_bits_f64(LOG2_E_F64, 0x3FF7_1547_652B_82FE_u64, "LOG2_E_F64");
+    test_assert_bits_f64(LOG2_10_F64, 0x400A_934F_0979_A371_u64, "LOG2_10_F64");
+    test_assert_bits_f64(LOG10_E_F64, 0x3FDB_CB7B_1526_E50E_u64, "LOG10_E_F64");
+    test_assert_bits_f64(LOG10_2_F64, 0x3FD3_4413_509F_79FF_u64, "LOG10_2_F64");
+    test_assert_bits_f64(SQRT_2_F64, 0x3FF6_A09E_667F_3BCD_u64, "SQRT_2_F64");
+    test_assert_bits_f64(FRAC_1_SQRT_2_F64, 0x3FE6_A09E_667F_3BCD_u64, "FRAC_1_SQRT_2_F64");
+    test_assert_bits_f64(PHI_F64, 0x3FF9_E377_9B97_F4A8_u64, "PHI_F64");
+
+    testing::assert_near_f64(PI_F64 * FRAC_1_PI_F64, 1.0_f64, 1.0e-15_f64, "pi * 1/pi");
+    testing::assert_near_f64(SQRT_2_F64 * FRAC_1_SQRT_2_F64, 1.0_f64, 1.0e-15_f64, "sqrt2 * 1/sqrt2");
+    testing::assert_near_f64(LN_2_F64 * LOG2_E_F64, 1.0_f64, 1.0e-15_f64, "ln2 * log2e");
+    testing::assert_near_f64(LN_10_F64 * LOG10_E_F64, 1.0_f64, 1.0e-15_f64, "ln10 * log10e");
+    testing::assert_near_f64(LOG2_10_F64 * LOG10_2_F64, 1.0_f64, 1.0e-15_f64, "log2_10 * log10_2");
+    testing::assert_near_f64(PHI_F64 * PHI_F64 - PHI_F64, 1.0_f64, 1.0e-15_f64, "phi^2 - phi == 1");
+
+    // All 20 f32 constants (bit-exact 0 ULP)
+    test_assert_bits_f32(PI_F32, 0x4049_0FDB_u32, "PI_F32");
+    test_assert_bits_f32(TAU_F32, 0x40C9_0FDB_u32, "TAU_F32");
+    test_assert_bits_f32(FRAC_PI_2_F32, 0x3FC9_0FDB_u32, "FRAC_PI_2_F32");
+    test_assert_bits_f32(FRAC_PI_3_F32, 0x3F86_0A92_u32, "FRAC_PI_3_F32");
+    test_assert_bits_f32(FRAC_PI_4_F32, 0x3F49_0FDB_u32, "FRAC_PI_4_F32");
+    test_assert_bits_f32(FRAC_PI_6_F32, 0x3F06_0A92_u32, "FRAC_PI_6_F32");
+    test_assert_bits_f32(FRAC_PI_8_F32, 0x3EC9_0FDB_u32, "FRAC_PI_8_F32");
+    test_assert_bits_f32(FRAC_1_PI_F32, 0x3EA2_F983_u32, "FRAC_1_PI_F32");
+    test_assert_bits_f32(FRAC_2_PI_F32, 0x3F22_F983_u32, "FRAC_2_PI_F32");
+    test_assert_bits_f32(FRAC_2_SQRT_PI_F32, 0x3F90_6EBB_u32, "FRAC_2_SQRT_PI_F32");
+    test_assert_bits_f32(E_F32, 0x402D_F854_u32, "E_F32");
+    test_assert_bits_f32(LN_2_F32, 0x3F31_7218_u32, "LN_2_F32");
+    test_assert_bits_f32(LN_10_F32, 0x4013_5D8E_u32, "LN_10_F32");
+    test_assert_bits_f32(LOG2_E_F32, 0x3FB8_AA3B_u32, "LOG2_E_F32");
+    test_assert_bits_f32(LOG2_10_F32, 0x4054_9A78_u32, "LOG2_10_F32");
+    test_assert_bits_f32(LOG10_E_F32, 0x3EDE_5BD9_u32, "LOG10_E_F32");
+    test_assert_bits_f32(LOG10_2_F32, 0x3E9A_209B_u32, "LOG10_2_F32");
+    test_assert_bits_f32(SQRT_2_F32, 0x3FB5_04F3_u32, "SQRT_2_F32");
+    test_assert_bits_f32(FRAC_1_SQRT_2_F32, 0x3F35_04F3_u32, "FRAC_1_SQRT_2_F32");
+    test_assert_bits_f32(PHI_F32, 0x3FCF_1BBD_u32, "PHI_F32");
+}
+
+@test
+func test_rounding_f64() {
+    let nz = -0.0_f64;
+    let below_half = f64::of_bits(0x3FDF_FFFF_FFFF_FFFF_u64); // 0.49999999999999994
+    let near_max_int = @bitcast(f64, 0x432F_FFFF_FFFF_FFFF_u64); // 2^52 - 0.5
+
+    // trunc
+    test_assert_bits_f64(trunc_f64(0.0_f64), 0_u64, "trunc(+0)");
+    test_assert_bits_f64(trunc_f64(nz), 0x8000_0000_0000_0000_u64, "trunc(-0)");
+    test_assert_bits_f64(trunc_f64(-0.9_f64), 0x8000_0000_0000_0000_u64, "trunc(-0.9)");
+    testing::assert(trunc_f64(3.9_f64) == 3.0_f64, "trunc(3.9)");
+    testing::assert(trunc_f64(-3.9_f64) == -3.0_f64, "trunc(-3.9)");
+    testing::assert(trunc_f64(f64::INF) == f64::INF, "trunc(inf)");
+    testing::assert(f64::is_nan(trunc_f64(f64::NAN)), "trunc(nan)");
+
+    // floor
+    test_assert_bits_f64(floor_f64(0.0_f64), 0_u64, "floor(+0)");
+    test_assert_bits_f64(floor_f64(nz), 0x8000_0000_0000_0000_u64, "floor(-0)");
+    testing::assert(floor_f64(0.1_f64) == 0.0_f64, "floor(0.1)");
+    testing::assert(floor_f64(-0.1_f64) == -1.0_f64, "floor(-0.1)");
+    testing::assert(floor_f64(-1.0_f64) == -1.0_f64, "floor(-1.0)");
+    testing::assert(floor_f64(-1.5_f64) == -2.0_f64, "floor(-1.5)");
+    testing::assert(floor_f64(2.9_f64) == 2.0_f64, "floor(2.9)");
+    testing::assert(floor_f64(f64::of_bits(1_u64)) == 0.0_f64, "floor(+subnormal)");
+    testing::assert(floor_f64(f64::of_bits(0x8000_0000_0000_0001_u64)) == -1.0_f64, "floor(-subnormal)");
+
+    // ceil
+    test_assert_bits_f64(ceil_f64(0.0_f64), 0_u64, "ceil(+0)");
+    test_assert_bits_f64(ceil_f64(nz), 0x8000_0000_0000_0000_u64, "ceil(-0)");
+    test_assert_bits_f64(ceil_f64(-0.5_f64), 0x8000_0000_0000_0000_u64, "ceil(-0.5) == -0.0");
+    testing::assert(ceil_f64(0.1_f64) == 1.0_f64, "ceil(0.1)");
+    testing::assert(ceil_f64(1.0_f64) == 1.0_f64, "ceil(1.0)");
+    testing::assert(ceil_f64(1.1_f64) == 2.0_f64, "ceil(1.1)");
+    testing::assert(ceil_f64(-2.9_f64) == -2.0_f64, "ceil(-2.9)");
+
+    // round (half away from zero)
+    test_assert_bits_f64(round_f64(below_half), 0_u64, "round(0.49999999999999994) == 0.0");
+    test_assert_bits_f64(round_f64(-below_half), 0x8000_0000_0000_0000_u64, "round(-below_half) == -0.0");
+    testing::assert(round_f64(0.5_f64) == 1.0_f64, "round(0.5)");
+    testing::assert(round_f64(-0.5_f64) == -1.0_f64, "round(-0.5)");
+    testing::assert(round_f64(1.5_f64) == 2.0_f64, "round(1.5)");
+    testing::assert(round_f64(2.5_f64) == 3.0_f64, "round(2.5)");
+    testing::assert(round_f64(-2.5_f64) == -3.0_f64, "round(-2.5)");
+    testing::assert(round_f64(3.75_f64) == 4.0_f64, "round(3.75) carry");
+    testing::assert(round_f64(near_max_int) == 4503599627370496.0_f64, "round(2^52 - 0.5)");
+
+    // round_even (ties to even)
+    test_assert_bits_f64(round_even_f64(0.5_f64), 0_u64, "round_even(0.5) == +0.0");
+    test_assert_bits_f64(round_even_f64(-0.5_f64), 0x8000_0000_0000_0000_u64, "round_even(-0.5) == -0.0");
+    testing::assert(round_even_f64(1.5_f64) == 2.0_f64, "round_even(1.5)");
+    testing::assert(round_even_f64(2.5_f64) == 2.0_f64, "round_even(2.5)");
+    testing::assert(round_even_f64(3.5_f64) == 4.0_f64, "round_even(3.5)");
+    testing::assert(round_even_f64(-2.5_f64) == -2.0_f64, "round_even(-2.5)");
+    testing::assert(round_even_f64(-3.5_f64) == -4.0_f64, "round_even(-3.5)");
+    testing::assert(round_even_f64(next_after_f64(0.5_f64, 1.0_f64)) == 1.0_f64, "round_even(0.5+)");
+
+    // fract & signum
+    testing::assert(fract_f64(3.25_f64) == 0.25_f64, "fract(3.25)");
+    testing::assert(fract_f64(-3.25_f64) == -0.25_f64, "fract(-3.25)");
+    test_assert_bits_f64(fract_f64(-2.0_f64), 0x8000_0000_0000_0000_u64, "fract(-2.0) == -0.0");
+    testing::assert(f64::is_nan(fract_f64(f64::INF)), "fract(inf)");
+    testing::assert(signum_f64(0.0_f64) == 1.0_f64, "signum(+0)");
+    testing::assert(signum_f64(nz) == -1.0_f64, "signum(-0)");
+    testing::assert(signum_f64(-42.0_f64) == -1.0_f64, "signum(-42)");
+    testing::assert(f64::is_nan(signum_f64(f64::NAN)), "signum(nan)");
+}
+
+@test
+func test_rounding_f32() {
+    let below_half = f32::of_bits(0x3EFF_FFFF_u32);
+    test_assert_bits_f32(round_f32(below_half), 0_u32, "round_f32(0.5-) == +0.0");
+    testing::assert(round_f32(0.5_f32) == 1.0_f32, "round_f32(0.5)");
+    testing::assert(round_f32(-2.5_f32) == -3.0_f32, "round_f32(-2.5)");
+    test_assert_bits_f32(round_even_f32(0.5_f32), 0_u32, "round_even_f32(0.5)");
+    testing::assert(round_even_f32(2.5_f32) == 2.0_f32, "round_even_f32(2.5)");
+    testing::assert(round_even_f32(3.5_f32) == 4.0_f32, "round_even_f32(3.5)");
+    testing::assert(floor_f32(-0.25_f32) == -1.0_f32, "floor_f32(-0.25)");
+    test_assert_bits_f32(ceil_f32(-0.25_f32), 0x8000_0000_u32, "ceil_f32(-0.25) == -0.0");
+    testing::assert(trunc_f32(-3.75_f32) == -3.0_f32, "trunc_f32(-3.75)");
+    testing::assert(fract_f32(-3.75_f32) == -0.75_f32, "fract_f32(-3.75)");
+    testing::assert(signum_f32(-0.0_f32) == -1.0_f32, "signum_f32(-0.0)");
+}
+
+@test
+func test_frexp_ldexp_modf_ilogb() {
+    // frexp
+    let f1 = frexp_f64(12.0_f64);
+    testing::assert(f1.mantissa == 0.75_f64 && f1.exponent == 4_i32, "frexp(12.0)");
+    let fsub = frexp_f64(f64::of_bits(1_u64)); // 2^-1074
+    testing::assert(fsub.mantissa == 0.5_f64 && fsub.exponent == -1073_i32, "frexp(min subnormal)");
+    let fz = frexp_f64(-0.0_f64);
+    test_assert_bits_f64(fz.mantissa, 0x8000_0000_0000_0000_u64, "frexp(-0.0) mant");
+    testing::assert_i64_eq(@itoi(i64, fz.exponent), 0_i64, "frexp(-0.0) exp");
+
+    let f32s = frexp_f32(f32::of_bits(1_u32)); // 2^-149
+    testing::assert(f32s.mantissa == 0.5_f32 && f32s.exponent == -148_i32, "frexp_f32(min subnormal)");
+
+    // ldexp
+    testing::assert(ldexp_f64(0.75_f64, 4_i32) == 12.0_f64, "ldexp(0.75, 4)");
+    test_assert_bits_f64(ldexp_f64(1.0_f64, -1074_i32), 1_u64, "ldexp(1.0, -1074)");
+    test_assert_bits_f64(ldexp_f64(f64::of_bits(1_u64), 1074_i32), f64::to_bits(1.0_f64), "ldexp(min_sub, 1074)");
+    testing::assert(ldexp_f64(1.0_f64, i32::MAX) == f64::INF, "ldexp(1, i32::MAX)");
+    testing::assert(ldexp_f64(1.0_f64, i32::MIN) == 0.0_f64, "ldexp(1, i32::MIN)");
+    test_assert_bits_f32(ldexp_f32(1.0_f32, -149_i32), 1_u32, "ldexp_f32(1.0, -149)");
+    testing::assert(ldexp_f32(1.0_f32, i32::MAX) == f32::INF, "ldexp_f32 overflow");
+
+    // modf (f64 & f32)
+    let m1 = modf_f64(-3.75_f64);
+    testing::assert(m1.integral == -3.0_f64 && m1.fractional == -0.75_f64, "modf(-3.75)");
+    let minf = modf_f64(f64::NEG_INF);
+    testing::assert(minf.integral == f64::NEG_INF, "modf(-inf) int");
+    test_assert_bits_f64(minf.fractional, 0x8000_0000_0000_0000_u64, "modf(-inf) frac == -0.0");
+    let m32 = modf_f32(-3.75_f32);
+    testing::assert(m32.integral == -3.0_f32 && m32.fractional == -0.75_f32, "modf_f32(-3.75)");
+    let m32_inf = modf_f32(f32::NEG_INF);
+    testing::assert(m32_inf.integral == f32::NEG_INF, "modf_f32(-inf) int");
+    test_assert_bits_f32(m32_inf.fractional, 0x8000_0000_u32, "modf_f32(-inf) frac == -0.0");
+    let m32_nan = modf_f32(f32::NAN);
+    testing::assert(f32::is_nan(m32_nan.integral) && f32::is_nan(m32_nan.fractional), "modf_f32(nan)");
+
+    // ilogb
+    testing::assert_none$[i32](ilogb_f64(0.0_f64), "ilogb(0)");
+    testing::assert_none$[i32](ilogb_f64(f64::INF), "ilogb(inf)");
+    testing::assert_none$[i32](ilogb_f64(f64::NAN), "ilogb(nan)");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](ilogb_f64(1.0_f64), "ilogb(1)")), 0_i64, "ilogb(1)==0");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](ilogb_f64(f64::of_bits(1_u64)), "ilogb(sub)")), -1074_i64, "ilogb(2^-1074)");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](ilogb_f32(f32::of_bits(1_u32)), "ilogb32(sub)")), -149_i64, "ilogb_f32(2^-149)");
+}
+
+@test
+func test_fmod_and_remainder() {
+    test_assert_bits_f64(fmod_f64(5.3_f64, 2.0_f64), 0x3FF4_CCCC_CCCC_CCCC_u64, "fmod(5.3, 2.0)");
+    test_assert_bits_f64(fmod_f64(1.0e308_f64, 1.0e-308_f64), 0x0002_8401_CF53_D610_u64, "fmod(1e308, 1e-308)");
+    test_assert_bits_f64(fmod_f64(-4.0_f64, 2.0_f64), 0x8000_0000_0000_0000_u64, "fmod(-4, 2) == -0.0");
+    testing::assert(f64::is_nan(fmod_f64(1.0_f64, 0.0_f64)), "fmod(1, 0)");
+    testing::assert(f64::is_nan(fmod_f64(f64::INF, 1.0_f64)), "fmod(inf, 1)");
+    testing::assert(fmod_f64(1.5_f64, f64::INF) == 1.5_f64, "fmod(1.5, inf)");
+
+    test_assert_bits_f64(remainder_f64(5.3_f64, 2.0_f64), 0xBFE6_6666_6666_6668_u64, "remainder(5.3, 2.0)");
+    test_assert_bits_f64(remainder_f64(1.0e308_f64, 1.0e-308_f64), 0x0002_8401_CF53_D610_u64, "remainder(1e308, 1e-308)");
+    // Ties to even quotient
+    testing::assert(remainder_f64(1.0_f64, 2.0_f64) == 1.0_f64, "remainder(1, 2) q=0 even");
+    testing::assert(remainder_f64(3.0_f64, 2.0_f64) == -1.0_f64, "remainder(3, 2) q=2 even");
+    testing::assert(remainder_f64(5.0_f64, 2.0_f64) == 1.0_f64, "remainder(5, 2) q=2 even");
+    testing::assert(remainder_f64(-3.0_f64, 2.0_f64) == 1.0_f64, "remainder(-3, 2) q=-2 even");
+    testing::assert(remainder_f64(1.5_f64, 2.0_f64) == -0.5_f64, "remainder(1.5, 2)");
+    testing::assert(remainder_f32(3.0_f32, 2.0_f32) == -1.0_f32, "remainder_f32(3, 2)");
+    testing::assert(fmod_f32(5.5_f32, 2.0_f32) == 1.5_f32, "fmod_f32(5.5, 2)");
+
+    // rem_euclid
+    testing::assert(rem_euclid_f64(-1.0_f64, 4.0_f64) == 3.0_f64, "rem_euclid(-1, 4)");
+    testing::assert(rem_euclid_f64(-1.0_f64, -4.0_f64) == 3.0_f64, "rem_euclid(-1, -4)");
+    testing::assert(rem_euclid_f64(7.5_f64, 4.0_f64) == 3.5_f64, "rem_euclid(7.5, 4)");
+    test_assert_bits_f64(rem_euclid_f64(-4.0_f64, 2.0_f64), 0_u64, "rem_euclid(-4, 2) == +0.0");
+    testing::assert(rem_euclid_f32(-1.5_f32, 4.0_f32) == 2.5_f32, "rem_euclid_f32(-1.5, 4)");
+}
+
+@test
+func test_fma_exact() {
+    // 106-bit cancellation: (1 + 2^-52)^2 - (1 + 2^-51) == 2^-104
+    let a = f64::of_bits(0x3FF0_0000_0000_0001_u64);
+    let c = -f64::of_bits(0x3FF0_0000_0000_0002_u64);
+    test_assert_bits_f64(fma_f64(a, a, c), 0x3970_0000_0000_0000_u64, "fma 106-bit cancellation");
+
+    // Intermediate product overflow cancelled by c: MAX * 2 - MAX == MAX
+    test_assert_bits_f64(fma_f64(f64::MAX, 2.0_f64, -f64::MAX), f64::to_bits(f64::MAX), "fma intermediate overflow");
+
+    // Large cancellation near 1e308
+    test_assert_bits_f64(fma_f64(1.0e154_f64, 1.0e154_f64, -1.0e308_f64), 0x7C84_2CD2_B1CD_81C2_u64, "fma 1e154^2 - 1e308");
+
+    // Tiny product + tiny c
+    test_assert_bits_f64(fma_f64(1.0e-200_f64, 1.0e-200_f64, 1.0e-300_f64), 0x01A5_6E1F_C2F8_F359_u64, "fma underflow product + c");
+
+    // Subnormal round-to-even ties
+    let sub1 = f64::of_bits(1_u64);
+    test_assert_bits_f64(fma_f64(sub1, 0.5_f64, sub1), 2_u64, "fma(2^-1074, 0.5, 2^-1074) == 2^-1073");
+    test_assert_bits_f64(fma_f64(sub1, 1.5_f64, 0.0_f64), 2_u64, "fma(2^-1074, 1.5, 0) == 2^-1073");
+
+    // Exact cancellation returns +0.0
+    test_assert_bits_f64(fma_f64(3.0_f64, 4.0_f64, -12.0_f64), 0_u64, "fma exact cancel +0.0");
+    // -0.0 * 0.0 + (-0.0) == -0.0
+    test_assert_bits_f64(fma_f64(-0.0_f64, 0.0_f64, -0.0_f64), 0x8000_0000_0000_0000_u64, "fma -0.0");
+
+    // f32 exact FMA (48-bit cancellation + double-rounding traps in both directions!)
+    let a32 = f32::of_bits(0x3F80_0001_u32); // 1 + 2^-23
+    let c32 = -f32::of_bits(0x3F80_0002_u32); // -(1 + 2^-22)
+    test_assert_bits_f32(fma_f32(a32, a32, c32), 0x2880_0000_u32, "fma_f32 48-bit cancellation");
+
+    // Genuine f32 double-rounding traps (f64 low 29 bits == 0x10000000, err != 0):
+    // Naive f64->f32 rounds err<0 to 0x3F800002 and err>0 to 0x3F800000; exact single-rounding gives 0x3F800001 for both.
+    let tr_a = f32::of_bits(0x3980_0001_u32);
+    let tr_b = f32::of_bits(0x397F_FFFE_u32);
+    let tr_c = f32::of_bits(0x3F80_0001_u32);
+    test_assert_bits_f32(fma_f32(tr_a, tr_b, tr_c), 0x3F80_0001_u32, "fma_f32 double-rounding trap err<0");
+    test_assert_bits_f32(fma_f32(-tr_a, tr_b, tr_c), 0x3F80_0001_u32, "fma_f32 double-rounding trap err>0");
+
+    // Deep fma_f64 internal branches: d >= 127 sticky borrow/add, 64 <= d < 127, same-sign carry, sub_shift == 53
+    let one_p = f64::of_bits(0x3FF0_0000_0000_0001_u64);
+    test_assert_bits_f64(
+        fma_f64(1.5_f64, one_p, f64::of_bits(0xB370_0000_0000_0000_u64)),
+        0x3FF8_0000_0000_0001_u64,
+        "fma_f64 d>=127 sticky sub"
+    );
+    test_assert_bits_f64(
+        fma_f64(1.5_f64, one_p, f64::of_bits(0x3370_0000_0000_0000_u64)),
+        0x3FF8_0000_0000_0002_u64,
+        "fma_f64 d>=127 sticky add"
+    );
+    test_assert_bits_f64(
+        fma_f64(1.5_f64, one_p, f64::of_bits(0xB9B0_0000_0000_0000_u64)),
+        0x3FF8_0000_0000_0001_u64,
+        "fma_f64 64<=d<127 sticky sub"
+    );
+    test_assert_bits_f64(fma_f64(1.5_f64, 1.5_f64, 2.0_f64), 0x4011_0000_0000_0000_u64, "fma_f64 same-sign carry");
+    test_assert_bits_f64(
+        fma_f64(f64::of_bits(0x1E68_0000_0000_0000_u64), f64::of_bits(0x1E60_0000_0000_0000_u64), f64::of_bits(0x8000_0000_0000_0001_u64)),
+        0_u64,
+        "fma_f64 sub_shift==53 exact tie -> +0.0"
+    );
+    test_assert_bits_f64(
+        fma_f64(f64::of_bits(0x1E68_0000_0000_0001_u64), f64::of_bits(0x1E60_0000_0000_0000_u64), f64::of_bits(0x8000_0000_0000_0001_u64)),
+        1_u64,
+        "fma_f64 sub_shift==53 above halfway -> min subnormal"
+    );
+    testing::assert(f64::is_nan(fma_f64(f64::INF, 0.0_f64, 1.0_f64)), "fma_f64 inf*0 -> nan");
+    testing::assert(fma_f64(f64::MAX, 2.0_f64, 1.0_f64) == f64::INF, "fma_f64 overflow -> +inf");
+}
+
+@test
+func test_next_after_lerp_midpoint_approx_angles() {
+    test_assert_bits_f64(next_after_f64(0.0_f64, 1.0_f64), 1_u64, "next_after(0, 1)");
+    test_assert_bits_f64(next_after_f64(0.0_f64, -1.0_f64), 0x8000_0000_0000_0001_u64, "next_after(0, -1)");
+    test_assert_bits_f64(next_after_f64(0.0_f64, -0.0_f64), 0x8000_0000_0000_0000_u64, "next_after(+0, -0)");
+    test_assert_bits_f64(next_after_f64(f64::INF, 0.0_f64), f64::to_bits(f64::MAX), "next_after(inf, 0)");
+    test_assert_bits_f32(next_after_f32(0.0_f32, 1.0_f32), 1_u32, "next_after_f32(0, 1)");
+    test_assert_bits_f64(next_up_f64(-0.0_f64), 1_u64, "next_up(-0)");
+    test_assert_bits_f64(next_down_f64(0.0_f64), 0x8000_0000_0000_0001_u64, "next_down(+0)");
+    testing::assert(next_up_f64(f64::INF) == f64::INF, "next_up(+inf)");
+    testing::assert(next_down_f64(f64::NEG_INF) == f64::NEG_INF, "next_down(-inf)");
+    test_assert_bits_f32(next_up_f32(0.0_f32), 1_u32, "next_up_f32(0)");
+    test_assert_bits_f32(next_down_f32(0.0_f32), 0x8000_0001_u32, "next_down_f32(0)");
+
+    // lerp endpoints & monotonicity
+    testing::assert(lerp_f64(10.0_f64, 20.0_f64, 0.0_f64) == 10.0_f64, "lerp t=0");
+    testing::assert(lerp_f64(10.0_f64, 20.0_f64, 1.0_f64) == 20.0_f64, "lerp t=1");
+    testing::assert(lerp_f64(10.0_f64, 20.0_f64, 0.5_f64) == 15.0_f64, "lerp t=0.5");
+    testing::assert(lerp_f64(-f64::MAX, f64::MAX, 0.5_f64) == 0.0_f64, "lerp no overflow opposite signs");
+    testing::assert(lerp_f32(1.0_f32, 3.0_f32, 0.25_f32) == 1.5_f32, "lerp_f32");
+
+    // midpoint overflow/subnormal safety
+    testing::assert(midpoint_f64(f64::MAX, f64::MAX) == f64::MAX, "midpoint(MAX, MAX)");
+    testing::assert(midpoint_f64(f64::MIN, f64::MAX) == 0.0_f64, "midpoint(MIN, MAX)");
+    let s1 = f64::of_bits(2_u64);
+    let s2 = f64::of_bits(4_u64);
+    test_assert_bits_f64(midpoint_f64(s1, s2), 3_u64, "midpoint subnormal");
+    testing::assert(midpoint_f32(f32::MAX, f32::MAX) == f32::MAX, "midpoint_f32(MAX, MAX)");
+
+    // approx_eq
+    testing::assert(approx_eq_f64(1.0_f64, 1.0_f64 + 1.0e-10_f64, 1.0e-12_f64, 1.0e-9_f64), "approx_eq rel");
+    testing::assert(!approx_eq_f64(f64::NAN, f64::NAN, 1.0_f64, 1.0_f64), "approx_eq NaN false");
+    testing::assert(approx_eq_f64(f64::INF, f64::INF, 0.0_f64, 0.0_f64), "approx_eq inf == inf");
+    testing::assert(!approx_eq_f64(f64::INF, f64::NEG_INF, 1.0_f64, 1.0_f64), "approx_eq +inf != -inf");
+    testing::assert(approx_eq_f32(100.0_f32, 100.0001_f32, 0.0_f32, 1.0e-5_f32), "approx_eq_f32");
+    testing::assert(!approx_eq_f32(f32::NAN, 1.0_f32, 1.0_f32, 1.0_f32), "approx_eq_f32 nan");
+    testing::assert(!approx_eq_f32(1.0_f32, 1.0_f32, -1.0_f32, 0.0_f32), "approx_eq_f32 neg tol");
+    testing::assert(lerp_f32(10.0_f32, 20.0_f32, 0.0_f32) == 10.0_f32, "lerp_f32 t=0");
+    testing::assert(lerp_f32(10.0_f32, 20.0_f32, 1.0_f32) == 20.0_f32, "lerp_f32 t=1");
+    testing::assert(lerp_f32(-f32::MAX, f32::MAX, 0.5_f32) == 0.0_f32, "lerp_f32 opposite signs");
+    testing::assert(f32::is_nan(fmod_f32(1.0_f32, 0.0_f32)), "fmod_f32 div0");
+    testing::assert(f32::is_nan(remainder_f32(f32::INF, 1.0_f32)), "remainder_f32 inf");
+    test_assert_bits_f32(fmod_f32(f32::of_bits(3_u32), f32::of_bits(2_u32)), 1_u32, "fmod_f32 subnormals");
+    test_assert_bits_f32(remainder_f32(f32::of_bits(3_u32), f32::of_bits(2_u32)), 0x8000_0001_u32, "remainder_f32 subnormal tie-to-even");
+
+    // angle conversion
+    testing::assert_near_f64(to_radians_f64(180.0_f64), PI_F64, 1.0e-15_f64, "180 deg -> pi");
+    testing::assert_near_f64(to_degrees_f64(PI_F64), 180.0_f64, 1.0e-13_f64, "pi -> 180 deg");
+    testing::assert_near_f32(to_radians_f32(90.0_f32), FRAC_PI_2_F32, 1.0e-6_f32, "90 deg f32");
+    testing::assert_near_f32(to_degrees_f32(FRAC_PI_2_F32), 90.0_f32, 1.0e-5_f32, "pi/2 -> 90 deg f32");
+}

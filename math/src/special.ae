@@ -1,0 +1,575 @@
+// Special mathematical functions: erf, erfc, lgamma, and tgamma (f64 / f32).
+// Pure IEEE 754 implementations with thread-safe LgammaF64/LgammaF32 return types.
+
+/// `lgamma_f64` 的结果：包含 `ln(|Γ(x)|)` 与 `Γ(x)` 的符号（线程安全，无全局 `signgam`）。
+///
+/// ## Fields
+/// - `value`: `ln(|Γ(x)|)`。
+/// - `sign`: `Γ(x)` 的符号（`+1` 或 `-1`）。
+@public
+struct LgammaF64 {
+    value: f64,
+    sign: i32,
+}
+
+/// `lgamma_f32` 的结果：包含 `ln(|Γ(x)|)` 与 `Γ(x)` 的符号（线程安全，无全局 `signgam`）。
+///
+/// ## Fields
+/// - `value`: `ln(|Γ(x)|)`。
+/// - `sign`: `Γ(x)` 的符号（`+1` 或 `-1`）。
+@public
+struct LgammaF32 {
+    value: f32,
+    sign: i32,
+}
+
+// =========================================================================
+// Shared double-double helpers & high-precision constants
+// =========================================================================
+
+@internal
+let SPEC_HALF_LN_2PI_HI: f64 = @bitcast(f64, 0x3FED_67F1_C864_BEB5_u64);
+
+@internal
+let SPEC_HALF_LN_2PI_LO: f64 = @bitcast(f64, 0xBC86_5B5A_1B7F_F5DF_u64);
+
+@internal
+let SPEC_LN_PI_HI: f64 = @bitcast(f64, 0x3FF2_50D0_48E7_A1BD_u64);
+
+@internal
+let SPEC_LN_PI_LO: f64 = @bitcast(f64, 0x3C67_ABF2_AD8D_5088_u64);
+
+@internal
+let SPEC_ERF1_HI: f64 = @bitcast(f64, 0x3FEA_F767_A741_088B_u64);
+
+@internal
+let SPEC_ERF1_LO: f64 = @bitcast(f64, 0xBC7C_97F7_7812_2797_u64);
+
+@internal
+let SPEC_ERFC1_HI: f64 = @bitcast(f64, 0x3FC4_2261_62FB_DDD5_u64);
+
+// ERF1: erf(x) = x + x * P(x^2) / Q(x^2) on [0, 0.84375] (<= 1 ULP)
+@internal
+let ERF1_P: &readonly [6u]f64 = @const([6u]f64{
+    @bitcast(f64, 0x3FC0_6EBA_8214_DB69_u64),
+    @bitcast(f64, 0xBFD4_4F49_8D62_3F2B_u64),
+    @bitcast(f64, 0xBFA8_52DC_ECCA_AB06_u64),
+    @bitcast(f64, 0xBF81_CAEC_8BFF_C816_u64),
+    @bitcast(f64, 0xBF3F_2F70_3E8A_B292_u64),
+    @bitcast(f64, 0xBEF4_CFB7_EDCF_6883_u64),
+});
+
+@internal
+let ERF1_Q: &readonly [5u]f64 = @const([5u]f64{
+    @bitcast(f64, 0x3FDD_4E85_785A_9F41_u64),
+    @bitcast(f64, 0x3FB7_B594_FC98_DD9C_u64),
+    @bitcast(f64, 0x3F85_6B26_8405_FD52_u64),
+    @bitcast(f64, 0x3F45_EB43_4FE8_7F33_u64),
+    @bitcast(f64, 0x3EF4_B7A5_D94C_01AE_u64),
+});
+
+// ERF2: erf(1 + s) = SPEC_ERF1_HI + P(s) / Q(s) on s in [-0.15625, 0.25]
+@internal
+let ERF2_P: &readonly [7u]f64 = @const([7u]f64{
+    @bitcast(f64, 0xBC7C_39E3_0B24_D87A_u64),
+    @bitcast(f64, 0x3FDA_911F_096F_BC28_u64),
+    @bitcast(f64, 0xBFD7_BF01_48DF_074C_u64),
+    @bitcast(f64, 0x3FD4_533B_14AE_8984_u64),
+    @bitcast(f64, 0xBFBC_2D8C_D91C_7214_u64),
+    @bitcast(f64, 0x3FA2_0135_C344_C5F7_u64),
+    @bitcast(f64, 0xBF61_3B3F_1F71_1C64_u64),
+});
+
+@internal
+let ERF2_Q: &readonly [6u]f64 = @const([6u]f64{
+    @bitcast(f64, 0x3FBB_2E5A_99EC_E0E8_u64),
+    @bitcast(f64, 0x3FE1_3674_F74D_FCCE_u64),
+    @bitcast(f64, 0x3FB2_17FD_689C_B321_u64),
+    @bitcast(f64, 0x3FC0_021A_62EB_3197_u64),
+    @bitcast(f64, 0x3F8B_6329_BD7F_42ED_u64),
+    @bitcast(f64, 0x3F88_4DA4_6267_53B2_u64),
+});
+
+// ERFCA: x * exp(x^2) * erfc(x) = P(t) / Q(t) where t = 1/x^2, x in [1.25, 2.857142857]
+@internal
+let ERFCA_P: &readonly [8u]f64 = @const([8u]f64{
+    @bitcast(f64, 0x3FE2_0DD7_4E94_C4A9_u64),
+    @bitcast(f64, 0x4022_E9B7_AD7C_BC1D_u64),
+    @bitcast(f64, 0x404B_5538_7EFA_E4D9_u64),
+    @bitcast(f64, 0x4061_0089_E5C2_66CE_u64),
+    @bitcast(f64, 0x4062_9B66_A400_51B9_u64),
+    @bitcast(f64, 0x4050_607A_981D_6EF3_u64),
+    @bitcast(f64, 0x4021_F622_8805_D563_u64),
+    @bitcast(f64, 0x3FC4_FA4F_99A4_6CD3_u64),
+});
+
+@internal
+let ERFCA_Q: &readonly [7u]f64 = @const([7u]f64{
+    @bitcast(f64, 0x4031_42DC_3C53_E81E_u64),
+    @bitcast(f64, 0x405A_317B_E5AF_8D5F_u64),
+    @bitcast(f64, 0x4071_A661_AF18_263A_u64),
+    @bitcast(f64, 0x4076_0455_DD57_EEF3_u64),
+    @bitcast(f64, 0x4068_206D_30E8_C132_u64),
+    @bitcast(f64, 0x4043_B981_6D6B_4A08_u64),
+    @bitcast(f64, 0x3FFF_2812_786A_DF88_u64),
+});
+
+// ERFCB: x * exp(x^2) * erfc(x) = P(t) / Q(t) where t = 1/x^2, x in [2.857142857, 28.0]
+@internal
+let ERFCB_P: &readonly [7u]f64 = @const([7u]f64{
+    @bitcast(f64, 0x3FE2_0DD7_5042_9B6D_u64),
+    @bitcast(f64, 0x402D_300D_F42F_C933_u64),
+    @bitcast(f64, 0x4060_2F0F_8652_C137_u64),
+    @bitcast(f64, 0x407E_0C1C_7C85_A17B_u64),
+    @bitcast(f64, 0x4086_B07A_6B08_0FB6_u64),
+    @bitcast(f64, 0x4076_43EF_8EFD_9C2A_u64),
+    @bitcast(f64, 0x4038_B0B7_2608_054E_u64),
+});
+
+@internal
+let ERFCB_Q: &readonly [6u]f64 = @const([6u]f64{
+    @bitcast(f64, 0x403A_5DEF_96AB_23F9_u64),
+    @bitcast(f64, 0x406E_3D41_3999_B0EB_u64),
+    @bitcast(f64, 0x408D_D969_4E4B_F0D2_u64),
+    @bitcast(f64, 0x4099_67BD_F4B6_F813_u64),
+    @bitcast(f64, 0x4090_3868_9BF2_87F1_u64),
+    @bitcast(f64, 0x4064_5FC9_BD90_5CEB_u64),
+});
+
+// LG1: lgamma(1 + s) = s * (s - 1) * P(s) / Q(s) on s in [-0.25, 0.5]
+@internal
+let LG1_P: &readonly [7u]f64 = @const([7u]f64{
+    @bitcast(f64, 0x3FE2_788C_FC6F_B619_u64),
+    @bitcast(f64, 0x3FF8_DB49_0961_94F4_u64),
+    @bitcast(f64, 0x3FF8_A881_714F_41A8_u64),
+    @bitcast(f64, 0x3FE5_FA85_9135_33F1_u64),
+    @bitcast(f64, 0x3FC0_F36C_2D7B_FF3E_u64),
+    @bitcast(f64, 0x3F81_58FB_0204_77C1_u64),
+    @bitcast(f64, 0x3F07_8A6B_3144_7477_u64),
+});
+
+@internal
+let LG1_Q: &readonly [6u]f64 = @const([6u]f64{
+    @bitcast(f64, 0x4008_EE38_5C51_7B6B_u64),
+    @bitcast(f64, 0x400D_CC4B_A70A_3DF5_u64),
+    @bitcast(f64, 0x4001_1002_FD75_259C_u64),
+    @bitcast(f64, 0x3FE3_0602_3D9B_44C7_u64),
+    @bitcast(f64, 0x3FB2_6A17_FF81_9A36_u64),
+    @bitcast(f64, 0x3F65_8CC4_1021_0508_u64),
+});
+
+// LG2: lgamma(2 + s) = s * (s + 1) * P(s) / Q(s) on s in [-0.5, 0.5]
+@internal
+let LG2_P: &readonly [8u]f64 = @const([8u]f64{
+    @bitcast(f64, 0x3FDB_0EE6_0720_93CE_u64),
+    @bitcast(f64, 0x3FE6_1623_C4DE_7E98_u64),
+    @bitcast(f64, 0x3FDC_18CB_C356_8564_u64),
+    @bitcast(f64, 0x3FC1_8487_8A20_3B60_u64),
+    @bitcast(f64, 0x3F96_0529_EB58_D24E_u64),
+    @bitcast(f64, 0x3F59_7DE1_8E93_279A_u64),
+    @bitcast(f64, 0x3F04_4DE8_F3F3_5EBA_u64),
+    @bitcast(f64, 0x3E74_0BCB_FA02_DFD3_u64),
+});
+
+@internal
+let LG2_Q: &readonly [7u]f64 = @const([7u]f64{
+    @bitcast(f64, 0x3FFD_EAAD_D616_56D3_u64),
+    @bitcast(f64, 0x3FF6_7718_022F_6AE5_u64),
+    @bitcast(f64, 0x3FE1_4AA4_A333_1821_u64),
+    @bitcast(f64, 0x3FBC_CFF4_F597_5EE0_u64),
+    @bitcast(f64, 0x3F89_1BE5_4971_617E_u64),
+    @bitcast(f64, 0x3F44_062F_ACE7_1743_u64),
+    @bitcast(f64, 0x3EE4_3ABA_E594_716A_u64),
+});
+
+// Stirling coefficients B_{2k} / (2k * (2k - 1)) for k = 1..8
+@internal
+let STIR_C1: f64 = @bitcast(f64, 0x3FB5_5555_5555_5555_u64);
+
+@internal
+let STIR_C2: f64 = @bitcast(f64, 0xBF66_C16C_16C1_6C17_u64);
+
+@internal
+let STIR_C3: f64 = @bitcast(f64, 0x3F4A_01A0_1A01_A01A_u64);
+
+@internal
+let STIR_C4: f64 = @bitcast(f64, 0xBF43_8138_1381_3814_u64);
+
+@internal
+let STIR_C5: f64 = @bitcast(f64, 0x3F4B_951E_2B18_FF23_u64);
+
+@internal
+let STIR_C6: f64 = @bitcast(f64, 0xBF5F_6AB0_D999_3C7D_u64);
+
+@internal
+let STIR_C7: f64 = @bitcast(f64, 0x3F7A_41A4_1A41_A41A_u64);
+
+@internal
+let STIR_C8: f64 = @bitcast(f64, 0xBF9E_4286_CB0F_5398_u64);
+
+// Exact factorials 0! .. 22! (all fit in f64 with 0 ULP error)
+@internal
+let FACT_F64: &readonly [23u]f64 = @const([23u]f64{
+    1.0_f64,
+    1.0_f64,
+    2.0_f64,
+    6.0_f64,
+    24.0_f64,
+    120.0_f64,
+    720.0_f64,
+    5040.0_f64,
+    40320.0_f64,
+    362880.0_f64,
+    3628800.0_f64,
+    39916800.0_f64,
+    479001600.0_f64,
+    6227020800.0_f64,
+    87178291200.0_f64,
+    1307674368000.0_f64,
+    20922789888000.0_f64,
+    355687428096000.0_f64,
+    6402373705728000.0_f64,
+    121645100408832000.0_f64,
+    2432902008176640000.0_f64,
+    51090942171709440000.0_f64,
+    1124000727777607680000.0_f64,
+});
+
+@internal
+func eval_rat_6_5(x: f64, p: &readonly [6u]f64, q: &readonly [5u]f64): f64 {
+    let pv = *(p[0u]) + x * (*(p[1u]) + x * (*(p[2u]) + x * (*(p[3u]) + x * (*(p[4u]) + x * *(p[5u])))));
+    let qv = 1.0_f64 + x * (*(q[0u]) + x * (*(q[1u]) + x * (*(q[2u]) + x * (*(q[3u]) + x * *(q[4u])))));
+    return pv / qv;
+}
+
+@internal
+func eval_rat_7_6(x: f64, p: &readonly [7u]f64, q: &readonly [6u]f64): f64 {
+    let pv = *(p[0u]) + x * (*(p[1u]) + x * (*(p[2u]) + x * (*(p[3u]) + x * (*(p[4u]) + x * (*(p[5u]) + x * *(p[6u]))))));
+    let qv = 1.0_f64 + x * (*(q[0u]) + x * (*(q[1u]) + x * (*(q[2u]) + x * (*(q[3u]) + x * (*(q[4u]) + x * *(q[5u]))))));
+    return pv / qv;
+}
+
+@internal
+func eval_rat_8_7(x: f64, p: &readonly [8u]f64, q: &readonly [7u]f64): f64 {
+    let pv = *(p[0u]) + x * (*(p[1u]) + x * (*(p[2u]) + x * (*(p[3u]) + x * (*(p[4u]) + x * (*(p[5u]) + x * (*(p[6u]) + x * *(p[7u])))))));
+    let qv = 1.0_f64 + x * (*(q[0u]) + x * (*(q[1u]) + x * (*(q[2u]) + x * (*(q[3u]) + x * (*(q[4u]) + x * (*(q[5u]) + x * *(q[6u])))))));
+    return pv / qv;
+}
+
+// Compute exp(e.hi + e.lo) * scale cleanly without premature subnormal underflow or overflow.
+@internal
+func exp_dd_scaled_f64(e: DdF64, scale: f64): f64 {
+    if (e.hi > 715.0_f64) {
+        return f64::INF;
+    }
+    if (e.hi < -755.0_f64) {
+        return 0.0_f64;
+    }
+    let kf = round_even_f64(e.hi * EXP_INV_LN2);
+    let k = @ftoi(i32, kf);
+    let k_ln2_hi = kf * EXP_LN2_FULL_HI;
+    let k_ln2_lo = fma_f64(kf, EXP_LN2_FULL_HI, -k_ln2_hi) + kf * EXP_LN2_FULL_LO;
+    let rem = dd_add_f64(e, DdF64{ hi = -k_ln2_hi, lo = -k_ln2_lo });
+    let m = exp_kernel_f64(rem.hi, -rem.lo, 0_i32);
+    return ldexp_f64(m * scale, k);
+}
+
+// =========================================================================
+// Error functions (erf / erfc)
+// =========================================================================
+
+@internal
+func erfc_large_pos_f64(ax: f64): f64 {
+    let t = 1.0_f64 / (ax * ax);
+    let g = @var(0.0_f64);
+    if (ax < 2.857142857142857_f64) {
+        set g = eval_rat_8_7(t, ERFCA_P, ERFCA_Q);
+    } else {
+        set g = eval_rat_7_6(t, ERFCB_P, ERFCB_Q);
+    }
+    let x2_hi = ax * ax;
+    let x2_lo = fma_f64(ax, ax, -x2_hi);
+    return exp_dd_scaled_f64(DdF64{ hi = -x2_hi, lo = -x2_lo }, *g / ax);
+}
+
+/// 计算高斯误差函数 `erf(x) = (2/√π) ∫₀ˣ e^(-t²) dt`（保留 `±0.0` 符号）。
+@public
+func erf_f64(x: f64): f64 {
+    if (f64::is_nan(x) || x == 0.0_f64) {
+        return x;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::copysign(1.0_f64, x);
+    }
+    let ax = f64::abs(x);
+    if (ax < 0.84375_f64) {
+        if (@bitcast(u64, ax) < 0x3E30_0000_0000_0000_u64) {
+            // |x| < 2^-28: erf(x) = (2/sqrt(pi)) * x
+            return x * FRAC_2_SQRT_PI_F64;
+        }
+        let z = x * x;
+        return x + x * eval_rat_6_5(z, ERF1_P, ERF1_Q);
+    }
+    if (ax < 1.25_f64) {
+        let s = ax - 1.0_f64;
+        let res = SPEC_ERF1_HI + eval_rat_7_6(s, ERF2_P, ERF2_Q);
+        return f64::copysign(res, x);
+    }
+    if (ax < 6.0_f64) {
+        return f64::copysign(1.0_f64 - erfc_large_pos_f64(ax), x);
+    }
+    return f64::copysign(1.0_f64, x);
+}
+
+/// 计算高斯误差函数 `erf(x)`。
+@public
+func erf_f32(x: f32): f32 {
+    return @ftof(f32, erf_f64(@ftof(f64, x)));
+}
+
+/// 计算互补误差函数 `erfc(x) = 1 - erf(x)`，在正大值区域避免相消并精确覆盖次正规区间。
+@public
+func erfc_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x == 0.0_f64) {
+        return 1.0_f64;
+    }
+    if (f64::is_infinite(x)) {
+        if (x > 0.0_f64) {
+            return 0.0_f64;
+        }
+        return 2.0_f64;
+    }
+    let ax = f64::abs(x);
+    if (ax < 0.84375_f64) {
+        if (@bitcast(u64, ax) < 0x3C70_0000_0000_0000_u64) {
+            return 1.0_f64;
+        }
+        return 1.0_f64 - erf_f64(x);
+    }
+    if (ax < 1.25_f64) {
+        let s = ax - 1.0_f64;
+        let r = eval_rat_7_6(s, ERF2_P, ERF2_Q);
+        if (x > 0.0_f64) {
+            return SPEC_ERFC1_HI - (r - SPEC_ERF1_LO);
+        }
+        return 1.0_f64 + (SPEC_ERF1_HI + r);
+    }
+    if (x < -6.0_f64) {
+        return 2.0_f64;
+    }
+    if (x > 28.0_f64) {
+        return 0.0_f64;
+    }
+    let tail = erfc_large_pos_f64(ax);
+    if (x > 0.0_f64) {
+        return tail;
+    }
+    return 2.0_f64 - tail;
+}
+
+/// 计算互补误差函数 `erfc(x) = 1 - erf(x)`。
+@public
+func erfc_f32(x: f32): f32 {
+    return @ftof(f32, erfc_f64(@ftof(f64, x)));
+}
+
+// =========================================================================
+// Gamma functions (lgamma / tgamma)
+// =========================================================================
+
+// Double-double Stirling series for ln(Gamma(y_dd)), valid for y_dd.hi >= 12.0 (~66+ bits).
+@internal
+func lgamma_stirling_dd(y_dd: DdF64): DdF64 {
+    let x = y_dd.hi;
+    let ln_hi = dd_mul_f64(log2_dd_f64(x), DdF64{ hi = EXP_LN2_FULL_HI, lo = EXP_LN2_FULL_LO });
+    // Incorporate y_dd.lo via ln(hi + lo) = ln(hi) + lo / hi.
+    let ln_x = dd_add_f64(ln_hi, DdF64{ hi = y_dd.lo / x, lo = 0.0_f64 });
+    let ym_half = dd_add_f64(y_dd, DdF64{ hi = -0.5_f64, lo = 0.0_f64 });
+    let t1 = dd_mul_f64(ym_half, ln_x);
+    let t2 = dd_add_f64(t1, DdF64{ hi = -y_dd.hi, lo = -y_dd.lo });
+    let t3 = dd_add_f64(t2, DdF64{ hi = SPEC_HALF_LN_2PI_HI, lo = SPEC_HALF_LN_2PI_LO });
+    let ix = 1.0_f64 / x;
+    let ix2 = ix * ix;
+    let ser = ix * (
+        STIR_C1 + ix2 * (
+            STIR_C2 + ix2 * (
+                STIR_C3 + ix2 * (
+                    STIR_C4 + ix2 * (
+                        STIR_C5 + ix2 * (STIR_C6 + ix2 * (STIR_C7 + ix2 * STIR_C8))
+                    )
+                )
+            )
+        )
+    );
+    return dd_add_f64(t3, DdF64{ hi = ser, lo = 0.0_f64 });
+}
+
+// High-precision double-double lgamma(x) for x >= 2.5 (~66 bits, zero shift drift).
+@internal
+func lgamma_ge2p5_dd(x: f64): DdF64 {
+    if (x < 12.0_f64) {
+        let prod = @var(DdF64{ hi = 1.0_f64, lo = 0.0_f64 });
+        let m = @var(0_i32);
+        while (x + @itof(f64, *m) < 12.0_f64) {
+            let y_dd = two_sum_f64(x, @itof(f64, *m));
+            set prod = dd_mul_f64(*prod, y_dd);
+            set m = *m + 1_i32;
+        }
+        let y_end = two_sum_f64(x, @itof(f64, *m));
+        let st = lgamma_stirling_dd(y_end);
+        let ln_p = dd_mul_f64(log2_dd_f64((*prod).hi), DdF64{ hi = EXP_LN2_FULL_HI, lo = EXP_LN2_FULL_LO });
+        let ln_p_full = dd_add_f64(ln_p, DdF64{ hi = (*prod).lo / (*prod).hi, lo = 0.0_f64 });
+        return dd_add_f64(st, DdF64{ hi = -ln_p_full.hi, lo = -ln_p_full.lo });
+    }
+    return lgamma_stirling_dd(DdF64{ hi = x, lo = 0.0_f64 });
+}
+
+@internal
+func lgamma_pos_f64(x: f64): f64 {
+    if (x == 1.0_f64 || x == 2.0_f64) {
+        return 0.0_f64;
+    }
+    if (x > 2.556348e305_f64) {
+        return f64::INF;
+    }
+    if (x < 0.75_f64) {
+        // Shift x -> x + 1 in [1.0, 1.75) and subtract ln(x).
+        return lgamma_pos_f64(x + 1.0_f64) - ln_f64(x);
+    }
+    if (x <= 1.5_f64) {
+        let s = x - 1.0_f64;
+        return (s * (s - 1.0_f64)) * eval_rat_7_6(s, LG1_P, LG1_Q);
+    }
+    if (x <= 2.5_f64) {
+        let s = x - 2.0_f64;
+        return (s * (s + 1.0_f64)) * eval_rat_8_7(s, LG2_P, LG2_Q);
+    }
+    return lgamma_ge2p5_dd(x).hi;
+}
+
+/// 计算对数伽马函数 `ln(|Γ(x)|)` 及 `Γ(x)` 的符号（`±0.0` 与负整数处返回 `+Inf`）。
+@public
+func lgamma_f64(x: f64): LgammaF64 {
+    if (f64::is_nan(x)) {
+        return LgammaF64{ value = f64::NAN, sign = 1_i32 };
+    }
+    if (f64::is_infinite(x)) {
+        return LgammaF64{ value = f64::INF, sign = 1_i32 };
+    }
+    if (x == 0.0_f64) {
+        if (f64::is_sign_negative(x)) {
+            return LgammaF64{ value = f64::INF, sign = -1_i32 };
+        }
+        return LgammaF64{ value = f64::INF, sign = 1_i32 };
+    }
+    if (x > 0.0_f64) {
+        return LgammaF64{ value = lgamma_pos_f64(x), sign = 1_i32 };
+    }
+
+    // Negative x: poles at non-positive integers.
+    let fl = floor_f64(x);
+    if (fl == x) {
+        return LgammaF64{ value = f64::INF, sign = 1_i32 };
+    }
+    let sign = @var(-1_i32);
+    if (classify_int_f64(fl) == 2_i32) {
+        set sign = 1_i32;
+    }
+    if (x < -2.556348e305_f64) {
+        return LgammaF64{ value = f64::NEG_INF, sign = *sign };
+    }
+    let sp = f64::abs(sinpi_f64(x));
+    let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
+    let ln_sp = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
+    if (sp != 1.0_f64) {
+        set ln_sp = dd_mul_f64(log2_dd_f64(sp), DdF64{ hi = EXP_LN2_FULL_HI, lo = EXP_LN2_FULL_LO });
+    }
+    let onemx = 1.0_f64 - x;
+    let lg_1mx = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
+    if (onemx >= 2.5_f64) {
+        set lg_1mx = lgamma_ge2p5_dd(onemx);
+    } else {
+        set lg_1mx = DdF64{ hi = lgamma_pos_f64(onemx), lo = 0.0_f64 };
+    }
+    let num = dd_add_f64(ln_pi, DdF64{ hi = -(*ln_sp).hi, lo = -(*ln_sp).lo });
+    let val = dd_add_f64(num, DdF64{ hi = -(*lg_1mx).hi, lo = -(*lg_1mx).lo });
+    return LgammaF64{ value = val.hi, sign = *sign };
+}
+
+/// 计算对数伽马函数 `ln(|Γ(x)|)` 及 `Γ(x)` 的符号。
+@public
+func lgamma_f32(x: f32): LgammaF32 {
+    let r = lgamma_f64(@ftof(f64, x));
+    return LgammaF32{ value = @ftof(f32, r.value), sign = r.sign };
+}
+
+/// 计算伽马函数 `Γ(x)`（正整数 `1..=23` 给出精确阶乘 `(n-1)!`，负整数与 `-Inf` 返回 `NaN`）。
+@public
+func tgamma_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x == 0.0_f64) {
+        return f64::copysign(f64::INF, x);
+    }
+    if (f64::is_infinite(x)) {
+        if (x > 0.0_f64) {
+            return f64::INF;
+        }
+        return f64::NAN;
+    }
+
+    if (x > 0.0_f64) {
+        if (x > 171.62437695630272_f64) {
+            return f64::INF;
+        }
+        // Exact integer factorials for n in 1..=23 (0! .. 22!).
+        if (x <= 23.0_f64 && floor_f64(x) == x) {
+            return *(FACT_F64[@ftoi(usize, x) - 1u]);
+        }
+        if (x < 0.75_f64) {
+            return exp_f64(lgamma_pos_f64(x + 1.0_f64)) / x;
+        }
+        if (x <= 2.5_f64) {
+            return exp_f64(lgamma_pos_f64(x));
+        }
+        if (x >= 12.0_f64) {
+            return exp_dd_scaled_f64(lgamma_stirling_dd(DdF64{ hi = x, lo = 0.0_f64 }), 1.0_f64);
+        }
+        return exp_dd_scaled_f64(lgamma_ge2p5_dd(x), 1.0_f64);
+    }
+
+    // Negative x
+    let fl = floor_f64(x);
+    if (fl == x) {
+        return f64::NAN;
+    }
+    let sign = @var(-1.0_f64);
+    if (classify_int_f64(fl) == 2_i32) {
+        set sign = 1.0_f64;
+    }
+    if (x < -184.0_f64) {
+        return f64::copysign(0.0_f64, *sign);
+    }
+    let sp = f64::abs(sinpi_f64(x));
+    let onemx = 1.0_f64 - x;
+    if (onemx <= 171.0_f64) {
+        let g = tgamma_f64(onemx);
+        return *sign * (PI_F64 / (sp * g));
+    }
+    // Deep negative subnormal range (-184 <= x < -170): compute via double-double log + exp.
+    let st = lgamma_stirling_dd(DdF64{ hi = onemx, lo = 0.0_f64 });
+    let ln_sp = dd_mul_f64(log2_dd_f64(sp), DdF64{ hi = EXP_LN2_FULL_HI, lo = EXP_LN2_FULL_LO });
+    let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
+    let e = dd_add_f64(dd_add_f64(ln_pi, DdF64{ hi = -ln_sp.hi, lo = -ln_sp.lo }), DdF64{ hi = -st.hi, lo = -st.lo });
+    return f64::copysign(exp_dd_scaled_f64(e, 1.0_f64), *sign);
+}
+
+/// 计算伽马函数 `Γ(x)`。
+@public
+func tgamma_f32(x: f32): f32 {
+    return @ftof(f32, tgamma_f64(@ftof(f64, x)));
+}

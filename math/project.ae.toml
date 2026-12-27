@@ -1,0 +1,14 @@
+[project]
+name = "math"
+version = "0.1.3"
+
+[build]
+output = "ae_math"
+
+[dependency]
+select = [
+    { key = "testing", repo = "ae/testing", when = { test = true } },
+]
+
+[source]
+dir = "src"

@@ -1,0 +1,210 @@
+// Hyperbolic and inverse hyperbolic functions (fdlibm/musl algorithms).
+// Target accuracy: <= 1-2 ULP for f64, <= 0.51 ULP for f32.
+
+/// 计算双曲正弦 `sinh(x) = (e^x - e^-x) / 2`（保留 `±0.0` 符号，临界区无中间上溢）。
+@public
+func sinh_f64(x: f64): f64 {
+    if (f64::is_nan(x) || x == 0.0_f64 || f64::is_infinite(x)) {
+        return x;
+    }
+    let ax = f64::abs(x);
+    let u = @bitcast(u64, ax);
+    if (u < 0x3E30_0000_0000_0000_u64) {
+        // |x| < 2^-28
+        return x;
+    }
+    let res = @var(0.0_f64);
+    if (ax < 22.0_f64) {
+        let t = expm1_f64(ax);
+        if (ax < 1.0_f64) {
+            set res = 0.5_f64 * (2.0_f64 * t - (t * t) / (t + 1.0_f64));
+        } else {
+            set res = 0.5_f64 * (t + t / (t + 1.0_f64));
+        }
+    } else if (ax < @bitcast(f64, 0x4086_2E42_FEFA_39EF_u64)) {
+        set res = 0.5_f64 * exp_f64(ax);
+    } else if (ax <= @bitcast(f64, 0x4086_33CE_8FB9_F87D_u64)) {
+        // 709.78 < |x| <= 710.47586: compute exp(x/2) / 2 * exp(x/2) without overflow.
+        let w = exp_f64(0.5_f64 * ax);
+        let t = 0.5_f64 * w;
+        set res = t * w;
+    } else {
+        set res = f64::INF;
+    }
+    return f64::copysign(*res, x);
+}
+
+/// 计算双曲正弦 `sinh(x)`。
+@public
+func sinh_f32(x: f32): f32 {
+    return @ftof(f32, sinh_f64(@ftof(f64, x)));
+}
+
+/// 计算双曲余弦 `cosh(x) = (e^x + e^-x) / 2`（临界区无中间上溢）。
+@public
+func cosh_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::INF;
+    }
+    let ax = f64::abs(x);
+    let u = @bitcast(u64, ax);
+    if (u < 0x3E30_0000_0000_0000_u64) {
+        return 1.0_f64;
+    }
+    if (ax < 0.34657359027997264_f64) {
+        // |x| < 0.5 * ln(2)
+        let t = expm1_f64(ax);
+        let w = 1.0_f64 + t;
+        return 1.0_f64 + (t * t) / (w + w);
+    }
+    if (ax < 22.0_f64) {
+        let t = exp_f64(ax);
+        return 0.5_f64 * t + 0.5_f64 / t;
+    }
+    if (ax < @bitcast(f64, 0x4086_2E42_FEFA_39EF_u64)) {
+        return 0.5_f64 * exp_f64(ax);
+    }
+    if (ax <= @bitcast(f64, 0x4086_33CE_8FB9_F87D_u64)) {
+        let w = exp_f64(0.5_f64 * ax);
+        let t = 0.5_f64 * w;
+        return t * w;
+    }
+    return f64::INF;
+}
+
+/// 计算双曲余弦 `cosh(x)`。
+@public
+func cosh_f32(x: f32): f32 {
+    return @ftof(f32, cosh_f64(@ftof(f64, x)));
+}
+
+/// 计算双曲正切 `tanh(x) = sinh(x) / cosh(x)`（保留 `±0.0` 符号）。
+@public
+func tanh_f64(x: f64): f64 {
+    if (f64::is_nan(x) || x == 0.0_f64) {
+        return x;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::copysign(1.0_f64, x);
+    }
+    let ax = f64::abs(x);
+    let u = @bitcast(u64, ax);
+    if (u < 0x3E30_0000_0000_0000_u64) {
+        return x;
+    }
+    let z = @var(1.0_f64);
+    if (ax < 22.0_f64) {
+        if (ax >= 1.0_f64) {
+            let t = expm1_f64(2.0_f64 * ax);
+            set z = 1.0_f64 - 2.0_f64 / (t + 2.0_f64);
+        } else {
+            let t = expm1_f64(-2.0_f64 * ax);
+            set z = -t / (t + 2.0_f64);
+        }
+    }
+    return f64::copysign(*z, x);
+}
+
+/// 计算双曲正切 `tanh(x)`。
+@public
+func tanh_f32(x: f32): f32 {
+    return @ftof(f32, tanh_f64(@ftof(f64, x)));
+}
+
+/// 计算反双曲正弦 `asinh(x) = ln(x + √(x² + 1))`（保留 `±0.0` 符号，大值无平方上溢）。
+@public
+func asinh_f64(x: f64): f64 {
+    if (f64::is_nan(x) || x == 0.0_f64 || f64::is_infinite(x)) {
+        return x;
+    }
+    let ax = f64::abs(x);
+    let u = @bitcast(u64, ax);
+    if (u < 0x3E30_0000_0000_0000_u64) {
+        return x;
+    }
+    let w = @var(0.0_f64);
+    if (u > 0x41B0_0000_0000_0000_u64) {
+        // |x| > 2^28
+        set w = ln_f64(ax) + LN_2_F64;
+    } else if (ax > 2.0_f64) {
+        set w = ln_f64(2.0_f64 * ax + 1.0_f64 / (f64::sqrt(ax * ax + 1.0_f64) + ax));
+    } else {
+        let t = ax * ax;
+        set w = log1p_f64(ax + t / (1.0_f64 + f64::sqrt(1.0_f64 + t)));
+    }
+    return f64::copysign(*w, x);
+}
+
+/// 计算反双曲正弦 `asinh(x)`。
+@public
+func asinh_f32(x: f32): f32 {
+    return @ftof(f32, asinh_f64(@ftof(f64, x)));
+}
+
+/// 计算反双曲余弦 `acosh(x)`（`x < 1.0` 返回 `NaN`，`x == 1.0` 返回 `+0.0`）。
+@public
+func acosh_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x < 1.0_f64) {
+        return f64::NAN;
+    }
+    if (x == 1.0_f64) {
+        return 0.0_f64;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::INF;
+    }
+    let u = @bitcast(u64, x);
+    if (u > 0x41B0_0000_0000_0000_u64) {
+        return ln_f64(x) + LN_2_F64;
+    }
+    if (x > 2.0_f64) {
+        return ln_f64(2.0_f64 * x - 1.0_f64 / (x + f64::sqrt(x * x - 1.0_f64)));
+    }
+    let t = x - 1.0_f64;
+    return log1p_f64(t + f64::sqrt(2.0_f64 * t + t * t));
+}
+
+/// 计算反双曲余弦 `acosh(x)`（`x < 1.0` 返回 `NaN`）。
+@public
+func acosh_f32(x: f32): f32 {
+    return @ftof(f32, acosh_f64(@ftof(f64, x)));
+}
+
+/// 计算反双曲正切 `atanh(x)`（`|x| > 1.0` 返回 `NaN`，`x == ±1.0` 返回 `±Inf`，保留 `±0.0` 符号）。
+@public
+func atanh_f64(x: f64): f64 {
+    if (f64::is_nan(x) || x == 0.0_f64) {
+        return x;
+    }
+    let ax = f64::abs(x);
+    if (ax > 1.0_f64) {
+        return f64::NAN;
+    }
+    if (ax == 1.0_f64) {
+        return f64::copysign(f64::INF, x);
+    }
+    let u = @bitcast(u64, ax);
+    if (u < 0x3E30_0000_0000_0000_u64) {
+        return x;
+    }
+    let w = @var(0.0_f64);
+    if (ax < 0.5_f64) {
+        let t = ax + ax;
+        set w = 0.5_f64 * log1p_f64(t + (t * ax) / (1.0_f64 - ax));
+    } else {
+        set w = 0.5_f64 * log1p_f64((ax + ax) / (1.0_f64 - ax));
+    }
+    return f64::copysign(*w, x);
+}
+
+/// 计算反双曲正切 `atanh(x)`（`|x| > 1.0` 返回 `NaN`，`x == ±1.0` 返回 `±Inf`）。
+@public
+func atanh_f32(x: f32): f32 {
+    return @ftof(f32, atanh_f64(@ftof(f64, x)));
+}

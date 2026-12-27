@@ -1,0 +1,1059 @@
+// IEEE 754 floating-point decomposition, scaling, remainders, exact FMA,
+// stepping, interpolation, angle conversion, and approximate comparison.
+
+/// `frexp_f64` 的分解结果：`x == mantissa * 2^exponent`。
+///
+/// ## Fields
+/// - `mantissa`: 规格化尾数，对有限非零值满足 `0.5 <= |mantissa| < 1.0`。
+/// - `exponent`: 2 的整数次幂指数。
+@public
+struct FrexpF64 {
+    mantissa: f64,
+    exponent: i32,
+}
+
+/// `frexp_f32` 的分解结果：`x == mantissa * 2^exponent`。
+///
+/// ## Fields
+/// - `mantissa`: 规格化尾数，对有限非零值满足 `0.5 <= |mantissa| < 1.0`。
+/// - `exponent`: 2 的整数次幂指数。
+@public
+struct FrexpF32 {
+    mantissa: f32,
+    exponent: i32,
+}
+
+/// `modf_f64` 的分解结果：`x == integral + fractional`。
+///
+/// ## Fields
+/// - `integral`: 与 `x` 同号的整数部分。
+/// - `fractional`: 与 `x` 同号的小数部分（`|fractional| < 1.0`）。
+@public
+struct ModfF64 {
+    integral: f64,
+    fractional: f64,
+}
+
+/// `modf_f32` 的分解结果：`x == integral + fractional`。
+///
+/// ## Fields
+/// - `integral`: 与 `x` 同号的整数部分。
+/// - `fractional`: 与 `x` 同号的小数部分（`|fractional| < 1.0`）。
+@public
+struct ModfF32 {
+    integral: f32,
+    fractional: f32,
+}
+
+// =========================================================================
+// Decomposition and power-of-two scaling (frexp / ldexp / modf / ilogb)
+// =========================================================================
+
+/// 将 `x` 分解为规格化尾数 `m`（`0.5 <= |m| < 1.0`）与 2 的整数指数 `e`，满足 `x == m * 2^e`。
+/// 对 `±0.0`、`±Inf`、`NaN` 返回 `{ mantissa = x, exponent = 0 }`。
+@public
+func frexp_f64(x: f64): FrexpF64 {
+    let u = @bitcast(u64, x);
+    let ee = @itoi(i32, (u >> 52u) & 0x7FF_u64);
+    if (ee == 0_i32) {
+        if (x == 0.0_f64) {
+            return FrexpF64{ mantissa = x, exponent = 0_i32 };
+        }
+        // Normalize subnormal by multiplying by 2^64.
+        let scaled = x * @bitcast(f64, 0x43F0_0000_0000_0000_u64);
+        let su = @bitcast(u64, scaled);
+        let see = @itoi(i32, (su >> 52u) & 0x7FF_u64);
+        let sm = @bitcast(f64, (su & 0x800F_FFFF_FFFF_FFFF_u64) | 0x3FE0_0000_0000_0000_u64);
+        return FrexpF64{ mantissa = sm, exponent = see - 1022_i32 - 64_i32 };
+    }
+    if (ee == 0x7FF_i32) {
+        return FrexpF64{ mantissa = x, exponent = 0_i32 };
+    }
+    let m = @bitcast(f64, (u & 0x800F_FFFF_FFFF_FFFF_u64) | 0x3FE0_0000_0000_0000_u64);
+    return FrexpF64{ mantissa = m, exponent = ee - 1022_i32 };
+}
+
+/// 将 `x` 分解为规格化尾数 `m`（`0.5 <= |m| < 1.0`）与 2 的整数指数 `e`，满足 `x == m * 2^e`。
+/// 对 `±0.0`、`±Inf`、`NaN` 返回 `{ mantissa = x, exponent = 0 }`。
+@public
+func frexp_f32(x: f32): FrexpF32 {
+    let u = @bitcast(u32, x);
+    let ee = @itoi(i32, (u >> 23u) & 0xFF_u32);
+    if (ee == 0_i32) {
+        if (x == 0.0_f32) {
+            return FrexpF32{ mantissa = x, exponent = 0_i32 };
+        }
+        // Normalize subnormal by multiplying by 2^32.
+        let scaled = x * @bitcast(f32, 0x4F80_0000_u32);
+        let su = @bitcast(u32, scaled);
+        let see = @itoi(i32, (su >> 23u) & 0xFF_u32);
+        let sm = @bitcast(f32, (su & 0x807F_FFFF_u32) | 0x3F00_0000_u32);
+        return FrexpF32{ mantissa = sm, exponent = see - 126_i32 - 32_i32 };
+    }
+    if (ee == 0xFF_i32) {
+        return FrexpF32{ mantissa = x, exponent = 0_i32 };
+    }
+    let m = @bitcast(f32, (u & 0x807F_FFFF_u32) | 0x3F00_0000_u32);
+    return FrexpF32{ mantissa = m, exponent = ee - 126_i32 };
+}
+
+/// 精确计算 `x * 2^exp`（等价于 IEEE 754 `scalbn`，无中间次正规双重舍入）。
+@public
+func ldexp_f64(x: f64, exp: i32): f64 {
+    let xv = @var(x);
+    let nv = @var(exp);
+    if (*nv > 1023_i32) {
+        set xv = *xv * @bitcast(f64, 0x7FE0_0000_0000_0000_u64);
+        set nv = *nv - 1023_i32;
+        if (*nv > 1023_i32) {
+            set xv = *xv * @bitcast(f64, 0x7FE0_0000_0000_0000_u64);
+            set nv = *nv - 1023_i32;
+            if (*nv > 1023_i32) {
+                set nv = 1023_i32;
+            }
+        }
+    } else if (*nv < -1022_i32) {
+        // 2^-969 = 2^(-1022 + 53), keeps intermediate normal to avoid double rounding.
+        set xv = *xv * @bitcast(f64, 0x0360_0000_0000_0000_u64);
+        set nv = *nv + 969_i32;
+        if (*nv < -1022_i32) {
+            set xv = *xv * @bitcast(f64, 0x0360_0000_0000_0000_u64);
+            set nv = *nv + 969_i32;
+            if (*nv < -1022_i32) {
+                set nv = -1022_i32;
+            }
+        }
+    }
+    let factor = @bitcast(f64, @itoi(u64, *nv + 1023_i32) << 52u);
+    return *xv * factor;
+}
+
+/// 精确计算 `x * 2^exp`（等价于 IEEE 754 `scalbnf`，无中间次正规双重舍入）。
+@public
+func ldexp_f32(x: f32, exp: i32): f32 {
+    let xv = @var(x);
+    let nv = @var(exp);
+    if (*nv > 127_i32) {
+        set xv = *xv * @bitcast(f32, 0x7F00_0000_u32);
+        set nv = *nv - 127_i32;
+        if (*nv > 127_i32) {
+            set xv = *xv * @bitcast(f32, 0x7F00_0000_u32);
+            set nv = *nv - 127_i32;
+            if (*nv > 127_i32) {
+                set nv = 127_i32;
+            }
+        }
+    } else if (*nv < -126_i32) {
+        // 2^-102 = 2^(-126 + 24)
+        set xv = *xv * @bitcast(f32, 0x0C80_0000_u32);
+        set nv = *nv + 102_i32;
+        if (*nv < -126_i32) {
+            set xv = *xv * @bitcast(f32, 0x0C80_0000_u32);
+            set nv = *nv + 102_i32;
+            if (*nv < -126_i32) {
+                set nv = -126_i32;
+            }
+        }
+    }
+    let factor = @bitcast(f32, @itoi(u32, *nv + 127_i32) << 23u);
+    return *xv * factor;
+}
+
+/// 将 `x` 拆分为整数部分与小数部分，两者均保留 `x` 的符号。
+/// 对 `±Inf` 返回 `{ integral = x, fractional = ±0.0 }`；对 `NaN` 返回 `{ NaN, NaN }`。
+@public
+func modf_f64(x: f64): ModfF64 {
+    if (f64::is_nan(x)) {
+        return ModfF64{ integral = f64::NAN, fractional = f64::NAN };
+    }
+    if (f64::is_infinite(x)) {
+        return ModfF64{ integral = x, fractional = f64::copysign(0.0_f64, x) };
+    }
+    let ip = trunc_f64(x);
+    return ModfF64{ integral = ip, fractional = f64::copysign(x - ip, x) };
+}
+
+/// 将 `x` 拆分为整数部分与小数部分，两者均保留 `x` 的符号。
+/// 对 `±Inf` 返回 `{ integral = x, fractional = ±0.0 }`；对 `NaN` 返回 `{ NaN, NaN }`。
+@public
+func modf_f32(x: f32): ModfF32 {
+    if (f32::is_nan(x)) {
+        return ModfF32{ integral = f32::NAN, fractional = f32::NAN };
+    }
+    if (f32::is_infinite(x)) {
+        return ModfF32{ integral = x, fractional = f32::copysign(0.0_f32, x) };
+    }
+    let ip = trunc_f32(x);
+    return ModfF32{ integral = ip, fractional = f32::copysign(x - ip, x) };
+}
+
+/// 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
+/// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。
+@public
+func ilogb_f64(x: f64): Option$[i32] {
+    let u = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (u == 0_u64 || u >= 0x7FF0_0000_0000_0000_u64) {
+        return Option$[i32]::None;
+    }
+    let e = @itoi(i32, u >> 52u);
+    if (e == 0_i32) {
+        let lz = @itoi(i32, u64::leading_zeros(u));
+        return Option$[i32]::Some{ -1022_i32 - (lz - 11_i32) };
+    }
+    return Option$[i32]::Some{ e - 1023_i32 };
+}
+
+/// 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
+/// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。
+@public
+func ilogb_f32(x: f32): Option$[i32] {
+    let u = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (u == 0_u32 || u >= 0x7F80_0000_u32) {
+        return Option$[i32]::None;
+    }
+    let e = @itoi(i32, u >> 23u);
+    if (e == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(u));
+        return Option$[i32]::Some{ -126_i32 - (lz - 8_i32) };
+    }
+    return Option$[i32]::Some{ e - 127_i32 };
+}
+
+// =========================================================================
+// Exact IEEE 754 remainders (fmod / remainder)
+// =========================================================================
+
+@internal
+func pack_norm_f64(sig: u64, exp_biased: i32, sign_bit: u64): f64 {
+    if (sig == 0_u64) {
+        return @bitcast(f64, sign_bit);
+    }
+    let lz = @itoi(i32, u64::leading_zeros(sig));
+    let shift = lz - 11_i32;
+    let m = @var(sig);
+    let e = @var(exp_biased);
+    if (shift > 0_i32) {
+        set m = *m << @itoi(usize, shift);
+        set e = *e - shift;
+    } else if (shift < 0_i32) {
+        set m = *m >> @itoi(usize, -shift);
+        set e = *e - shift;
+    }
+    if (*e > 0_i32) {
+        return @bitcast(f64, sign_bit | (@itoi(u64, *e) << 52u) | (*m & 0x000F_FFFF_FFFF_FFFF_u64));
+    }
+    let sub_shift = 1_i32 - *e;
+    if (sub_shift >= 64_i32) {
+        return @bitcast(f64, sign_bit);
+    }
+    return @bitcast(f64, sign_bit | (*m >> @itoi(usize, sub_shift)));
+}
+
+@internal
+func pack_norm_f32(sig: u32, exp_biased: i32, sign_bit: u32): f32 {
+    if (sig == 0_u32) {
+        return @bitcast(f32, sign_bit);
+    }
+    let lz = @itoi(i32, u32::leading_zeros(sig));
+    let shift = lz - 8_i32;
+    let m = @var(sig);
+    let e = @var(exp_biased);
+    if (shift > 0_i32) {
+        set m = *m << @itoi(usize, shift);
+        set e = *e - shift;
+    } else if (shift < 0_i32) {
+        set m = *m >> @itoi(usize, -shift);
+        set e = *e - shift;
+    }
+    if (*e > 0_i32) {
+        return @bitcast(f32, sign_bit | (@itoi(u32, *e) << 23u) | (*m & 0x007F_FFFF_u32));
+    }
+    let sub_shift = 1_i32 - *e;
+    if (sub_shift >= 32_i32) {
+        return @bitcast(f32, sign_bit);
+    }
+    return @bitcast(f32, sign_bit | (*m >> @itoi(usize, sub_shift)));
+}
+
+/// 精确计算浮点截断余数 `x - trunc(x / y) * y`（0 ULP，结果与 `x` 同号）。
+/// 当 `x` 为 `±Inf`、`y` 为 `±0.0` 或任一参数为 `NaN` 时返回 `NaN`。
+@public
+func fmod_f64(x: f64, y: f64): f64 {
+    let uxi = @bitcast(u64, x);
+    let uyi = @bitcast(u64, y);
+    let sign = uxi & 0x8000_0000_0000_0000_u64;
+    let ax = uxi & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    let ay = uyi & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ay == 0_u64 || f64::is_nan(y) || ax >= 0x7FF0_0000_0000_0000_u64) {
+        return f64::NAN;
+    }
+    if (ax <= ay) {
+        if (ax == ay) {
+            return @bitcast(f64, sign);
+        }
+        return x;
+    }
+
+    let ex = @var(@itoi(i32, ax >> 52u));
+    let ey = @var(@itoi(i32, ay >> 52u));
+    let ux = @var(ax & 0x000F_FFFF_FFFF_FFFF_u64);
+    let uy = @var(ay & 0x000F_FFFF_FFFF_FFFF_u64);
+
+    if (*ex == 0_i32) {
+        let lz = @itoi(i32, u64::leading_zeros(*ux));
+        let sh = lz - 11_i32;
+        set ux = *ux << @itoi(usize, sh);
+        set ex = 1_i32 - sh;
+    } else {
+        set ux = *ux | 0x0010_0000_0000_0000_u64;
+    }
+    if (*ey == 0_i32) {
+        let lz = @itoi(i32, u64::leading_zeros(*uy));
+        let sh = lz - 11_i32;
+        set uy = *uy << @itoi(usize, sh);
+        set ey = 1_i32 - sh;
+    } else {
+        set uy = *uy | 0x0010_0000_0000_0000_u64;
+    }
+
+    while (*ex > *ey) {
+        if (*ux >= *uy) {
+            set ux = *ux - *uy;
+            if (*ux == 0_u64) {
+                return @bitcast(f64, sign);
+            }
+        }
+        set ux = *ux << 1u;
+        set ex = *ex - 1_i32;
+    }
+    if (*ux >= *uy) {
+        set ux = *ux - *uy;
+        if (*ux == 0_u64) {
+            return @bitcast(f64, sign);
+        }
+    }
+    return pack_norm_f64(*ux, *ey, sign);
+}
+
+/// 精确计算浮点截断余数 `x - trunc(x / y) * y`（0 ULP，结果与 `x` 同号）。
+/// 当 `x` 为 `±Inf`、`y` 为 `±0.0` 或任一参数为 `NaN` 时返回 `NaN`。
+@public
+func fmod_f32(x: f32, y: f32): f32 {
+    let uxi = @bitcast(u32, x);
+    let uyi = @bitcast(u32, y);
+    let sign = uxi & 0x8000_0000_u32;
+    let ax = uxi & 0x7FFF_FFFF_u32;
+    let ay = uyi & 0x7FFF_FFFF_u32;
+    if (ay == 0_u32 || f32::is_nan(y) || ax >= 0x7F80_0000_u32) {
+        return f32::NAN;
+    }
+    if (ax <= ay) {
+        if (ax == ay) {
+            return @bitcast(f32, sign);
+        }
+        return x;
+    }
+
+    let ex = @var(@itoi(i32, ax >> 23u));
+    let ey = @var(@itoi(i32, ay >> 23u));
+    let ux = @var(ax & 0x007F_FFFF_u32);
+    let uy = @var(ay & 0x007F_FFFF_u32);
+
+    if (*ex == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*ux));
+        let sh = lz - 8_i32;
+        set ux = *ux << @itoi(usize, sh);
+        set ex = 1_i32 - sh;
+    } else {
+        set ux = *ux | 0x0080_0000_u32;
+    }
+    if (*ey == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*uy));
+        let sh = lz - 8_i32;
+        set uy = *uy << @itoi(usize, sh);
+        set ey = 1_i32 - sh;
+    } else {
+        set uy = *uy | 0x0080_0000_u32;
+    }
+
+    while (*ex > *ey) {
+        if (*ux >= *uy) {
+            set ux = *ux - *uy;
+            if (*ux == 0_u32) {
+                return @bitcast(f32, sign);
+            }
+        }
+        set ux = *ux << 1u;
+        set ex = *ex - 1_i32;
+    }
+    if (*ux >= *uy) {
+        set ux = *ux - *uy;
+        if (*ux == 0_u32) {
+            return @bitcast(f32, sign);
+        }
+    }
+    return pack_norm_f32(*ux, *ey, sign);
+}
+
+/// 精确计算 IEEE 754 余数 `x - n * y`，其中 `n` 为最接近 `x / y` 的整数（中点取偶数，0 ULP）。
+@public
+func remainder_f64(x: f64, y: f64): f64 {
+    let uxi = @bitcast(u64, x);
+    let uyi = @bitcast(u64, y);
+    let sign = @var(uxi & 0x8000_0000_0000_0000_u64);
+    let ax = uxi & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    let ay = uyi & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ay == 0_u64 || f64::is_nan(y) || ax >= 0x7FF0_0000_0000_0000_u64) {
+        return f64::NAN;
+    }
+    if (ax == 0_u64 || ay == 0x7FF0_0000_0000_0000_u64) {
+        return x;
+    }
+    if (ax == ay) {
+        return @bitcast(f64, *sign);
+    }
+
+    let ex = @var(@itoi(i32, ax >> 52u));
+    let ey = @var(@itoi(i32, ay >> 52u));
+    let ux = @var(ax & 0x000F_FFFF_FFFF_FFFF_u64);
+    let uy = @var(ay & 0x000F_FFFF_FFFF_FFFF_u64);
+
+    if (*ex == 0_i32) {
+        let lz = @itoi(i32, u64::leading_zeros(*ux));
+        let sh = lz - 11_i32;
+        set ux = *ux << @itoi(usize, sh);
+        set ex = 1_i32 - sh;
+    } else {
+        set ux = *ux | 0x0010_0000_0000_0000_u64;
+    }
+    if (*ey == 0_i32) {
+        let lz = @itoi(i32, u64::leading_zeros(*uy));
+        let sh = lz - 11_i32;
+        set uy = *uy << @itoi(usize, sh);
+        set ey = 1_i32 - sh;
+    } else {
+        set uy = *uy | 0x0010_0000_0000_0000_u64;
+    }
+
+    // Fast path when |x| < |y| (quotient before rounding is 0, which is even).
+    if (*ex < *ey) {
+        if (*ex < *ey - 1_i32) {
+            return x;
+        }
+        // *ex == *ey - 1: |x| > |y| / 2 iff *ux > *uy (strictly, since q = 0 is even).
+        if (*ux > *uy) {
+            let rem_sig = (*uy << 1u) - *ux;
+            return pack_norm_f64(rem_sig, *ex, *sign ^ 0x8000_0000_0000_0000_u64);
+        }
+        return x;
+    }
+
+    while (*ex > *ey) {
+        if (*ux >= *uy) {
+            set ux = *ux - *uy;
+            if (*ux == 0_u64) {
+                return @bitcast(f64, *sign);
+            }
+        }
+        set ux = *ux << 1u;
+        set ex = *ex - 1_i32;
+    }
+
+    let q_odd = @var(false);
+    if (*ux >= *uy) {
+        set ux = *ux - *uy;
+        set q_odd = true;
+        if (*ux == 0_u64) {
+            return @bitcast(f64, *sign);
+        }
+    }
+
+    let two_r = *ux << 1u;
+    if (two_r > *uy || (two_r == *uy && *q_odd)) {
+        set ux = *uy - *ux;
+        set sign = *sign ^ 0x8000_0000_0000_0000_u64;
+    }
+    return pack_norm_f64(*ux, *ey, *sign);
+}
+
+/// 精确计算 IEEE 754 余数 `x - n * y`，其中 `n` 为最接近 `x / y` 的整数（中点取偶数，0 ULP）。
+@public
+func remainder_f32(x: f32, y: f32): f32 {
+    let uxi = @bitcast(u32, x);
+    let uyi = @bitcast(u32, y);
+    let sign = @var(uxi & 0x8000_0000_u32);
+    let ax = uxi & 0x7FFF_FFFF_u32;
+    let ay = uyi & 0x7FFF_FFFF_u32;
+    if (ay == 0_u32 || f32::is_nan(y) || ax >= 0x7F80_0000_u32) {
+        return f32::NAN;
+    }
+    if (ax == 0_u32 || ay == 0x7F80_0000_u32) {
+        return x;
+    }
+    if (ax == ay) {
+        return @bitcast(f32, *sign);
+    }
+
+    let ex = @var(@itoi(i32, ax >> 23u));
+    let ey = @var(@itoi(i32, ay >> 23u));
+    let ux = @var(ax & 0x007F_FFFF_u32);
+    let uy = @var(ay & 0x007F_FFFF_u32);
+
+    if (*ex == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*ux));
+        let sh = lz - 8_i32;
+        set ux = *ux << @itoi(usize, sh);
+        set ex = 1_i32 - sh;
+    } else {
+        set ux = *ux | 0x0080_0000_u32;
+    }
+    if (*ey == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*uy));
+        let sh = lz - 8_i32;
+        set uy = *uy << @itoi(usize, sh);
+        set ey = 1_i32 - sh;
+    } else {
+        set uy = *uy | 0x0080_0000_u32;
+    }
+
+    if (*ex < *ey) {
+        if (*ex < *ey - 1_i32) {
+            return x;
+        }
+        if (*ux > *uy) {
+            let rem_sig = (*uy << 1u) - *ux;
+            return pack_norm_f32(rem_sig, *ex, *sign ^ 0x8000_0000_u32);
+        }
+        return x;
+    }
+
+    while (*ex > *ey) {
+        if (*ux >= *uy) {
+            set ux = *ux - *uy;
+            if (*ux == 0_u32) {
+                return @bitcast(f32, *sign);
+            }
+        }
+        set ux = *ux << 1u;
+        set ex = *ex - 1_i32;
+    }
+
+    let q_odd = @var(false);
+    if (*ux >= *uy) {
+        set ux = *ux - *uy;
+        set q_odd = true;
+        if (*ux == 0_u32) {
+            return @bitcast(f32, *sign);
+        }
+    }
+
+    let two_r = *ux << 1u;
+    if (two_r > *uy || (two_r == *uy && *q_odd)) {
+        set ux = *uy - *ux;
+        set sign = *sign ^ 0x8000_0000_u32;
+    }
+    return pack_norm_f32(*ux, *ey, *sign);
+}
+
+/// 计算浮点欧几里得非负余数，对有限非零 `y` 保证结果非负（`0.0 <= r <= |y|`）。
+@public
+func rem_euclid_f64(x: f64, y: f64): f64 {
+    let r = fmod_f64(x, y);
+    if (r < 0.0_f64) {
+        return r + f64::abs(y);
+    }
+    if (r == 0.0_f64) {
+        return 0.0_f64;
+    }
+    return r;
+}
+
+/// 计算浮点欧几里得非负余数，对有限非零 `y` 保证结果非负（`0.0 <= r <= |y|`）。
+@public
+func rem_euclid_f32(x: f32, y: f32): f32 {
+    let r = fmod_f32(x, y);
+    if (r < 0.0_f32) {
+        return r + f32::abs(y);
+    }
+    if (r == 0.0_f32) {
+        return 0.0_f32;
+    }
+    return r;
+}
+
+// =========================================================================
+// Exact IEEE 754 single-rounding FMA (fma_f64 / fma_f32)
+// =========================================================================
+
+@internal
+struct U128 {
+    hi: u64,
+    lo: u64,
+}
+
+@internal
+struct F64Parts {
+    neg: bool,
+    exp: i32,
+    sig: u64,
+}
+
+@internal
+func mul_u64_wide(a: u64, b: u64): U128 {
+    let a_lo = a & 0xFFFF_FFFF_u64;
+    let a_hi = a >> 32u;
+    let b_lo = b & 0xFFFF_FFFF_u64;
+    let b_hi = b >> 32u;
+
+    let p0 = a_lo * b_lo;
+    let p1 = a_lo * b_hi;
+    let p2 = a_hi * b_lo;
+    let p3 = a_hi * b_hi;
+
+    let mid = (p0 >> 32u) + (p1 & 0xFFFF_FFFF_u64) + (p2 & 0xFFFF_FFFF_u64);
+    let lo = (p0 & 0xFFFF_FFFF_u64) | (mid << 32u);
+    let hi = p3 + (p1 >> 32u) + (p2 >> 32u) + (mid >> 32u);
+    return U128{ hi = hi, lo = lo };
+}
+
+@internal
+func decode_nonzero_f64(x: f64): F64Parts {
+    let u = @bitcast(u64, x);
+    let neg = (u >> 63u) != 0_u64;
+    let be = @itoi(i32, (u >> 52u) & 0x7FF_u64);
+    let frac = u & 0x000F_FFFF_FFFF_FFFF_u64;
+    if (be == 0_i32) {
+        let lz = @itoi(i32, u64::leading_zeros(frac));
+        let sh = lz - 11_i32;
+        return F64Parts{ neg = neg, exp = -1022_i32 - sh, sig = frac << @itoi(usize, sh) };
+    }
+    return F64Parts{ neg = neg, exp = be - 1023_i32, sig = frac | 0x0010_0000_0000_0000_u64 };
+}
+
+/// 精确计算融合乘加 `a * b + c`（单次 IEEE 754 舍入，0 ULP 误差）。
+@public
+func fma_f64(a: f64, b: f64, c: f64): f64 {
+    if (!f64::is_finite(a) || !f64::is_finite(b) || !f64::is_finite(c)) {
+        return a * b + c;
+    }
+    if (a == 0.0_f64 || b == 0.0_f64 || c == 0.0_f64) {
+        return a * b + c;
+    }
+
+    let pa = decode_nonzero_f64(a);
+    let pb = decode_nonzero_f64(b);
+    let pc = decode_nonzero_f64(c);
+
+    // Exact 106-bit product a * b normalized with MSB at bit 126 (bit 62 of p_hi).
+    let raw_p = mul_u64_wide(pa.sig, pb.sig);
+    let p_neg = pa.neg != pb.neg;
+    let p_exp = @var(pa.exp + pb.exp);
+    let p_hi = @var(0_u64);
+    let p_lo = @var(0_u64);
+    if ((raw_p.hi >> 41u) != 0_u64) {
+        // Bit 105 is set -> shift left by 21.
+        set p_hi = (raw_p.hi << 21u) | (raw_p.lo >> 43u);
+        set p_lo = raw_p.lo << 21u;
+        set p_exp = *p_exp + 1_i32;
+    } else {
+        // Bit 104 is set -> shift left by 22.
+        set p_hi = (raw_p.hi << 22u) | (raw_p.lo >> 42u);
+        set p_lo = raw_p.lo << 22u;
+    }
+
+    // c normalized with MSB at bit 126 (bit 62 of c_hi).
+    let c_neg = pc.neg;
+    let c_exp = pc.exp;
+    let c_hi = pc.sig << 10u;
+    let c_lo = 0_u64;
+
+    // Order operands so big >= small in magnitude.
+    let big_neg = @var(p_neg);
+    let big_exp = @var(*p_exp);
+    let big_hi = @var(*p_hi);
+    let big_lo = @var(*p_lo);
+    let sm_neg = @var(c_neg);
+    let sm_exp = @var(c_exp);
+    let sm_hi = @var(c_hi);
+    let sm_lo = @var(c_lo);
+
+    let c_larger = (c_exp > *p_exp)
+        || (c_exp == *p_exp && (c_hi > *p_hi || (c_hi == *p_hi && c_lo > *p_lo)));
+    if (c_larger) {
+        set big_neg = c_neg;
+        set big_exp = c_exp;
+        set big_hi = c_hi;
+        set big_lo = c_lo;
+        set sm_neg = p_neg;
+        set sm_exp = *p_exp;
+        set sm_hi = *p_hi;
+        set sm_lo = *p_lo;
+    }
+
+    // Align small right by d = big_exp - sm_exp, tracking sticky bit.
+    let d = *big_exp - *sm_exp;
+    let sticky = @var(false);
+    if (d >= 127_i32) {
+        set sm_hi = 0_u64;
+        set sm_lo = 0_u64;
+        set sticky = true;
+    } else if (d >= 64_i32) {
+        let s = @itoi(usize, d - 64_i32);
+        let lost_hi = @var(0_u64);
+        if (s != 0u) {
+            set lost_hi = *sm_hi << (64u - s);
+        }
+        set sticky = (*sm_lo != 0_u64) || (*lost_hi != 0_u64);
+        set sm_lo = *sm_hi >> s;
+        set sm_hi = 0_u64;
+    } else if (d > 0_i32) {
+        let s = @itoi(usize, d);
+        set sticky = (*sm_lo << (64u - s)) != 0_u64;
+        set sm_lo = (*sm_lo >> s) | (*sm_hi << (64u - s));
+        set sm_hi = *sm_hi >> s;
+    }
+
+    let r_exp = @var(*big_exp);
+    let r_hi = @var(0_u64);
+    let r_lo = @var(0_u64);
+    let r_sticky = @var(*sticky);
+
+    if (*big_neg == *sm_neg) {
+        // 128-bit addition.
+        set r_lo = *big_lo + *sm_lo;
+        let carry = @var(0_u64);
+        if (*r_lo < *big_lo) {
+            set carry = 1_u64;
+        }
+        set r_hi = *big_hi + *sm_hi + *carry;
+        if ((*r_hi >> 63u) != 0_u64) {
+            if ((*r_lo & 1_u64) != 0_u64) {
+                set r_sticky = true;
+            }
+            set r_lo = (*r_lo >> 1u) | (*r_hi << 63u);
+            set r_hi = *r_hi >> 1u;
+            set r_exp = *r_exp + 1_i32;
+        }
+    } else {
+        // 128-bit subtraction: big - small - (sticky ? 1 : 0).
+        let borrow0 = @var(0_u64);
+        if (*sticky) {
+            set borrow0 = 1_u64;
+        }
+        let sub_lo = *sm_lo + *borrow0;
+        let borrow1 = @var(0_u64);
+        if (sub_lo < *sm_lo) {
+            set borrow1 = 1_u64;
+        }
+        let borrow2 = @var(0_u64);
+        if (*big_lo < sub_lo) {
+            set borrow2 = 1_u64;
+        }
+        set r_lo = *big_lo - sub_lo;
+        set r_hi = *big_hi - *sm_hi - *borrow1 - *borrow2;
+
+        if (*r_hi == 0_u64 && *r_lo == 0_u64 && !*r_sticky) {
+            return 0.0_f64;
+        }
+
+        // Normalize left so bit 62 of r_hi is set.
+        if (*r_hi == 0_u64) {
+            set r_hi = *r_lo;
+            set r_lo = 0_u64;
+            set r_exp = *r_exp - 64_i32;
+        }
+        let lz = @itoi(i32, u64::leading_zeros(*r_hi));
+        let sh = lz - 1_i32;
+        if (sh > 0_i32) {
+            let su = @itoi(usize, sh);
+            set r_hi = (*r_hi << su) | (*r_lo >> (64u - su));
+            set r_lo = *r_lo << su;
+            set r_exp = *r_exp - sh;
+        }
+    }
+
+    let sign_bit = @var(0_u64);
+    if (*big_neg) {
+        set sign_bit = 0x8000_0000_0000_0000_u64;
+    }
+
+    if (*r_exp > 1023_i32) {
+        return @bitcast(f64, *sign_bit | 0x7FF0_0000_0000_0000_u64);
+    }
+
+    if (*r_exp >= -1022_i32) {
+        // Normal result: mantissa is bits 62..10 of r_hi, round bit is bit 9.
+        let mant = @var(*r_hi >> 10u);
+        let rb = (*r_hi >> 9u) & 1_u64;
+        let st = ((*r_hi & 0x1FF_u64) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
+        if (rb != 0_u64 && (st || ((*mant & 1_u64) != 0_u64))) {
+            set mant = *mant + 1_u64;
+            if (*mant == 0x0020_0000_0000_0000_u64) {
+                set mant = *mant >> 1u;
+                set r_exp = *r_exp + 1_i32;
+                if (*r_exp > 1023_i32) {
+                    return @bitcast(f64, *sign_bit | 0x7FF0_0000_0000_0000_u64);
+                }
+            }
+        }
+        let be = @itoi(u64, *r_exp + 1023_i32);
+        return @bitcast(f64, *sign_bit | (be << 52u) | (*mant & 0x000F_FFFF_FFFF_FFFF_u64));
+    }
+
+    // Subnormal or underflow.
+    let sub_shift = -1022_i32 - *r_exp;
+    if (sub_shift > 53_i32) {
+        return @bitcast(f64, *sign_bit);
+    }
+    if (sub_shift == 53_i32) {
+        // Value is >= 0.5 * 2^-1074; rounds up to 2^-1074 iff strictly greater than halfway.
+        let st = ((*r_hi & 0x3FFF_FFFF_FFFF_FFFF_u64) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
+        if (st) {
+            return @bitcast(f64, *sign_bit | 1_u64);
+        }
+        return @bitcast(f64, *sign_bit);
+    }
+
+    let shift = @itoi(usize, 10_i32 + sub_shift);
+    let mant = @var(*r_hi >> shift);
+    let rb = (*r_hi >> (shift - 1u)) & 1_u64;
+    let low_mask = (1_u64 << (shift - 1u)) - 1_u64;
+    let st = ((*r_hi & low_mask) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
+    if (rb != 0_u64 && (st || ((*mant & 1_u64) != 0_u64))) {
+        set mant = *mant + 1_u64;
+    }
+    return @bitcast(f64, *sign_bit | *mant);
+}
+
+/// 精确计算融合乘加 `a * b + c`（单次 IEEE 754 舍入，0 ULP 误差）。
+@public
+func fma_f32(a: f32, b: f32, c: f32): f32 {
+    let xy = @ftof(f64, a) * @ftof(f64, b);
+    let cd = @ftof(f64, c);
+    let res = xy + cd;
+    let u = @var(@bitcast(u64, res));
+    let e = (*u >> 52u) & 0x7FF_u64;
+    // Detect exact f32 halfway tie in f64 where double rounding could occur.
+    if ((*u & 0x1FFF_FFFF_u64) == 0x1000_0000_u64 && e != 0x7FF_u64) {
+        let err = @var(0.0_f64);
+        if (f64::abs(xy) >= f64::abs(cd)) {
+            set err = (xy - res) + cd;
+        } else {
+            set err = (cd - res) + xy;
+        }
+        if ((*err < 0.0_f64 && res > 0.0_f64) || (*err > 0.0_f64 && res < 0.0_f64)) {
+            set u = *u - 1_u64;
+        } else if (*err != 0.0_f64) {
+            set u = *u + 1_u64;
+        }
+    }
+    return @ftof(f32, @bitcast(f64, *u));
+}
+
+// =========================================================================
+// Stepping, interpolation, midpoint, angle conversion, and approx_eq
+// =========================================================================
+
+/// 返回从 `from` 朝 `to` 方向的下一个可表示 `f64` 浮点数（0 ULP）。
+@public
+func next_after_f64(from: f64, to: f64): f64 {
+    if (f64::is_nan(from) || f64::is_nan(to)) {
+        return f64::NAN;
+    }
+    if (from == to) {
+        return to;
+    }
+    if (from == 0.0_f64) {
+        if (to > 0.0_f64) {
+            return @bitcast(f64, 1_u64);
+        }
+        return @bitcast(f64, 0x8000_0000_0000_0001_u64);
+    }
+    let u = @bitcast(u64, from);
+    if ((from < to) == (from > 0.0_f64)) {
+        return @bitcast(f64, u + 1_u64);
+    }
+    return @bitcast(f64, u - 1_u64);
+}
+
+/// 返回从 `from` 朝 `to` 方向的下一个可表示 `f32` 浮点数（0 ULP）。
+@public
+func next_after_f32(from: f32, to: f32): f32 {
+    if (f32::is_nan(from) || f32::is_nan(to)) {
+        return f32::NAN;
+    }
+    if (from == to) {
+        return to;
+    }
+    if (from == 0.0_f32) {
+        if (to > 0.0_f32) {
+            return @bitcast(f32, 1_u32);
+        }
+        return @bitcast(f32, 0x8000_0001_u32);
+    }
+    let u = @bitcast(u32, from);
+    if ((from < to) == (from > 0.0_f32)) {
+        return @bitcast(f32, u + 1_u32);
+    }
+    return @bitcast(f32, u - 1_u32);
+}
+
+/// 返回严格大于 `x` 的最小可表示 `f64` 浮点数（IEEE 754 `nextUp`；`+Inf` 返回 `+Inf`，`NaN` 返回 `NaN`）。
+@public
+func next_up_f64(x: f64): f64 {
+    return next_after_f64(x, f64::INF);
+}
+
+/// 返回严格小于 `x` 的最大可表示 `f64` 浮点数（IEEE 754 `nextDown`；`-Inf` 返回 `-Inf`，`NaN` 返回 `NaN`）。
+@public
+func next_down_f64(x: f64): f64 {
+    return next_after_f64(x, f64::NEG_INF);
+}
+
+/// 返回严格大于 `x` 的最小可表示 `f32` 浮点数（IEEE 754 `nextUp`；`+Inf` 返回 `+Inf`，`NaN` 返回 `NaN`）。
+@public
+func next_up_f32(x: f32): f32 {
+    return next_after_f32(x, f32::INF);
+}
+
+/// 返回严格小于 `x` 的最大可表示 `f32` 浮点数（IEEE 754 `nextDown`；`-Inf` 返回 `-Inf`，`NaN` 返回 `NaN`）。
+@public
+func next_down_f32(x: f32): f32 {
+    return next_after_f32(x, f32::NEG_INF);
+}
+
+/// 线性插值 `a + t * (b - a)`，保证端点精确（`t == 0` 返回 `a`，`t == 1` 返回 `b`）与单调性。
+@public
+func lerp_f64(a: f64, b: f64, t: f64): f64 {
+    if ((a <= 0.0_f64 && b >= 0.0_f64) || (a >= 0.0_f64 && b <= 0.0_f64)) {
+        return t * b + (1.0_f64 - t) * a;
+    }
+    if (t == 1.0_f64) {
+        return b;
+    }
+    let x = a + t * (b - a);
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if ((t > 1.0_f64) == (b > a)) {
+        if (b > x) {
+            return b;
+        }
+        return x;
+    }
+    if (b < x) {
+        return b;
+    }
+    return x;
+}
+
+/// 线性插值 `a + t * (b - a)`，保证端点精确（`t == 0` 返回 `a`，`t == 1` 返回 `b`）与单调性。
+@public
+func lerp_f32(a: f32, b: f32, t: f32): f32 {
+    if ((a <= 0.0_f32 && b >= 0.0_f32) || (a >= 0.0_f32 && b <= 0.0_f32)) {
+        return t * b + (1.0_f32 - t) * a;
+    }
+    if (t == 1.0_f32) {
+        return b;
+    }
+    let x = a + t * (b - a);
+    if (f32::is_nan(x)) {
+        return x;
+    }
+    if ((t > 1.0_f32) == (b > a)) {
+        if (b > x) {
+            return b;
+        }
+        return x;
+    }
+    if (b < x) {
+        return b;
+    }
+    return x;
+}
+
+/// 无溢出、无次正规下溢地计算 `a` 与 `b` 的浮点中点 `(a + b) / 2`。
+@public
+func midpoint_f64(a: f64, b: f64): f64 {
+    let hi = f64::MAX * 0.5_f64;
+    if (f64::abs(a) <= hi && f64::abs(b) <= hi) {
+        return (a + b) * 0.5_f64;
+    }
+    return a * 0.5_f64 + b * 0.5_f64;
+}
+
+/// 无溢出、无次正规下溢地计算 `a` 与 `b` 的浮点中点 `(a + b) / 2`。
+@public
+func midpoint_f32(a: f32, b: f32): f32 {
+    let hi = f32::MAX * 0.5_f32;
+    if (f32::abs(a) <= hi && f32::abs(b) <= hi) {
+        return (a + b) * 0.5_f32;
+    }
+    return a * 0.5_f32 + b * 0.5_f32;
+}
+
+/// 判断 `a` 与 `b` 是否在绝对容差 `abs_tol` 或相对容差 `rel_tol` 内近似相等。
+/// 任一参数为 `NaN` 或容差为负时返回 `false`。
+@public
+func approx_eq_f64(a: f64, b: f64, abs_tol: f64, rel_tol: f64): bool {
+    if (f64::is_nan(a) || f64::is_nan(b) || f64::is_nan(abs_tol) || f64::is_nan(rel_tol)) {
+        return false;
+    }
+    if (abs_tol < 0.0_f64 || rel_tol < 0.0_f64) {
+        return false;
+    }
+    if (a == b) {
+        return true;
+    }
+    if (f64::is_infinite(a) || f64::is_infinite(b)) {
+        return false;
+    }
+    let diff = f64::abs(a - b);
+    let scale = f64::max(f64::abs(a), f64::abs(b));
+    return diff <= f64::max(abs_tol, rel_tol * scale);
+}
+
+/// 判断 `a` 与 `b` 是否在绝对容差 `abs_tol` 或相对容差 `rel_tol` 内近似相等。
+/// 任一参数为 `NaN` 或容差为负时返回 `false`。
+@public
+func approx_eq_f32(a: f32, b: f32, abs_tol: f32, rel_tol: f32): bool {
+    if (f32::is_nan(a) || f32::is_nan(b) || f32::is_nan(abs_tol) || f32::is_nan(rel_tol)) {
+        return false;
+    }
+    if (abs_tol < 0.0_f32 || rel_tol < 0.0_f32) {
+        return false;
+    }
+    if (a == b) {
+        return true;
+    }
+    if (f32::is_infinite(a) || f32::is_infinite(b)) {
+        return false;
+    }
+    let diff = f32::abs(a - b);
+    let scale = f32::max(f32::abs(a), f32::abs(b));
+    return diff <= f32::max(abs_tol, rel_tol * scale);
+}
+
+/// 将角度 `deg` 转换为弧度（`deg * π / 180`）。
+@public
+func to_radians_f64(deg: f64): f64 {
+    return deg * @bitcast(f64, 0x3F91_DF46_A252_9D39_u64);
+}
+
+/// 将角度 `deg` 转换为弧度（`deg * π / 180`）。
+@public
+func to_radians_f32(deg: f32): f32 {
+    return deg * @bitcast(f32, 0x3C8E_FA35_u32);
+}
+
+/// 将弧度 `rad` 转换为角度（`rad * 180 / π`）。
+@public
+func to_degrees_f64(rad: f64): f64 {
+    return rad * @bitcast(f64, 0x404C_A5DC_1A63_C1F8_u64);
+}
+
+/// 将弧度 `rad` 转换为角度（`rad * 180 / π`）。
+@public
+func to_degrees_f32(rad: f32): f32 {
+    return rad * @bitcast(f32, 0x4265_2EE1_u32);
+}

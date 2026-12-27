@@ -1,0 +1,547 @@
+// High-accuracy IEEE 754 exponential and logarithmic functions (fdlibm/musl algorithms).
+// Target accuracy: <= 1 ULP for f64, <= 0.51 ULP for f32 (evaluated via f64).
+
+// Split constants (32-bit exact hi + full lo)
+@internal
+let EXP_LN2_HI: f64 = @bitcast(f64, 0x3FE6_2E42_FEE0_0000_u64);
+
+@internal
+let EXP_LN2_LO: f64 = @bitcast(f64, 0x3DEA_39EF_3579_3C76_u64);
+
+@internal
+let EXP_INV_LN2: f64 = @bitcast(f64, 0x3FF7_1547_652B_82FE_u64);
+
+@internal
+let EXP_LOG2_10_HI: f64 = @bitcast(f64, 0x400A_934F_0979_A371_u64);
+
+@internal
+let EXP_LOG2_10_LO: f64 = @bitcast(f64, 0x3CA7_F249_5FB7_FA6D_u64);
+
+@internal
+let EXP_LN2_FULL_HI: f64 = @bitcast(f64, 0x3FE6_2E42_FEFA_39EF_u64);
+
+@internal
+let EXP_LN2_FULL_LO: f64 = @bitcast(f64, 0x3C7A_BC9E_3B39_803F_u64);
+
+@internal
+let EXP_P1: f64 = @bitcast(f64, 0x3FC5_5555_5555_553E_u64);
+
+@internal
+let EXP_P2: f64 = @bitcast(f64, 0xBF66_C16C_16BE_BD93_u64);
+
+@internal
+let EXP_P3: f64 = @bitcast(f64, 0x3F11_566A_AF25_DE2C_u64);
+
+@internal
+let EXP_P4: f64 = @bitcast(f64, 0xBEBB_BD41_C5D2_6BF1_u64);
+
+@internal
+let EXP_P5: f64 = @bitcast(f64, 0x3E66_3769_72BE_A4D0_u64);
+
+@internal
+let EXPM1_Q1: f64 = @bitcast(f64, 0xBFA1_1111_1111_10F4_u64);
+
+@internal
+let EXPM1_Q2: f64 = @bitcast(f64, 0x3F5A_01A0_19FE_5585_u64);
+
+@internal
+let EXPM1_Q3: f64 = @bitcast(f64, 0xBF14_CE19_9EAA_DBB7_u64);
+
+@internal
+let EXPM1_Q4: f64 = @bitcast(f64, 0x3ED0_CFCA_86E6_5239_u64);
+
+@internal
+let EXPM1_Q5: f64 = @bitcast(f64, 0xBE8A_FDB7_6E09_C32D_u64);
+
+@internal
+let LOG_LG1: f64 = @bitcast(f64, 0x3FE5_5555_5555_5593_u64);
+
+@internal
+let LOG_LG2: f64 = @bitcast(f64, 0x3FD9_9999_9997_FA04_u64);
+
+@internal
+let LOG_LG3: f64 = @bitcast(f64, 0x3FD2_4924_9422_9359_u64);
+
+@internal
+let LOG_LG4: f64 = @bitcast(f64, 0x3FCC_71C5_1D8E_78AF_u64);
+
+@internal
+let LOG_LG5: f64 = @bitcast(f64, 0x3FC7_4664_96CB_03DE_u64);
+
+@internal
+let LOG_LG6: f64 = @bitcast(f64, 0x3FC3_9A09_D078_C69F_u64);
+
+@internal
+let LOG_LG7: f64 = @bitcast(f64, 0x3FC2_F112_DF3E_5244_u64);
+
+@internal
+let LOG_IVLN2_HI: f64 = @bitcast(f64, 0x3FF7_1547_6520_0000_u64);
+
+@internal
+let LOG_IVLN2_LO: f64 = @bitcast(f64, 0x3DE7_05FC_2EEF_A200_u64);
+
+@internal
+let LOG_LOG10_2HI: f64 = @bitcast(f64, 0x3FD3_4413_5080_0000_u64);
+
+@internal
+let LOG_LOG10_2LO: f64 = @bitcast(f64, 0x3DDF_79FE_F311_F12B_u64);
+
+@internal
+let LOG_IVLN10_HI: f64 = @bitcast(f64, 0x3FDB_CB7B_1520_0000_u64);
+
+@internal
+let LOG_IVLN10_LO: f64 = @bitcast(f64, 0x3DBB_9438_CA9A_ADD5_u64);
+
+// Internal helper: exp(hi - lo) * 2^k where |hi - lo| <= ln(2)/2.
+@internal
+func exp_kernel_f64(hi: f64, lo: f64, k: i32): f64 {
+    let r = hi - lo;
+    let t = r * r;
+    let c = r - t * (EXP_P1 + t * (EXP_P2 + t * (EXP_P3 + t * (EXP_P4 + t * EXP_P5))));
+    if (k == 0_i32) {
+        return 1.0_f64 - ((r * c) / (c - 2.0_f64) - r);
+    }
+    let y = 1.0_f64 - ((lo - (r * c) / (2.0_f64 - c)) - hi);
+    return ldexp_f64(y, k);
+}
+
+// =========================================================================
+// Exponential functions (exp / exp2 / expm1)
+// =========================================================================
+
+/// 计算自然指数 `e^x`。
+@public
+func exp_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    let u = @bitcast(u64, x);
+    let ax = u & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax >= 0x4086_2E42_FEFA_39EF_u64) {
+        // |x| >= 709.78271289338397
+        if (x > @bitcast(f64, 0x4086_2E42_FEFA_39EF_u64)) {
+            return f64::INF;
+        }
+        if (x < @bitcast(f64, 0xC087_4910_D52D_3051_u64)) {
+            return 0.0_f64;
+        }
+    }
+    // |x| < 2^-28: 1 + x is accurate to 0.5 ULP.
+    if (ax < 0x3E30_0000_0000_0000_u64) {
+        return 1.0_f64 + x;
+    }
+    // |x| <= 0.5 * ln(2)
+    if (ax <= 0x3FD6_2E42_FEFA_39EF_u64) {
+        return exp_kernel_f64(x, 0.0_f64, 0_i32);
+    }
+
+    let half = @var(0.5_f64);
+    if (x < 0.0_f64) {
+        set half = -0.5_f64;
+    }
+    let k = @ftoi(i32, x * EXP_INV_LN2 + *half);
+    let kf = @itof(f64, k);
+    let hi = x - kf * EXP_LN2_HI;
+    let lo = kf * EXP_LN2_LO;
+    return exp_kernel_f64(hi, lo, k);
+}
+
+/// 计算自然指数 `e^x`。
+@public
+func exp_f32(x: f32): f32 {
+    return @ftof(f32, exp_f64(@ftof(f64, x)));
+}
+
+/// 计算以 2 为底的指数 `2^x`（对整数幂为 0 ULP 精确值）。
+@public
+func exp2_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x >= 1024.0_f64) {
+        return f64::INF;
+    }
+    if (x <= -1075.0_f64) {
+        return 0.0_f64;
+    }
+    let kf = round_even_f64(x);
+    let k = @ftoi(i32, kf);
+    let f = x - kf;
+    if (f == 0.0_f64) {
+        return ldexp_f64(1.0_f64, k);
+    }
+    // Exact hi - lo = f * ln(2) via single-rounding FMA.
+    let hi = f * EXP_LN2_FULL_HI;
+    let err = fma_f64(f, EXP_LN2_FULL_HI, -hi) + f * EXP_LN2_FULL_LO;
+    return exp_kernel_f64(hi, -err, k);
+}
+
+/// 计算以 2 为底的指数 `2^x`（对整数幂为 0 ULP 精确值）。
+@public
+func exp2_f32(x: f32): f32 {
+    return @ftof(f32, exp2_f64(@ftof(f64, x)));
+}
+
+/// 计算以 10 为底的指数 `10^x`（对 `0..=22` 整数幂为 0 ULP 精确值）。
+@public
+func exp10_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x == 0.0_f64) {
+        return 1.0_f64;
+    }
+    if (x > 308.25471555991675_f64) {
+        return f64::INF;
+    }
+    if (x < -323.60724533877976_f64) {
+        return 0.0_f64;
+    }
+    // Exact integer powers 10^0 .. 10^22 (all fit in f64 with 0 ULP error).
+    if (x >= 0.0_f64 && x <= 22.0_f64 && floor_f64(x) == x) {
+        return powi_f64(10.0_f64, @ftoi(i32, x));
+    }
+    // Compute 2^(x * log2(10)) in double-double precision.
+    let p_hi = x * EXP_LOG2_10_HI;
+    let p_lo = fma_f64(x, EXP_LOG2_10_HI, -p_hi) + x * EXP_LOG2_10_LO;
+    let p = two_sum_f64(p_hi, p_lo);
+    let kf = round_even_f64(p.hi);
+    let k = @ftoi(i32, kf);
+    let fr = two_sum_f64(p.hi - kf, p.lo);
+    let r_hi = fr.hi * EXP_LN2_FULL_HI;
+    let r_err = fma_f64(fr.hi, EXP_LN2_FULL_HI, -r_hi)
+        + fr.hi * EXP_LN2_FULL_LO
+        + fr.lo * EXP_LN2_FULL_HI;
+    return exp_kernel_f64(r_hi, -r_err, k);
+}
+
+/// 计算以 10 为底的指数 `10^x`。
+@public
+func exp10_f32(x: f32): f32 {
+    return @ftof(f32, exp10_f64(@ftof(f64, x)));
+}
+
+/// 精确计算 `e^x - 1`，在 `x` 接近 0 时避免有效数字相消。
+@public
+func expm1_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    let u = @bitcast(u64, x);
+    let ax = u & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    let neg = (u >> 63u) != 0_u64;
+
+    if (ax == 0_u64) {
+        return x;
+    }
+    if (ax < 0x3C90_0000_0000_0000_u64) {
+        // |x| < 2^-54
+        return x;
+    }
+    if (neg) {
+        if (x < -39.0_f64) {
+            return -1.0_f64;
+        }
+    } else {
+        if (x > @bitcast(f64, 0x4086_2E42_FEFA_39EF_u64)) {
+            return f64::INF;
+        }
+    }
+
+    let k = @var(0_i32);
+    let hi = @var(x);
+    let lo = @var(0.0_f64);
+    let r = @var(x);
+
+    if (ax > 0x3FD6_2E42_FEFA_39EF_u64) {
+        // |x| > 0.5 * ln(2)
+        if (ax < 0x3FF0_A2B2_3F3B_AB73_u64) {
+            // |x| < 1.5 * ln(2)
+            if (!neg) {
+                set hi = x - EXP_LN2_HI;
+                set lo = EXP_LN2_LO;
+                set k = 1_i32;
+            } else {
+                set hi = x + EXP_LN2_HI;
+                set lo = -EXP_LN2_LO;
+                set k = -1_i32;
+            }
+        } else {
+            let half = @var(0.5_f64);
+            if (neg) {
+                set half = -0.5_f64;
+            }
+            set k = @ftoi(i32, x * EXP_INV_LN2 + *half);
+            let kf = @itof(f64, *k);
+            set hi = x - kf * EXP_LN2_HI;
+            set lo = kf * EXP_LN2_LO;
+        }
+        set r = *hi - *lo;
+    }
+
+    let c = (*hi - *r) - *lo;
+    let hfx = 0.5_f64 * *r;
+    let hxs = *r * hfx;
+    let r1 = 1.0_f64 + hxs * (EXPM1_Q1 + hxs * (EXPM1_Q2 + hxs * (EXPM1_Q3 + hxs * (EXPM1_Q4 + hxs * EXPM1_Q5))));
+    let t = 3.0_f64 - r1 * hfx;
+    let e = hxs * ((r1 - t) / (6.0_f64 - *r * t));
+
+    if (*k == 0_i32) {
+        return *r - (*r * e - hxs);
+    }
+
+    let e_adj = (*r * (e - c) - c) - hxs;
+    if (*k == -1_i32) {
+        return 0.5_f64 * (*r - e_adj) - 0.5_f64;
+    }
+    if (*k == 1_i32) {
+        if (*r < -0.25_f64) {
+            return -2.0_f64 * (e_adj - (*r + 0.5_f64));
+        }
+        return 1.0_f64 + 2.0_f64 * (*r - e_adj);
+    }
+    if (*k <= -2_i32 || *k > 56_i32) {
+        let y = 1.0_f64 - (e_adj - *r);
+        return ldexp_f64(y, *k) - 1.0_f64;
+    }
+    if (*k < 20_i32) {
+        let twopm = 1.0_f64 - ldexp_f64(1.0_f64, -*k);
+        let y = twopm - (e_adj - *r);
+        return ldexp_f64(y, *k);
+    }
+    let twopm = ldexp_f64(1.0_f64, -*k);
+    let y = (*r - (e_adj + twopm)) + 1.0_f64;
+    return ldexp_f64(y, *k);
+}
+
+/// 精确计算 `e^x - 1`，在 `x` 接近 0 时避免有效数字相消。
+@public
+func expm1_f32(x: f32): f32 {
+    return @ftof(f32, expm1_f64(@ftof(f64, x)));
+}
+
+// =========================================================================
+// Logarithmic functions (ln / log1p / log2 / log10 / log)
+// =========================================================================
+
+@internal
+struct LogSplitF64 {
+    k: i32,
+    f: f64,
+    r_poly: f64,
+    hfsq: f64,
+    s: f64,
+}
+
+// Decompose positive finite x into x = 2^k * (1 + f), with 1 + f in [sqrt(2)/2, sqrt(2)].
+@internal
+func log_decompose_f64(x: f64): LogSplitF64 {
+    let k = @var(0_i32);
+    let u = @var(@bitcast(u64, x));
+    if (*u < 0x0010_0000_0000_0000_u64) {
+        // Subnormal: scale by 2^54.
+        set k = -54_i32;
+        set u = @bitcast(u64, x * @bitcast(f64, 0x4350_0000_0000_0000_u64));
+    }
+    let be = @itoi(i32, *u >> 52u);
+    set k = *k + (be - 1023_i32);
+    let mant = *u & 0x000F_FFFF_FFFF_FFFF_u64;
+    let m_bits = @var(0_u64);
+    if (mant > 0x0006_A09E_667F_3BCD_u64) {
+        set k = *k + 1_i32;
+        set m_bits = 0x3FE0_0000_0000_0000_u64 | mant;
+    } else {
+        set m_bits = 0x3FF0_0000_0000_0000_u64 | mant;
+    }
+    let f = @bitcast(f64, *m_bits) - 1.0_f64;
+    let s = f / (2.0_f64 + f);
+    let z = s * s;
+    let w = z * z;
+    let t1 = w * (LOG_LG2 + w * (LOG_LG4 + w * LOG_LG6));
+    let t2 = z * (LOG_LG1 + w * (LOG_LG3 + w * (LOG_LG5 + w * LOG_LG7)));
+    let r_poly = t2 + t1;
+    let hfsq = 0.5_f64 * f * f;
+    return LogSplitF64{ k = *k, f = f, r_poly = r_poly, hfsq = hfsq, s = s };
+}
+
+/// 计算自然对数 `ln(x)`（`x == 0` 返回 `-Inf`，`x < 0` 返回 `NaN`）。
+@public
+func ln_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x == 0.0_f64) {
+        return f64::NEG_INF;
+    }
+    if (x < 0.0_f64) {
+        return f64::NAN;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::INF;
+    }
+    if (x == 1.0_f64) {
+        return 0.0_f64;
+    }
+
+    let ls = log_decompose_f64(x);
+    let kf = @itof(f64, ls.k);
+    if (ls.k == 0_i32) {
+        return ls.f - (ls.hfsq - ls.s * (ls.hfsq + ls.r_poly));
+    }
+    return kf * EXP_LN2_HI - ((ls.hfsq - (ls.s * (ls.hfsq + ls.r_poly) + kf * EXP_LN2_LO)) - ls.f);
+}
+
+/// 计算自然对数 `ln(x)`（`x == 0` 返回 `-Inf`，`x < 0` 返回 `NaN`）。
+@public
+func ln_f32(x: f32): f32 {
+    return @ftof(f32, ln_f64(@ftof(f64, x)));
+}
+
+/// 精确计算 `ln(1 + x)`，在 `x` 接近 0 时避免有效数字相消。
+@public
+func log1p_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x == 0.0_f64) {
+        return x;
+    }
+    if (x < -1.0_f64) {
+        return f64::NAN;
+    }
+    if (x == -1.0_f64) {
+        return f64::NEG_INF;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::INF;
+    }
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax < 0x3C90_0000_0000_0000_u64) {
+        // |x| < 2^-54
+        return x;
+    }
+
+    // Small range [sqrt(2)/2 - 1, sqrt(2) - 1]: evaluate directly without forming 1 + x.
+    if (x > -0.2928932188134524_f64 && x < 0.4142135623730951_f64) {
+        let s = x / (2.0_f64 + x);
+        let z = s * s;
+        let w = z * z;
+        let t1 = w * (LOG_LG2 + w * (LOG_LG4 + w * LOG_LG6));
+        let t2 = z * (LOG_LG1 + w * (LOG_LG3 + w * (LOG_LG5 + w * LOG_LG7)));
+        let r_poly = t2 + t1;
+        let hfsq = 0.5_f64 * x * x;
+        return x - (hfsq - s * (hfsq + r_poly));
+    }
+
+    if (x >= @bitcast(f64, 0x4340_0000_0000_0000_u64)) {
+        // x >= 2^53: 1 + x == x.
+        return ln_f64(x);
+    }
+
+    let u = 1.0_f64 + x;
+    let c = @var(0.0_f64);
+    if (x >= 1.0_f64) {
+        set c = 1.0_f64 - (u - x);
+    } else {
+        set c = x - (u - 1.0_f64);
+    }
+    let ls = log_decompose_f64(u);
+    let kf = @itof(f64, ls.k);
+    let corr = *c / u;
+    if (ls.k == 0_i32) {
+        return ls.f - (ls.hfsq - (ls.s * (ls.hfsq + ls.r_poly) + corr));
+    }
+    return kf * EXP_LN2_HI - ((ls.hfsq - (ls.s * (ls.hfsq + ls.r_poly) + kf * EXP_LN2_LO + corr)) - ls.f);
+}
+
+/// 精确计算 `ln(1 + x)`，在 `x` 接近 0 时避免有效数字相消。
+@public
+func log1p_f32(x: f32): f32 {
+    return @ftof(f32, log1p_f64(@ftof(f64, x)));
+}
+
+/// 计算以 2 为底的对数 `log₂(x)`（对 2 的精确整数次幂为 0 ULP）。
+@public
+func log2_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x == 0.0_f64) {
+        return f64::NEG_INF;
+    }
+    if (x < 0.0_f64) {
+        return f64::NAN;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::INF;
+    }
+
+    let ls = log_decompose_f64(x);
+    let kf = @itof(f64, ls.k);
+    if (ls.f == 0.0_f64) {
+        return kf;
+    }
+    // High-precision split of ln(1 + f) = hi + lo where hi has 32-bit mantissa.
+    let val_hi = @bitcast(f64, @bitcast(u64, ls.f - ls.hfsq) & 0xFFFF_FFFF_FFE0_0000_u64);
+    let val_lo = (ls.f - val_hi - ls.hfsq) + ls.s * (ls.hfsq + ls.r_poly);
+    return kf + val_hi * LOG_IVLN2_HI + (val_lo * EXP_INV_LN2 + val_hi * LOG_IVLN2_LO);
+}
+
+/// 计算以 2 为底的对数 `log₂(x)`（对 2 的精确整数次幂为 0 ULP）。
+@public
+func log2_f32(x: f32): f32 {
+    return @ftof(f32, log2_f64(@ftof(f64, x)));
+}
+
+/// 计算以 10 为底的对数 `log₁₀(x)`。
+@public
+func log10_f64(x: f64): f64 {
+    if (f64::is_nan(x)) {
+        return x;
+    }
+    if (x == 0.0_f64) {
+        return f64::NEG_INF;
+    }
+    if (x < 0.0_f64) {
+        return f64::NAN;
+    }
+    if (f64::is_infinite(x)) {
+        return f64::INF;
+    }
+    if (x == 1.0_f64) {
+        return 0.0_f64;
+    }
+
+    let ls = log_decompose_f64(x);
+    let kf = @itof(f64, ls.k);
+    let val_hi = @bitcast(f64, @bitcast(u64, ls.f - ls.hfsq) & 0xFFFF_FFFF_FFE0_0000_u64);
+    let val_lo = (ls.f - val_hi - ls.hfsq) + ls.s * (ls.hfsq + ls.r_poly);
+    let y = kf * LOG_LOG10_2HI;
+    let hi = val_hi * LOG_IVLN10_HI;
+    let lo = kf * LOG_LOG10_2LO + val_lo * LOG10_E_F64 + val_hi * LOG_IVLN10_LO;
+    return (y + hi) + lo;
+}
+
+/// 计算以 10 为底的对数 `log₁₀(x)`。
+@public
+func log10_f32(x: f32): f32 {
+    return @ftof(f32, log10_f64(@ftof(f64, x)));
+}
+
+/// 计算以 `base` 为底的对数 `log_base(x)`；当 `base <= 0` 或 `base == 1` 时返回 `NaN`。
+@public
+func log_f64(x: f64, base: f64): f64 {
+    if (f64::is_nan(x) || f64::is_nan(base)) {
+        return f64::NAN;
+    }
+    if (base <= 0.0_f64 || base == 1.0_f64 || x < 0.0_f64) {
+        return f64::NAN;
+    }
+    return ln_f64(x) / ln_f64(base);
+}
+
+/// 计算以 `base` 为底的对数 `log_base(x)`；当 `base <= 0` 或 `base == 1` 时返回 `NaN`。
+@public
+func log_f32(x: f32, base: f32): f32 {
+    return @ftof(f32, log_f64(@ftof(f64, x), @ftof(f64, base)));
+}

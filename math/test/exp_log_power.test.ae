@@ -1,0 +1,210 @@
+// ULP accuracy and IEEE 754 edge-case tests for exp, log, sqrt, cbrt, hypot, powi, and pow.
+
+@test
+func test_exp_exp2_expm1() {
+    // exp special cases
+    testing::assert(f64::is_nan(exp_f64(f64::NAN)), "exp(nan)");
+    testing::assert(exp_f64(0.0_f64) == 1.0_f64, "exp(0)");
+    testing::assert(exp_f64(f64::INF) == f64::INF, "exp(+inf)");
+    testing::assert(exp_f64(f64::NEG_INF) == 0.0_f64, "exp(-inf)");
+    testing::assert(exp_f64(710.0_f64) == f64::INF, "exp(710) overflow");
+    testing::assert(exp_f64(-750.0_f64) == 0.0_f64, "exp(-750) underflow");
+
+    // exp ULP <= 1
+    test_assert_ulp_f64(exp_f64(-708.0_f64), 0x0017_C8AB_2288_C9AB_u64, 1_u64, "exp(-708)");
+    test_assert_ulp_f64(exp_f64(-20.0_f64), 0x3E21_B486_55F3_7267_u64, 1_u64, "exp(-20)");
+    test_assert_ulp_f64(exp_f64(-1.5_f64), 0x3FCC_8F87_724B_5C1D_u64, 1_u64, "exp(-1.5)");
+    test_assert_ulp_f64(exp_f64(-0.5_f64), 0x3FE3_68B2_FC6F_960A_u64, 1_u64, "exp(-0.5)");
+    test_assert_ulp_f64(exp_f64(-1.0e-12_f64), 0x3FEF_FFFF_FFFF_DCD1_u64, 1_u64, "exp(-1e-12)");
+    test_assert_ulp_f64(exp_f64(0.3_f64), 0x3FF5_9905_8C8C_1A96_u64, 1_u64, "exp(0.3)");
+    test_assert_ulp_f64(exp_f64(1.0_f64), 0x4005_BF0A_8B14_5769_u64, 1_u64, "exp(1.0)");
+    test_assert_ulp_f64(exp_f64(10.5_f64), 0x40E1_BB70_15E8_4D3B_u64, 1_u64, "exp(10.5)");
+    test_assert_ulp_f64(exp_f64(709.0_f64), 0x7FDD_422D_2BE5_DC9B_u64, 1_u64, "exp(709)");
+
+    // exp2 exact integers + ULP <= 1
+    testing::assert(exp2_f64(10.0_f64) == 1024.0_f64, "exp2(10)");
+    test_assert_bits_f64(exp2_f64(-1074.0_f64), 1_u64, "exp2(-1074) exact subnormal");
+    testing::assert(exp2_f64(1024.0_f64) == f64::INF, "exp2(1024)");
+    test_assert_ulp_f64(exp2_f64(-1020.5_f64), 0x0026_A09E_667F_3BCD_u64, 1_u64, "exp2(-1020.5)");
+    test_assert_ulp_f64(exp2_f64(-10.25_f64), 0x3F4A_E89F_995A_D3AD_u64, 1_u64, "exp2(-10.25)");
+    test_assert_ulp_f64(exp2_f64(-0.3_f64), 0x3FE9_FDF8_BCCE_533E_u64, 1_u64, "exp2(-0.3)");
+    test_assert_ulp_f64(exp2_f64(0.5_f64), 0x3FF6_A09E_667F_3BCD_u64, 1_u64, "exp2(0.5)");
+    test_assert_ulp_f64(exp2_f64(1.75_f64), 0x400A_E89F_995A_D3AD_u64, 1_u64, "exp2(1.75)");
+    test_assert_ulp_f64(exp2_f64(100.3_f64), 0x4633_B2C4_7BFF_831E_u64, 1_u64, "exp2(100.3)");
+    test_assert_ulp_f64(exp2_f64(1023.5_f64), 0x7FE6_A09E_667F_3BCD_u64, 1_u64, "exp2(1023.5)");
+
+    // expm1 special cases + ULP <= 1
+    test_assert_bits_f64(expm1_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "expm1(-0.0)");
+    testing::assert(expm1_f64(f64::NEG_INF) == -1.0_f64, "expm1(-inf)");
+    testing::assert(expm1_f64(f64::INF) == f64::INF, "expm1(+inf)");
+    test_assert_ulp_f64(expm1_f64(-30.0_f64), 0xBFEF_FFFF_FFFF_FCB5_u64, 1_u64, "expm1(-30)");
+    test_assert_ulp_f64(expm1_f64(-1.0_f64), 0xBFE4_3A54_E4E9_8864_u64, 1_u64, "expm1(-1)");
+    test_assert_ulp_f64(expm1_f64(-0.1_f64), 0xBFB8_5C93_3156_A62C_u64, 1_u64, "expm1(-0.1)");
+    test_assert_ulp_f64(expm1_f64(-1.0e-10_f64), 0xBDDB_7CDF_D9D1_D693_u64, 1_u64, "expm1(-1e-10)");
+    test_assert_ulp_f64(expm1_f64(1.0e-12_f64), 0x3D71_9799_812D_F3BD_u64, 1_u64, "expm1(1e-12)");
+    test_assert_ulp_f64(expm1_f64(0.001_f64), 0x3F50_6466_DFB8_CF3A_u64, 1_u64, "expm1(0.001)");
+    test_assert_ulp_f64(expm1_f64(0.5_f64), 0x3FE4_C253_1C3C_0D38_u64, 1_u64, "expm1(0.5)");
+    test_assert_ulp_f64(expm1_f64(1.5_f64), 0x400B_DA7F_CC9F_8A83_u64, 1_u64, "expm1(1.5)");
+    test_assert_ulp_f64(expm1_f64(25.0_f64), 0x4230_C3D3_9208_62C9_u64, 1_u64, "expm1(25)");
+    // All 6 internal k branches of expm1_f64 (k<=-2, k=-1, k=1 r<-0.25, k=1 r>=-0.25, 2<=k<20, 20<=k<=56, k>56)
+    test_assert_ulp_f64(expm1_f64(-2.0_f64), 0xBFEB_AB55_5710_1F8D_u64, 1_u64, "expm1(-2) k<=-2");
+    test_assert_ulp_f64(expm1_f64(-0.6_f64), 0xBFDC_E045_28D3_F639_u64, 1_u64, "expm1(-0.6) k=-1");
+    test_assert_ulp_f64(expm1_f64(0.4_f64), 0x3FDF_7A0E_4BEE_FF80_u64, 1_u64, "expm1(0.4) k=1 r<-0.25");
+    test_assert_ulp_f64(expm1_f64(0.7_f64), 0x3FF0_3854_C24D_130D_u64, 1_u64, "expm1(0.7) k=1 r>=-0.25");
+    test_assert_ulp_f64(expm1_f64(5.0_f64), 0x4062_6D38_9970_338F_u64, 1_u64, "expm1(5) 2<=k<20");
+    test_assert_ulp_f64(expm1_f64(38.0_f64), 0x435C_4B33_4617_CC67_u64, 1_u64, "expm1(38) 20<=k<=56");
+    test_assert_ulp_f64(expm1_f64(45.0_f64), 0x43FE_4CF7_66FE_49BE_u64, 1_u64, "expm1(45) k>56");
+
+    // f32 smoke
+    testing::assert_near_f32(exp_f32(1.0_f32), E_F32, 1.0e-6_f32, "exp_f32(1)");
+    testing::assert(exp2_f32(8.0_f32) == 256.0_f32, "exp2_f32(8)");
+    testing::assert_near_f32(expm1_f32(1.0e-6_f32), 1.0000005e-6_f32, 1.0e-12_f32, "expm1_f32(1e-6)");
+
+    // exp10 exact integers + ULP <= 1
+    testing::assert(exp10_f64(0.0_f64) == 1.0_f64, "exp10(0)");
+    testing::assert(exp10_f64(3.0_f64) == 1000.0_f64, "exp10(3)");
+    testing::assert(exp10_f64(22.0_f64) == 1.0e22_f64, "exp10(22) exact");
+    testing::assert(exp10_f64(309.0_f64) == f64::INF, "exp10(309) overflow");
+    testing::assert(exp10_f64(-325.0_f64) == 0.0_f64, "exp10(-325) underflow");
+    test_assert_ulp_f64(exp10_f64(-10.25_f64), 0x3DCE_EA40_2564_91F9_u64, 1_u64, "exp10(-10.25)");
+    test_assert_ulp_f64(exp10_f64(-0.5_f64), 0x3FD4_3D13_6248_490F_u64, 1_u64, "exp10(-0.5)");
+    test_assert_ulp_f64(exp10_f64(0.25_f64), 0x3FFC_73D5_1C54_470E_u64, 1_u64, "exp10(0.25)");
+    test_assert_ulp_f64(exp10_f64(2.5_f64), 0x4073_C3A4_EDFA_9759_u64, 1_u64, "exp10(2.5)");
+    test_assert_ulp_f64(exp10_f64(100.3_f64), 0x54C2_3E96_113F_BF71_u64, 1_u64, "exp10(100.3)");
+    test_assert_ulp_f64(exp10_f64(308.0_f64), 0x7FE1_CCF3_85EB_C8A0_u64, 1_u64, "exp10(308)");
+    testing::assert(exp10_f32(3.0_f32) == 1000.0_f32, "exp10_f32(3)");
+}
+
+@test
+func test_ln_log1p_log2_log10_log() {
+    // ln special cases
+    testing::assert(f64::is_nan(ln_f64(-1.0_f64)), "ln(-1)");
+    testing::assert(ln_f64(0.0_f64) == f64::NEG_INF, "ln(0)");
+    testing::assert(ln_f64(f64::INF) == f64::INF, "ln(+inf)");
+    testing::assert(ln_f64(1.0_f64) == 0.0_f64, "ln(1)");
+
+    // ln ULP <= 1 (including subnormal 1e-315)
+    test_assert_ulp_f64(ln_f64(1.0e-308_f64), 0xC086_2991_D5D6_2A5E_u64, 1_u64, "ln(1e-308)");
+    test_assert_ulp_f64(ln_f64(1.0e-315_f64), 0xC086_AA83_B1F8_53DD_u64, 1_u64, "ln(1e-315 subnormal)");
+    test_assert_ulp_f64(ln_f64(0.5_f64), 0xBFE6_2E42_FEFA_39EF_u64, 1_u64, "ln(0.5)");
+    test_assert_ulp_f64(ln_f64(0.75_f64), 0xBFD2_6962_1134_DB92_u64, 1_u64, "ln(0.75)");
+    test_assert_ulp_f64(ln_f64(1.0001_f64), 0x3F1A_368D_0657_FCD4_u64, 1_u64, "ln(1.0001)");
+    test_assert_ulp_f64(ln_f64(1.4_f64), 0x3FD5_88C2_D913_348F_u64, 1_u64, "ln(1.4)");
+    test_assert_ulp_f64(ln_f64(2.0_f64), 0x3FE6_2E42_FEFA_39EF_u64, 1_u64, "ln(2.0)");
+    test_assert_ulp_f64(ln_f64(E_F64), 0x3FF0_0000_0000_0000_u64, 1_u64, "ln(e)");
+    test_assert_ulp_f64(ln_f64(10.0_f64), 0x4002_6BB1_BBB5_5516_u64, 1_u64, "ln(10)");
+    test_assert_ulp_f64(ln_f64(1.0e300_f64), 0x4085_9634_47F8_7FB5_u64, 1_u64, "ln(1e300)");
+
+    // log1p special cases + ULP <= 1
+    test_assert_bits_f64(log1p_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "log1p(-0.0)");
+    testing::assert(log1p_f64(-1.0_f64) == f64::NEG_INF, "log1p(-1)");
+    testing::assert(f64::is_nan(log1p_f64(-1.5_f64)), "log1p(-1.5)");
+    test_assert_ulp_f64(log1p_f64(-0.999999_f64), 0xC02B_A18A_998F_C064_u64, 1_u64, "log1p(-0.999999)");
+    test_assert_ulp_f64(log1p_f64(-0.5_f64), 0xBFE6_2E42_FEFA_39EF_u64, 1_u64, "log1p(-0.5)");
+    test_assert_ulp_f64(log1p_f64(-1.0e-12_f64), 0xBD71_9799_812D_F3BD_u64, 1_u64, "log1p(-1e-12)");
+    test_assert_ulp_f64(log1p_f64(1.0e-14_f64), 0x3D06_849B_86A1_2B7B_u64, 1_u64, "log1p(1e-14)");
+    test_assert_ulp_f64(log1p_f64(0.25_f64), 0x3FCC_8FF7_C79A_9A22_u64, 1_u64, "log1p(0.25)");
+    test_assert_ulp_f64(log1p_f64(1.0_f64), 0x3FE6_2E42_FEFA_39EF_u64, 1_u64, "log1p(1.0)");
+    test_assert_ulp_f64(log1p_f64(100.0_f64), 0x4012_75E2_271B_BA31_u64, 1_u64, "log1p(100)");
+    test_assert_ulp_f64(log1p_f64(1.0e100_f64), 0x406C_C845_B54B_54F2_u64, 1_u64, "log1p(1e100)");
+
+    // log2 & log10 & general log
+    test_assert_bits_f64(log2_f64(0.125_f64), 0xC008_0000_0000_0000_u64, "log2(0.125) exact");
+    test_assert_ulp_f64(log2_f64(0.75_f64), 0xBFDA_8FF9_7181_0A5E_u64, 1_u64, "log2(0.75)");
+    test_assert_ulp_f64(log2_f64(1.5_f64), 0x3FE2_B803_473F_7AD1_u64, 1_u64, "log2(1.5)");
+    test_assert_ulp_f64(log2_f64(3.0_f64), 0x3FF9_5C01_A39F_BD68_u64, 1_u64, "log2(3)");
+    test_assert_ulp_f64(log2_f64(1000.0_f64), 0x4023_EE7B_471B_3A95_u64, 1_u64, "log2(1000)");
+    test_assert_ulp_f64(log2_f64(1.0e-315_f64), 0xC090_59A1_2054_7BB0_u64, 1_u64, "log2(1e-315)");
+
+    test_assert_ulp_f64(log10_f64(0.001_f64), 0xC008_0000_0000_0000_u64, 1_u64, "log10(0.001)");
+    test_assert_ulp_f64(log10_f64(0.5_f64), 0xBFD3_4413_509F_79FF_u64, 1_u64, "log10(0.5)");
+    test_assert_ulp_f64(log10_f64(2.0_f64), 0x3FD3_4413_509F_79FF_u64, 1_u64, "log10(2)");
+    test_assert_ulp_f64(log10_f64(10.0_f64), 0x3FF0_0000_0000_0000_u64, 1_u64, "log10(10)");
+    test_assert_ulp_f64(log10_f64(1000.0_f64), 0x4008_0000_0000_0000_u64, 1_u64, "log10(1000)");
+    test_assert_ulp_f64(log10_f64(1.0e100_f64), 0x4059_0000_0000_0000_u64, 1_u64, "log10(1e100)");
+
+    testing::assert_near_f64(log_f64(81.0_f64, 3.0_f64), 4.0_f64, 1.0e-14_f64, "log_3(81)");
+    testing::assert(f64::is_nan(log_f64(10.0_f64, 1.0_f64)), "log base 1 -> NaN");
+    testing::assert(f64::is_nan(log_f64(10.0_f64, -2.0_f64)), "log base < 0 -> NaN");
+    testing::assert_near_f32(ln_f32(E_F32), 1.0_f32, 1.0e-6_f32, "ln_f32(e)");
+    testing::assert_near_f32(log1p_f32(1.0e-6_f32), 9.999995e-7_f32, 1.0e-12_f32, "log1p_f32(1e-6)");
+    test_assert_bits_f32(log1p_f32(-0.0_f32), 0x8000_0000_u32, "log1p_f32(-0.0)");
+    testing::assert(log1p_f32(-1.0_f32) == f32::NEG_INF, "log1p_f32(-1.0)");
+    testing::assert(f32::is_nan(log1p_f32(-2.0_f32)), "log1p_f32(-2.0)");
+    testing::assert(log2_f32(16.0_f32) == 4.0_f32, "log2_f32(16)");
+    testing::assert_near_f32(log10_f32(1000.0_f32), 3.0_f32, 1.0e-6_f32, "log10_f32(1000)");
+    testing::assert_near_f32(log_f32(25.0_f32, 5.0_f32), 2.0_f32, 1.0e-6_f32, "log_f32(25, 5)");
+}
+
+@test
+func test_sqrt_cbrt_hypot_powi_pow() {
+    // sqrt forwarding
+    test_assert_bits_f64(sqrt_f64(2.0_f64), 0x3FF6_A09E_667F_3BCD_u64, "sqrt_f64(2)");
+    test_assert_bits_f32(sqrt_f32(2.0_f32), 0x3FB5_04F3_u32, "sqrt_f32(2)");
+
+    // cbrt
+    test_assert_bits_f64(cbrt_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "cbrt(-0.0)");
+    testing::assert(cbrt_f64(8.0_f64) == 2.0_f64, "cbrt(8)");
+    testing::assert(cbrt_f64(27.0_f64) == 3.0_f64, "cbrt(27) exact 3.0");
+    testing::assert(cbrt_f64(-1000.0_f64) == -10.0_f64, "cbrt(-1000)");
+    test_assert_ulp_f64(cbrt_f64(2.0_f64), 0x3FF4_28A2_F98D_728C_u64, 1_u64, "cbrt(2)");
+    test_assert_ulp_f64(cbrt_f64(-2.0_f64), 0xBFF4_28A2_F98D_728C_u64, 1_u64, "cbrt(-2)");
+    test_assert_ulp_f64(cbrt_f64(1.0e-300_f64), 0x2B2B_FF2E_E48E_0530_u64, 1_u64, "cbrt(1e-300)");
+    test_assert_ulp_f64(cbrt_f64(1.0e300_f64), 0x54B2_49AD_2594_C37D_u64, 1_u64, "cbrt(1e300)");
+    testing::assert(cbrt_f32(-27.0_f32) == -3.0_f32, "cbrt_f32(-27)");
+
+    // hypot (overflow/underflow proof + Inf/NaN precedence)
+    testing::assert(hypot_f64(f64::INF, f64::NAN) == f64::INF, "hypot(inf, nan) == +inf");
+    testing::assert(hypot_f64(f64::NAN, f64::NEG_INF) == f64::INF, "hypot(nan, -inf) == +inf");
+    testing::assert(hypot_f32(f32::NEG_INF, f32::NAN) == f32::INF, "hypot_f32(-inf, nan)");
+    testing::assert(hypot_f64(3.0_f64, 4.0_f64) == 5.0_f64, "hypot(3, 4)");
+    test_assert_ulp_f64(hypot_f64(1.0e200_f64, 1.0e200_f64), 0x697D_8F98_1133_5B57_u64, 1_u64, "hypot(1e200, 1e200)");
+    test_assert_ulp_f64(hypot_f64(1.0e-200_f64, 1.0e-200_f64), 0x1671_51F6_8876_F410_u64, 1_u64, "hypot(1e-200, 1e-200)");
+    test_assert_ulp_f64(hypot_f64(1.0e-315_f64, 1.0e-315_f64), 0x0000_0000_110F_AD0B_u64, 1_u64, "hypot(1e-315, 1e-315)");
+    test_assert_ulp_f64(hypot_f64(1.0_f64, 2.0_f64), 0x4001_E377_9B97_F4A8_u64, 1_u64, "hypot(1, 2)");
+    testing::assert(hypot_f32(3.0_f32, 4.0_f32) == 5.0_f32, "hypot_f32(3, 4)");
+
+    // hypot3
+    testing::assert(hypot3_f64(2.0_f64, 3.0_f64, 6.0_f64) == 7.0_f64, "hypot3(2, 3, 6) == 7");
+    testing::assert(hypot3_f64(f64::NAN, f64::NEG_INF, 1.0_f64) == f64::INF, "hypot3 inf beats nan");
+    testing::assert_near_f64(hypot3_f64(1.0e200_f64, 2.0e200_f64, 2.0e200_f64), 3.0e200_f64, 1.0e186_f64, "hypot3 overflow-free");
+    testing::assert_near_f64(hypot3_f64(2.0e-200_f64, 3.0e-200_f64, 6.0e-200_f64), 7.0e-200_f64, 1.0e-214_f64, "hypot3 underflow-free");
+    testing::assert(hypot3_f32(2.0_f32, 3.0_f32, 6.0_f32) == 7.0_f32, "hypot3_f32(2, 3, 6)");
+
+    // powi
+    testing::assert(powi_f64(f64::NAN, 0_i32) == 1.0_f64, "powi(nan, 0) == 1");
+    testing::assert(powi_f64(2.0_f64, 10_i32) == 1024.0_f64, "powi(2, 10)");
+    test_assert_bits_f64(powi_f64(2.0_f64, -1074_i32), 1_u64, "powi(2, -1074) subnormal");
+    testing::assert(powi_f64(2.0_f64, i32::MIN) == 0.0_f64, "powi(2, i32::MIN)");
+    testing::assert(powi_f32(3.0_f32, 4_i32) == 81.0_f32, "powi_f32(3, 4)");
+
+    // pow IEEE 754 special cases
+    testing::assert(pow_f64(f64::NAN, 0.0_f64) == 1.0_f64, "pow(nan, 0) == 1");
+    testing::assert(pow_f64(1.0_f64, f64::NAN) == 1.0_f64, "pow(1, nan) == 1");
+    testing::assert(pow_f64(-1.0_f64, f64::INF) == 1.0_f64, "pow(-1, +inf) == 1");
+    testing::assert(pow_f64(-1.0_f64, f64::NEG_INF) == 1.0_f64, "pow(-1, -inf) == 1");
+    testing::assert(pow_f64(-0.0_f64, -3.0_f64) == f64::NEG_INF, "pow(-0, -3) == -inf");
+    testing::assert(pow_f64(-0.0_f64, -2.0_f64) == f64::INF, "pow(-0, -2) == +inf");
+    test_assert_bits_f64(pow_f64(-0.0_f64, 3.0_f64), 0x8000_0000_0000_0000_u64, "pow(-0, 3) == -0.0");
+    test_assert_bits_f64(pow_f64(-0.0_f64, 2.0_f64), 0_u64, "pow(-0, 2) == +0.0");
+    testing::assert(f64::is_nan(pow_f64(-2.0_f64, 0.5_f64)), "pow(-2, 0.5) == NaN");
+    testing::assert(pow_f64(-2.0_f64, 3.0_f64) == -8.0_f64, "pow(-2, 3) == -8");
+    testing::assert(pow_f64(-2.0_f64, 4.0_f64) == 16.0_f64, "pow(-2, 4) == 16");
+
+    // pow ULP <= 1 (including extreme precision cases!)
+    test_assert_bits_f64(pow_f64(2.0_f64, 10.0_f64), 0x4090_0000_0000_0000_u64, "pow(2, 10)");
+    test_assert_bits_f64(pow_f64(2.0_f64, -1074.0_f64), 1_u64, "pow(2, -1074)");
+    test_assert_ulp_f64(pow_f64(1.4_f64, 2000.0_f64), 0x7C9C_E9C4_CA6B_DD4E_u64, 1_u64, "pow(1.4, 2000)");
+    test_assert_ulp_f64(
+        pow_f64(f64::of_bits(0x3FF0_0000_0000_0001_u64), 4503599627370496.0_f64),
+        0x4005_BF0A_8B14_5769_u64,
+        1_u64,
+        "pow(1 + 2^-52, 2^52) == e"
+    );
+    test_assert_ulp_f64(pow_f64(3.14159_f64, -2.71828_f64), 0x3FA6_CC0A_9C39_11AD_u64, 1_u64, "pow(3.14159, -2.71828)");
+    test_assert_ulp_f64(pow_f64(1.0000001_f64, 10000000.0_f64), 0x4005_BF0A_790C_E6F2_u64, 1_u64, "pow(1.0000001, 1e7)");
+    test_assert_ulp_f64(pow_f64(0.9999999999999999_f64, 1.0e16_f64), 0x3FD5_164A_3902_87E9_u64, 1_u64, "pow(1 - 1e-16, 1e16)");
+    test_assert_ulp_f64(pow_f64(10.0_f64, 300.0_f64), 0x7E37_E43C_8800_759C_u64, 1_u64, "pow(10, 300)");
+    test_assert_ulp_f64(pow_f64(1.0e-100_f64, 3.0_f64), 0x01A5_6E1F_C2F8_F359_u64, 1_u64, "pow(1e-100, 3)");
+    testing::assert_near_f32(pow_f32(2.0_f32, 0.5_f32), SQRT_2_F32, 1.0e-6_f32, "pow_f32(2, 0.5)");
+}

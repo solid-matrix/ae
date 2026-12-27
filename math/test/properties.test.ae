@@ -1,0 +1,155 @@
+// Property-based & mathematical identity sweep tests across hundreds of sample points.
+
+@test
+func test_property_trig_and_hyperbolic_identities() {
+    // Sweep x across [-20, 20] + huge scales for trig identities
+    let i = @var(-200_i32);
+    while (*i <= 200_i32) {
+        let x = @itof(f64, *i) * 0.1_f64;
+        let sc = sincos_f64(x);
+        testing::assert(sc.sin == sin_f64(x) && sc.cos == cos_f64(x), "sincos sweep consistency");
+        testing::assert_near_f64(sc.sin * sc.sin + sc.cos * sc.cos, 1.0_f64, 1.0e-14_f64, "sin^2 + cos^2 == 1");
+        testing::assert_near_f64(sin_f64(2.0_f64 * x), 2.0_f64 * sc.sin * sc.cos, 1.0e-13_f64, "sin(2x) == 2 sin cos");
+        if (f64::abs(sc.cos) > 0.1_f64) {
+            testing::assert_near_f64(tan_f64(x), sc.sin / sc.cos, 1.0e-13_f64, "tan == sin/cos");
+        }
+        // sinpi^2 + cospi^2 == 1
+        let sp = sinpi_f64(x);
+        let cp = cospi_f64(x);
+        testing::assert_near_f64(sp * sp + cp * cp, 1.0_f64, 1.0e-14_f64, "sinpi^2 + cospi^2 == 1");
+        set i = *i + 1_i32;
+    }
+
+    // Hyperbolic identities on [-6, 6]
+    let j = @var(-120_i32);
+    while (*j <= 120_i32) {
+        let x = @itof(f64, *j) * 0.05_f64;
+        let sh = sinh_f64(x);
+        let ch = cosh_f64(x);
+        let th = tanh_f64(x);
+        testing::assert_near_f64(ch * ch - sh * sh, 1.0_f64, 1.0e-10_f64, "cosh^2 - sinh^2 == 1");
+        testing::assert_near_f64(th, sh / ch, 1.0e-14_f64, "tanh == sinh/cosh");
+        testing::assert_near_f64(asinh_f64(sh), x, 1.0e-13_f64, "asinh(sinh(x)) == x");
+        if (x >= 0.0_f64) {
+            testing::assert_near_f64(acosh_f64(ch), x, 1.0e-11_f64, "acosh(cosh(x)) == x");
+        }
+        if (f64::abs(th) < 0.9999_f64) {
+            testing::assert_near_f64(atanh_f64(th), x, 1.0e-12_f64, "atanh(tanh(x)) == x");
+        }
+        set j = *j + 1_i32;
+    }
+
+    // Inverse trig round-trips on [-0.99, 0.99]
+    let k = @var(-99_i32);
+    while (*k <= 99_i32) {
+        let x = @itof(f64, *k) * 0.01_f64;
+        testing::assert_near_f64(sin_f64(asin_f64(x)), x, 1.0e-14_f64, "sin(asin(x)) == x");
+        testing::assert_near_f64(cos_f64(acos_f64(x)), x, 1.0e-14_f64, "cos(acos(x)) == x");
+        testing::assert_near_f64(asin_f64(x) + acos_f64(x), FRAC_PI_2_F64, 1.0e-14_f64, "asin + acos == pi/2");
+        testing::assert_near_f64(tan_f64(atan_f64(x * 10.0_f64)), x * 10.0_f64, 1.0e-13_f64, "tan(atan(y)) == y");
+        set k = *k + 1_i32;
+    }
+}
+
+@test
+func test_property_exp_log_power_special_identities() {
+    // Exp/log round-trips across wide dynamic range
+    let e = @var(-200_i32);
+    while (*e <= 200_i32) {
+        let x = ldexp_f64(1.37_f64, *e);
+        testing::assert(approx_eq_f64(exp_f64(ln_f64(x)), x, 0.0_f64, 1.0e-13_f64), "exp(ln(x)) == x");
+        testing::assert(approx_eq_f64(exp2_f64(log2_f64(x)), x, 0.0_f64, 1.0e-13_f64), "exp2(log2(x)) == x");
+        testing::assert(approx_eq_f64(exp10_f64(log10_f64(x)), x, 0.0_f64, 1.0e-13_f64), "exp10(log10(x)) == x");
+        let c = cbrt_f64(x);
+        testing::assert(approx_eq_f64(c * c * c, x, 0.0_f64, 1.0e-14_f64), "cbrt(x)^3 == x");
+        let s = sqrt_f64(x);
+        testing::assert(approx_eq_f64(s * s, x, 0.0_f64, 1.0e-14_f64), "sqrt(x)^2 == x");
+        // Exact bit-level frexp/ldexp & next_up/next_down round-trips
+        let fr = frexp_f64(x);
+        testing::assert(ldexp_f64(fr.mantissa, fr.exponent) == x, "ldexp(frexp(x)) exact");
+        testing::assert(next_down_f64(next_up_f64(x)) == x, "next_down(next_up(x)) exact");
+        set e = *e + 7_i32;
+    }
+
+    // expm1(log1p(x)) == x near zero
+    let m = @var(-50_i32);
+    while (*m <= 50_i32) {
+        let x = @itof(f64, *m) * 0.015_f64;
+        testing::assert_near_f64(expm1_f64(log1p_f64(x)), x, 1.0e-14_f64, "expm1(log1p(x)) == x");
+        set m = *m + 1_i32;
+    }
+
+    // Special function functional equations: erf + erfc == 1, Gamma(x+1) == x*Gamma(x), lgamma(x+1) - lgamma(x) == ln(x)
+    let g = @var(1_i32);
+    while (*g <= 160_i32) {
+        let x = @itof(f64, *g) * 0.05_f64;
+        if (x <= 5.5_f64) {
+            testing::assert_near_f64(erf_f64(x) + erfc_f64(x), 1.0_f64, 1.0e-15_f64, "erf + erfc == 1");
+            testing::assert(erf_f64(-x) == -erf_f64(x), "erf odd symmetry");
+        }
+        testing::assert(approx_eq_f64(tgamma_f64(x + 1.0_f64), x * tgamma_f64(x), 0.0_f64, 1.0e-13_f64), "Gamma(x+1) == x*Gamma(x)");
+        let lg_diff = lgamma_f64(x + 1.0_f64).value - lgamma_f64(x).value;
+        testing::assert(approx_eq_f64(lg_diff, ln_f64(x), 1.0e-13_f64, 1.0e-13_f64), "lgamma(x+1) - lgamma(x) == ln(x)");
+        set g = *g + 1_i32;
+    }
+}
+
+@test
+func test_property_integer_invariants() {
+    // Euclidean division & remainder invariant across [-40, 40] x ([-15, 15] \ {0})
+    let a = @var(-40_i64);
+    while (*a <= 40_i64) {
+        let b = @var(-15_i64);
+        while (*b <= 15_i64) {
+            if (*b != 0_i64) {
+                let q = div_euclid_i64(*a, *b);
+                let r = rem_euclid_i64(*a, *b);
+                let ab = i64::unsigned_abs(*b);
+                testing::assert(q * *b + r == *a, "div_euclid * b + rem_euclid == a");
+                testing::assert(r >= 0_i64 && @itoi(u64, r) < ab, "0 <= rem_euclid < |b|");
+                let qf = div_floor_i64(*a, *b);
+                if (*b > 0_i64) {
+                    testing::assert(qf == q, "div_floor == div_euclid for b > 0");
+                }
+            }
+            set b = *b + 1_i64;
+        }
+        set a = *a + 3_i64;
+    }
+
+    // isqrt invariant: r^2 <= n < (r + 1)^2
+    let n = @var(0_u64);
+    while (*n <= 500_u64) {
+        let r = isqrt_u64(*n);
+        testing::assert(r * r <= *n && (r + 1_u64) * (r + 1_u64) > *n, "isqrt small invariant");
+        set n = *n + 1_u64;
+    }
+    let big = @var(1_u64);
+    while (*big < 1000000000_u64) {
+        let sq = *big * *big;
+        testing::assert(isqrt_u64(sq) == *big, "isqrt(k^2) == k");
+        testing::assert(isqrt_u64(sq - 1_u64) == *big - 1_u64, "isqrt(k^2 - 1) == k - 1");
+        set big = *big * 7_u64 + 3_u64;
+    }
+
+    // gcd(u, v) * lcm(u, v) == u * v & ilog invariant
+    let u = @var(1_u64);
+    while (*u <= 40_u64) {
+        let v = @var(1_u64);
+        while (*v <= 40_u64) {
+            let g = gcd_u64(*u, *v);
+            let l = testing::assert_some$[u64](lcm_u64(*u, *v), "lcm small");
+            testing::assert(g * l == *u * *v, "gcd * lcm == u * v");
+            set v = *v + 1_u64;
+        }
+        let base = @var(2_u64);
+        while (*base <= 10_u64) {
+            let p = testing::assert_some$[u32](ilog_u64(*u * 1000_u64, *base), "ilog");
+            let lo = testing::assert_some$[u64](checked_pow_u64(*base, p), "base^p");
+            let hi = testing::assert_some$[u64](checked_pow_u64(*base, p + 1_u32), "base^(p+1)");
+            testing::assert(lo <= *u * 1000_u64 && *u * 1000_u64 < hi, "base^ilog <= n < base^(ilog+1)");
+            set base = *base + 1_u64;
+        }
+        set u = *u + 1_u64;
+    }
+}

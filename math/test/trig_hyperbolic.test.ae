@@ -1,0 +1,271 @@
+// ULP accuracy and IEEE 754 edge-case tests for trigonometric and hyperbolic functions,
+// including Payne-Hanek huge-argument range reduction up to f64::MAX.
+
+@test
+func test_sin_cos_sincos_tan() {
+    // Special cases
+    test_assert_bits_f64(sin_f64(0.0_f64), 0_u64, "sin(+0)");
+    test_assert_bits_f64(sin_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "sin(-0)");
+    testing::assert(cos_f64(0.0_f64) == 1.0_f64, "cos(0)");
+    testing::assert(cos_f64(-0.0_f64) == 1.0_f64, "cos(-0)");
+    test_assert_bits_f64(tan_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "tan(-0)");
+    testing::assert(f64::is_nan(sin_f64(f64::INF)), "sin(inf)");
+    testing::assert(f64::is_nan(cos_f64(f64::NEG_INF)), "cos(-inf)");
+    testing::assert(f64::is_nan(tan_f64(f64::INF)), "tan(inf)");
+
+    // Standard & Cody-Waite medium range (ULP <= 1)
+    test_assert_ulp_f64(sin_f64(-0.5_f64), 0xBFDE_AEE8_744B_05F0_u64, 1_u64, "sin(-0.5)");
+    test_assert_ulp_f64(cos_f64(-0.5_f64), 0x3FEC_1528_065B_7D50_u64, 1_u64, "cos(-0.5)");
+    test_assert_ulp_f64(tan_f64(-0.5_f64), 0xBFE1_7B4F_5BF3_474A_u64, 1_u64, "tan(-0.5)");
+
+    test_assert_ulp_f64(sin_f64(0.785_f64), 0x3FE6_9E4F_D79A_C743_u64, 1_u64, "sin(0.785)");
+    test_assert_ulp_f64(cos_f64(0.785_f64), 0x3FE6_A2EC_B934_B59A_u64, 1_u64, "cos(0.785)");
+    test_assert_ulp_f64(tan_f64(0.785_f64), 0x3FEF_F97A_A571_156E_u64, 1_u64, "tan(0.785)");
+
+    test_assert_ulp_f64(sin_f64(1.0_f64), 0x3FEA_ED54_8F09_0CEE_u64, 1_u64, "sin(1.0)");
+    test_assert_ulp_f64(cos_f64(1.0_f64), 0x3FE1_4A28_0FB5_068C_u64, 1_u64, "cos(1.0)");
+    test_assert_ulp_f64(tan_f64(1.0_f64), 0x3FF8_EB24_5CBE_E3A6_u64, 1_u64, "tan(1.0)");
+
+    test_assert_ulp_f64(sin_f64(2.5_f64), 0x3FE3_26AF_0DCF_CAB1_u64, 1_u64, "sin(2.5)");
+    test_assert_ulp_f64(cos_f64(2.5_f64), 0xBFE9_A2F7_EF85_8B7D_u64, 1_u64, "cos(2.5)");
+    test_assert_ulp_f64(tan_f64(2.5_f64), 0xBFE7_E79B_4E00_BB15_u64, 1_u64, "tan(2.5)");
+
+    test_assert_ulp_f64(sin_f64(10.0_f64), 0xBFE1_689E_F5F3_4F52_u64, 1_u64, "sin(10)");
+    test_assert_ulp_f64(cos_f64(10.0_f64), 0xBFEA_D9AC_890C_6B1F_u64, 1_u64, "cos(10)");
+    test_assert_ulp_f64(tan_f64(10.0_f64), 0x3FE4_BF5F_34BE_3782_u64, 1_u64, "tan(10)");
+
+    test_assert_ulp_f64(sin_f64(100.0_f64), 0xBFE0_3425_B78C_4DB8_u64, 1_u64, "sin(100)");
+    test_assert_ulp_f64(cos_f64(100.0_f64), 0x3FEB_981D_BF66_5FDF_u64, 1_u64, "cos(100)");
+    test_assert_ulp_f64(tan_f64(100.0_f64), 0xBFE2_CA74_D62B_5D38_u64, 1_u64, "tan(100)");
+
+    // Payne-Hanek huge range reduction up to f64::MAX + Kahan test value (ULP <= 1)
+    test_assert_ulp_f64(sin_f64(1.0e6_f64), 0xBFD6_664B_2568_D867_u64, 1_u64, "sin(1e6)");
+    test_assert_ulp_f64(cos_f64(1.0e6_f64), 0x3FED_F9DF_9906_D32C_u64, 1_u64, "cos(1e6)");
+    test_assert_ulp_f64(tan_f64(1.0e6_f64), 0xBFD7_E976_8AB7_34C0_u64, 1_u64, "tan(1e6)");
+
+    test_assert_ulp_f64(sin_f64(1.0e10_f64), 0xBFDF_334C_7896_A4E3_u64, 1_u64, "sin(1e10)");
+    test_assert_ulp_f64(cos_f64(1.0e10_f64), 0x3FEB_F098_901C_931A_u64, 1_u64, "cos(1e10)");
+    test_assert_ulp_f64(tan_f64(1.0e10_f64), 0xBFE1_DE00_0F44_3F50_u64, 1_u64, "tan(1e10)");
+
+    test_assert_ulp_f64(sin_f64(1.0e20_f64), 0xBFE4_A5E6_05FD_6450_u64, 1_u64, "sin(1e20)");
+    test_assert_ulp_f64(cos_f64(1.0e20_f64), 0x3FE8_7272_0FC6_0D3D_u64, 1_u64, "cos(1e20)");
+    test_assert_ulp_f64(tan_f64(1.0e20_f64), 0xBFEB_06FB_BE99_5394_u64, 1_u64, "tan(1e20)");
+
+    test_assert_ulp_f64(sin_f64(1.0e100_f64), 0xBFD8_5C5E_5B92_9359_u64, 1_u64, "sin(1e100)");
+    test_assert_ulp_f64(cos_f64(1.0e100_f64), 0x3FED_9757_4968_41F5_u64, 1_u64, "cos(1e100)");
+    test_assert_ulp_f64(tan_f64(1.0e100_f64), 0xBFDA_5807_D6F7_6F7D_u64, 1_u64, "tan(1e100)");
+
+    test_assert_ulp_f64(sin_f64(1.0e300_f64), 0xBFEA_2C16_B010_E385_u64, 1_u64, "sin(1e300)");
+    test_assert_ulp_f64(cos_f64(1.0e300_f64), 0xBFE2_6990_22AD_C4C1_u64, 1_u64, "cos(1e300)");
+    test_assert_ulp_f64(tan_f64(1.0e300_f64), 0x3FF6_BE41_1F37_AC77_u64, 1_u64, "tan(1e300)");
+
+    test_assert_ulp_f64(sin_f64(f64::MAX), 0x3F74_52FC_98B3_4E97_u64, 1_u64, "sin(f64::MAX)");
+    test_assert_ulp_f64(cos_f64(f64::MAX), 0xBFEF_FFE6_2ECF_AB75_u64, 1_u64, "cos(f64::MAX)");
+    test_assert_ulp_f64(tan_f64(f64::MAX), 0xBF74_530C_FE72_9484_u64, 1_u64, "tan(f64::MAX)");
+
+    let kahan = f64::of_bits(0x43E0_B95A_4910_1808_u64);
+    test_assert_ulp_f64(sin_f64(kahan), 0x3FE7_6594_4B55_132E_u64, 1_u64, "sin(kahan)");
+    test_assert_ulp_f64(cos_f64(kahan), 0xBFE5_D4B8_9D6A_BBB1_u64, 1_u64, "cos(kahan)");
+    test_assert_ulp_f64(tan_f64(kahan), 0xBFF1_25CA_7200_E92F_u64, 1_u64, "tan(kahan)");
+
+    // Negative huge value symmetry
+    testing::assert(sin_f64(-1.0e100_f64) == -sin_f64(1.0e100_f64), "sin odd symmetry");
+    testing::assert(cos_f64(-1.0e100_f64) == cos_f64(1.0e100_f64), "cos even symmetry");
+    testing::assert(tan_f64(-1.0e100_f64) == -tan_f64(1.0e100_f64), "tan odd symmetry");
+
+    // sincos consistency & f32 sin/cos/tan
+    let sc = sincos_f64(1.0e20_f64);
+    testing::assert(sc.sin == sin_f64(1.0e20_f64) && sc.cos == cos_f64(1.0e20_f64), "sincos matches sin/cos");
+    testing::assert_near_f32(sin_f32(FRAC_PI_6_F32), 0.5_f32, 1.0e-6_f32, "sin_f32(pi/6)");
+    testing::assert_near_f32(cos_f32(FRAC_PI_3_F32), 0.5_f32, 1.0e-6_f32, "cos_f32(pi/3)");
+    test_assert_bits_f32(sin_f32(-0.0_f32), 0x8000_0000_u32, "sin_f32(-0)");
+    testing::assert(cos_f32(0.0_f32) == 1.0_f32, "cos_f32(0)");
+    testing::assert(f32::is_nan(sin_f32(f32::INF)) && f32::is_nan(cos_f32(f32::NEG_INF)), "sin/cos_f32 inf");
+    let sc32 = sincos_f32(1.0_f32);
+    testing::assert(sc32.sin == sin_f32(1.0_f32) && sc32.cos == cos_f32(1.0_f32), "sincos_f32 matches sin_f32/cos_f32");
+    testing::assert_near_f32(sc32.sin * sc32.sin + sc32.cos * sc32.cos, 1.0_f32, 1.0e-6_f32, "sincos_f32 identity");
+    testing::assert_near_f32(tan_f32(FRAC_PI_4_F32), 1.0_f32, 1.0e-6_f32, "tan_f32(pi/4)");
+
+    // Cody-Waite 2nd/3rd cancellation branches, Payne-Hanek seam, k_tan large-angle even/odd/pole
+    test_assert_ulp_f64(sin_f64(355.0_f64), 0xBEFF_9BD0_307D_1DE3_u64, 1_u64, "sin(355) CW2");
+    test_assert_ulp_f64(cos_f64(355.0_f64), 0xBFEF_FFFF_FFC1_8E4C_u64, 1_u64, "cos(355) CW2");
+    test_assert_ulp_f64(tan_f64(355.0_f64), 0x3EFF_9BD0_30BA_CC16_u64, 1_u64, "tan(355) CW2");
+    test_assert_ulp_f64(sin_f64(104348.0_f64), 0xBEE7_19A4_7D3F_BB00_u64, 1_u64, "sin(104348) CW2 deep");
+    test_assert_ulp_f64(cos_f64(104348.0_f64), 0xBFEF_FFFF_FFF7_A987_u64, 1_u64, "cos(104348) CW2 deep");
+    test_assert_ulp_f64(tan_f64(104348.0_f64), 0x3EE7_19A4_7D45_BFD5_u64, 1_u64, "tan(104348) CW2 deep");
+    let cw3 = 157081.20347581647_f64; // within 1 ULP of 100001 * pi/2 -> triggers 3rd CW step!
+    test_assert_ulp_f64(sin_f64(cw3), 0x3FF0_0000_0000_0000_u64, 1_u64, "sin(cw3) CW3");
+    test_assert_ulp_f64(cos_f64(cw3), 0xBDA5_05E4_2814_6E00_u64, 1_u64, "cos(cw3) CW3");
+    test_assert_ulp_f64(tan_f64(cw3), 0xC238_5AB1_0BAA_625E_u64, 1_u64, "tan(cw3) CW3");
+    test_assert_ulp_f64(sin_f64(823549.0_f64), 0xBFE3_BC41_EC71_C06D_u64, 1_u64, "sin(823549) pre-PH seam");
+    test_assert_ulp_f64(cos_f64(823549.0_f64), 0x3FE9_3088_0DDD_F826_u64, 1_u64, "cos(823549) pre-PH seam");
+    test_assert_ulp_f64(sin_f64(823551.0_f64), 0x3FEF_1E1D_322A_EF27_u64, 1_u64, "sin(823551) post-PH seam");
+    test_assert_ulp_f64(cos_f64(823551.0_f64), 0x3FCD_D9E0_0A41_3200_u64, 1_u64, "cos(823551) post-PH seam");
+    // k_tan large-angle (|rx| >= 0.67434) for even & odd quadrants, positive & negative, and near pole pi/2
+    test_assert_ulp_f64(tan_f64(0.72_f64), 0x3FEC_10F0_B34A_AE9D_u64, 1_u64, "tan(0.72) k_tan large even+");
+    test_assert_ulp_f64(tan_f64(-0.72_f64), 0xBFEC_10F0_B34A_AE9D_u64, 1_u64, "tan(-0.72) k_tan large even-");
+    test_assert_ulp_f64(tan_f64(2.2907963267948968_f64), 0xBFF2_3E1B_1E36_5196_u64, 1_u64, "tan(pi/2+0.72) k_tan large odd+");
+    test_assert_ulp_f64(tan_f64(-2.2907963267948968_f64), 0x3FF2_3E1B_1E36_5196_u64, 1_u64, "tan(-pi/2-0.72) k_tan large odd-");
+    test_assert_ulp_f64(tan_f64(FRAC_PI_2_F64), 0x434D_0296_7C31_CDB5_u64, 1_u64, "tan(pi/2) near pole");
+
+    // sinpi & cospi exact zeros, sign preservation, and accuracy
+    test_assert_bits_f64(sinpi_f64(0.0_f64), 0_u64, "sinpi(+0)");
+    test_assert_bits_f64(sinpi_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "sinpi(-0)");
+    test_assert_bits_f64(sinpi_f64(1.0_f64), 0_u64, "sinpi(1) == +0.0");
+    test_assert_bits_f64(sinpi_f64(-1.0_f64), 0x8000_0000_0000_0000_u64, "sinpi(-1) == -0.0");
+    test_assert_bits_f64(sinpi_f64(1.0e20_f64), 0_u64, "sinpi(1e20) == +0.0");
+    testing::assert(sinpi_f64(0.5_f64) == 1.0_f64, "sinpi(0.5) == 1.0");
+    testing::assert(sinpi_f64(-0.5_f64) == -1.0_f64, "sinpi(-0.5) == -1.0");
+    testing::assert(sinpi_f64(1.5_f64) == -1.0_f64, "sinpi(1.5) == -1.0");
+    test_assert_ulp_f64(sinpi_f64(0.25_f64), f64::to_bits(FRAC_1_SQRT_2_F64), 1_u64, "sinpi(0.25)");
+
+    test_assert_bits_f64(cospi_f64(0.5_f64), 0_u64, "cospi(0.5) == +0.0");
+    test_assert_bits_f64(cospi_f64(-0.5_f64), 0_u64, "cospi(-0.5) == +0.0");
+    test_assert_bits_f64(cospi_f64(1.5_f64), 0_u64, "cospi(1.5) == +0.0");
+    testing::assert(cospi_f64(0.0_f64) == 1.0_f64, "cospi(0) == 1.0");
+    testing::assert(cospi_f64(1.0_f64) == -1.0_f64, "cospi(1) == -1.0");
+    testing::assert(cospi_f64(2.0_f64) == 1.0_f64, "cospi(2) == 1.0");
+    testing::assert(cospi_f64(1.0e20_f64) == 1.0_f64, "cospi(1e20) == 1.0");
+    test_assert_ulp_f64(cospi_f64(0.25_f64), f64::to_bits(FRAC_1_SQRT_2_F64), 1_u64, "cospi(0.25)");
+    testing::assert(sinpi_f32(2.0_f32) == 0.0_f32 && cospi_f32(0.5_f32) == 0.0_f32, "sinpi/cospi f32");
+}
+
+@test
+func test_inverse_trig() {
+    // asin & acos
+    testing::assert(f64::is_nan(asin_f64(1.1_f64)), "asin(1.1)");
+    testing::assert(f64::is_nan(acos_f64(-1.1_f64)), "acos(-1.1)");
+    test_assert_bits_f64(asin_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "asin(-0)");
+    testing::assert(acos_f64(1.0_f64) == 0.0_f64, "acos(1)");
+    testing::assert(acos_f64(-1.0_f64) == PI_F64, "acos(-1)");
+
+    test_assert_ulp_f64(asin_f64(-0.99_f64), 0xBFF6_DE3C_6F33_D51D_u64, 1_u64, "asin(-0.99)");
+    test_assert_ulp_f64(acos_f64(-0.99_f64), 0x4008_001B_E1BC_011B_u64, 1_u64, "acos(-0.99)");
+    test_assert_ulp_f64(asin_f64(-0.75_f64), 0xBFEB_2353_15C6_80DC_u64, 1_u64, "asin(-0.75)");
+    test_assert_ulp_f64(acos_f64(-0.75_f64), 0x4003_59D2_6F93_B6C3_u64, 1_u64, "acos(-0.75)");
+    test_assert_ulp_f64(asin_f64(-0.5_f64), 0xBFE0_C152_382D_7366_u64, 1_u64, "asin(-0.5)");
+    test_assert_ulp_f64(acos_f64(-0.5_f64), 0x4000_C152_382D_7366_u64, 1_u64, "acos(-0.5)");
+    test_assert_ulp_f64(asin_f64(0.25_f64), 0x3FD0_2BE9_CE0B_87CD_u64, 1_u64, "asin(0.25)");
+    test_assert_ulp_f64(acos_f64(0.25_f64), 0x3FF5_1700_E0C1_4B25_u64, 1_u64, "acos(0.25)");
+    test_assert_ulp_f64(asin_f64(0.5_f64), 0x3FE0_C152_382D_7366_u64, 1_u64, "asin(0.5)");
+    test_assert_ulp_f64(acos_f64(0.5_f64), 0x3FF0_C152_382D_7366_u64, 1_u64, "acos(0.5)");
+    test_assert_ulp_f64(asin_f64(0.75_f64), 0x3FEB_2353_15C6_80DC_u64, 1_u64, "asin(0.75)");
+    test_assert_ulp_f64(acos_f64(0.75_f64), 0x3FE7_20A3_92C1_D955_u64, 1_u64, "acos(0.75)");
+    test_assert_ulp_f64(asin_f64(0.99_f64), 0x3FF6_DE3C_6F33_D51D_u64, 1_u64, "asin(0.99)");
+    test_assert_ulp_f64(acos_f64(0.99_f64), 0x3FC2_1DF7_2882_BFD8_u64, 1_u64, "acos(0.99)");
+    // asin / acos branch seams at 0.5 and 0.975
+    test_assert_ulp_f64(asin_f64(next_down_f64(0.5_f64)), 0x3FE0_C152_382D_7365_u64, 1_u64, "asin(0.5-)");
+    test_assert_ulp_f64(asin_f64(next_up_f64(0.5_f64)), 0x3FE0_C152_382D_7367_u64, 1_u64, "asin(0.5+)");
+    test_assert_ulp_f64(acos_f64(next_down_f64(0.5_f64)), 0x3FF0_C152_382D_7366_u64, 1_u64, "acos(0.5-)");
+    test_assert_ulp_f64(acos_f64(next_up_f64(0.5_f64)), 0x3FF0_C152_382D_7365_u64, 1_u64, "acos(0.5+)");
+    test_assert_ulp_f64(asin_f64(next_down_f64(0.975_f64)), 0x3FF5_8C2B_5CE0_C3E3_u64, 1_u64, "asin(0.975-)");
+    test_assert_ulp_f64(asin_f64(next_up_f64(0.975_f64)), 0x3FF5_8C2B_5CE0_C3E7_u64, 1_u64, "asin(0.975+)");
+    test_assert_ulp_f64(acos_f64(next_down_f64(0.975_f64)), 0x3FCC_AE7F_BB1B_49AC_u64, 1_u64, "acos(0.975-)");
+    test_assert_ulp_f64(acos_f64(next_up_f64(0.975_f64)), 0x3FCC_AE7F_BB1B_4988_u64, 1_u64, "acos(0.975+)");
+
+    // atan + all 5 interval seams (0.4375, 0.6875, 1.1875, 2.4375, 2^66)
+    test_assert_bits_f64(atan_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "atan(-0)");
+    test_assert_ulp_f64(atan_f64(next_down_f64(0.4375_f64)), 0x3FDA_64EE_C3CC_23FC_u64, 1_u64, "atan(0.4375-)");
+    test_assert_ulp_f64(atan_f64(0.4375_f64), 0x3FDA_64EE_C3CC_23FD_u64, 1_u64, "atan(0.4375)");
+    test_assert_ulp_f64(atan_f64(next_down_f64(0.6875_f64)), 0x3FE3_45F0_1CCE_37BB_u64, 1_u64, "atan(0.6875-)");
+    test_assert_ulp_f64(atan_f64(0.6875_f64), 0x3FE3_45F0_1CCE_37BB_u64, 1_u64, "atan(0.6875)");
+    test_assert_ulp_f64(atan_f64(next_down_f64(1.1875_f64)), 0x3FEB_DE70_ED43_9FE6_u64, 1_u64, "atan(1.1875-)");
+    test_assert_ulp_f64(atan_f64(1.1875_f64), 0x3FEB_DE70_ED43_9FE7_u64, 1_u64, "atan(1.1875)");
+    test_assert_ulp_f64(atan_f64(next_down_f64(2.4375_f64)), 0x3FF2_E757_2883_3A54_u64, 1_u64, "atan(2.4375-)");
+    test_assert_ulp_f64(atan_f64(2.4375_f64), 0x3FF2_E757_2883_3A54_u64, 1_u64, "atan(2.4375)");
+    test_assert_ulp_f64(atan_f64(ldexp_f64(1.0_f64, 66_i32)), 0x3FF9_21FB_5444_2D18_u64, 1_u64, "atan(2^66)");
+    test_assert_ulp_f64(atan_f64(-1.0e10_f64), 0xBFF9_21FB_543D_4DE0_u64, 1_u64, "atan(-1e10)");
+    test_assert_ulp_f64(atan_f64(-2.5_f64), 0xBFF3_0B6D_796A_4DA8_u64, 1_u64, "atan(-2.5)");
+    test_assert_ulp_f64(atan_f64(-1.5_f64), 0xBFEF_730B_D281_F69B_u64, 1_u64, "atan(-1.5)");
+    test_assert_ulp_f64(atan_f64(-1.0_f64), 0xBFE9_21FB_5444_2D18_u64, 1_u64, "atan(-1.0)");
+    test_assert_ulp_f64(atan_f64(-0.5_f64), 0xBFDD_AC67_0561_BB4F_u64, 1_u64, "atan(-0.5)");
+    test_assert_ulp_f64(atan_f64(0.2_f64), 0x3FC9_4441_F8F7_260C_u64, 1_u64, "atan(0.2)");
+    test_assert_ulp_f64(atan_f64(1.0_f64), 0x3FE9_21FB_5444_2D18_u64, 1_u64, "atan(1.0)");
+    test_assert_ulp_f64(atan_f64(2.5_f64), 0x3FF3_0B6D_796A_4DA8_u64, 1_u64, "atan(2.5)");
+    test_assert_ulp_f64(atan_f64(1.0e10_f64), 0x3FF9_21FB_543D_4DE0_u64, 1_u64, "atan(1e10)");
+
+    // atan2 quadrants & IEEE 754 special cases
+    test_assert_bits_f64(atan2_f64(0.0_f64, 0.0_f64), 0_u64, "atan2(+0, +0)");
+    test_assert_bits_f64(atan2_f64(-0.0_f64, 0.0_f64), 0x8000_0000_0000_0000_u64, "atan2(-0, +0)");
+    testing::assert(atan2_f64(0.0_f64, -0.0_f64) == PI_F64, "atan2(+0, -0)");
+    testing::assert(atan2_f64(-0.0_f64, -0.0_f64) == -PI_F64, "atan2(-0, -0)");
+    testing::assert(atan2_f64(1.0_f64, 0.0_f64) == FRAC_PI_2_F64, "atan2(1, 0)");
+    testing::assert(atan2_f64(-1.0_f64, 0.0_f64) == -FRAC_PI_2_F64, "atan2(-1, 0)");
+    testing::assert(atan2_f64(f64::INF, f64::INF) == FRAC_PI_4_F64, "atan2(+inf, +inf)");
+    testing::assert(atan2_f64(-f64::INF, -f64::INF) == -3.0_f64 * FRAC_PI_4_F64, "atan2(-inf, -inf)");
+
+    test_assert_ulp_f64(atan2_f64(1.0_f64, 1.0_f64), 0x3FE9_21FB_5444_2D18_u64, 1_u64, "atan2(1, 1)");
+    test_assert_ulp_f64(atan2_f64(1.0_f64, -1.0_f64), 0x4002_D97C_7F33_21D2_u64, 1_u64, "atan2(1, -1)");
+    test_assert_ulp_f64(atan2_f64(-1.0_f64, -1.0_f64), 0xC002_D97C_7F33_21D2_u64, 1_u64, "atan2(-1, -1)");
+    test_assert_ulp_f64(atan2_f64(-1.0_f64, 1.0_f64), 0xBFE9_21FB_5444_2D18_u64, 1_u64, "atan2(-1, 1)");
+    test_assert_ulp_f64(atan2_f64(3.0_f64, 4.0_f64), 0x3FE4_978F_A326_9EE1_u64, 1_u64, "atan2(3, 4)");
+    test_assert_ulp_f64(atan2_f64(-3.0_f64, -4.0_f64), 0xC003_FC17_6B7A_8560_u64, 1_u64, "atan2(-3, -4)");
+
+    // f32 smoke
+    testing::assert_near_f32(asin_f32(0.5_f32), FRAC_PI_6_F32, 1.0e-6_f32, "asin_f32(0.5)");
+    testing::assert_near_f32(acos_f32(0.5_f32), FRAC_PI_3_F32, 1.0e-6_f32, "acos_f32(0.5)");
+    testing::assert_near_f32(atan_f32(1.0_f32), FRAC_PI_4_F32, 1.0e-6_f32, "atan_f32(1)");
+    testing::assert_near_f32(atan2_f32(1.0_f32, -1.0_f32), 3.0_f32 * FRAC_PI_4_F32, 1.0e-6_f32, "atan2_f32");
+}
+
+@test
+func test_hyperbolic_and_inverse() {
+    // sinh / cosh / tanh special cases + critical overflow zone (710.0)
+    test_assert_bits_f64(sinh_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "sinh(-0)");
+    testing::assert(cosh_f64(0.0_f64) == 1.0_f64, "cosh(0)");
+    test_assert_bits_f64(tanh_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "tanh(-0)");
+    testing::assert(tanh_f64(f64::INF) == 1.0_f64, "tanh(+inf)");
+    testing::assert(tanh_f64(f64::NEG_INF) == -1.0_f64, "tanh(-inf)");
+
+    test_assert_ulp_f64(sinh_f64(-710.0_f64), 0xFFE3_E21A_4645_07FA_u64, 2_u64, "sinh(-710)");
+    test_assert_ulp_f64(cosh_f64(-710.0_f64), 0x7FE3_E21A_4645_07FA_u64, 2_u64, "cosh(-710)");
+    test_assert_ulp_f64(sinh_f64(-1.5_f64), 0xC001_08C3_AABD_6A60_u64, 1_u64, "sinh(-1.5)");
+    test_assert_ulp_f64(cosh_f64(-1.5_f64), 0x4002_D1BC_21E2_2022_u64, 1_u64, "cosh(-1.5)");
+    test_assert_ulp_f64(tanh_f64(-1.5_f64), 0xBFEC_F6F9_786D_F577_u64, 1_u64, "tanh(-1.5)");
+    test_assert_ulp_f64(sinh_f64(-0.5_f64), 0xBFE0_ACD0_0FE6_3B97_u64, 1_u64, "sinh(-0.5)");
+    test_assert_ulp_f64(cosh_f64(-0.5_f64), 0x3FF2_0AC1_862A_E8D0_u64, 1_u64, "cosh(-0.5)");
+    test_assert_ulp_f64(tanh_f64(-0.5_f64), 0xBFDD_9353_D756_8AF3_u64, 1_u64, "tanh(-0.5)");
+    test_assert_ulp_f64(sinh_f64(0.2_f64), 0x3FC9_C560_CD35_EF82_u64, 1_u64, "sinh(0.2)");
+    test_assert_ulp_f64(cosh_f64(0.2_f64), 0x3FF0_5231_84B1_EE9D_u64, 1_u64, "cosh(0.2)");
+    test_assert_ulp_f64(tanh_f64(0.2_f64), 0x3FC9_4398_30B3_A590_u64, 1_u64, "tanh(0.2)");
+    test_assert_ulp_f64(sinh_f64(1.0_f64), 0x3FF2_CD9F_C44E_B982_u64, 1_u64, "sinh(1.0)");
+    test_assert_ulp_f64(cosh_f64(1.0_f64), 0x3FF8_B075_51D9_F550_u64, 1_u64, "cosh(1.0)");
+    test_assert_ulp_f64(tanh_f64(1.0_f64), 0x3FE8_5EFA_B514_F394_u64, 1_u64, "tanh(1.0)");
+    test_assert_ulp_f64(sinh_f64(5.0_f64), 0x4052_8D01_66F0_7374_u64, 1_u64, "sinh(5.0)");
+    test_assert_ulp_f64(cosh_f64(5.0_f64), 0x4052_8D6F_CBEF_F3AA_u64, 1_u64, "cosh(5.0)");
+    test_assert_ulp_f64(tanh_f64(5.0_f64), 0x3FEF_FF41_9668_DF11_u64, 1_u64, "tanh(5.0)");
+    test_assert_ulp_f64(sinh_f64(710.0_f64), 0x7FE3_E21A_4645_07FA_u64, 2_u64, "sinh(710)");
+    test_assert_ulp_f64(cosh_f64(710.0_f64), 0x7FE3_E21A_4645_07FA_u64, 2_u64, "cosh(710)");
+
+    // asinh / acosh / atanh
+    test_assert_bits_f64(asinh_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "asinh(-0)");
+    testing::assert(acosh_f64(1.0_f64) == 0.0_f64, "acosh(1)");
+    testing::assert(f64::is_nan(acosh_f64(0.9_f64)), "acosh(0.9)");
+    test_assert_bits_f64(atanh_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "atanh(-0)");
+    testing::assert(atanh_f64(1.0_f64) == f64::INF, "atanh(1)");
+    testing::assert(atanh_f64(-1.0_f64) == f64::NEG_INF, "atanh(-1)");
+    testing::assert(f64::is_nan(atanh_f64(1.5_f64)), "atanh(1.5)");
+
+    test_assert_ulp_f64(asinh_f64(-1.0e10_f64), 0xC037_B810_429A_7C2A_u64, 1_u64, "asinh(-1e10)");
+    test_assert_ulp_f64(asinh_f64(-5.0_f64), 0xC002_7FDF_AC4E_4380_u64, 1_u64, "asinh(-5)");
+    test_assert_ulp_f64(asinh_f64(-0.5_f64), 0xBFDE_CC2C_AEC5_160A_u64, 1_u64, "asinh(-0.5)");
+    test_assert_ulp_f64(asinh_f64(0.5_f64), 0x3FDE_CC2C_AEC5_160A_u64, 1_u64, "asinh(0.5)");
+    test_assert_ulp_f64(asinh_f64(1.0e10_f64), 0x4037_B810_429A_7C2A_u64, 1_u64, "asinh(1e10)");
+
+    test_assert_ulp_f64(acosh_f64(1.000001_f64), 0x3F57_2BA4_1F96_166C_u64, 2_u64, "acosh(1.000001)");
+    test_assert_ulp_f64(acosh_f64(1.5_f64), 0x3FEE_CC2C_AEC5_160A_u64, 1_u64, "acosh(1.5)");
+    test_assert_ulp_f64(acosh_f64(2.5_f64), 0x3FF9_119C_13A3_1BB0_u64, 1_u64, "acosh(2.5)");
+    test_assert_ulp_f64(acosh_f64(100.0_f64), 0x4015_3173_8DCB_C627_u64, 1_u64, "acosh(100)");
+    test_assert_ulp_f64(acosh_f64(1.0e10_f64), 0x4037_B810_429A_7C2A_u64, 1_u64, "acosh(1e10)");
+
+    test_assert_ulp_f64(atanh_f64(-0.999999_f64), 0xC01D_046E_B8B8_6C1C_u64, 2_u64, "atanh(-0.999999)");
+    test_assert_ulp_f64(atanh_f64(-0.5_f64), 0xBFE1_93EA_7AAD_030B_u64, 1_u64, "atanh(-0.5)");
+    test_assert_ulp_f64(atanh_f64(0.1_f64), 0x3FB9_AF93_CD23_4412_u64, 1_u64, "atanh(0.1)");
+    test_assert_ulp_f64(atanh_f64(0.5_f64), 0x3FE1_93EA_7AAD_030B_u64, 1_u64, "atanh(0.5)");
+    test_assert_ulp_f64(atanh_f64(0.999999_f64), 0x401D_046E_B8B8_6C1C_u64, 2_u64, "atanh(0.999999)");
+
+    // f32 smoke
+    testing::assert_near_f32(asinh_f32(sinh_f32(1.25_f32)), 1.25_f32, 1.0e-6_f32, "asinh(sinh(1.25)) f32");
+    testing::assert_near_f32(acosh_f32(cosh_f32(1.25_f32)), 1.25_f32, 1.0e-6_f32, "acosh(cosh(1.25)) f32");
+    testing::assert_near_f32(atanh_f32(tanh_f32(0.75_f32)), 0.75_f32, 1.0e-6_f32, "atanh(tanh(0.75)) f32");
+}

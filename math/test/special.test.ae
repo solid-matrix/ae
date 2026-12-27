@@ -1,0 +1,184 @@
+// ULP accuracy and IEEE 754 edge-case tests for erf, erfc, lgamma, and tgamma.
+
+@test
+func test_erf_and_erfc() {
+    // Special cases
+    test_assert_bits_f64(erf_f64(0.0_f64), 0_u64, "erf(+0)");
+    test_assert_bits_f64(erf_f64(-0.0_f64), 0x8000_0000_0000_0000_u64, "erf(-0)");
+    testing::assert(erf_f64(f64::INF) == 1.0_f64, "erf(+inf)");
+    testing::assert(erf_f64(f64::NEG_INF) == -1.0_f64, "erf(-inf)");
+    testing::assert(f64::is_nan(erf_f64(f64::NAN)), "erf(nan)");
+
+    testing::assert(erfc_f64(0.0_f64) == 1.0_f64, "erfc(0)");
+    testing::assert(erfc_f64(f64::INF) == 0.0_f64, "erfc(+inf)");
+    testing::assert(erfc_f64(f64::NEG_INF) == 2.0_f64, "erfc(-inf)");
+    testing::assert(f64::is_nan(erfc_f64(f64::NAN)), "erfc(nan)");
+    testing::assert(erfc_f64(30.0_f64) == 0.0_f64, "erfc(30) underflow");
+    testing::assert(erfc_f64(-10.0_f64) == 2.0_f64, "erfc(-10) == 2.0");
+
+    // 120-digit Decimal exact reference bit checks (<= 1-4 ULP)
+    test_assert_ulp_f64(erf_f64(-5.0_f64), 0xBFEF_FFFF_FFFF_C9E8_u64, 1_u64, "erf(-5.0)");
+    test_assert_ulp_f64(erf_f64(-1.5_f64), 0xBFEE_EA55_5713_7AE0_u64, 2_u64, "erf(-1.5)");
+    test_assert_ulp_f64(erf_f64(-0.5_f64), 0xBFE0_A7EF_5C18_EDD2_u64, 1_u64, "erf(-0.5)");
+    test_assert_ulp_f64(erf_f64(0.001_f64), 0x3F52_7CC3_804D_374C_u64, 1_u64, "erf(0.001)");
+    test_assert_ulp_f64(erf_f64(0.5_f64), 0x3FE0_A7EF_5C18_EDD2_u64, 1_u64, "erf(0.5)");
+    test_assert_ulp_f64(erf_f64(1.0_f64), 0x3FEA_F767_A741_088B_u64, 1_u64, "erf(1.0)");
+    test_assert_ulp_f64(erf_f64(1.5_f64), 0x3FEE_EA55_5713_7AE0_u64, 2_u64, "erf(1.5)");
+    test_assert_ulp_f64(erf_f64(2.5_f64), 0x3FEF_FCAA_8F4C_9BEA_u64, 2_u64, "erf(2.5)");
+    test_assert_ulp_f64(erf_f64(5.0_f64), 0x3FEF_FFFF_FFFF_C9E8_u64, 1_u64, "erf(5.0)");
+
+    test_assert_ulp_f64(erfc_f64(-5.0_f64), 0x3FFF_FFFF_FFFF_E4F4_u64, 1_u64, "erfc(-5.0)");
+    test_assert_ulp_f64(erfc_f64(-1.5_f64), 0x3FFF_752A_AB89_BD70_u64, 2_u64, "erfc(-1.5)");
+    test_assert_ulp_f64(erfc_f64(-0.5_f64), 0x3FF8_53F7_AE0C_76E9_u64, 1_u64, "erfc(-0.5)");
+    test_assert_ulp_f64(erfc_f64(0.001_f64), 0x3FEF_F6C1_9E3F_D964_u64, 1_u64, "erfc(0.001)");
+    test_assert_ulp_f64(erfc_f64(0.5_f64), 0x3FDE_B021_47CE_245C_u64, 1_u64, "erfc(0.5)");
+    test_assert_ulp_f64(erfc_f64(1.0_f64), 0x3FC4_2261_62FB_DDD5_u64, 1_u64, "erfc(1.0)");
+    test_assert_ulp_f64(erfc_f64(1.5_f64), 0x3FA1_5AAA_8EC8_5205_u64, 3_u64, "erfc(1.5)");
+    test_assert_ulp_f64(erfc_f64(2.5_f64), 0x3F3A_AB85_9B20_AC9E_u64, 4_u64, "erfc(2.5)");
+    test_assert_ulp_f64(erfc_f64(3.0_f64), 0x3EF7_29DF_6503_422A_u64, 3_u64, "erfc(3.0)");
+    test_assert_ulp_f64(erfc_f64(5.0_f64), 0x3D7B_0C1A_759F_7739_u64, 3_u64, "erfc(5.0)");
+    test_assert_ulp_f64(erfc_f64(10.0_f64), 0x36A7_D8A7_F2A8_A2D0_u64, 3_u64, "erfc(10.0)");
+    test_assert_ulp_f64(erfc_f64(20.0_f64), 0x1B8B_54F2_44DF_93DF_u64, 3_u64, "erfc(20.0)");
+    test_assert_ulp_f64(erfc_f64(26.0_f64), 0x02A2_84BF_E1CD_EA24_u64, 3_u64, "erfc(26.0)");
+    // Subnormal erfc(27.0)
+    test_assert_ulp_f64(erfc_f64(27.0_f64), 0x0000_0000_0001_9E0F_u64, 3_u64, "erfc(27.0) subnormal");
+
+    // All piecewise seams of erf / erfc (0.84375, 1.25, 2.857142857, 6.0)
+    test_assert_ulp_f64(erf_f64(next_down_f64(0.84375_f64)), 0x3FE8_8D1C_D474_A2E0_u64, 1_u64, "erf(0.84375-)");
+    test_assert_ulp_f64(erf_f64(0.84375_f64), 0x3FE8_8D1C_D474_A2E0_u64, 1_u64, "erf(0.84375)");
+    test_assert_ulp_f64(erf_f64(next_up_f64(0.84375_f64)), 0x3FE8_8D1C_D474_A2E1_u64, 1_u64, "erf(0.84375+)");
+    test_assert_ulp_f64(erfc_f64(next_down_f64(0.84375_f64)), 0x3FCD_CB8C_AE2D_7481_u64, 2_u64, "erfc(0.84375-)");
+    test_assert_ulp_f64(erfc_f64(0.84375_f64), 0x3FCD_CB8C_AE2D_747F_u64, 2_u64, "erfc(0.84375)");
+    test_assert_ulp_f64(erfc_f64(next_up_f64(0.84375_f64)), 0x3FCD_CB8C_AE2D_747C_u64, 2_u64, "erfc(0.84375+)");
+
+    test_assert_ulp_f64(erf_f64(next_down_f64(1.25_f64)), 0x3FED_8865_D98A_BE00_u64, 2_u64, "erf(1.25-)");
+    test_assert_ulp_f64(erf_f64(1.25_f64), 0x3FED_8865_D98A_BE01_u64, 2_u64, "erf(1.25)");
+    test_assert_ulp_f64(erfc_f64(next_down_f64(1.25_f64)), 0x3FB3_BCD1_33AA_1000_u64, 3_u64, "erfc(1.25-)");
+    test_assert_ulp_f64(erfc_f64(1.25_f64), 0x3FB3_BCD1_33AA_0FFC_u64, 3_u64, "erfc(1.25)");
+    test_assert_ulp_f64(erfc_f64(next_up_f64(1.25_f64)), 0x3FB3_BCD1_33AA_0FF8_u64, 3_u64, "erfc(1.25+)");
+
+    test_assert_ulp_f64(erfc_f64(2.8571428571428568_f64), 0x3F0B_F375_1233_5B03_u64, 3_u64, "erfc(2.857-)");
+    test_assert_ulp_f64(erfc_f64(2.8571428571428577_f64), 0x3F0B_F375_1233_5AD9_u64, 3_u64, "erfc(2.857+)");
+    test_assert_ulp_f64(erf_f64(next_down_f64(6.0_f64)), 0x3FF0_0000_0000_0000_u64, 1_u64, "erf(6.0-)");
+    test_assert_ulp_f64(erfc_f64(next_down_f64(6.0_f64)), 0x3C78_CF81_557D_2102_u64, 3_u64, "erfc(6.0-)");
+    test_assert_ulp_f64(erfc_f64(6.0_f64), 0x3C78_CF81_557D_20B6_u64, 3_u64, "erfc(6.0)");
+
+    // f32 smoke
+    testing::assert_near_f32(erf_f32(1.0_f32), 0.8427008_f32, 1.0e-6_f32, "erf_f32(1)");
+    testing::assert_near_f32(erfc_f32(1.0_f32), 0.1572992_f32, 1.0e-6_f32, "erfc_f32(1)");
+}
+
+@test
+func test_lgamma_and_tgamma() {
+    // lgamma special cases
+    let lg_p0 = lgamma_f64(0.0_f64);
+    testing::assert(lg_p0.value == f64::INF && lg_p0.sign == 1_i32, "lgamma(+0)");
+    let lg_n0 = lgamma_f64(-0.0_f64);
+    testing::assert(lg_n0.value == f64::INF && lg_n0.sign == -1_i32, "lgamma(-0)");
+    let lg_neg_int = lgamma_f64(-3.0_f64);
+    testing::assert(lg_neg_int.value == f64::INF, "lgamma(-3) pole");
+    let lg_ninf = lgamma_f64(f64::NEG_INF);
+    testing::assert(lg_ninf.value == f64::INF, "lgamma(-inf) == +inf");
+    let lg_nan = lgamma_f64(f64::NAN);
+    testing::assert(f64::is_nan(lg_nan.value), "lgamma(nan)");
+    let lg_1 = lgamma_f64(1.0_f64);
+    testing::assert(lg_1.value == 0.0_f64 && lg_1.sign == 1_i32, "lgamma(1)");
+    let lg_2 = lgamma_f64(2.0_f64);
+    testing::assert(lg_2.value == 0.0_f64 && lg_2.sign == 1_i32, "lgamma(2)");
+
+    // lgamma positive values (120-digit Decimal exact references)
+    test_assert_ulp_f64(lgamma_f64(0.1_f64).value, 0x4002_058E_35F3_DEEE_u64, 3_u64, "lgamma(0.1)");
+    test_assert_ulp_f64(lgamma_f64(0.5_f64).value, 0x3FE2_50D0_48E7_A1BD_u64, 3_u64, "lgamma(0.5)");
+    test_assert_ulp_f64(lgamma_f64(0.999_f64).value, 0x3F42_F0F0_4C1B_BB44_u64, 4_u64, "lgamma(0.999)");
+    test_assert_ulp_f64(lgamma_f64(1.001_f64).value, 0xBF42_E323_D3BE_7B7F_u64, 4_u64, "lgamma(1.001)");
+    test_assert_ulp_f64(lgamma_f64(1.5_f64).value, 0xBFBE_EB95_B094_C191_u64, 4_u64, "lgamma(1.5)");
+    test_assert_ulp_f64(lgamma_f64(2.001_f64).value, 0x3F3B_BA8D_96B3_FC11_u64, 4_u64, "lgamma(2.001)");
+    test_assert_ulp_f64(lgamma_f64(2.5_f64).value, 0x3FD2_383E_809A_67E8_u64, 4_u64, "lgamma(2.5)");
+    test_assert_ulp_f64(lgamma_f64(5.0_f64).value, 0x4009_6CA7_7C92_2CF9_u64, 3_u64, "lgamma(5.0)");
+    test_assert_ulp_f64(lgamma_f64(12.5_f64).value, 0x4032_BBFE_32D3_AA7F_u64, 2_u64, "lgamma(12.5)");
+    test_assert_ulp_f64(lgamma_f64(50.0_f64).value, 0x4062_121A_930C_6EC3_u64, 2_u64, "lgamma(50.0)");
+    test_assert_ulp_f64(lgamma_f64(171.5_f64).value, 0x4086_2925_32A8_BEAA_u64, 2_u64, "lgamma(171.5)");
+
+    // lgamma negative half-integers & signs
+    let lgn1 = lgamma_f64(-0.5_f64);
+    testing::assert_i64_eq(@itoi(i64, lgn1.sign), -1_i64, "lgamma(-0.5) sign");
+    test_assert_ulp_f64(lgn1.value, 0x3FF4_3F89_A3F0_EDD6_u64, 3_u64, "lgamma(-0.5)");
+
+    let lgn2 = lgamma_f64(-1.5_f64);
+    testing::assert_i64_eq(@itoi(i64, lgn2.sign), 1_i64, "lgamma(-1.5) sign");
+    test_assert_ulp_f64(lgn2.value, 0x3FEB_8581_5182_0F86_u64, 3_u64, "lgamma(-1.5)");
+
+    let lgn3 = lgamma_f64(-2.5_f64);
+    testing::assert_i64_eq(@itoi(i64, lgn3.sign), -1_i64, "lgamma(-2.5) sign");
+    test_assert_ulp_f64(lgn3.value, 0xBFAC_CBF9_F5ED_0F16_u64, 4_u64, "lgamma(-2.5)");
+
+    let lgn4 = lgamma_f64(-10.5_f64);
+    testing::assert_i64_eq(@itoi(i64, lgn4.sign), -1_i64, "lgamma(-10.5) sign");
+    test_assert_ulp_f64(lgn4.value, 0xC02E_4B67_0D05_976A_u64, 3_u64, "lgamma(-10.5)");
+
+    let lgn5 = lgamma_f64(-170.5_f64);
+    testing::assert_i64_eq(@itoi(i64, lgn5.sign), -1_i64, "lgamma(-170.5) sign");
+    test_assert_ulp_f64(lgn5.value, 0xC086_1FFC_CA84_4AD9_u64, 2_u64, "lgamma(-170.5)");
+
+    // tgamma special cases & exact factorials
+    testing::assert(tgamma_f64(0.0_f64) == f64::INF, "tgamma(+0)");
+    testing::assert(tgamma_f64(-0.0_f64) == f64::NEG_INF, "tgamma(-0)");
+    testing::assert(tgamma_f64(f64::INF) == f64::INF, "tgamma(+inf)");
+    testing::assert(f64::is_nan(tgamma_f64(f64::NEG_INF)), "tgamma(-inf)");
+    testing::assert(f64::is_nan(tgamma_f64(-2.0_f64)), "tgamma(-2)");
+    testing::assert(tgamma_f64(172.0_f64) == f64::INF, "tgamma(172) overflow");
+    testing::assert(tgamma_f64(1.0_f64) == 1.0_f64, "tgamma(1) == 0!");
+    testing::assert(tgamma_f64(5.0_f64) == 24.0_f64, "tgamma(5) == 4!");
+    testing::assert(tgamma_f64(23.0_f64) == 1124000727777607680000.0_f64, "tgamma(23) == 22!");
+
+    // tgamma positive & negative ULP checks (including near-overflow 171.5 and near-underflow -170.5)
+    test_assert_ulp_f64(tgamma_f64(0.1_f64), 0x4023_06EA_7B28_0D87_u64, 3_u64, "tgamma(0.1)");
+    test_assert_ulp_f64(tgamma_f64(0.5_f64), 0x3FFC_5BF8_91B4_EF6B_u64, 3_u64, "tgamma(0.5) == sqrt(pi)");
+    test_assert_ulp_f64(tgamma_f64(1.001_f64), 0x3FEF_FB47_9035_5230_u64, 3_u64, "tgamma(1.001)");
+    test_assert_ulp_f64(tgamma_f64(1.5_f64), 0x3FEC_5BF8_91B4_EF6B_u64, 3_u64, "tgamma(1.5)");
+    test_assert_ulp_f64(tgamma_f64(2.5_f64), 0x3FF5_44FA_6D47_B390_u64, 3_u64, "tgamma(2.5)");
+    test_assert_ulp_f64(tgamma_f64(12.5_f64), 0x41A0_5020_CAEE_5EA6_u64, 3_u64, "tgamma(12.5)");
+    test_assert_ulp_f64(tgamma_f64(50.0_f64), 0x4CF7_A88E_4484_BE3B_u64, 3_u64, "tgamma(50.0)");
+    test_assert_ulp_f64(tgamma_f64(171.5_f64), 0x7FE0_E186_3DCA_D789_u64, 3_u64, "tgamma(171.5)");
+    test_assert_ulp_f64(tgamma_f64(-0.5_f64), 0xC00C_5BF8_91B4_EF6B_u64, 3_u64, "tgamma(-0.5)");
+    test_assert_ulp_f64(tgamma_f64(-1.5_f64), 0x4002_E7FB_0BCD_F4F2_u64, 3_u64, "tgamma(-1.5)");
+    test_assert_ulp_f64(tgamma_f64(-2.5_f64), 0xBFEE_3FF8_12E3_2183_u64, 3_u64, "tgamma(-2.5)");
+    test_assert_ulp_f64(tgamma_f64(-10.5_f64), 0xBE91_B7B1_DB2E_47F1_u64, 3_u64, "tgamma(-10.5)");
+    test_assert_ulp_f64(tgamma_f64(-170.5_f64), 0x8017_D237_4DFC_DA7A_u64, 3_u64, "tgamma(-170.5)");
+
+    // Deep negative subnormal reflection branch (-184 <= x < -170 where Gamma(1 - x) overflows!)
+    test_assert_ulp_f64(tgamma_f64(-175.5_f64), 0x0000_0000_0000_A6A0_u64, 4_u64, "tgamma(-175.5) deep subnormal +");
+    test_assert_ulp_f64(tgamma_f64(-172.25_f64), 0x8000_010E_9B2F_9C18_u64, 4_u64, "tgamma(-172.25) deep subnormal -");
+    test_assert_ulp_f64(lgamma_f64(-175.5_f64).value, 0xC086_EE3B_B5A2_2AC7_u64, 3_u64, "lgamma(-175.5)");
+    test_assert_ulp_f64(lgamma_f64(-172.25_f64).value, 0xC086_6545_0336_66B8_u64, 3_u64, "lgamma(-172.25)");
+    test_assert_bits_f64(tgamma_f64(-185.5_f64), 0_u64, "tgamma(-185.5) underflow +0.0");
+    test_assert_bits_f64(tgamma_f64(-186.5_f64), 0x8000_0000_0000_0000_u64, "tgamma(-186.5) underflow -0.0");
+
+    // Negative non-half-integer values & all piecewise seams (0.75, 1.5, 2.5, 12.0)
+    test_assert_ulp_f64(lgamma_f64(-2.18_f64).value, 0x3FEC_E6CA_73A7_DA7B_u64, 3_u64, "lgamma(-2.18)");
+    test_assert_ulp_f64(tgamma_f64(-2.18_f64), 0xC003_BD46_3A90_EBCF_u64, 3_u64, "tgamma(-2.18)");
+    test_assert_ulp_f64(lgamma_f64(-2.99_f64).value, 0x4006_9BE5_F317_5095_u64, 3_u64, "lgamma(-2.99)");
+    test_assert_ulp_f64(tgamma_f64(-2.99_f64), 0xC030_E13F_9A55_0C14_u64, 3_u64, "tgamma(-2.99)");
+
+    test_assert_ulp_f64(lgamma_f64(next_down_f64(0.75_f64)).value, 0x3FCA_051C_3726_09F2_u64, 4_u64, "lgamma(0.75-)");
+    test_assert_ulp_f64(lgamma_f64(0.75_f64).value, 0x3FCA_051C_3726_09EE_u64, 4_u64, "lgamma(0.75)");
+    test_assert_ulp_f64(lgamma_f64(next_up_f64(0.75_f64)).value, 0x3FCA_051C_3726_09EA_u64, 4_u64, "lgamma(0.75+)");
+    test_assert_ulp_f64(tgamma_f64(next_down_f64(0.75_f64)), 0x3FF3_9B4E_8B50_F62D_u64, 4_u64, "tgamma(0.75-)");
+    test_assert_ulp_f64(tgamma_f64(next_up_f64(0.75_f64)), 0x3FF3_9B4E_8B50_F62B_u64, 4_u64, "tgamma(0.75+)");
+
+    test_assert_ulp_f64(lgamma_f64(next_down_f64(1.5_f64)).value, 0xBFBE_EB95_B094_C192_u64, 4_u64, "lgamma(1.5-)");
+    test_assert_ulp_f64(lgamma_f64(next_up_f64(1.5_f64)).value, 0xBFBE_EB95_B094_C191_u64, 4_u64, "lgamma(1.5+)");
+    test_assert_ulp_f64(lgamma_f64(next_down_f64(2.5_f64)).value, 0x3FD2_383E_809A_67E2_u64, 4_u64, "lgamma(2.5-)");
+    test_assert_ulp_f64(lgamma_f64(next_up_f64(2.5_f64)).value, 0x3FD2_383E_809A_67ED_u64, 4_u64, "lgamma(2.5+)");
+    test_assert_ulp_f64(tgamma_f64(next_down_f64(2.5_f64)), 0x3FF5_44FA_6D47_B38E_u64, 4_u64, "tgamma(2.5-)");
+    test_assert_ulp_f64(tgamma_f64(next_up_f64(2.5_f64)), 0x3FF5_44FA_6D47_B392_u64, 4_u64, "tgamma(2.5+)");
+    test_assert_ulp_f64(lgamma_f64(next_down_f64(12.0_f64)).value, 0x4031_8097_3F3A_8D73_u64, 3_u64, "lgamma(12-)");
+    test_assert_ulp_f64(lgamma_f64(next_up_f64(12.0_f64)).value, 0x4031_8097_3F3A_8D75_u64, 3_u64, "lgamma(12+)");
+    test_assert_ulp_f64(tgamma_f64(next_down_f64(12.0_f64)), 0x4183_08A7_FFFF_FFE9_u64, 4_u64, "tgamma(12-)");
+    test_assert_ulp_f64(tgamma_f64(next_up_f64(12.0_f64)), 0x4183_08A8_0000_0017_u64, 4_u64, "tgamma(12+)");
+
+    // f32 smoke
+    let lg32 = lgamma_f32(-1.5_f32);
+    testing::assert_i64_eq(@itoi(i64, lg32.sign), 1_i64, "lgamma_f32(-1.5) sign");
+    testing::assert_near_f32(tgamma_f32(6.0_f32), 120.0_f32, 1.0e-5_f32, "tgamma_f32(6) == 120");
+}
