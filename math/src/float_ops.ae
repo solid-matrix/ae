@@ -600,20 +600,7 @@ struct F64Parts {
 
 @internal
 func mul_u64_wide(a: u64, b: u64): U128 {
-    let a_lo = a & 0xFFFF_FFFF_u64;
-    let a_hi = a >> 32u;
-    let b_lo = b & 0xFFFF_FFFF_u64;
-    let b_hi = b >> 32u;
-
-    let p0 = a_lo * b_lo;
-    let p1 = a_lo * b_hi;
-    let p2 = a_hi * b_lo;
-    let p3 = a_hi * b_hi;
-
-    let mid = (p0 >> 32u) + (p1 & 0xFFFF_FFFF_u64) + (p2 & 0xFFFF_FFFF_u64);
-    let lo = (p0 & 0xFFFF_FFFF_u64) | (mid << 32u);
-    let hi = p3 + (p1 >> 32u) + (p2 >> 32u) + (mid >> 32u);
-    return U128{ hi = hi, lo = lo };
+    return U128{ hi = u64::mul_hi(a, b), lo = a * b };
 }
 
 @internal
