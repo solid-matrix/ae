@@ -8,13 +8,13 @@ struct Pbkdf2Sha1;
 /// 使用 PBKDF2-HMAC-SHA1 从 `password`、`salt` 与迭代次数 `iterations`（须 `>= 1`）派生密钥写入 `dst`。
 @public
 func Pbkdf2Sha1::derive(
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     iterations: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error] {
     if (iterations == 0_u32) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
@@ -30,13 +30,13 @@ func Pbkdf2Sha1::derive(
         store_be_u32(be_blk[0u], *blk);
         let m = @var(*base);
         HmacSha1::update(m, salt);
-        HmacSha1::update(m, Slice$[u8]::of_array$[4u](be_blk));
+        HmacSha1::update(m, View$[u8]::from_array$[4u](be_blk));
         set u = HmacSha1::finish(m);
         set t = *u;
         let it = @var(1_u32);
         while (*it < iterations) {
             set m = *base;
-            HmacSha1::update(m, Slice$[u8]::of_array$[20u](u));
+            HmacSha1::update(m, View$[u8]::from_array$[20u](u));
             set u = HmacSha1::finish(m);
             let k = @var(0u);
             while (*k < 20u) {
@@ -64,13 +64,13 @@ struct Pbkdf2Sha256;
 /// 使用 PBKDF2-HMAC-SHA256 从 `password`、`salt` 与迭代次数 `iterations`（须 `>= 1`）派生密钥写入 `dst`。
 @public
 func Pbkdf2Sha256::derive(
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     iterations: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error] {
     if (iterations == 0_u32) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
@@ -86,13 +86,13 @@ func Pbkdf2Sha256::derive(
         store_be_u32(be_blk[0u], *blk);
         let m = @var(*base);
         HmacSha256::update(m, salt);
-        HmacSha256::update(m, Slice$[u8]::of_array$[4u](be_blk));
+        HmacSha256::update(m, View$[u8]::from_array$[4u](be_blk));
         set u = HmacSha256::finish(m);
         set t = *u;
         let it = @var(1_u32);
         while (*it < iterations) {
             set m = *base;
-            HmacSha256::update(m, Slice$[u8]::of_array$[32u](u));
+            HmacSha256::update(m, View$[u8]::from_array$[32u](u));
             set u = HmacSha256::finish(m);
             let k = @var(0u);
             while (*k < 32u) {
@@ -120,13 +120,13 @@ struct Pbkdf2Sha512;
 /// 使用 PBKDF2-HMAC-SHA512 从 `password`、`salt` 与迭代次数 `iterations`（须 `>= 1`）派生密钥写入 `dst`。
 @public
 func Pbkdf2Sha512::derive(
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     iterations: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error] {
     if (iterations == 0_u32) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
@@ -142,13 +142,13 @@ func Pbkdf2Sha512::derive(
         store_be_u32(be_blk[0u], *blk);
         let m = @var(*base);
         HmacSha512::update(m, salt);
-        HmacSha512::update(m, Slice$[u8]::of_array$[4u](be_blk));
+        HmacSha512::update(m, View$[u8]::from_array$[4u](be_blk));
         set u = HmacSha512::finish(m);
         set t = *u;
         let it = @var(1_u32);
         while (*it < iterations) {
             set m = *base;
-            HmacSha512::update(m, Slice$[u8]::of_array$[64u](u));
+            HmacSha512::update(m, View$[u8]::from_array$[64u](u));
             set u = HmacSha512::finish(m);
             let k = @var(0u);
             while (*k < 64u) {

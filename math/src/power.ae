@@ -98,8 +98,8 @@ func hypot_f64(x: f64, y: f64): f64 {
         return *a;
     }
 
-    let ea = ilogb_f64(*a) as Option$[i32]::Some;
-    let eb = ilogb_f64(*b) as Option$[i32]::Some;
+    let ea = ilogb_f64(*a) as Result$[i32, Error]::Ok;
+    let eb = ilogb_f64(*b) as Result$[i32, Error]::Ok;
     if (ea - eb > 54_i32) {
         return *a;
     }
@@ -160,7 +160,7 @@ func hypot3_f64(x: f64, y: f64, z: f64): f64 {
     if (m == 0.0_f64) {
         return 0.0_f64;
     }
-    let em = ilogb_f64(m) as Option$[i32]::Some;
+    let em = ilogb_f64(m) as Result$[i32, Error]::Ok;
     let scale_exp = @var(0_i32);
     if (em > 500_i32) {
         set scale_exp = 600_i32;

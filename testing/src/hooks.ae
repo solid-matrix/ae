@@ -10,6 +10,7 @@ func raw_test_abort(msg: &readonly u8, len: usize) cdecl: never;
 @import("__ae_test_log")
 func raw_test_log(msg: &readonly u8, len: usize) cdecl;
 
+/// 记录一条非致命测试失败消息，并继续执行当前测试。
 @public
 func fail(msg: String) {
     if (msg.len == 0u) {
@@ -20,6 +21,7 @@ func fail(msg: String) {
     raw_test_fail(msg.data, msg.len);
 }
 
+/// 记录一条致命测试失败消息并立即以测试失败退出码（135）终止当前测试。
 @public
 func abort(msg: String): never {
     if (msg.len == 0u) {
@@ -29,49 +31,26 @@ func abort(msg: String): never {
     raw_test_abort(msg.data, msg.len);
 }
 
+/// 输出一条测试调试日志。
 @public
 func log(msg: String) {
     raw_test_log(msg.data, msg.len);
 }
 
 // =========================================================================
-// Internal stack-buffer formatting helpers (zero heap allocation)
+// Internal stack-buffer formatting helpers (zero heap allocation, truncating)
 // =========================================================================
 
 @internal
 func w_str(w: &Writer, s: String) {
-    let st = Writer::write_string(w, s);
-    let _unused: bool = Status$[Error]::is_ok(st);
+    Writer::write_string(w, s);
 }
 
 @internal
-func w_u64(w: &Writer, v: u64) {
-    let st = u64::format(w, v, "");
-    let _unused: bool = Status$[Error]::is_ok(st);
-}
-
-@internal
-func w_i64(w: &Writer, v: i64) {
-    let st = i64::format(w, v, "");
-    let _unused: bool = Status$[Error]::is_ok(st);
-}
-
-@internal
-func w_usize(w: &Writer, v: usize) {
-    let st = usize::format(w, v, "");
-    let _unused: bool = Status$[Error]::is_ok(st);
-}
-
-@internal
-func w_f64(w: &Writer, v: f64) {
-    let st = f64::format(w, v, "");
-    let _unused: bool = Status$[Error]::is_ok(st);
-}
-
-@internal
-func w_f32(w: &Writer, v: f32) {
-    let st = f32::format(w, v, "");
-    let _unused: bool = Status$[Error]::is_ok(st);
+func w_fmt$[T](w: &Writer, v: T)
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    T::format(w, v, "");
 }
 
 @internal
@@ -83,7 +62,7 @@ func w_quoted_preview(w: &Writer, s: String) {
     } else {
         w_str(w, String{ data = s.data, len = max_preview });
         w_str(w, "...(len=");
-        w_usize(w, s.len);
+        w_fmt$[usize](w, s.len);
         w_str(w, ")");
     }
     w_str(w, "\"");
@@ -100,7 +79,7 @@ func w_msg_suffix(w: &Writer, msg: String) {
 @internal
 func emit_simple_failure(fatal: bool, label: String, msg: String) {
     let buf = @var_uninit([512u]u8);
-    let w = @var(Writer::of_array$[512u](buf));
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
     w_str(w, label);
     w_msg_suffix(w, msg);
     let out = Writer::buffered_string(w);

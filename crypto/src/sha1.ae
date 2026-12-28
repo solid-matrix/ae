@@ -98,7 +98,7 @@ func Sha1::reset(h: &Sha1) {
 
 /// 向 SHA-1 状态追加输入字节。
 @public
-func Sha1::update(h: &Sha1, data: Slice$[u8]) {
+func Sha1::update(h: &Sha1, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -126,11 +126,10 @@ func Sha1::update(h: &Sha1, data: Slice$[u8]) {
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-1 哈希状态并返回写入字节数。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha1::write(h: &Sha1, data: Slice$[u8]): Result$[usize, Error] {
-    Sha1::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha1::as_writer(h: &Sha1): Writer {
+    return crypto_as_writer$[Sha1](h);
 }
 
 /// 计算当前 SHA-1 摘要（不修改 `h` 的内部状态）。
@@ -139,19 +138,19 @@ func Sha1::finish(h: &readonly Sha1): [20u]u8 {
     let copy = @var(*h);
     let total_bits = *(copy.total_len) << 3u;
     let first = @var([1u]u8{ 0x80_u8 });
-    Sha1::update(copy, Slice$[u8]::of_array$[1u](first));
+    Sha1::update(copy, View$[u8]::from_array$[1u](first));
     let zeros = @var(@zeroed([64u]u8));
     if (*(copy.buf_len) > 56u) {
         let pad1 = 64u - *(copy.buf_len);
-        Sha1::update(copy, Slice$[u8]{ data = zeros[0u], len = pad1 });
+        Sha1::update(copy, View$[u8]{ data = zeros[0u], len = pad1 });
     }
     let pad2 = 56u - *(copy.buf_len);
     if (pad2 > 0u) {
-        Sha1::update(copy, Slice$[u8]{ data = zeros[0u], len = pad2 });
+        Sha1::update(copy, View$[u8]{ data = zeros[0u], len = pad2 });
     }
     let len_bytes = @var_uninit([8u]u8);
     store_be_u64(len_bytes[0u], total_bits);
-    Sha1::update(copy, Slice$[u8]::of_array$[8u](len_bytes));
+    Sha1::update(copy, View$[u8]::from_array$[8u](len_bytes));
 
     let out = @var_uninit([20u]u8);
     store_be_u32(out[0u], *(copy.state[0u]));
@@ -164,7 +163,7 @@ func Sha1::finish(h: &readonly Sha1): [20u]u8 {
 
 /// 一次性计算输入切片的 SHA-1 摘要。
 @public
-func Sha1::hash(data: Slice$[u8]): [20u]u8 {
+func Sha1::hash(data: View$[u8]): [20u]u8 {
     let h = @var(Sha1::make());
     Sha1::update(h, data);
     return Sha1::finish(h);

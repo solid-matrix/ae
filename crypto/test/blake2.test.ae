@@ -2,26 +2,26 @@
 
 @test
 func test_blake2b_vectors() {
-    let d0 = @var(Blake2b::hash(String::as_bytes("")));
+    let d0 = @var(Blake2b::hash(String::as_view("")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](d0),
+        View$[u8]::from_array$[64u](d0),
         "786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce",
         "blake2b empty"
     );
 
-    let d1 = @var(Blake2b::hash(String::as_bytes("abc")));
+    let d1 = @var(Blake2b::hash(String::as_view("abc")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](d1),
+        View$[u8]::from_array$[64u](d1),
         "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923",
         "blake2b abc"
     );
 
     let keyed32 = @var_uninit([32u]u8);
     testing::assert_status_ok$[Error](
-        Blake2b::hash_into(String::as_bytes("The quick brown fox"), String::as_bytes("secret-key"), MutSlice$[u8]::of_array$[32u](keyed32)),
+        Blake2b::hash_to(String::as_view("The quick brown fox"), String::as_view("secret-key"), Slice$[u8]::from_array$[32u](keyed32)),
         "blake2b keyed 32"
     );
-    assert_hex_eq(Slice$[u8]::of_array$[32u](keyed32), "cc803b138cd6c939a140e625fcc06976b86dd0f6524143707cda767a4b912cf7", "blake2b keyed 32 hex");
+    assert_hex_eq(View$[u8]::from_array$[32u](keyed32), "cc803b138cd6c939a140e625fcc06976b86dd0f6524143707cda767a4b912cf7", "blake2b keyed 32 hex");
 
     let seq = @var_uninit([200u]u8);
     let i = @var(0u);
@@ -29,34 +29,34 @@ func test_blake2b_vectors() {
         set seq[*i] = @itoi(u8, *i);
         set i = *i + 1u;
     }
-    let d200 = @var(Blake2b::hash(Slice$[u8]::of_array$[200u](seq)));
+    let d200 = @var(Blake2b::hash(View$[u8]::from_array$[200u](seq)));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](d200),
+        View$[u8]::from_array$[64u](d200),
         "fb3c1f0f56a56f8e316fdf5d853c8c872c39635d083634c3904fc3ac07d1b578e85ff0e480e92d44ade33b62e893ee32343e79ddf6ef292e89b582d312502314",
         "blake2b 200B"
     );
 
-    let bad_len = Blake2b::make_with_len(0u, Slice$[u8]::empty());
+    let bad_len = Blake2b::with_len(0u, View$[u8]::empty());
     testing::assert_u64_eq(@itoi(u64, testing::assert_err$[Blake2b, Error](bad_len, "zero out_len").code), @itoi(u64, ERR_INVALID_PARAM), "blake2b out_len=0 err");
     let bad_key = @var(@zeroed([65u]u8));
-    let bk = Blake2b::make_keyed(Slice$[u8]::of_array$[65u](bad_key));
+    let bk = Blake2b::make_keyed(View$[u8]::from_array$[65u](bad_key));
     testing::assert_u64_eq(@itoi(u64, testing::assert_err$[Blake2b, Error](bk, "key>64").code), @itoi(u64, ERR_INVALID_KEY_LEN), "blake2b key>64 err");
 }
 
 @test
 func test_blake2s_vectors() {
-    let d0 = @var(Blake2s::hash(String::as_bytes("")));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](d0), "69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9", "blake2s empty");
+    let d0 = @var(Blake2s::hash(String::as_view("")));
+    assert_hex_eq(View$[u8]::from_array$[32u](d0), "69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9", "blake2s empty");
 
-    let d1 = @var(Blake2s::hash(String::as_bytes("abc")));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](d1), "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982", "blake2s abc");
+    let d1 = @var(Blake2s::hash(String::as_view("abc")));
+    assert_hex_eq(View$[u8]::from_array$[32u](d1), "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982", "blake2s abc");
 
     let keyed16 = @var_uninit([16u]u8);
     testing::assert_status_ok$[Error](
-        Blake2s::hash_into(String::as_bytes("The quick brown fox"), String::as_bytes("secret-key"), MutSlice$[u8]::of_array$[16u](keyed16)),
+        Blake2s::hash_to(String::as_view("The quick brown fox"), String::as_view("secret-key"), Slice$[u8]::from_array$[16u](keyed16)),
         "blake2s keyed 16"
     );
-    assert_hex_eq(Slice$[u8]::of_array$[16u](keyed16), "c224b398e997c6b56e0d256019dcdd52", "blake2s keyed 16 hex");
+    assert_hex_eq(View$[u8]::from_array$[16u](keyed16), "c224b398e997c6b56e0d256019dcdd52", "blake2s keyed 16 hex");
 
     let seq = @var_uninit([100u]u8);
     let i = @var(0u);
@@ -65,8 +65,8 @@ func test_blake2s_vectors() {
         set i = *i + 1u;
     }
     let h = @var(Blake2s::make());
-    Blake2s::update(h, Slice$[u8]::subslice(Slice$[u8]::of_array$[100u](seq), 0u, 37u));
-    Blake2s::update(h, Slice$[u8]::subslice(Slice$[u8]::of_array$[100u](seq), 37u, 63u));
+    Blake2s::update(h, View$[u8]::sub(View$[u8]::from_array$[100u](seq), 0u, 37u));
+    Blake2s::update(h, View$[u8]::sub(View$[u8]::from_array$[100u](seq), 37u, 63u));
     let d100 = @var(Blake2s::finish(h));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](d100), "81dcc3a505eace3f879d8f702776770f9df50e521d1428a85daf04f9ad2150e0", "blake2s 100B streaming");
+    assert_hex_eq(View$[u8]::from_array$[32u](d100), "81dcc3a505eace3f879d8f702776770f9df50e521d1428a85daf04f9ad2150e0", "blake2s 100B streaming");
 }

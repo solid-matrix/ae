@@ -3,50 +3,50 @@
 @test
 func test_secp256k1_ecdsa_and_ecdh() {
     let d1 = @var_uninit([32u]u8);
-    hex_decode_into("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721", MutSlice$[u8]::of_array$[32u](d1));
+    hex_decode_into("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721", Slice$[u8]::from_array$[32u](d1));
     let d2 = @var_uninit([32u]u8);
-    hex_decode_into("112233445566778899aabbccddeeff00112233445566778899aabbccddeeff01", MutSlice$[u8]::of_array$[32u](d2));
+    hex_decode_into("112233445566778899aabbccddeeff00112233445566778899aabbccddeeff01", Slice$[u8]::from_array$[32u](d2));
 
-    let comp1 = @var(Result$[[33u]u8, Error]::unwrap(Secp256k1::public_compressed_of_secret(*d1)));
-    let comp2 = @var(Result$[[33u]u8, Error]::unwrap(Secp256k1::public_compressed_of_secret(*d2)));
+    let comp1 = @var((Secp256k1::public_compressed_from_secret(*d1) as Result$[[33u]u8, Error]::Ok));
+    let comp2 = @var((Secp256k1::public_compressed_from_secret(*d2) as Result$[[33u]u8, Error]::Ok));
     assert_hex_eq(
-        Slice$[u8]::of_array$[33u](comp1),
+        View$[u8]::from_array$[33u](comp1),
         "032c8c31fc9f990c6b55e3865a184a4ce50e09481f2eaeb3e60ec1cea13a6ae645",
         "secp256k1 pub1 compressed"
     );
     assert_hex_eq(
-        Slice$[u8]::of_array$[33u](comp2),
+        View$[u8]::from_array$[33u](comp2),
         "03e4e1ce6edf7cfac3f6cdc7a87bf6f68c3a3de1e37695d7b348ba119139de53fe",
         "secp256k1 pub2 compressed"
     );
 
-    let kp1 = @var(Result$[Secp256k1Keypair, Error]::unwrap(Secp256k1::keypair_of_secret(*d1)));
-    let decomp1 = @var(Result$[[65u]u8, Error]::unwrap(Secp256k1::decompress_public(Slice$[u8]::of_array$[33u](comp1))));
-    testing::assert(ct_equal(Slice$[u8]::of_array$[65u](decomp1), Slice$[u8]::of_array$[65u](kp1.public)), "secp256k1 decompress matches");
+    let kp1 = @var((Secp256k1::keypair_from_secret(*d1) as Result$[Secp256k1Keypair, Error]::Ok));
+    let decomp1 = @var((Secp256k1::decompress_public(View$[u8]::from_array$[33u](comp1)) as Result$[[65u]u8, Error]::Ok));
+    testing::assert(ct_equal(View$[u8]::from_array$[65u](decomp1), View$[u8]::from_array$[65u](kp1.public)), "secp256k1 decompress matches");
 
     // ECDH symmetry & OpenSSL oracle
-    let sh1 = @var(Result$[[32u]u8, Error]::unwrap(Secp256k1::diffie_hellman(*d1, Slice$[u8]::of_array$[33u](comp2))));
-    let sh2 = @var(Result$[[32u]u8, Error]::unwrap(Secp256k1::diffie_hellman(*d2, Slice$[u8]::of_array$[65u](kp1.public))));
+    let sh1 = @var((Secp256k1::diffie_hellman(*d1, View$[u8]::from_array$[33u](comp2)) as Result$[[32u]u8, Error]::Ok));
+    let sh2 = @var((Secp256k1::diffie_hellman(*d2, View$[u8]::from_array$[65u](kp1.public)) as Result$[[32u]u8, Error]::Ok));
     assert_hex_eq(
-        Slice$[u8]::of_array$[32u](sh1),
+        View$[u8]::from_array$[32u](sh1),
         "09d3e956a375ed44269a4ecd40ffe48d66574f41637f7cb059f7e35b9b6c3864",
         "secp256k1 ecdh shared"
     );
-    testing::assert(ct_equal(Slice$[u8]::of_array$[32u](sh1), Slice$[u8]::of_array$[32u](sh2)), "secp256k1 ecdh symmetric");
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](sh1), View$[u8]::from_array$[32u](sh2)), "secp256k1 ecdh symmetric");
 
     // RFC 6979 + BIP-62 low-S ECDSA signature
-    let sig = @var(Result$[[64u]u8, Error]::unwrap(Secp256k1::sign(*d1, String::as_bytes("sample"))));
+    let sig = @var((Secp256k1::sign(*d1, String::as_view("sample")) as Result$[[64u]u8, Error]::Ok));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](sig),
+        View$[u8]::from_array$[64u](sig),
         "432310e32cb80eb6503a26ce83cc165c783b870845fb8aad6d970889fcd7a6c8530128b6b81c548874a6305d93ed071ca6e05074d85863d4056ce89b02bfab69",
         "secp256k1 rfc6979 low-S ecdsa"
     );
     testing::assert_status_ok$[Error](
-        Secp256k1::verify(Slice$[u8]::of_array$[33u](comp1), String::as_bytes("sample"), *sig),
+        Secp256k1::verify(View$[u8]::from_array$[33u](comp1), String::as_view("sample"), *sig),
         "secp256k1 ecdsa verify compressed"
     );
     testing::assert_status_ok$[Error](
-        Secp256k1::verify(Slice$[u8]::of_array$[65u](kp1.public), String::as_bytes("sample"), *sig),
+        Secp256k1::verify(View$[u8]::from_array$[65u](kp1.public), String::as_view("sample"), *sig),
         "secp256k1 ecdsa verify uncompressed"
     );
 }
@@ -57,22 +57,22 @@ func test_secp256k1_bip340_schnorr_vectors() {
     let sk0 = @var_uninit([32u]u8);
     let msg0 = @var(@zeroed([32u]u8));
     let aux0 = @var(@zeroed([32u]u8));
-    hex_decode_into("0000000000000000000000000000000000000000000000000000000000000003", MutSlice$[u8]::of_array$[32u](sk0));
+    hex_decode_into("0000000000000000000000000000000000000000000000000000000000000003", Slice$[u8]::from_array$[32u](sk0));
 
-    let pk0 = @var(Result$[[32u]u8, Error]::unwrap(Secp256k1::xonly_public_of_secret(*sk0)));
+    let pk0 = @var((Secp256k1::xonly_public_from_secret(*sk0) as Result$[[32u]u8, Error]::Ok));
     assert_hex_eq(
-        Slice$[u8]::of_array$[32u](pk0),
+        View$[u8]::from_array$[32u](pk0),
         "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
         "bip340 v0 xonly pub"
     );
-    let sig0 = @var(Result$[[64u]u8, Error]::unwrap(Secp256k1::schnorr_sign_with_aux(*sk0, Slice$[u8]::of_array$[32u](msg0), *aux0)));
+    let sig0 = @var((Secp256k1::schnorr_sign_with_aux(*sk0, View$[u8]::from_array$[32u](msg0), *aux0) as Result$[[64u]u8, Error]::Ok));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](sig0),
+        View$[u8]::from_array$[64u](sig0),
         "e907831f80848d1069a5371b402410364bdf1c5f8307b0084c55f1ce2dca821525f66a4a85ea8b71e482a74f382d2ce5ebeee8fdb2172f477df4900d310536c0",
         "bip340 v0 sig"
     );
     testing::assert_status_ok$[Error](
-        Secp256k1::schnorr_verify(*pk0, Slice$[u8]::of_array$[32u](msg0), *sig0),
+        Secp256k1::schnorr_verify(*pk0, View$[u8]::from_array$[32u](msg0), *sig0),
         "bip340 v0 verify"
     );
 
@@ -80,24 +80,24 @@ func test_secp256k1_bip340_schnorr_vectors() {
     let sk1 = @var_uninit([32u]u8);
     let msg1 = @var_uninit([32u]u8);
     let aux1 = @var_uninit([32u]u8);
-    hex_decode_into("b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfef", MutSlice$[u8]::of_array$[32u](sk1));
-    hex_decode_into("243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89", MutSlice$[u8]::of_array$[32u](msg1));
-    hex_decode_into("0000000000000000000000000000000000000000000000000000000000000001", MutSlice$[u8]::of_array$[32u](aux1));
+    hex_decode_into("b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfef", Slice$[u8]::from_array$[32u](sk1));
+    hex_decode_into("243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89", Slice$[u8]::from_array$[32u](msg1));
+    hex_decode_into("0000000000000000000000000000000000000000000000000000000000000001", Slice$[u8]::from_array$[32u](aux1));
 
-    let pk1 = @var(Result$[[32u]u8, Error]::unwrap(Secp256k1::xonly_public_of_secret(*sk1)));
+    let pk1 = @var((Secp256k1::xonly_public_from_secret(*sk1) as Result$[[32u]u8, Error]::Ok));
     assert_hex_eq(
-        Slice$[u8]::of_array$[32u](pk1),
+        View$[u8]::from_array$[32u](pk1),
         "dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
         "bip340 v1 xonly pub"
     );
-    let sig1 = @var(Result$[[64u]u8, Error]::unwrap(Secp256k1::schnorr_sign_with_aux(*sk1, Slice$[u8]::of_array$[32u](msg1), *aux1)));
+    let sig1 = @var((Secp256k1::schnorr_sign_with_aux(*sk1, View$[u8]::from_array$[32u](msg1), *aux1) as Result$[[64u]u8, Error]::Ok));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](sig1),
+        View$[u8]::from_array$[64u](sig1),
         "6896bd60eeae296db48a229ff71dfe071bde413e6d43f917dc8dcf8c78de33418906d11ac976abccb20b091292bff4ea897efcb639ea871cfa95f6de339e4b0a",
         "bip340 v1 sig"
     );
     testing::assert_status_ok$[Error](
-        Secp256k1::schnorr_verify(*pk1, Slice$[u8]::of_array$[32u](msg1), *sig1),
+        Secp256k1::schnorr_verify(*pk1, View$[u8]::from_array$[32u](msg1), *sig1),
         "bip340 v1 verify"
     );
 
@@ -105,7 +105,7 @@ func test_secp256k1_bip340_schnorr_vectors() {
     let bad_sig = @var(*sig1);
     set bad_sig[63u] = *(bad_sig[63u]) ^ 1_u8;
     testing::assert(
-        Status$[Error]::is_err(Secp256k1::schnorr_verify(*pk1, Slice$[u8]::of_array$[32u](msg1), *bad_sig)),
+        (Secp256k1::schnorr_verify(*pk1, View$[u8]::from_array$[32u](msg1), *bad_sig) is Status$[Error]::Err),
         "bip340 tampered sig rejected"
     );
 
@@ -113,10 +113,10 @@ func test_secp256k1_bip340_schnorr_vectors() {
     let csprng = @var(ChaCha20Rng::make(*seed));
     let rng = @var(ChaCha20Rng::as_random(csprng));
     let kp = @var(Secp256k1::generate_keypair(rng));
-    let xpk = Result$[[32u]u8, Error]::unwrap(Secp256k1::xonly_public_of_secret(*(kp.secret)));
-    let rsig = Result$[[64u]u8, Error]::unwrap(Secp256k1::schnorr_sign_with_random(*(kp.secret), String::as_bytes("arbitrary length bip340 message"), rng));
+    let xpk = (Secp256k1::xonly_public_from_secret(*(kp.secret)) as Result$[[32u]u8, Error]::Ok);
+    let rsig = (Secp256k1::schnorr_sign_with_random(*(kp.secret), String::as_view("arbitrary length bip340 message"), rng) as Result$[[64u]u8, Error]::Ok);
     testing::assert_status_ok$[Error](
-        Secp256k1::schnorr_verify(xpk, String::as_bytes("arbitrary length bip340 message"), rsig),
+        Secp256k1::schnorr_verify(xpk, String::as_view("arbitrary length bip340 message"), rsig),
         "bip340 arbitrary message verify"
     );
 }

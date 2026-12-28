@@ -63,7 +63,7 @@ func test_sin_cos_sincos_tan() {
     test_assert_ulp_f64(cos_f64(f64::MAX), 0xBFEF_FFE6_2ECF_AB75_u64, 1_u64, "cos(f64::MAX)");
     test_assert_ulp_f64(tan_f64(f64::MAX), 0xBF74_530C_FE72_9484_u64, 1_u64, "tan(f64::MAX)");
 
-    let kahan = f64::of_bits(0x43E0_B95A_4910_1808_u64);
+    let kahan = f64::from_bits(0x43E0_B95A_4910_1808_u64);
     test_assert_ulp_f64(sin_f64(kahan), 0x3FE7_6594_4B55_132E_u64, 1_u64, "sin(kahan)");
     test_assert_ulp_f64(cos_f64(kahan), 0xBFE5_D4B8_9D6A_BBB1_u64, 1_u64, "cos(kahan)");
     test_assert_ulp_f64(tan_f64(kahan), 0xBFF1_25CA_7200_E92F_u64, 1_u64, "tan(kahan)");

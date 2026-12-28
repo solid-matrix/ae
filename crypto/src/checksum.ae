@@ -83,7 +83,7 @@ let CRC64_ISO_NIB: &readonly [16u]u64 = @const([16u]u64{
 });
 
 @internal
-func crc32_update_table(crc: u32, data: Slice$[u8], tbl: &readonly [16u]u32): u32 {
+func crc32_update_table(crc: u32, data: View$[u8], tbl: &readonly [16u]u32): u32 {
     let c = @var(crc);
     let i = @var(0u);
     while (*i < data.len) {
@@ -97,7 +97,7 @@ func crc32_update_table(crc: u32, data: Slice$[u8], tbl: &readonly [16u]u32): u3
 }
 
 @internal
-func crc64_update_table(crc: u64, data: Slice$[u8], tbl: &readonly [16u]u64): u64 {
+func crc64_update_table(crc: u64, data: View$[u8], tbl: &readonly [16u]u64): u64 {
     let c = @var(crc);
     let i = @var(0u);
     while (*i < data.len) {
@@ -134,15 +134,14 @@ func Crc32::reset(h: &Crc32) {
 
 /// 向 CRC-32 追加字节数据。
 @public
-func Crc32::update(h: &Crc32, data: Slice$[u8]) {
+func Crc32::update(h: &Crc32, data: View$[u8]) {
     set h.crc = crc32_update_table(*(h.crc), data, CRC32_IEEE_NIB);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-32 校验器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Crc32::write(h: &Crc32, data: Slice$[u8]): Result$[usize, Error] {
-    Crc32::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Crc32::as_writer(h: &Crc32): Writer {
+    return crypto_as_writer$[Crc32](h);
 }
 
 /// 返回当前 CRC-32 校验值（不修改状态）。
@@ -153,7 +152,7 @@ func Crc32::finish(h: &readonly Crc32): u32 {
 
 /// 一次性计算输入切片的 CRC-32（IEEE）校验值。
 @public
-func Crc32::hash(data: Slice$[u8]): u32 {
+func Crc32::hash(data: View$[u8]): u32 {
     let h = @var(Crc32::make());
     Crc32::update(h, data);
     return Crc32::finish(h);
@@ -179,15 +178,14 @@ func Crc32c::reset(h: &Crc32c) {
 
 /// 向 CRC-32C 追加字节数据。
 @public
-func Crc32c::update(h: &Crc32c, data: Slice$[u8]) {
+func Crc32c::update(h: &Crc32c, data: View$[u8]) {
     set h.crc = crc32_update_table(*(h.crc), data, CRC32_CAST_NIB);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-32C 校验器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Crc32c::write(h: &Crc32c, data: Slice$[u8]): Result$[usize, Error] {
-    Crc32c::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Crc32c::as_writer(h: &Crc32c): Writer {
+    return crypto_as_writer$[Crc32c](h);
 }
 
 /// 返回当前 CRC-32C 校验值（不修改状态）。
@@ -198,7 +196,7 @@ func Crc32c::finish(h: &readonly Crc32c): u32 {
 
 /// 一次性计算输入切片的 CRC-32C（Castagnoli）校验值。
 @public
-func Crc32c::hash(data: Slice$[u8]): u32 {
+func Crc32c::hash(data: View$[u8]): u32 {
     let h = @var(Crc32c::make());
     Crc32c::update(h, data);
     return Crc32c::finish(h);
@@ -228,15 +226,14 @@ func Crc64::reset(h: &Crc64) {
 
 /// 向 CRC-64 追加字节数据。
 @public
-func Crc64::update(h: &Crc64, data: Slice$[u8]) {
+func Crc64::update(h: &Crc64, data: View$[u8]) {
     set h.crc = crc64_update_table(*(h.crc), data, CRC64_ECMA_NIB);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-64 校验器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Crc64::write(h: &Crc64, data: Slice$[u8]): Result$[usize, Error] {
-    Crc64::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Crc64::as_writer(h: &Crc64): Writer {
+    return crypto_as_writer$[Crc64](h);
 }
 
 /// 返回当前 CRC-64 校验值（不修改状态）。
@@ -247,7 +244,7 @@ func Crc64::finish(h: &readonly Crc64): u64 {
 
 /// 一次性计算输入切片的 CRC-64（ECMA/XZ）校验值。
 @public
-func Crc64::hash(data: Slice$[u8]): u64 {
+func Crc64::hash(data: View$[u8]): u64 {
     let h = @var(Crc64::make());
     Crc64::update(h, data);
     return Crc64::finish(h);
@@ -273,15 +270,14 @@ func Crc64Iso::reset(h: &Crc64Iso) {
 
 /// 向 CRC-64/ISO 追加字节数据。
 @public
-func Crc64Iso::update(h: &Crc64Iso, data: Slice$[u8]) {
+func Crc64Iso::update(h: &Crc64Iso, data: View$[u8]) {
     set h.crc = crc64_update_table(*(h.crc), data, CRC64_ISO_NIB);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-64/ISO 校验器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Crc64Iso::write(h: &Crc64Iso, data: Slice$[u8]): Result$[usize, Error] {
-    Crc64Iso::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Crc64Iso::as_writer(h: &Crc64Iso): Writer {
+    return crypto_as_writer$[Crc64Iso](h);
 }
 
 /// 返回当前 CRC-64/ISO 校验值（不修改状态）。
@@ -292,7 +288,7 @@ func Crc64Iso::finish(h: &readonly Crc64Iso): u64 {
 
 /// 一次性计算输入切片的 CRC-64/ISO 校验值。
 @public
-func Crc64Iso::hash(data: Slice$[u8]): u64 {
+func Crc64Iso::hash(data: View$[u8]): u64 {
     let h = @var(Crc64Iso::make());
     Crc64Iso::update(h, data);
     return Crc64Iso::finish(h);
@@ -324,7 +320,7 @@ func Adler32::reset(h: &Adler32) {
 
 /// 向 Adler-32 追加字节数据。
 @public
-func Adler32::update(h: &Adler32, data: Slice$[u8]) {
+func Adler32::update(h: &Adler32, data: View$[u8]) {
     let a = @var(*(h.a));
     let b = @var(*(h.b));
     let offset = @var(0u);
@@ -344,11 +340,10 @@ func Adler32::update(h: &Adler32, data: Slice$[u8]) {
     set h.b = *b;
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 Adler-32 校验器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Adler32::write(h: &Adler32, data: Slice$[u8]): Result$[usize, Error] {
-    Adler32::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Adler32::as_writer(h: &Adler32): Writer {
+    return crypto_as_writer$[Adler32](h);
 }
 
 /// 返回当前 Adler-32 校验值（不修改状态）。
@@ -359,7 +354,7 @@ func Adler32::finish(h: &readonly Adler32): u32 {
 
 /// 一次性计算输入切片的 Adler-32 校验值。
 @public
-func Adler32::hash(data: Slice$[u8]): u32 {
+func Adler32::hash(data: View$[u8]): u32 {
     let h = @var(Adler32::make());
     Adler32::update(h, data);
     return Adler32::finish(h);
@@ -389,7 +384,7 @@ func Fnv1a32::reset(h: &Fnv1a32) {
 
 /// 向 FNV-1a 32 位哈希器追加字节数据。
 @public
-func Fnv1a32::update(h: &Fnv1a32, data: Slice$[u8]) {
+func Fnv1a32::update(h: &Fnv1a32, data: View$[u8]) {
     let s = @var(*(h.state));
     let i = @var(0u);
     while (*i < data.len) {
@@ -399,11 +394,10 @@ func Fnv1a32::update(h: &Fnv1a32, data: Slice$[u8]) {
     set h.state = *s;
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 FNV-1a 32 位哈希器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Fnv1a32::write(h: &Fnv1a32, data: Slice$[u8]): Result$[usize, Error] {
-    Fnv1a32::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Fnv1a32::as_writer(h: &Fnv1a32): Writer {
+    return crypto_as_writer$[Fnv1a32](h);
 }
 
 /// 返回当前 FNV-1a 32 位哈希值（不修改状态）。
@@ -414,7 +408,7 @@ func Fnv1a32::finish(h: &readonly Fnv1a32): u32 {
 
 /// 一次性计算输入切片的 FNV-1a 32 位哈希值。
 @public
-func Fnv1a32::hash(data: Slice$[u8]): u32 {
+func Fnv1a32::hash(data: View$[u8]): u32 {
     let h = @var(Fnv1a32::make());
     Fnv1a32::update(h, data);
     return Fnv1a32::finish(h);
@@ -440,7 +434,7 @@ func Fnv1a64::reset(h: &Fnv1a64) {
 
 /// 向 FNV-1a 64 位哈希器追加字节数据。
 @public
-func Fnv1a64::update(h: &Fnv1a64, data: Slice$[u8]) {
+func Fnv1a64::update(h: &Fnv1a64, data: View$[u8]) {
     let s = @var(*(h.state));
     let i = @var(0u);
     while (*i < data.len) {
@@ -450,11 +444,10 @@ func Fnv1a64::update(h: &Fnv1a64, data: Slice$[u8]) {
     set h.state = *s;
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 FNV-1a 64 位哈希器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Fnv1a64::write(h: &Fnv1a64, data: Slice$[u8]): Result$[usize, Error] {
-    Fnv1a64::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Fnv1a64::as_writer(h: &Fnv1a64): Writer {
+    return crypto_as_writer$[Fnv1a64](h);
 }
 
 /// 返回当前 FNV-1a 64 位哈希值（不修改状态）。
@@ -465,7 +458,7 @@ func Fnv1a64::finish(h: &readonly Fnv1a64): u64 {
 
 /// 一次性计算输入切片的 FNV-1a 64 位哈希值。
 @public
-func Fnv1a64::hash(data: Slice$[u8]): u64 {
+func Fnv1a64::hash(data: View$[u8]): u64 {
     let h = @var(Fnv1a64::make());
     Fnv1a64::update(h, data);
     return Fnv1a64::finish(h);

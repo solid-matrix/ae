@@ -1,4 +1,4 @@
-// Error domain and domain-specific error codes for ae/crypto.
+// Error formatting function and domain-specific error codes for ae/crypto.
 
 /// 认证标签或 MAC 校验失败。
 @public
@@ -96,14 +96,40 @@ func crypto_error_message(code: u32): String {
     return "unknown crypto error";
 }
 
-/// `ae/crypto` 专属错误域。
+/// `ae/crypto` 专属错误格式化函数（输出 `crypto: <error_kind>: <error_message>`）。
 @public
-let ERROR_DOMAIN: &readonly ErrorDomain = @const(ErrorDomain{
-    name = "crypto",
-    message = crypto_error_message,
-});
+func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
+    return Error::format_parts(w, "crypto", kind, crypto_error_message(code));
+}
 
 @internal
 func crypto_err(code: u32, kind: ErrorKind): Error {
-    return Error::of_domain(ERROR_DOMAIN, code, kind);
+    return Error::make(format_error, kind, code);
+}
+
+// =========================================================================
+// Shared internal core::Writer adapter for streaming Hash / MAC / XOF types
+// =========================================================================
+
+@internal
+func crypto_writer_drain$[T](ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error]
+    require T::update(&T, View$[u8])
+{
+    let h = @bitcast(&T, ctx);
+    let buffered = Writer::buffered(w);
+    if (buffered.len > 0u) {
+        T::update(h, buffered);
+        Writer::clear(w);
+    }
+    if (data.len > 0u) {
+        T::update(h, data);
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func crypto_as_writer$[T](h: &T): Writer
+    require T::update(&T, View$[u8])
+{
+    return Writer::make(@bitcast(&Opaque, h), crypto_writer_drain$[T], Slice$[u8]::empty());
 }

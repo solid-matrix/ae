@@ -182,7 +182,7 @@ func Blake3Output::seek(o: &Blake3Output, byte_offset: u64) {
 
 /// 从当前偏移位置连续生成任意长度 BLAKE3 XOF 输出字节到 `dst`。
 @public
-func Blake3Output::fill(o: &Blake3Output, dst: MutSlice$[u8]) {
+func Blake3Output::fill(o: &Blake3Output, dst: Slice$[u8]) {
     let offset = @var(0u);
     while (*offset < dst.len) {
         let cur_pos = *(o.pos);
@@ -248,7 +248,7 @@ func blake3_chunk_start_flag(c: &readonly Blake3ChunkState): u32 {
 }
 
 @internal
-func blake3_chunk_update(c: &Blake3ChunkState, data: Slice$[u8]) {
+func blake3_chunk_update(c: &Blake3ChunkState, data: View$[u8]) {
     let offset = @var(0u);
     while (*offset < data.len) {
         if (*(c.buf_len) == 64u) {
@@ -262,7 +262,7 @@ func blake3_chunk_update(c: &Blake3ChunkState, data: Slice$[u8]) {
             ));
             set c.cv = blake3_first_8_words(out);
             set c.blocks_compressed = *(c.blocks_compressed) + 1_u8;
-            Memory::set_bytes(c.buf[0u], 0_u8, 64u);
+            Memory::zero_bytes(c.buf[0u], 64u);
             set c.buf_len = 0u;
         }
         let take = usize::min(64u - *(c.buf_len), data.len - *offset);
@@ -373,7 +373,7 @@ func Blake3::make_keyed(key: [32u]u8): Blake3 {
 @public
 func Blake3::make_derive_key(context: String): Blake3 {
     let ctx_h = @var(blake3_make_internal(*BLAKE3_IV, BLAKE3_FLAG_DERIVE_KEY_CONTEXT));
-    Blake3::update(ctx_h, String::as_bytes(context));
+    Blake3::update(ctx_h, String::as_view(context));
     let ctx_key = @var(Blake3::finish(ctx_h));
     let kw = @var_uninit([8u]u32);
     let i = @var(0u);
@@ -401,7 +401,7 @@ func blake3_add_chunk_cv(h: &Blake3, new_cv: [8u]u32, total_chunks: u64) {
 
 /// 向 BLAKE3 状态追加输入字节。
 @public
-func Blake3::update(h: &Blake3, data: Slice$[u8]) {
+func Blake3::update(h: &Blake3, data: View$[u8]) {
     let offset = @var(0u);
     while (*offset < data.len) {
         if (blake3_chunk_len(h.chunk) == 1024u) {
@@ -413,16 +413,15 @@ func Blake3::update(h: &Blake3, data: Slice$[u8]) {
         }
         let want = 1024u - blake3_chunk_len(h.chunk);
         let take = usize::min(want, data.len - *offset);
-        blake3_chunk_update(h.chunk, Slice$[u8]::subslice(data, *offset, take));
+        blake3_chunk_update(h.chunk, View$[u8]::sub(data, *offset, take));
         set offset = *offset + take;
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE3 状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Blake3::write(h: &Blake3, data: Slice$[u8]): Result$[usize, Error] {
-    Blake3::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Blake3::as_writer(h: &Blake3): Writer {
+    return crypto_as_writer$[Blake3](h);
 }
 
 /// 返回可寻址的 BLAKE3 XOF 输出读取器（不修改 `h` 的内部状态）。
@@ -444,13 +443,13 @@ func Blake3::finish_xof(h: &readonly Blake3): Blake3Output {
 func Blake3::finish(h: &readonly Blake3): [32u]u8 {
     let xof = @var(Blake3::finish_xof(h));
     let out = @var_uninit([32u]u8);
-    Blake3Output::fill(xof, MutSlice$[u8]::of_array$[32u](out));
+    Blake3Output::fill(xof, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 32 字节 BLAKE3 摘要。
 @public
-func Blake3::hash(data: Slice$[u8]): [32u]u8 {
+func Blake3::hash(data: View$[u8]): [32u]u8 {
     let h = @var(Blake3::make());
     Blake3::update(h, data);
     return Blake3::finish(h);
@@ -458,7 +457,7 @@ func Blake3::hash(data: Slice$[u8]): [32u]u8 {
 
 /// 一次性计算 32 字节 BLAKE3 Keyed MAC。
 @public
-func Blake3::hash_keyed(key: [32u]u8, data: Slice$[u8]): [32u]u8 {
+func Blake3::hash_keyed(key: [32u]u8, data: View$[u8]): [32u]u8 {
     let h = @var(Blake3::make_keyed(key));
     Blake3::update(h, data);
     let out = Blake3::finish(h);
@@ -468,7 +467,7 @@ func Blake3::hash_keyed(key: [32u]u8, data: Slice$[u8]): [32u]u8 {
 
 /// 一次性使用 BLAKE3 KDF 模式从上下文 `context` 与密钥材料 `key_material` 派生任意长度密钥写入 `dst`。
 @public
-func Blake3::derive_key(context: String, key_material: Slice$[u8], dst: MutSlice$[u8]) {
+func Blake3::derive_key(context: String, key_material: View$[u8], dst: Slice$[u8]) {
     let h = @var(Blake3::make_derive_key(context));
     Blake3::update(h, key_material);
     let xof = @var(Blake3::finish_xof(h));

@@ -1,0 +1,663 @@
+// Owned, growable, allocator-managed contiguous dynamic array (ds::List$[T]).
+//
+// Design invariants:
+// - Embedded `Allocator` (aligned with `core::Buffer`); empty `List$[T]::new(alloc)` performs zero allocation.
+// - Strict `new` <-> `destroy` ownership duality (no `clone`, no ownership transfer).
+// - Strong OOM safety: any fallible mutating operation leaves `len`, `cap`, and existing elements intact on error.
+// - Self-aliasing safe: `push_view` and `insert_view` safely accept subviews of `self` even across reallocations.
+// - Shallow value container: `destroy` frees backing storage idempotently; use `*_with` callbacks for nested owned elements.
+
+@internal
+let LIST_MIN_CAP: usize = 8u;
+
+/// 显式分配器管理的连续动态数组（兼作栈使用）。
+///
+/// ## Ownership
+/// 由 `List$[T]::new` / `new_with_cap` / `new_from_view` 构造，使用完毕须调用 `List$[T]::destroy`（或嵌套拥有型元素调用 `destroy_with`）归还底层内存；销毁操作幂等。
+@public
+struct List$[T] {
+    @internal data: &T,
+    @internal item_len: usize,
+    @internal item_cap: usize,
+    @internal alloc: Allocator,
+}
+
+@internal
+func list_grow_to$[T](l: &List$[T], target_cap: usize): Status$[Error] {
+    let cur_cap = *(l.item_cap);
+    if (target_cap <= cur_cap) {
+        return Status$[Error]::Ok;
+    }
+    let cur_len = *(l.item_len);
+    let alloc = *(l.alloc);
+    if (cur_cap > 0u) {
+        if (Allocator::resize$[T](alloc, *(l.data), cur_cap, target_cap)) {
+            set l.item_cap = target_cap;
+            return Status$[Error]::Ok;
+        }
+    }
+    let res = Allocator::alloc$[T](alloc, target_cap);
+    if (res is Result$[&T, Error]::Err) {
+        return Status$[Error]::Err{ res as Result$[&T, Error]::Err };
+    }
+    let fresh = res as Result$[&T, Error]::Ok;
+    if (cur_len > 0u) {
+        Memory::copy$[T](fresh, *(l.data), cur_len);
+    }
+    if (cur_cap > 0u) {
+        Allocator::free$[T](alloc, *(l.data), cur_cap);
+    }
+    set l.data = fresh;
+    set l.item_cap = target_cap;
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Construction & destruction
+// =========================================================================
+
+/// 构造一个绑定 `alloc` 的空列表（零堆分配）。
+@public
+func List$[T]::new(alloc: Allocator): List$[T] {
+    return List$[T]{
+        data = @null(&T),
+        item_len = 0u,
+        item_cap = 0u,
+        alloc = alloc,
+    };
+}
+
+/// 构造一个绑定 `alloc` 且预分配至少 `cap` 个元素容量的空列表。
+@public
+func List$[T]::new_with_cap(alloc: Allocator, cap: usize): Result$[List$[T], Error] {
+    if (cap == 0u) {
+        return Result$[List$[T], Error]::Ok{ List$[T]::new(alloc) };
+    }
+    let res = Allocator::alloc$[T](alloc, cap);
+    if (res is Result$[&T, Error]::Err) {
+        return Result$[List$[T], Error]::Err{ res as Result$[&T, Error]::Err };
+    }
+    return Result$[List$[T], Error]::Ok{
+        List$[T]{
+            data = res as Result$[&T, Error]::Ok,
+            item_len = 0u,
+            item_cap = cap,
+            alloc = alloc,
+        },
+    };
+}
+
+/// 使用 `alloc` 从只读视图 `items` 浅拷贝构造新列表。
+@public
+func List$[T]::new_from_view(alloc: Allocator, items: View$[T]): Result$[List$[T], Error] {
+    if (items.len == 0u) {
+        return Result$[List$[T], Error]::Ok{ List$[T]::new(alloc) };
+    }
+    let res = Allocator::alloc$[T](alloc, items.len);
+    if (res is Result$[&T, Error]::Err) {
+        return Result$[List$[T], Error]::Err{ res as Result$[&T, Error]::Err };
+    }
+    let data = res as Result$[&T, Error]::Ok;
+    Memory::copy$[T](data, items.data, items.len);
+    return Result$[List$[T], Error]::Ok{
+        List$[T]{
+            data = data,
+            item_len = items.len,
+            item_cap = items.len,
+            alloc = alloc,
+        },
+    };
+}
+
+/// 销毁列表并归还底层内存（幂等，不隐式析构单个元素）。
+@public
+func List$[T]::destroy(l: &List$[T]) {
+    Allocator::free$[T](*(l.alloc), *(l.data), *(l.item_cap));
+    set l.data = @null(&T);
+    set l.item_len = 0u;
+    set l.item_cap = 0u;
+}
+
+/// 先逐元素调用 `elem_destroy` 清理有效元素，再释放底层内存（幂等）。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func List$[T]::destroy_with(l: &List$[T], elem_destroy: &func(&T)) {
+    if (elem_destroy == @null(&func(&T))) {
+        trap("List::destroy_with: invalid argument: elem_destroy is null");
+    }
+    let cur_len = *(l.item_len);
+    let i = @var(0u);
+    while (*i < cur_len) {
+        elem_destroy(@offset(*(l.data), @itoi(isize, *i)));
+        set i = *i + 1u;
+    }
+    List$[T]::destroy(l);
+}
+
+// =========================================================================
+// Inspection & zero-copy views
+// =========================================================================
+
+/// 返回列表当前有效元素个数。
+@public
+func List$[T]::len(l: &readonly List$[T]): usize {
+    return *(l.item_len);
+}
+
+/// 返回列表当前已分配的元素容量。
+@public
+func List$[T]::cap(l: &readonly List$[T]): usize {
+    return *(l.item_cap);
+}
+
+/// 判断列表是否为空。
+@public
+func List$[T]::is_empty(l: &readonly List$[T]): bool {
+    return *(l.item_len) == 0u;
+}
+
+/// 返回列表绑定的分配器副本。
+@public
+func List$[T]::allocator(l: &readonly List$[T]): Allocator {
+    return *(l.alloc);
+}
+
+/// 借出指向所有有效元素的只读视图（零拷贝）。
+@public
+func List$[T]::as_view(l: &readonly List$[T]): View$[T] {
+    let cur_len = *(l.item_len);
+    if (cur_len == 0u) {
+        return View$[T]::empty();
+    }
+    return View$[T]{ data = *(l.data), len = cur_len };
+}
+
+/// 借出指向所有有效元素的可变切片（零拷贝）。
+@public
+func List$[T]::as_slice(l: &List$[T]): Slice$[T] {
+    let cur_len = *(l.item_len);
+    if (cur_len == 0u) {
+        return Slice$[T]::empty();
+    }
+    return Slice$[T]{ data = *(l.data), len = cur_len };
+}
+
+// =========================================================================
+// Element access (aligned with Slice / Buffer)
+// =========================================================================
+
+/// 返回 `index` 处元素的可变引用。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func List$[T]::at(l: &List$[T], index: usize): &T {
+    if (index >= *(l.item_len)) {
+        trap("List::at: out of range: index out of bounds");
+    }
+    return @offset(*(l.data), @itoi(isize, index));
+}
+
+/// 按值安全读取 `index` 处元素；越界时返回 `ErrorKind::OutOfRange`。
+@public
+func List$[T]::get(l: &readonly List$[T], index: usize): Result$[T, Error] {
+    if (index >= *(l.item_len)) {
+        return Result$[T, Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+    }
+    return Result$[T, Error]::Ok{ *@offset(*(l.data), @itoi(isize, index)) };
+}
+
+/// 安全写入 `index` 处元素；越界时返回 `ErrorKind::OutOfRange`。
+@public
+func List$[T]::put(l: &List$[T], index: usize, value: T): Status$[Error] {
+    if (index >= *(l.item_len)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+    }
+    set @offset(*(l.data), @itoi(isize, index)) = value;
+    return Status$[Error]::Ok;
+}
+
+/// 将 `index` 处元素替换为 `value` 并返回旧值；越界时返回 `ErrorKind::OutOfRange`。
+@public
+func List$[T]::replace(l: &List$[T], index: usize, value: T): Result$[T, Error] {
+    if (index >= *(l.item_len)) {
+        return Result$[T, Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+    }
+    return Result$[T, Error]::Ok{ Memory::replace$[T](@offset(*(l.data), @itoi(isize, index)), value) };
+}
+
+/// 按值安全读取首元素；列表为空时返回 `Option::None`。
+@public
+func List$[T]::first(l: &readonly List$[T]): Option$[T] {
+    if (*(l.item_len) == 0u) {
+        return Option$[T]::None;
+    }
+    return Option$[T]::Some{ *(*(l.data)) };
+}
+
+/// 按值安全读取尾元素（兼作栈顶 peek）；列表为空时返回 `Option::None`。
+@public
+func List$[T]::last(l: &readonly List$[T]): Option$[T] {
+    let cur_len = *(l.item_len);
+    if (cur_len == 0u) {
+        return Option$[T]::None;
+    }
+    return Option$[T]::Some{ *@offset(*(l.data), @itoi(isize, cur_len - 1u)) };
+}
+
+// =========================================================================
+// Capacity & length management
+// =========================================================================
+
+/// 预留至少还能追加 `additional` 个元素的容量（采用 2 倍几何扩容以保证摊还 `O(1)`）。
+@public
+func List$[T]::reserve(l: &List$[T], additional: usize): Status$[Error] {
+    if (additional == 0u) {
+        return Status$[Error]::Ok;
+    }
+    let cur_len = *(l.item_len);
+    let cur_cap = *(l.item_cap);
+    let req_res = usize::checked_add(cur_len, additional);
+    if (req_res is Result$[usize, Error]::Err) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let required = req_res as Result$[usize, Error]::Ok;
+    if (required <= cur_cap) {
+        return Status$[Error]::Ok;
+    }
+    let new_cap = @var(LIST_MIN_CAP);
+    if (cur_cap > 0u) {
+        let doubled = usize::checked_mul(cur_cap, 2u);
+        if (doubled is Result$[usize, Error]::Ok) {
+            let d = doubled as Result$[usize, Error]::Ok;
+            if (d > *new_cap) {
+                set new_cap = d;
+            }
+        } else {
+            set new_cap = required;
+        }
+    }
+    if (*new_cap < required) {
+        set new_cap = required;
+    }
+    return list_grow_to$[T](l, *new_cap);
+}
+
+/// 精确预留至少 `len + additional` 的容量，不执行额外几何倍增。
+@public
+func List$[T]::reserve_exact(l: &List$[T], additional: usize): Status$[Error] {
+    if (additional == 0u) {
+        return Status$[Error]::Ok;
+    }
+    let req_res = usize::checked_add(*(l.item_len), additional);
+    if (req_res is Result$[usize, Error]::Err) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let required = req_res as Result$[usize, Error]::Ok;
+    return list_grow_to$[T](l, required);
+}
+
+/// 将多余容量收缩至与当前 `len` 相等（`len == 0` 时归还全部底层内存）。
+@public
+func List$[T]::shrink_to_fit(l: &List$[T]): Status$[Error] {
+    let cur_len = *(l.item_len);
+    let cur_cap = *(l.item_cap);
+    if (cur_len >= cur_cap) {
+        return Status$[Error]::Ok;
+    }
+    let res = Allocator::realloc$[T](*(l.alloc), *(l.data), cur_cap, cur_len);
+    if (res is Result$[&T, Error]::Err) {
+        return Status$[Error]::Err{ res as Result$[&T, Error]::Err };
+    }
+    set l.data = res as Result$[&T, Error]::Ok;
+    set l.item_cap = cur_len;
+    return Status$[Error]::Ok;
+}
+
+/// 清空全部元素（`len` 置 0，保留已分配容量）。
+@public
+func List$[T]::clear(l: &List$[T]) {
+    set l.item_len = 0u;
+}
+
+/// 逐元素调用 `elem_destroy` 后清空列表（`len` 置 0，保留已分配容量）。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func List$[T]::clear_with(l: &List$[T], elem_destroy: &func(&T)) {
+    if (elem_destroy == @null(&func(&T))) {
+        trap("List::clear_with: invalid argument: elem_destroy is null");
+    }
+    let cur_len = *(l.item_len);
+    let i = @var(0u);
+    while (*i < cur_len) {
+        elem_destroy(@offset(*(l.data), @itoi(isize, *i)));
+        set i = *i + 1u;
+    }
+    set l.item_len = 0u;
+}
+
+/// 当 `new_len < len` 时将列表截断至 `new_len`；否则无操作。
+@public
+func List$[T]::truncate(l: &List$[T], new_len: usize) {
+    if (new_len < *(l.item_len)) {
+        set l.item_len = new_len;
+    }
+}
+
+/// 当 `new_len < len` 时逐个调用 `elem_destroy` 清理 `[new_len, len)` 区间元素后截断至 `new_len`。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func List$[T]::truncate_with(l: &List$[T], new_len: usize, elem_destroy: &func(&T)) {
+    if (elem_destroy == @null(&func(&T))) {
+        trap("List::truncate_with: invalid argument: elem_destroy is null");
+    }
+    let cur_len = *(l.item_len);
+    if (new_len >= cur_len) {
+        return;
+    }
+    let i = @var(new_len);
+    while (*i < cur_len) {
+        elem_destroy(@offset(*(l.data), @itoi(isize, *i)));
+        set i = *i + 1u;
+    }
+    set l.item_len = new_len;
+}
+
+/// 将列表长度调整为 `new_len`：变长时用 `fill` 填充新增槽位，变短时截断。
+@public
+func List$[T]::resize(l: &List$[T], new_len: usize, fill: T): Status$[Error] {
+    let cur_len = *(l.item_len);
+    if (new_len <= cur_len) {
+        set l.item_len = new_len;
+        return Status$[Error]::Ok;
+    }
+    let extra = new_len - cur_len;
+    let st = List$[T]::reserve(l, extra);
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    Memory::fill$[T](@offset(*(l.data), @itoi(isize, cur_len)), fill, extra);
+    set l.item_len = new_len;
+    return Status$[Error]::Ok;
+}
+
+/// 将列表长度调整为 `new_len`：变长时将新增槽位按字节清零，变短时截断。
+@public
+func List$[T]::resize_zeroed(l: &List$[T], new_len: usize): Status$[Error] {
+    let cur_len = *(l.item_len);
+    if (new_len <= cur_len) {
+        set l.item_len = new_len;
+        return Status$[Error]::Ok;
+    }
+    let extra = new_len - cur_len;
+    let st = List$[T]::reserve(l, extra);
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    Memory::zero$[T](@offset(*(l.data), @itoi(isize, cur_len)), extra);
+    set l.item_len = new_len;
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Mutation
+// =========================================================================
+
+/// 在尾部追加元素 `value`（摊还 `O(1)`）。
+@public
+func List$[T]::push(l: &List$[T], value: T): Status$[Error] {
+    let st = List$[T]::reserve(l, 1u);
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    let cur_len = *(l.item_len);
+    set @offset(*(l.data), @itoi(isize, cur_len)) = value;
+    set l.item_len = cur_len + 1u;
+    return Status$[Error]::Ok;
+}
+
+/// 在尾部追加一个按字节清零的新槽位并返回其可变引用（便于大结构体零拷贝原地初始化）。
+@public
+func List$[T]::push_zeroed(l: &List$[T]): Result$[&T, Error] {
+    let st = List$[T]::reserve(l, 1u);
+    if (st is Status$[Error]::Err) {
+        return Result$[&T, Error]::Err{ st as Status$[Error]::Err };
+    }
+    let cur_len = *(l.item_len);
+    let slot = @offset(*(l.data), @itoi(isize, cur_len));
+    Memory::zero$[T](slot, 1u);
+    set l.item_len = cur_len + 1u;
+    return Result$[&T, Error]::Ok{ slot };
+}
+
+/// 在尾部批量追加视图 `items`（安全支持传入列表自身的子视图）。
+@public
+func List$[T]::push_view(l: &List$[T], items: View$[T]): Status$[Error] {
+    if (items.len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    let cur_len = *(l.item_len);
+    let cur_cap = *(l.item_cap);
+    let elem_size = @sizeof(T);
+
+    let is_self = @var(false);
+    let self_byte_off = @var(0u);
+    if (cur_cap > 0u) {
+        let old_base = @bitcast(usize, *(l.data));
+        let src_addr = @bitcast(usize, items.data);
+        let cap_bytes = cur_cap * elem_size;
+        if (src_addr >= old_base && (src_addr - old_base) < cap_bytes) {
+            set is_self = true;
+            set self_byte_off = src_addr - old_base;
+        }
+    }
+
+    let st = List$[T]::reserve(l, items.len);
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+
+    let src_ptr = @var(items.data);
+    if (*is_self) {
+        set src_ptr = @bitcast(&readonly T, @bitcast(usize, *(l.data)) + *self_byte_off);
+    }
+    Memory::copy$[T](@offset(*(l.data), @itoi(isize, cur_len)), *src_ptr, items.len);
+    set l.item_len = cur_len + items.len;
+    return Status$[Error]::Ok;
+}
+
+/// 弹出并返回尾部元素（`O(1)`）；列表为空时返回 `Option::None`。
+@public
+func List$[T]::pop(l: &List$[T]): Option$[T] {
+    let cur_len = *(l.item_len);
+    if (cur_len == 0u) {
+        return Option$[T]::None;
+    }
+    let next_len = cur_len - 1u;
+    let val = *@offset(*(l.data), @itoi(isize, next_len));
+    set l.item_len = next_len;
+    return Option$[T]::Some{ val };
+}
+
+/// 在 `index` 处保序插入元素 `value`（允许 `index == len` 等价于尾部追加）。
+///
+/// ## Traps
+/// 当 `index > len` 时触发 `trap`。
+@public
+func List$[T]::insert(l: &List$[T], index: usize, value: T): Status$[Error] {
+    let cur_len = *(l.item_len);
+    if (index > cur_len) {
+        trap("List::insert: out of range: index out of bounds");
+    }
+    let st = List$[T]::reserve(l, 1u);
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    let base = *(l.data);
+    let tail = cur_len - index;
+    if (tail > 0u) {
+        Memory::move$[T](
+            @offset(base, @itoi(isize, index + 1u)),
+            @offset(base, @itoi(isize, index)),
+            tail
+        );
+    }
+    set @offset(base, @itoi(isize, index)) = value;
+    set l.item_len = cur_len + 1u;
+    return Status$[Error]::Ok;
+}
+
+/// 在 `index` 处保序批量插入视图 `items`（安全支持传入列表自身的子视图）。
+///
+/// ## Traps
+/// 当 `index > len` 时触发 `trap`。
+@public
+func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status$[Error] {
+    let cur_len = *(l.item_len);
+    if (index > cur_len) {
+        trap("List::insert_view: out of range: index out of bounds");
+    }
+    if (items.len == 0u) {
+        return Status$[Error]::Ok;
+    }
+
+    let n = items.len;
+    let cur_cap = *(l.item_cap);
+    let elem_size = @sizeof(T);
+    let is_self = @var(false);
+    let src_start = @var(0u);
+    if (cur_cap > 0u) {
+        let old_base = @bitcast(usize, *(l.data));
+        let src_addr = @bitcast(usize, items.data);
+        let cap_bytes = cur_cap * elem_size;
+        if (src_addr >= old_base && (src_addr - old_base) < cap_bytes) {
+            set is_self = true;
+            set src_start = (src_addr - old_base) / elem_size;
+        }
+    }
+
+    let st = List$[T]::reserve(l, n);
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+
+    let base = *(l.data);
+    let tail = cur_len - index;
+    if (tail > 0u) {
+        Memory::move$[T](
+            @offset(base, @itoi(isize, index + n)),
+            @offset(base, @itoi(isize, index)),
+            tail
+        );
+    }
+    if (!(*is_self)) {
+        Memory::copy$[T](@offset(base, @itoi(isize, index)), items.data, n);
+    } else {
+        let before_count = @var(0u);
+        if (*src_start < index) {
+            set before_count = usize::min(n, index - *src_start);
+        }
+        if (*before_count > 0u) {
+            Memory::copy$[T](
+                @offset(base, @itoi(isize, index)),
+                @offset(base, @itoi(isize, *src_start)),
+                *before_count
+            );
+        }
+        let after_count = n - *before_count;
+        if (after_count > 0u) {
+            Memory::copy$[T](
+                @offset(base, @itoi(isize, index + *before_count)),
+                @offset(base, @itoi(isize, *src_start + *before_count + n)),
+                after_count
+            );
+        }
+    }
+    set l.item_len = cur_len + n;
+    return Status$[Error]::Ok;
+}
+
+/// 保序删除并返回 `index` 处元素（`O(n)`）。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func List$[T]::remove(l: &List$[T], index: usize): T {
+    let cur_len = *(l.item_len);
+    if (index >= cur_len) {
+        trap("List::remove: out of range: index out of bounds");
+    }
+    let base = *(l.data);
+    let removed = *@offset(base, @itoi(isize, index));
+    let tail = cur_len - index - 1u;
+    if (tail > 0u) {
+        Memory::move$[T](
+            @offset(base, @itoi(isize, index)),
+            @offset(base, @itoi(isize, index + 1u)),
+            tail
+        );
+    }
+    set l.item_len = cur_len - 1u;
+    return removed;
+}
+
+/// 用尾元素覆盖 `index` 处后删除并返回原 `index` 元素（`O(1)`，不保留相对顺序）。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func List$[T]::swap_remove(l: &List$[T], index: usize): T {
+    let cur_len = *(l.item_len);
+    if (index >= cur_len) {
+        trap("List::swap_remove: out of range: index out of bounds");
+    }
+    let base = *(l.data);
+    let last_idx = cur_len - 1u;
+    let removed = *@offset(base, @itoi(isize, index));
+    if (index != last_idx) {
+        set @offset(base, @itoi(isize, index)) = *@offset(base, @itoi(isize, last_idx));
+    }
+    set l.item_len = last_idx;
+    return removed;
+}
+
+/// 交换下标 `i` 与 `j` 处的元素。
+///
+/// ## Traps
+/// 当 `i >= len` 或 `j >= len` 时触发 `trap`。
+@public
+func List$[T]::swap(l: &List$[T], i: usize, j: usize) {
+    Slice$[T]::swap(List$[T]::as_slice(l), i, j);
+}
+
+/// 原地反转列表元素顺序。
+@public
+func List$[T]::reverse(l: &List$[T]) {
+    Slice$[T]::reverse(List$[T]::as_slice(l));
+}
+
+// =========================================================================
+// Search
+// =========================================================================
+
+/// 从左向右查找首个等于 `needle` 的元素下标；未找到时返回 `Option::None`。
+@public
+func List$[T]::find(l: &readonly List$[T], needle: T): Option$[usize]
+    require T::equal(T, T): bool
+{
+    return View$[T]::find(List$[T]::as_view(l), needle);
+}
+
+/// 判断列表中是否包含等于 `needle` 的元素。
+@public
+func List$[T]::contain(l: &readonly List$[T], needle: T): bool
+    require T::equal(T, T): bool
+{
+    return View$[T]::contain(List$[T]::as_view(l), needle);
+}

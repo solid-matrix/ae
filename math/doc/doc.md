@@ -92,12 +92,12 @@
 | [`cbrt_f64`](#cbrt_f64) | 计算 `x` 的立方根 `x^(1/3)`（保留 `±0.0` 与负号，目标精度 ≤ 1 ULP）。 |
 | [`ceil_f32`](#ceil_f32) | 向上取整，返回不小于 `x` 的最小整数（保留 `±0.0` 符号）。 |
 | [`ceil_f64`](#ceil_f64) | 向上取整，返回不小于 `x` 的最小整数（保留 `±0.0` 符号）。 |
-| [`checked_pow_i32`](#checked_pow_i32) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。 |
-| [`checked_pow_i64`](#checked_pow_i64) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。 |
-| [`checked_pow_isize`](#checked_pow_isize) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。 |
-| [`checked_pow_u32`](#checked_pow_u32) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。 |
-| [`checked_pow_u64`](#checked_pow_u64) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。 |
-| [`checked_pow_usize`](#checked_pow_usize) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。 |
+| [`checked_pow_i32`](#checked_pow_i32) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。 |
+| [`checked_pow_i64`](#checked_pow_i64) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。 |
+| [`checked_pow_isize`](#checked_pow_isize) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。 |
+| [`checked_pow_u32`](#checked_pow_u32) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。 |
+| [`checked_pow_u64`](#checked_pow_u64) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。 |
+| [`checked_pow_usize`](#checked_pow_usize) | 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。 |
 | [`cos_f32`](#cos_f32) | 计算余弦 `cos(x)`（`x` 为弧度）。 |
 | [`cos_f64`](#cos_f64) | 计算余弦 `cos(x)`（`x` 为弧度，任意有限大值均经 Payne-Hanek 精确归约）。 |
 | [`cosh_f32`](#cosh_f32) | 计算双曲余弦 `cosh(x)`。 |
@@ -142,23 +142,23 @@
 | [`hypot3_f64`](#hypot3_f64) | 计算三维欧几里得范数 `√(x² + y² + z²)`，避免中间平方上溢与下溢。 任一参数为 `±Inf` 时返回 `+Inf`（即使其余参数为 `NaN`）。 |
 | [`hypot_f32`](#hypot_f32) | 计算欧几里得斜边长 `√(x² + y²)`，避免中间平方上溢与下溢。 遵循 IEEE 754 约定：任一参数为 `±Inf` 时返回 `+Inf`（即使另一参数为 `NaN`）。 |
 | [`hypot_f64`](#hypot_f64) | 计算欧几里得斜边长 `√(x² + y²)`，避免中间平方上溢与下溢。 遵循 IEEE 754 约定：任一参数为 `±Inf` 时返回 `+Inf`（即使另一参数为 `NaN`）。 |
-| [`ilog10_u32`](#ilog10_u32) | 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。 |
-| [`ilog10_u64`](#ilog10_u64) | 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。 |
-| [`ilog10_usize`](#ilog10_usize) | 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。 |
-| [`ilog2_u32`](#ilog2_u32) | 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。 |
-| [`ilog2_u64`](#ilog2_u64) | 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。 |
-| [`ilog2_usize`](#ilog2_usize) | 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。 |
-| [`ilog_u32`](#ilog_u32) | 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。 |
-| [`ilog_u64`](#ilog_u64) | 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。 |
-| [`ilog_usize`](#ilog_usize) | 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。 |
-| [`ilogb_f32`](#ilogb_f32) | 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(\|x\|)⌋`（含次正规数）； 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。 |
-| [`ilogb_f64`](#ilogb_f64) | 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(\|x\|)⌋`（含次正规数）； 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。 |
+| [`ilog10_u32`](#ilog10_u32) | 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog10_u64`](#ilog10_u64) | 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog10_usize`](#ilog10_usize) | 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog2_u32`](#ilog2_u32) | 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog2_u64`](#ilog2_u64) | 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog2_usize`](#ilog2_usize) | 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog_u32`](#ilog_u32) | 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog_u64`](#ilog_u64) | 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilog_usize`](#ilog_usize) | 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilogb_f32`](#ilogb_f32) | 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(\|x\|)⌋`（含次正规数）； 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。 |
+| [`ilogb_f64`](#ilogb_f64) | 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(\|x\|)⌋`（含次正规数）； 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。 |
 | [`isqrt_u32`](#isqrt_u32) | 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。 |
 | [`isqrt_u64`](#isqrt_u64) | 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。 |
 | [`isqrt_usize`](#isqrt_usize) | 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。 |
-| [`lcm_u32`](#lcm_u32) | 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。 |
-| [`lcm_u64`](#lcm_u64) | 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。 |
-| [`lcm_usize`](#lcm_usize) | 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。 |
+| [`lcm_u32`](#lcm_u32) | 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。 |
+| [`lcm_u64`](#lcm_u64) | 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。 |
+| [`lcm_usize`](#lcm_usize) | 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。 |
 | [`ldexp_f32`](#ldexp_f32) | 精确计算 `x * 2^exp`（等价于 IEEE 754 `scalbnf`，无中间次正规双重舍入）。 |
 | [`ldexp_f64`](#ldexp_f64) | 精确计算 `x * 2^exp`（等价于 IEEE 754 `scalbn`，无中间次正规双重舍入）。 |
 | [`lerp_f32`](#lerp_f32) | 线性插值 `a + t * (b - a)`，保证端点精确（`t == 0` 返回 `a`，`t == 1` 返回 `b`）与单调性。 |
@@ -914,55 +914,55 @@ func ceil_f64(x: f64): f64
 
 ```ae
 @public
-func checked_pow_i32(base: i32, exp: u32): Option$[i32]
+func checked_pow_i32(base: i32, exp: u32): Result$[i32, Error]
 ```
 
-计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 
 ### `checked_pow_i64`
 
 ```ae
 @public
-func checked_pow_i64(base: i64, exp: u32): Option$[i64]
+func checked_pow_i64(base: i64, exp: u32): Result$[i64, Error]
 ```
 
-计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 
 ### `checked_pow_isize`
 
 ```ae
 @public
-func checked_pow_isize(base: isize, exp: u32): Option$[isize]
+func checked_pow_isize(base: isize, exp: u32): Result$[isize, Error]
 ```
 
-计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 
 ### `checked_pow_u32`
 
 ```ae
 @public
-func checked_pow_u32(base: u32, exp: u32): Option$[u32]
+func checked_pow_u32(base: u32, exp: u32): Result$[u32, Error]
 ```
 
-计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 
 ### `checked_pow_u64`
 
 ```ae
 @public
-func checked_pow_u64(base: u64, exp: u32): Option$[u64]
+func checked_pow_u64(base: u64, exp: u32): Result$[u64, Error]
 ```
 
-计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 
 ### `checked_pow_usize`
 
 ```ae
 @public
-func checked_pow_usize(base: usize, exp: u32): Option$[usize]
+func checked_pow_usize(base: usize, exp: u32): Result$[usize, Error]
 ```
 
-计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 
 ### `cos_f32`
 
@@ -1399,102 +1399,102 @@ func hypot_f64(x: f64, y: f64): f64
 
 ```ae
 @public
-func ilog10_u32(n: u32): Option$[u32]
+func ilog10_u32(n: u32): Result$[u32, Error]
 ```
 
-返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。
+返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog10_u64`
 
 ```ae
 @public
-func ilog10_u64(n: u64): Option$[u32]
+func ilog10_u64(n: u64): Result$[u32, Error]
 ```
 
-返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。
+返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog10_usize`
 
 ```ae
 @public
-func ilog10_usize(n: usize): Option$[u32]
+func ilog10_usize(n: usize): Result$[u32, Error]
 ```
 
-返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。
+返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog2_u32`
 
 ```ae
 @public
-func ilog2_u32(n: u32): Option$[u32]
+func ilog2_u32(n: u32): Result$[u32, Error]
 ```
 
-返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。
+返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog2_u64`
 
 ```ae
 @public
-func ilog2_u64(n: u64): Option$[u32]
+func ilog2_u64(n: u64): Result$[u32, Error]
 ```
 
-返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。
+返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog2_usize`
 
 ```ae
 @public
-func ilog2_usize(n: usize): Option$[u32]
+func ilog2_usize(n: usize): Result$[u32, Error]
 ```
 
-返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。
+返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog_u32`
 
 ```ae
 @public
-func ilog_u32(n: u32, base: u32): Option$[u32]
+func ilog_u32(n: u32, base: u32): Result$[u32, Error]
 ```
 
-返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。
+返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog_u64`
 
 ```ae
 @public
-func ilog_u64(n: u64, base: u64): Option$[u32]
+func ilog_u64(n: u64, base: u64): Result$[u32, Error]
 ```
 
-返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。
+返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilog_usize`
 
 ```ae
 @public
-func ilog_usize(n: usize, base: usize): Option$[u32]
+func ilog_usize(n: usize, base: usize): Result$[u32, Error]
 ```
 
-返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。
+返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilogb_f32`
 
 ```ae
 @public
-func ilogb_f32(x: f32): Option$[i32]
+func ilogb_f32(x: f32): Result$[i32, Error]
 ```
 
 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
-当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。
+当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `ilogb_f64`
 
 ```ae
 @public
-func ilogb_f64(x: f64): Option$[i32]
+func ilogb_f64(x: f64): Result$[i32, Error]
 ```
 
 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
-当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。
+当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。
 
 ### `isqrt_u32`
 
@@ -1527,28 +1527,28 @@ func isqrt_usize(n: usize): usize
 
 ```ae
 @public
-func lcm_u32(a: u32, b: u32): Option$[u32]
+func lcm_u32(a: u32, b: u32): Result$[u32, Error]
 ```
 
-计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。
+计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
 
 ### `lcm_u64`
 
 ```ae
 @public
-func lcm_u64(a: u64, b: u64): Option$[u64]
+func lcm_u64(a: u64, b: u64): Result$[u64, Error]
 ```
 
-计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。
+计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
 
 ### `lcm_usize`
 
 ```ae
 @public
-func lcm_usize(a: usize, b: usize): Option$[usize]
+func lcm_usize(a: usize, b: usize): Result$[usize, Error]
 ```
 
-计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。
+计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
 
 ### `ldexp_f32`
 

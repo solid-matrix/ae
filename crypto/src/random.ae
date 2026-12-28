@@ -1,6 +1,20 @@
 // CSPRNGs and fast non-cryptographic PRNGs integrated with core::Random:
 // ChaCha20Rng, ChaCha12Rng, ChaCha8Rng, SplitMix64, Xoshiro256PlusPlus,
-// Xoshiro256StarStar, Pcg32, and Pcg64 (powered by u64::mul_hi).
+// Xoshiro256StarStar, Pcg32, and Pcg64 (powered by u64::mul_high).
+
+@internal
+func rng_fill_trampoline$[T](ctx: &Opaque, dst: Slice$[u8])
+    require T::fill(&T, Slice$[u8])
+{
+    T::fill(@bitcast(&T, ctx), dst);
+}
+
+@internal
+func rng_as_random$[T](r: &T): Random
+    require T::fill(&T, Slice$[u8])
+{
+    return Random::make(@bitcast(&Opaque, r), rng_fill_trampoline$[T]);
+}
 
 // =========================================================================
 // Internal ChaCha CSPRNG core (64-bit block counter + 64-bit stream ID)
@@ -45,7 +59,7 @@ func chacha_rng_core_make(seed: [32u]u8, stream: u64, double_rounds: usize): Cha
 }
 
 @internal
-func chacha_rng_core_fill(c: &ChaChaRngCore, dst: MutSlice$[u8]) {
+func chacha_rng_core_fill(c: &ChaChaRngCore, dst: Slice$[u8]) {
     let offset = @var(0u);
     while (*offset < dst.len) {
         if (*(c.buf_pos) == 64u) {
@@ -71,14 +85,14 @@ func chacha_rng_core_fill(c: &ChaChaRngCore, dst: MutSlice$[u8]) {
 @internal
 func chacha_rng_core_next_u32(c: &ChaChaRngCore): u32 {
     let b = @var_uninit([4u]u8);
-    chacha_rng_core_fill(c, MutSlice$[u8]::of_array$[4u](b));
+    chacha_rng_core_fill(c, Slice$[u8]::from_array$[4u](b));
     return load_le_u32(b[0u]);
 }
 
 @internal
 func chacha_rng_core_next_u64(c: &ChaChaRngCore): u64 {
     let b = @var_uninit([8u]u8);
-    chacha_rng_core_fill(c, MutSlice$[u8]::of_array$[8u](b));
+    chacha_rng_core_fill(c, Slice$[u8]::from_array$[8u](b));
     return load_le_u64(b[0u]);
 }
 
@@ -104,13 +118,13 @@ func ChaCha20Rng::make(seed: [32u]u8): ChaCha20Rng {
 
 /// 使用 32 字节种子与 64 位独立流 ID 构造 ChaCha20Rng。
 @public
-func ChaCha20Rng::make_with_stream(seed: [32u]u8, stream: u64): ChaCha20Rng {
+func ChaCha20Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha20Rng {
     return ChaCha20Rng{ core = chacha_rng_core_make(seed, stream, 10u) };
 }
 
 /// 填充密码学随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func ChaCha20Rng::fill(r: &ChaCha20Rng, dst: MutSlice$[u8]) {
+func ChaCha20Rng::fill(r: &ChaCha20Rng, dst: Slice$[u8]) {
     chacha_rng_core_fill(r.core, dst);
 }
 
@@ -129,7 +143,7 @@ func ChaCha20Rng::next_u64(r: &ChaCha20Rng): u64 {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func ChaCha20Rng::as_random(r: &ChaCha20Rng): Random {
-    return Random::of_ref$[ChaCha20Rng](r);
+    return rng_as_random$[ChaCha20Rng](r);
 }
 
 /// 基于 ChaCha12 的高速密码学安全伪随机数生成器（12 轮，32 字节种子，对接 `core::Random`）。
@@ -150,13 +164,13 @@ func ChaCha12Rng::make(seed: [32u]u8): ChaCha12Rng {
 
 /// 使用 32 字节种子与 64 位流 ID 构造 ChaCha12Rng。
 @public
-func ChaCha12Rng::make_with_stream(seed: [32u]u8, stream: u64): ChaCha12Rng {
+func ChaCha12Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha12Rng {
     return ChaCha12Rng{ core = chacha_rng_core_make(seed, stream, 6u) };
 }
 
 /// 填充密码学随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func ChaCha12Rng::fill(r: &ChaCha12Rng, dst: MutSlice$[u8]) {
+func ChaCha12Rng::fill(r: &ChaCha12Rng, dst: Slice$[u8]) {
     chacha_rng_core_fill(r.core, dst);
 }
 
@@ -175,7 +189,7 @@ func ChaCha12Rng::next_u64(r: &ChaCha12Rng): u64 {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func ChaCha12Rng::as_random(r: &ChaCha12Rng): Random {
-    return Random::of_ref$[ChaCha12Rng](r);
+    return rng_as_random$[ChaCha12Rng](r);
 }
 
 /// 基于 ChaCha8 的超高速密码学伪随机数生成器（8 轮，32 字节种子，对接 `core::Random`）。
@@ -196,13 +210,13 @@ func ChaCha8Rng::make(seed: [32u]u8): ChaCha8Rng {
 
 /// 使用 32 字节种子与 64 位流 ID 构造 ChaCha8Rng。
 @public
-func ChaCha8Rng::make_with_stream(seed: [32u]u8, stream: u64): ChaCha8Rng {
+func ChaCha8Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha8Rng {
     return ChaCha8Rng{ core = chacha_rng_core_make(seed, stream, 4u) };
 }
 
 /// 填充随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func ChaCha8Rng::fill(r: &ChaCha8Rng, dst: MutSlice$[u8]) {
+func ChaCha8Rng::fill(r: &ChaCha8Rng, dst: Slice$[u8]) {
     chacha_rng_core_fill(r.core, dst);
 }
 
@@ -221,7 +235,7 @@ func ChaCha8Rng::next_u64(r: &ChaCha8Rng): u64 {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func ChaCha8Rng::as_random(r: &ChaCha8Rng): Random {
-    return Random::of_ref$[ChaCha8Rng](r);
+    return rng_as_random$[ChaCha8Rng](r);
 }
 
 // =========================================================================
@@ -252,7 +266,7 @@ func SplitMix64::next_u64(r: &SplitMix64): u64 {
 
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func SplitMix64::fill(r: &SplitMix64, dst: MutSlice$[u8]) {
+func SplitMix64::fill(r: &SplitMix64, dst: Slice$[u8]) {
     let offset = @var(0u);
     let tmp = @var_uninit([8u]u8);
     while (*offset < dst.len) {
@@ -266,7 +280,7 @@ func SplitMix64::fill(r: &SplitMix64, dst: MutSlice$[u8]) {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func SplitMix64::as_random(r: &SplitMix64): Random {
-    return Random::of_ref$[SplitMix64](r);
+    return rng_as_random$[SplitMix64](r);
 }
 
 // =========================================================================
@@ -345,7 +359,7 @@ func Xoshiro256PlusPlus::make(seed: u64): Xoshiro256PlusPlus {
 
 /// 直接以 256 位非全零状态构造 Xoshiro256++（全零状态将触发 `trap`）。
 @public
-func Xoshiro256PlusPlus::of_state(state: [4u]u64): Xoshiro256PlusPlus {
+func Xoshiro256PlusPlus::from_state(state: [4u]u64): Xoshiro256PlusPlus {
     if ((state[0u] | state[1u] | state[2u] | state[3u]) == 0_u64) {
         trap(@location("Xoshiro256PlusPlus state must not be all zeros"));
     }
@@ -368,7 +382,7 @@ func Xoshiro256PlusPlus::jump(r: &Xoshiro256PlusPlus) {
 
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func Xoshiro256PlusPlus::fill(r: &Xoshiro256PlusPlus, dst: MutSlice$[u8]) {
+func Xoshiro256PlusPlus::fill(r: &Xoshiro256PlusPlus, dst: Slice$[u8]) {
     let offset = @var(0u);
     let tmp = @var_uninit([8u]u8);
     while (*offset < dst.len) {
@@ -382,7 +396,7 @@ func Xoshiro256PlusPlus::fill(r: &Xoshiro256PlusPlus, dst: MutSlice$[u8]) {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func Xoshiro256PlusPlus::as_random(r: &Xoshiro256PlusPlus): Random {
-    return Random::of_ref$[Xoshiro256PlusPlus](r);
+    return rng_as_random$[Xoshiro256PlusPlus](r);
 }
 
 /// `Xoshiro256**` 高速非密码学伪随机数生成器（周期 `2^256 - 1`，对接 `core::Random`）。
@@ -399,7 +413,7 @@ func Xoshiro256StarStar::make(seed: u64): Xoshiro256StarStar {
 
 /// 直接以 256 位非全零状态构造 Xoshiro256**（全零状态将触发 `trap`）。
 @public
-func Xoshiro256StarStar::of_state(state: [4u]u64): Xoshiro256StarStar {
+func Xoshiro256StarStar::from_state(state: [4u]u64): Xoshiro256StarStar {
     if ((state[0u] | state[1u] | state[2u] | state[3u]) == 0_u64) {
         trap(@location("Xoshiro256StarStar state must not be all zeros"));
     }
@@ -422,7 +436,7 @@ func Xoshiro256StarStar::jump(r: &Xoshiro256StarStar) {
 
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func Xoshiro256StarStar::fill(r: &Xoshiro256StarStar, dst: MutSlice$[u8]) {
+func Xoshiro256StarStar::fill(r: &Xoshiro256StarStar, dst: Slice$[u8]) {
     let offset = @var(0u);
     let tmp = @var_uninit([8u]u8);
     while (*offset < dst.len) {
@@ -436,11 +450,11 @@ func Xoshiro256StarStar::fill(r: &Xoshiro256StarStar, dst: MutSlice$[u8]) {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func Xoshiro256StarStar::as_random(r: &Xoshiro256StarStar): Random {
-    return Random::of_ref$[Xoshiro256StarStar](r);
+    return rng_as_random$[Xoshiro256StarStar](r);
 }
 
 // =========================================================================
-// PCG32 (PCG-XSH-RR 64/32) & PCG64 (PCG-XSL-RR 128/64 with u64::mul_hi)
+// PCG32 (PCG-XSH-RR 64/32) & PCG64 (PCG-XSL-RR 128/64 with u64::mul_high)
 // =========================================================================
 
 /// PCG32（PCG-XSH-RR 64/32）非密码学伪随机数生成器（支持多流 ID，对接 `core::Random`）。
@@ -480,7 +494,7 @@ func Pcg32::next_u32(r: &Pcg32): u32 {
 
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func Pcg32::fill(r: &Pcg32, dst: MutSlice$[u8]) {
+func Pcg32::fill(r: &Pcg32, dst: Slice$[u8]) {
     let offset = @var(0u);
     let tmp = @var_uninit([4u]u8);
     while (*offset < dst.len) {
@@ -494,10 +508,10 @@ func Pcg32::fill(r: &Pcg32, dst: MutSlice$[u8]) {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func Pcg32::as_random(r: &Pcg32): Random {
-    return Random::of_ref$[Pcg32](r);
+    return rng_as_random$[Pcg32](r);
 }
 
-/// PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_hi` 硬件 128 位 LCG，对接 `core::Random`）。
+/// PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_high` 硬件 128 位 LCG，对接 `core::Random`）。
 @public
 struct Pcg64 {
     @internal state_hi: u64,
@@ -517,7 +531,7 @@ func pcg64_step(r: &Pcg64) {
     let s_hi = *(r.state_hi);
     // 128-bit product: state * PCG64_MULT + inc
     let p_lo = s_lo * PCG64_MULT_LO;
-    let p_hi = u64::mul_hi(s_lo, PCG64_MULT_LO) + s_lo * PCG64_MULT_HI + s_hi * PCG64_MULT_LO;
+    let p_hi = u64::mul_high(s_lo, PCG64_MULT_LO) + s_lo * PCG64_MULT_HI + s_hi * PCG64_MULT_LO;
     let new_lo = p_lo + *(r.inc_lo);
     let carry = @itoi(u64, @bitcast(u8, new_lo < p_lo));
     set r.state_lo = new_lo;
@@ -526,7 +540,7 @@ func pcg64_step(r: &Pcg64) {
 
 /// 使用 128 位种子 `(seed_hi, seed_lo)` 与 128 位流序号 `(stream_hi, stream_lo)` 构造 PCG64。
 @public
-func Pcg64::make_with_stream(seed_hi: u64, seed_lo: u64, stream_hi: u64, stream_lo: u64): Pcg64 {
+func Pcg64::with_stream(seed_hi: u64, seed_lo: u64, stream_hi: u64, stream_lo: u64): Pcg64 {
     let inc_hi = (stream_hi << 1u) | (stream_lo >> 63u);
     let inc_lo = (stream_lo << 1u) | 1_u64;
     let r = @var(Pcg64{
@@ -550,7 +564,7 @@ func Pcg64::make(seed: u64): Pcg64 {
     let sm = @var(SplitMix64::make(seed));
     let s_hi = SplitMix64::next_u64(sm);
     let s_lo = SplitMix64::next_u64(sm);
-    return Pcg64::make_with_stream(s_hi, s_lo, 0_u64, 0_u64);
+    return Pcg64::with_stream(s_hi, s_lo, 0_u64, 0_u64);
 }
 
 /// 生成下一个 64 位伪随机整数（PCG-XSL-RR 输出变换）。
@@ -563,7 +577,7 @@ func Pcg64::next_u64(r: &Pcg64): u64 {
 
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
-func Pcg64::fill(r: &Pcg64, dst: MutSlice$[u8]) {
+func Pcg64::fill(r: &Pcg64, dst: Slice$[u8]) {
     let offset = @var(0u);
     let tmp = @var_uninit([8u]u8);
     while (*offset < dst.len) {
@@ -577,5 +591,5 @@ func Pcg64::fill(r: &Pcg64, dst: MutSlice$[u8]) {
 /// 借出 `core::Random` 通用随机数接口视图。
 @public
 func Pcg64::as_random(r: &Pcg64): Random {
-    return Random::of_ref$[Pcg64](r);
+    return rng_as_random$[Pcg64](r);
 }

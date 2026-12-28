@@ -221,7 +221,7 @@ func sha256_compress(state: &[8u]u32, block: &readonly u8) {
 }
 
 @internal
-func sha256_core_update(c: &Sha256Core, data: Slice$[u8]) {
+func sha256_core_update(c: &Sha256Core, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -254,18 +254,18 @@ func sha256_core_finalize_words(c: &readonly Sha256Core): [8u]u32 {
     let copy = @var(*c);
     let total_bits = *(copy.total_len) << 3u;
     let first = @var([1u]u8{ 0x80_u8 });
-    sha256_core_update(copy, Slice$[u8]::of_array$[1u](first));
+    sha256_core_update(copy, View$[u8]::from_array$[1u](first));
     let zeros = @var(@zeroed([64u]u8));
     if (*(copy.buf_len) > 56u) {
-        sha256_core_update(copy, Slice$[u8]{ data = zeros[0u], len = 64u - *(copy.buf_len) });
+        sha256_core_update(copy, View$[u8]{ data = zeros[0u], len = 64u - *(copy.buf_len) });
     }
     let pad2 = 56u - *(copy.buf_len);
     if (pad2 > 0u) {
-        sha256_core_update(copy, Slice$[u8]{ data = zeros[0u], len = pad2 });
+        sha256_core_update(copy, View$[u8]{ data = zeros[0u], len = pad2 });
     }
     let len_bytes = @var_uninit([8u]u8);
     store_be_u64(len_bytes[0u], total_bits);
-    sha256_core_update(copy, Slice$[u8]::of_array$[8u](len_bytes));
+    sha256_core_update(copy, View$[u8]::from_array$[8u](len_bytes));
     return *(copy.state);
 }
 
@@ -317,15 +317,14 @@ func Sha256::reset(h: &Sha256) {
 
 /// 向 SHA-256 状态追加输入字节。
 @public
-func Sha256::update(h: &Sha256, data: Slice$[u8]) {
+func Sha256::update(h: &Sha256, data: View$[u8]) {
     sha256_core_update(h.core, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-256 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha256::write(h: &Sha256, data: Slice$[u8]): Result$[usize, Error] {
-    sha256_core_update(h.core, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha256::as_writer(h: &Sha256): Writer {
+    return crypto_as_writer$[Sha256](h);
 }
 
 /// 计算当前 SHA-256 摘要（不修改 `h` 的内部状态）。
@@ -343,7 +342,7 @@ func Sha256::finish(h: &readonly Sha256): [32u]u8 {
 
 /// 一次性计算输入切片的 SHA-256 摘要。
 @public
-func Sha256::hash(data: Slice$[u8]): [32u]u8 {
+func Sha256::hash(data: View$[u8]): [32u]u8 {
     let h = @var(Sha256::make());
     Sha256::update(h, data);
     return Sha256::finish(h);
@@ -393,15 +392,14 @@ func Sha224::reset(h: &Sha224) {
 
 /// 向 SHA-224 状态追加输入字节。
 @public
-func Sha224::update(h: &Sha224, data: Slice$[u8]) {
+func Sha224::update(h: &Sha224, data: View$[u8]) {
     sha256_core_update(h.core, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-224 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha224::write(h: &Sha224, data: Slice$[u8]): Result$[usize, Error] {
-    sha256_core_update(h.core, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha224::as_writer(h: &Sha224): Writer {
+    return crypto_as_writer$[Sha224](h);
 }
 
 /// 计算当前 SHA-224 摘要（不修改 `h` 的内部状态）。
@@ -419,7 +417,7 @@ func Sha224::finish(h: &readonly Sha224): [28u]u8 {
 
 /// 一次性计算输入切片的 SHA-224 摘要。
 @public
-func Sha224::hash(data: Slice$[u8]): [28u]u8 {
+func Sha224::hash(data: View$[u8]): [28u]u8 {
     let h = @var(Sha224::make());
     Sha224::update(h, data);
     return Sha224::finish(h);
@@ -495,7 +493,7 @@ func sha512_compress(state: &[8u]u64, block: &readonly u8) {
 }
 
 @internal
-func sha512_core_update(c: &Sha512Core, data: Slice$[u8]) {
+func sha512_core_update(c: &Sha512Core, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -536,19 +534,19 @@ func sha512_core_finalize_words(c: &readonly Sha512Core): [8u]u64 {
     let bits_lo = *(copy.total_lo) << 3u;
 
     let first = @var([1u]u8{ 0x80_u8 });
-    sha512_core_update(copy, Slice$[u8]::of_array$[1u](first));
+    sha512_core_update(copy, View$[u8]::from_array$[1u](first));
     let zeros = @var(@zeroed([128u]u8));
     if (*(copy.buf_len) > 112u) {
-        sha512_core_update(copy, Slice$[u8]{ data = zeros[0u], len = 128u - *(copy.buf_len) });
+        sha512_core_update(copy, View$[u8]{ data = zeros[0u], len = 128u - *(copy.buf_len) });
     }
     let pad2 = 112u - *(copy.buf_len);
     if (pad2 > 0u) {
-        sha512_core_update(copy, Slice$[u8]{ data = zeros[0u], len = pad2 });
+        sha512_core_update(copy, View$[u8]{ data = zeros[0u], len = pad2 });
     }
     let len_bytes = @var_uninit([16u]u8);
     store_be_u64(len_bytes[0u], bits_hi);
     store_be_u64(len_bytes[8u], bits_lo);
-    sha512_core_update(copy, Slice$[u8]::of_array$[16u](len_bytes));
+    sha512_core_update(copy, View$[u8]::from_array$[16u](len_bytes));
     return *(copy.state);
 }
 
@@ -601,15 +599,14 @@ func Sha512::reset(h: &Sha512) {
 
 /// 向 SHA-512 状态追加输入字节。
 @public
-func Sha512::update(h: &Sha512, data: Slice$[u8]) {
+func Sha512::update(h: &Sha512, data: View$[u8]) {
     sha512_core_update(h.core, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-512 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha512::write(h: &Sha512, data: Slice$[u8]): Result$[usize, Error] {
-    sha512_core_update(h.core, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha512::as_writer(h: &Sha512): Writer {
+    return crypto_as_writer$[Sha512](h);
 }
 
 /// 计算当前 SHA-512 摘要（不修改 `h` 的内部状态）。
@@ -627,7 +624,7 @@ func Sha512::finish(h: &readonly Sha512): [64u]u8 {
 
 /// 一次性计算输入切片的 SHA-512 摘要。
 @public
-func Sha512::hash(data: Slice$[u8]): [64u]u8 {
+func Sha512::hash(data: View$[u8]): [64u]u8 {
     let h = @var(Sha512::make());
     Sha512::update(h, data);
     return Sha512::finish(h);
@@ -678,15 +675,14 @@ func Sha384::reset(h: &Sha384) {
 
 /// 向 SHA-384 状态追加输入字节。
 @public
-func Sha384::update(h: &Sha384, data: Slice$[u8]) {
+func Sha384::update(h: &Sha384, data: View$[u8]) {
     sha512_core_update(h.core, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-384 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha384::write(h: &Sha384, data: Slice$[u8]): Result$[usize, Error] {
-    sha512_core_update(h.core, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha384::as_writer(h: &Sha384): Writer {
+    return crypto_as_writer$[Sha384](h);
 }
 
 /// 计算当前 SHA-384 摘要（不修改 `h` 的内部状态）。
@@ -704,7 +700,7 @@ func Sha384::finish(h: &readonly Sha384): [48u]u8 {
 
 /// 一次性计算输入切片的 SHA-384 摘要。
 @public
-func Sha384::hash(data: Slice$[u8]): [48u]u8 {
+func Sha384::hash(data: View$[u8]): [48u]u8 {
     let h = @var(Sha384::make());
     Sha384::update(h, data);
     return Sha384::finish(h);
@@ -755,15 +751,14 @@ func Sha512_256::reset(h: &Sha512_256) {
 
 /// 向 SHA-512/256 状态追加输入字节。
 @public
-func Sha512_256::update(h: &Sha512_256, data: Slice$[u8]) {
+func Sha512_256::update(h: &Sha512_256, data: View$[u8]) {
     sha512_core_update(h.core, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-512/256 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha512_256::write(h: &Sha512_256, data: Slice$[u8]): Result$[usize, Error] {
-    sha512_core_update(h.core, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha512_256::as_writer(h: &Sha512_256): Writer {
+    return crypto_as_writer$[Sha512_256](h);
 }
 
 /// 计算当前 SHA-512/256 摘要（不修改 `h` 的内部状态）。
@@ -781,7 +776,7 @@ func Sha512_256::finish(h: &readonly Sha512_256): [32u]u8 {
 
 /// 一次性计算输入切片的 SHA-512/256 摘要。
 @public
-func Sha512_256::hash(data: Slice$[u8]): [32u]u8 {
+func Sha512_256::hash(data: View$[u8]): [32u]u8 {
     let h = @var(Sha512_256::make());
     Sha512_256::update(h, data);
     return Sha512_256::finish(h);

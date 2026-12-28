@@ -69,7 +69,7 @@ func X25519::scalarmult(scalar: [32u]u8, u_coord: [32u]u8): [32u]u8 {
 
 /// 从 32 字节私钥派生对应的 X25519 公钥（基点 `u = 9`）。
 @public
-func X25519::public_of_secret(secret: [32u]u8): [32u]u8 {
+func X25519::public_from_secret(secret: [32u]u8): [32u]u8 {
     let base = @var(@zeroed([32u]u8));
     set base[0u] = 9_u8;
     return X25519::scalarmult(secret, *base);
@@ -77,10 +77,10 @@ func X25519::public_of_secret(secret: [32u]u8): [32u]u8 {
 
 /// 从 32 字节高熵私钥种子构造 X25519 密钥对。
 @public
-func X25519::keypair_of_secret(secret: [32u]u8): X25519Keypair {
+func X25519::keypair_from_secret(secret: [32u]u8): X25519Keypair {
     return X25519Keypair{
         secret = secret,
-        public = X25519::public_of_secret(secret),
+        public = X25519::public_from_secret(secret),
     };
 }
 
@@ -88,8 +88,8 @@ func X25519::keypair_of_secret(secret: [32u]u8): X25519Keypair {
 @public
 func X25519::diffie_hellman(secret: [32u]u8, peer_public: [32u]u8): Result$[[32u]u8, Error] {
     let shared = @var(X25519::scalarmult(secret, peer_public));
-    if (ct_is_zero(Slice$[u8]::of_array$[32u](shared))) {
-        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidInput) };
+    if (ct_is_zero(View$[u8]::from_array$[32u](shared))) {
+        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
     return Result$[[32u]u8, Error]::Ok{ *shared };
 }

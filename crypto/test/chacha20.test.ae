@@ -5,25 +5,25 @@ func test_chacha20_rfc8439_vectors() {
     // RFC 8439 Section 2.4.2
     let key = @var_uninit([32u]u8);
     let nonce = @var_uninit([12u]u8);
-    hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", MutSlice$[u8]::of_array$[32u](key));
-    hex_decode_into("000000000000004a00000000", MutSlice$[u8]::of_array$[12u](nonce));
+    hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", Slice$[u8]::from_array$[32u](key));
+    hex_decode_into("000000000000004a00000000", Slice$[u8]::from_array$[12u](nonce));
 
-    let plain = String::as_bytes("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
+    let plain = String::as_view("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
     let ct = @var_uninit([114u]u8);
     let c = @var(ChaCha20::make(*key, *nonce, 1_u32));
-    ChaCha20::xor_bytes(c, plain, MutSlice$[u8]::of_array$[114u](ct));
+    ChaCha20::xor_bytes(c, plain, Slice$[u8]::from_array$[114u](ct));
     assert_hex_eq(
-        Slice$[u8]::of_array$[114u](ct),
+        View$[u8]::from_array$[114u](ct),
         "6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0bf91b65c5524733ab8f593dabcd62b3571639d624e65152ab8f530c359f0861d807ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab77937365af90bbf74a35be6b40b8eedf2785e42874d",
         "chacha20 rfc8439 2.4.2"
     );
 
     // Decrypt in split chunks after seek(1)
     ChaCha20::seek(c, 1_u32);
-    let mct = MutSlice$[u8]::of_array$[114u](ct);
-    ChaCha20::apply_keystream(c, MutSlice$[u8]::subslice(mct, 0u, 37u));
-    ChaCha20::apply_keystream(c, MutSlice$[u8]::subslice(mct, 37u, 77u));
-    testing::assert(ct_equal(Slice$[u8]::of_array$[114u](ct), plain), "chacha20 decrypt roundtrip");
+    let mct = Slice$[u8]::from_array$[114u](ct);
+    ChaCha20::apply_keystream(c, Slice$[u8]::sub(mct, 0u, 37u));
+    ChaCha20::apply_keystream(c, Slice$[u8]::sub(mct, 37u, 77u));
+    testing::assert(ct_equal(View$[u8]::from_array$[114u](ct), plain), "chacha20 decrypt roundtrip");
 }
 
 @test
@@ -31,20 +31,20 @@ func test_xchacha20_draft_vectors() {
     // draft-irtf-cfrg-xchacha Section 2.3.1
     let key = @var_uninit([32u]u8);
     let nonce = @var_uninit([24u]u8);
-    hex_decode_into("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", MutSlice$[u8]::of_array$[32u](key));
-    hex_decode_into("404142434445464748494a4b4c4d4e4f5051525354555657", MutSlice$[u8]::of_array$[24u](nonce));
+    hex_decode_into("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", Slice$[u8]::from_array$[32u](key));
+    hex_decode_into("404142434445464748494a4b4c4d4e4f5051525354555657", Slice$[u8]::from_array$[24u](nonce));
 
-    let plain = String::as_bytes("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
+    let plain = String::as_view("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
     let ct = @var_uninit([114u]u8);
     let c = @var(XChaCha20::make(*key, *nonce, 1_u32));
-    XChaCha20::xor_bytes(c, plain, MutSlice$[u8]::of_array$[114u](ct));
+    XChaCha20::xor_bytes(c, plain, Slice$[u8]::from_array$[114u](ct));
     assert_hex_eq(
-        Slice$[u8]::of_array$[114u](ct),
+        View$[u8]::from_array$[114u](ct),
         "bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb731c7f1b0b4aa6440bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b4522f8c9ba40db5d945b11b69b982c1bb9e3f3fac2bc369488f76b2383565d3fff921f9664c97637da9768812f615c68b13b52e",
         "xchacha20 draft 2.3.1"
     );
 
     XChaCha20::seek(c, 1_u32);
-    XChaCha20::apply_keystream(c, MutSlice$[u8]::of_array$[114u](ct));
-    testing::assert(ct_equal(Slice$[u8]::of_array$[114u](ct), plain), "xchacha20 decrypt roundtrip");
+    XChaCha20::apply_keystream(c, Slice$[u8]::from_array$[114u](ct));
+    testing::assert(ct_equal(View$[u8]::from_array$[114u](ct), plain), "xchacha20 decrypt roundtrip");
 }

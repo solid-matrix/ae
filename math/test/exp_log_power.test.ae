@@ -196,7 +196,7 @@ func test_sqrt_cbrt_hypot_powi_pow() {
     test_assert_bits_f64(pow_f64(2.0_f64, -1074.0_f64), 1_u64, "pow(2, -1074)");
     test_assert_ulp_f64(pow_f64(1.4_f64, 2000.0_f64), 0x7C9C_E9C4_CA6B_DD4E_u64, 1_u64, "pow(1.4, 2000)");
     test_assert_ulp_f64(
-        pow_f64(f64::of_bits(0x3FF0_0000_0000_0001_u64), 4503599627370496.0_f64),
+        pow_f64(f64::from_bits(0x3FF0_0000_0000_0001_u64), 4503599627370496.0_f64),
         0x4005_BF0A_8B14_5769_u64,
         1_u64,
         "pow(1 + 2^-52, 2^52) == e"

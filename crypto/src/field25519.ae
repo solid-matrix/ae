@@ -1,4 +1,4 @@
-// Constant-time GF(2^255 - 19) field arithmetic in 5x51-bit radix powered by u64::mul_hi.
+// Constant-time GF(2^255 - 19) field arithmetic in 5x51-bit radix powered by u64::mul_high.
 // Shared internal engine for X25519 (RFC 7748) and Ed25519 (RFC 8032).
 
 @internal
@@ -18,7 +18,7 @@ struct FeU128 {
 @internal
 func fe_madd(acc: FeU128, a: u64, b: u64): FeU128 {
     let p_lo = a * b;
-    let p_hi = u64::mul_hi(a, b);
+    let p_hi = u64::mul_high(a, b);
     let lo = acc.lo + p_lo;
     let carry = @itoi(u64, @bitcast(u8, lo < acc.lo));
     return FeU128{ lo = lo, hi = acc.hi + p_hi + carry };
@@ -346,5 +346,5 @@ func fe_is_negative(a: Fe25519): bool {
 func fe_equal(a: Fe25519, b: Fe25519): bool {
     let ba = @var(fe_to_bytes(a));
     let bb = @var(fe_to_bytes(b));
-    return ct_equal(Slice$[u8]::of_array$[32u](ba), Slice$[u8]::of_array$[32u](bb));
+    return ct_equal(View$[u8]::from_array$[32u](ba), View$[u8]::from_array$[32u](bb));
 }

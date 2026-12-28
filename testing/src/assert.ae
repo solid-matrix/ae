@@ -21,7 +21,7 @@ func expect(cond: bool, msg: String) {
 }
 
 // =========================================================================
-// Generic equality / inequality (T::equal & T::ref_equal)
+// Generic equality / inequality (T::equal, with optional T::format variants)
 // =========================================================================
 
 @public
@@ -60,22 +60,80 @@ func expect_ne$[T](actual: T, unexpected: T, msg: String)
     }
 }
 
-@public
-func assert_ref_eq$[T](actual: &readonly T, expected: &readonly T, msg: String)
-    require T::ref_equal(&readonly T, &readonly T): bool
+@internal
+func check_eq_fmt_impl$[T](fatal: bool, label: String, actual: T, expected: T, msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
 {
-    if (!T::ref_equal(actual, expected)) {
-        emit_simple_failure(true, "assert_ref_eq failed: values are not equal", msg);
+    if (T::equal(actual, expected)) {
+        return;
     }
+    let buf = @var_uninit([768u]u8);
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+    w_str(w, label);
+    w_str(w, " failed: actual=");
+    w_fmt$[T](w, actual);
+    w_str(w, ", expected=");
+    w_fmt$[T](w, expected);
+    w_msg_suffix(w, msg);
+    let out = Writer::buffered_string(w);
+    if (fatal) {
+        abort(out);
+    }
+    fail(out);
 }
 
 @public
-func expect_ref_eq$[T](actual: &readonly T, expected: &readonly T, msg: String)
-    require T::ref_equal(&readonly T, &readonly T): bool
+func assert_eq_fmt$[T](actual: T, expected: T, msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
 {
-    if (!T::ref_equal(actual, expected)) {
-        emit_simple_failure(false, "expect_ref_eq failed: values are not equal", msg);
+    check_eq_fmt_impl$[T](true, "assert_eq_fmt", actual, expected, msg);
+}
+
+@public
+func expect_eq_fmt$[T](actual: T, expected: T, msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    check_eq_fmt_impl$[T](false, "expect_eq_fmt", actual, expected, msg);
+}
+
+@internal
+func check_ne_fmt_impl$[T](fatal: bool, label: String, actual: T, unexpected: T, msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    if (!T::equal(actual, unexpected)) {
+        return;
     }
+    let buf = @var_uninit([768u]u8);
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+    w_str(w, label);
+    w_str(w, " failed: unexpected equal value=");
+    w_fmt$[T](w, actual);
+    w_msg_suffix(w, msg);
+    let out = Writer::buffered_string(w);
+    if (fatal) {
+        abort(out);
+    }
+    fail(out);
+}
+
+@public
+func assert_ne_fmt$[T](actual: T, unexpected: T, msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    check_ne_fmt_impl$[T](true, "assert_ne_fmt", actual, unexpected, msg);
+}
+
+@public
+func expect_ne_fmt$[T](actual: T, unexpected: T, msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    check_ne_fmt_impl$[T](false, "expect_ne_fmt", actual, unexpected, msg);
 }
 
 // =========================================================================
@@ -98,14 +156,14 @@ func check_str_eq_impl(fatal: bool, label: String, actual: String, expected: Str
     }
 
     let buf = @var_uninit([768u]u8);
-    let w = @var(Writer::of_array$[768u](buf));
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
     w_str(w, label);
     w_str(w, " failed: actual=");
     w_quoted_preview(w, actual);
     w_str(w, ", expected=");
     w_quoted_preview(w, expected);
     w_str(w, " (first diff at byte ");
-    w_usize(w, *diff_pos);
+    w_fmt$[usize](w, *diff_pos);
     w_str(w, ")");
     w_msg_suffix(w, msg);
     let out = Writer::buffered_string(w);
@@ -126,31 +184,33 @@ func expect_str_eq(actual: String, expected: String, msg: String) {
 }
 
 // =========================================================================
-// Slice equality (reports length mismatch or first differing element index)
+// View equality (reports length mismatch or first differing element index)
 // =========================================================================
 
 @internal
-func check_slice_eq_impl$[T](
+func check_view_eq_impl$[T](
     fatal: bool,
     label: String,
-    actual: Slice$[T],
-    expected: Slice$[T],
+    actual: View$[T],
+    expected: View$[T],
     msg: String
 )
     require T::equal(T, T): bool
 {
     if (actual.len != expected.len) {
         let buf = @var_uninit([512u]u8);
-        let w = @var(Writer::of_array$[512u](buf));
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
         w_str(w, label);
         w_str(w, " failed: len mismatch (actual=");
-        w_usize(w, actual.len);
+        w_fmt$[usize](w, actual.len);
         w_str(w, ", expected=");
-        w_usize(w, expected.len);
+        w_fmt$[usize](w, expected.len);
         w_str(w, ")");
         w_msg_suffix(w, msg);
         let out = Writer::buffered_string(w);
-        if (fatal) { abort(out); }
+        if (fatal) {
+            abort(out);
+        }
         fail(out);
         return;
     }
@@ -159,13 +219,15 @@ func check_slice_eq_impl$[T](
         let off = @itoi(isize, *idx);
         if (!T::equal(*@offset(actual.data, off), *@offset(expected.data, off))) {
             let buf = @var_uninit([512u]u8);
-            let w = @var(Writer::of_array$[512u](buf));
+            let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
             w_str(w, label);
             w_str(w, " failed: mismatch at index ");
-            w_usize(w, *idx);
+            w_fmt$[usize](w, *idx);
             w_msg_suffix(w, msg);
             let out = Writer::buffered_string(w);
-            if (fatal) { abort(out); }
+            if (fatal) {
+                abort(out);
+            }
             fail(out);
             return;
         }
@@ -174,73 +236,113 @@ func check_slice_eq_impl$[T](
 }
 
 @public
-func assert_slice_eq$[T](actual: Slice$[T], expected: Slice$[T], msg: String)
+func assert_view_eq$[T](actual: View$[T], expected: View$[T], msg: String)
     require T::equal(T, T): bool
 {
-    check_slice_eq_impl$[T](true, "assert_slice_eq", actual, expected, msg);
+    check_view_eq_impl$[T](true, "assert_view_eq", actual, expected, msg);
 }
 
 @public
-func expect_slice_eq$[T](actual: Slice$[T], expected: Slice$[T], msg: String)
+func expect_view_eq$[T](actual: View$[T], expected: View$[T], msg: String)
     require T::equal(T, T): bool
 {
-    check_slice_eq_impl$[T](false, "expect_slice_eq", actual, expected, msg);
+    check_view_eq_impl$[T](false, "expect_view_eq", actual, expected, msg);
+}
+
+@internal
+func check_view_eq_fmt_impl$[T](
+    fatal: bool,
+    label: String,
+    actual: View$[T],
+    expected: View$[T],
+    msg: String
+)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    if (actual.len != expected.len) {
+        let buf = @var_uninit([512u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
+        w_str(w, label);
+        w_str(w, " failed: len mismatch (actual=");
+        w_fmt$[usize](w, actual.len);
+        w_str(w, ", expected=");
+        w_fmt$[usize](w, expected.len);
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        let out = Writer::buffered_string(w);
+        if (fatal) {
+            abort(out);
+        }
+        fail(out);
+        return;
+    }
+    let idx = @var(0u);
+    while (*idx < actual.len) {
+        let off = @itoi(isize, *idx);
+        let av = *@offset(actual.data, off);
+        let ev = *@offset(expected.data, off);
+        if (!T::equal(av, ev)) {
+            let buf = @var_uninit([768u]u8);
+            let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+            w_str(w, label);
+            w_str(w, " failed: mismatch at index ");
+            w_fmt$[usize](w, *idx);
+            w_str(w, " (actual=");
+            w_fmt$[T](w, av);
+            w_str(w, ", expected=");
+            w_fmt$[T](w, ev);
+            w_str(w, ")");
+            w_msg_suffix(w, msg);
+            let out = Writer::buffered_string(w);
+            if (fatal) {
+                abort(out);
+            }
+            fail(out);
+            return;
+        }
+        set idx = *idx + 1u;
+    }
+}
+
+@public
+func assert_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    check_view_eq_fmt_impl$[T](true, "assert_view_eq_fmt", actual, expected, msg);
+}
+
+@public
+func expect_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
+    require T::equal(T, T): bool
+    require T::format(&Writer, T, String): Status$[Error]
+{
+    check_view_eq_fmt_impl$[T](false, "expect_view_eq_fmt", actual, expected, msg);
 }
 
 // =========================================================================
 // Numeric equality & floating-point near checks (prints exact values)
 // =========================================================================
 
-@internal
-func check_i64_eq_impl(fatal: bool, label: String, actual: i64, expected: i64, msg: String) {
-    if (actual == expected) { return; }
-    let buf = @var_uninit([512u]u8);
-    let w = @var(Writer::of_array$[512u](buf));
-    w_str(w, label);
-    w_str(w, " failed: actual=");
-    w_i64(w, actual);
-    w_str(w, ", expected=");
-    w_i64(w, expected);
-    w_msg_suffix(w, msg);
-    let out = Writer::buffered_string(w);
-    if (fatal) { abort(out); }
-    fail(out);
-}
-
 @public
 func assert_i64_eq(actual: i64, expected: i64, msg: String) {
-    check_i64_eq_impl(true, "assert_i64_eq", actual, expected, msg);
+    check_eq_fmt_impl$[i64](true, "assert_i64_eq", actual, expected, msg);
 }
 
 @public
 func expect_i64_eq(actual: i64, expected: i64, msg: String) {
-    check_i64_eq_impl(false, "expect_i64_eq", actual, expected, msg);
-}
-
-@internal
-func check_u64_eq_impl(fatal: bool, label: String, actual: u64, expected: u64, msg: String) {
-    if (actual == expected) { return; }
-    let buf = @var_uninit([512u]u8);
-    let w = @var(Writer::of_array$[512u](buf));
-    w_str(w, label);
-    w_str(w, " failed: actual=");
-    w_u64(w, actual);
-    w_str(w, ", expected=");
-    w_u64(w, expected);
-    w_msg_suffix(w, msg);
-    let out = Writer::buffered_string(w);
-    if (fatal) { abort(out); }
-    fail(out);
+    check_eq_fmt_impl$[i64](false, "expect_i64_eq", actual, expected, msg);
 }
 
 @public
 func assert_u64_eq(actual: u64, expected: u64, msg: String) {
-    check_u64_eq_impl(true, "assert_u64_eq", actual, expected, msg);
+    check_eq_fmt_impl$[u64](true, "assert_u64_eq", actual, expected, msg);
 }
 
 @public
 func expect_u64_eq(actual: u64, expected: u64, msg: String) {
-    check_u64_eq_impl(false, "expect_u64_eq", actual, expected, msg);
+    check_eq_fmt_impl$[u64](false, "expect_u64_eq", actual, expected, msg);
 }
 
 @internal
@@ -256,19 +358,23 @@ func is_near_f64(actual: f64, expected: f64, tol: f64): bool {
 
 @internal
 func check_near_f64_impl(fatal: bool, label: String, actual: f64, expected: f64, tol: f64, msg: String) {
-    if (is_near_f64(actual, expected, tol)) { return; }
+    if (is_near_f64(actual, expected, tol)) {
+        return;
+    }
     let buf = @var_uninit([512u]u8);
-    let w = @var(Writer::of_array$[512u](buf));
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
     w_str(w, label);
     w_str(w, " failed: actual=");
-    w_f64(w, actual);
+    w_fmt$[f64](w, actual);
     w_str(w, ", expected=");
-    w_f64(w, expected);
+    w_fmt$[f64](w, expected);
     w_str(w, ", tol=");
-    w_f64(w, tol);
+    w_fmt$[f64](w, tol);
     w_msg_suffix(w, msg);
     let out = Writer::buffered_string(w);
-    if (fatal) { abort(out); }
+    if (fatal) {
+        abort(out);
+    }
     fail(out);
 }
 
@@ -295,19 +401,23 @@ func is_near_f32(actual: f32, expected: f32, tol: f32): bool {
 
 @internal
 func check_near_f32_impl(fatal: bool, label: String, actual: f32, expected: f32, tol: f32, msg: String) {
-    if (is_near_f32(actual, expected, tol)) { return; }
+    if (is_near_f32(actual, expected, tol)) {
+        return;
+    }
     let buf = @var_uninit([512u]u8);
-    let w = @var(Writer::of_array$[512u](buf));
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
     w_str(w, label);
     w_str(w, " failed: actual=");
-    w_f32(w, actual);
+    w_fmt$[f32](w, actual);
     w_str(w, ", expected=");
-    w_f32(w, expected);
+    w_fmt$[f32](w, expected);
     w_str(w, ", tol=");
-    w_f32(w, tol);
+    w_fmt$[f32](w, tol);
     w_msg_suffix(w, msg);
     let out = Writer::buffered_string(w);
-    if (fatal) { abort(out); }
+    if (fatal) {
+        abort(out);
+    }
     fail(out);
 }
 
@@ -322,16 +432,23 @@ func expect_near_f32(actual: f32, expected: f32, tol: f32, msg: String) {
 }
 
 // =========================================================================
-// Unwrapping fatal assertions (Result / Status / Option)
+// Result / Status / Option / Error assertions (auto-formats Err on failure)
 // =========================================================================
 
 @public
-func assert_ok$[T, E](res: Result$[T, E], msg: String): T {
+func assert_ok$[T, E](res: Result$[T, E], msg: String): T
+    require E::format(&Writer, E, String): Status$[Error]
+{
     if (res is Result$[T, E]::Ok) {
         return res as Result$[T, E]::Ok;
     }
-    emit_simple_failure(true, "assert_ok failed: got Err", msg);
-    abort(msg);
+    let buf = @var_uninit([768u]u8);
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+    w_str(w, "assert_ok failed: got Err(");
+    w_fmt$[E](w, res as Result$[T, E]::Err);
+    w_str(w, ")");
+    w_msg_suffix(w, msg);
+    abort(Writer::buffered_string(w));
 }
 
 @public
@@ -344,9 +461,42 @@ func assert_err$[T, E](res: Result$[T, E], msg: String): E {
 }
 
 @public
-func assert_status_ok$[E](st: Status$[E], msg: String) {
+func assert_err_kind$[T](res: Result$[T, Error], expected: ErrorKind, msg: String): Error {
+    if (res is Result$[T, Error]::Ok) {
+        let buf = @var_uninit([512u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
+        w_str(w, "assert_err_kind failed: got Ok, expected Err(");
+        w_str(w, ErrorKind::name(expected));
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
+    }
+    let err = res as Result$[T, Error]::Err;
+    if (err.kind != expected) {
+        let buf = @var_uninit([768u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        w_str(w, "assert_err_kind failed: actual=");
+        w_fmt$[Error](w, err);
+        w_str(w, ", expected kind=");
+        w_str(w, ErrorKind::name(expected));
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
+    }
+    return err;
+}
+
+@public
+func assert_status_ok$[E](st: Status$[E], msg: String)
+    require E::format(&Writer, E, String): Status$[Error]
+{
     if (st is Status$[E]::Err) {
-        emit_simple_failure(true, "assert_status_ok failed: got Err", msg);
+        let buf = @var_uninit([768u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        w_str(w, "assert_status_ok failed: got Err(");
+        w_fmt$[E](w, st as Status$[E]::Err);
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
     }
 }
 
@@ -357,6 +507,61 @@ func assert_status_err$[E](st: Status$[E], msg: String): E {
     }
     emit_simple_failure(true, "assert_status_err failed: got Ok", msg);
     abort(msg);
+}
+
+@public
+func assert_status_err_kind(st: Status$[Error], expected: ErrorKind, msg: String): Error {
+    if (st is Status$[Error]::Ok) {
+        let buf = @var_uninit([512u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
+        w_str(w, "assert_status_err_kind failed: got Ok, expected Err(");
+        w_str(w, ErrorKind::name(expected));
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
+    }
+    let err = st as Status$[Error]::Err;
+    if (err.kind != expected) {
+        let buf = @var_uninit([768u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        w_str(w, "assert_status_err_kind failed: actual=");
+        w_fmt$[Error](w, err);
+        w_str(w, ", expected kind=");
+        w_str(w, ErrorKind::name(expected));
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
+    }
+    return err;
+}
+
+@internal
+func check_error_kind_impl(fatal: bool, label: String, actual: Error, expected: ErrorKind, msg: String) {
+    if (actual.kind == expected) {
+        return;
+    }
+    let buf = @var_uninit([768u]u8);
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+    w_str(w, label);
+    w_str(w, " failed: actual=");
+    w_fmt$[Error](w, actual);
+    w_str(w, ", expected kind=");
+    w_str(w, ErrorKind::name(expected));
+    w_msg_suffix(w, msg);
+    let out = Writer::buffered_string(w);
+    if (fatal) {
+        abort(out);
+    }
+    fail(out);
+}
+
+@public
+func assert_error_kind(actual: Error, expected: ErrorKind, msg: String) {
+    check_error_kind_impl(true, "assert_error_kind", actual, expected, msg);
+}
+
+@public
+func expect_error_kind(actual: Error, expected: ErrorKind, msg: String) {
+    check_error_kind_impl(false, "expect_error_kind", actual, expected, msg);
 }
 
 @public

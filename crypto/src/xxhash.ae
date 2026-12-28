@@ -254,7 +254,7 @@ func xxh32_avalanche(h: u32): u32 {
 
 /// 以指定种子构造 XXH32 流式哈希器。
 @public
-func XxHash32::make_with_seed(seed: u32): XxHash32 {
+func XxHash32::with_seed(seed: u32): XxHash32 {
     return XxHash32{
         v1 = seed + XXH_PRIME32_1 + XXH_PRIME32_2,
         v2 = seed + XXH_PRIME32_2,
@@ -270,12 +270,12 @@ func XxHash32::make_with_seed(seed: u32): XxHash32 {
 /// 以零种子构造 XXH32 流式哈希器。
 @public
 func XxHash32::make(): XxHash32 {
-    return XxHash32::make_with_seed(0_u32);
+    return XxHash32::with_seed(0_u32);
 }
 
 /// 向 XXH32 追加字节数据。
 @public
-func XxHash32::update(h: &XxHash32, data: Slice$[u8]) {
+func XxHash32::update(h: &XxHash32, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -310,11 +310,10 @@ func XxHash32::update(h: &XxHash32, data: Slice$[u8]) {
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH32 哈希器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func XxHash32::write(h: &XxHash32, data: Slice$[u8]): Result$[usize, Error] {
-    XxHash32::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func XxHash32::as_writer(h: &XxHash32): Writer {
+    return crypto_as_writer$[XxHash32](h);
 }
 
 /// 计算当前 XXH32 哈希值（不修改状态）。
@@ -347,15 +346,15 @@ func XxHash32::finish(h: &readonly XxHash32): u32 {
 
 /// 一次性以指定种子计算 XXH32 哈希值。
 @public
-func XxHash32::hash_with_seed(data: Slice$[u8], seed: u32): u32 {
-    let h = @var(XxHash32::make_with_seed(seed));
+func XxHash32::hash_with_seed(data: View$[u8], seed: u32): u32 {
+    let h = @var(XxHash32::with_seed(seed));
     XxHash32::update(h, data);
     return XxHash32::finish(h);
 }
 
 /// 一次性以零种子计算 XXH32 哈希值。
 @public
-func XxHash32::hash(data: Slice$[u8]): u32 {
+func XxHash32::hash(data: View$[u8]): u32 {
     return XxHash32::hash_with_seed(data, 0_u32);
 }
 
@@ -396,7 +395,7 @@ func xxh64_avalanche(h: u64): u64 {
 
 /// 以指定种子构造 XXH64 流式哈希器。
 @public
-func XxHash64::make_with_seed(seed: u64): XxHash64 {
+func XxHash64::with_seed(seed: u64): XxHash64 {
     return XxHash64{
         v1 = seed + XXH_PRIME64_1 + XXH_PRIME64_2,
         v2 = seed + XXH_PRIME64_2,
@@ -412,12 +411,12 @@ func XxHash64::make_with_seed(seed: u64): XxHash64 {
 /// 以零种子构造 XXH64 流式哈希器。
 @public
 func XxHash64::make(): XxHash64 {
-    return XxHash64::make_with_seed(0_u64);
+    return XxHash64::with_seed(0_u64);
 }
 
 /// 向 XXH64 追加字节数据。
 @public
-func XxHash64::update(h: &XxHash64, data: Slice$[u8]) {
+func XxHash64::update(h: &XxHash64, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -452,11 +451,10 @@ func XxHash64::update(h: &XxHash64, data: Slice$[u8]) {
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH64 哈希器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func XxHash64::write(h: &XxHash64, data: Slice$[u8]): Result$[usize, Error] {
-    XxHash64::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func XxHash64::as_writer(h: &XxHash64): Writer {
+    return crypto_as_writer$[XxHash64](h);
 }
 
 /// 计算当前 XXH64 哈希值（不修改状态）。
@@ -498,20 +496,20 @@ func XxHash64::finish(h: &readonly XxHash64): u64 {
 
 /// 一次性以指定种子计算 XXH64 哈希值。
 @public
-func XxHash64::hash_with_seed(data: Slice$[u8], seed: u64): u64 {
-    let h = @var(XxHash64::make_with_seed(seed));
+func XxHash64::hash_with_seed(data: View$[u8], seed: u64): u64 {
+    let h = @var(XxHash64::with_seed(seed));
     XxHash64::update(h, data);
     return XxHash64::finish(h);
 }
 
 /// 一次性以零种子计算 XXH64 哈希值。
 @public
-func XxHash64::hash(data: Slice$[u8]): u64 {
+func XxHash64::hash(data: View$[u8]): u64 {
     return XxHash64::hash_with_seed(data, 0_u64);
 }
 
 // =========================================================================
-// XXH3 internal core (64-bit & 128-bit, powered by u64::mul_hi)
+// XXH3 internal core (64-bit & 128-bit, powered by u64::mul_high)
 // =========================================================================
 
 @internal
@@ -524,13 +522,13 @@ struct Xxh128Pair {
 func xxh3_mul128(lhs: u64, rhs: u64): Xxh128Pair {
     return Xxh128Pair{
         lo = lhs * rhs,
-        hi = u64::mul_hi(lhs, rhs),
+        hi = u64::mul_high(lhs, rhs),
     };
 }
 
 @internal
 func xxh3_mul128_fold64(lhs: u64, rhs: u64): u64 {
-    return (lhs * rhs) ^ u64::mul_hi(lhs, rhs);
+    return (lhs * rhs) ^ u64::mul_high(lhs, rhs);
 }
 
 @internal
@@ -611,7 +609,7 @@ func xxh3_merge_accs(acc: &readonly [8u]u64, secret: &readonly u8, start: u64): 
 }
 
 @internal
-func xxh3_64_short_mid(data: Slice$[u8], seed: u64): u64 {
+func xxh3_64_short_mid(data: View$[u8], seed: u64): u64 {
     let sec = XXH3_DEFAULT_SECRET[0u];
     let len = data.len;
     if (len == 0u) {
@@ -687,7 +685,7 @@ func xxh3_128_mix32b(acc: Xxh128Pair, in1: &readonly u8, in2: &readonly u8, secr
 }
 
 @internal
-func xxh3_128_short_mid(data: Slice$[u8], seed: u64): Xxh128Pair {
+func xxh3_128_short_mid(data: View$[u8], seed: u64): Xxh128Pair {
     let sec = XXH3_DEFAULT_SECRET[0u];
     let len = data.len;
     if (len == 0u) {
@@ -861,7 +859,7 @@ func xxh3_consume_stripes(st: &Xxh3State, data: &readonly u8, count: usize) {
 }
 
 @internal
-func xxh3_state_update(st: &Xxh3State, data: Slice$[u8]) {
+func xxh3_state_update(st: &Xxh3State, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -931,7 +929,7 @@ func xxh3_state_finalize_long(st: &readonly Xxh3State): [8u]u64 {
 // Public XxHash3 (64-bit) & XxHash3_128 (128-bit)
 // =========================================================================
 
-/// XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_hi` 硬件加速）。
+/// XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_high` 硬件加速）。
 @public
 struct XxHash3 {
     @internal st: Xxh3State,
@@ -939,27 +937,26 @@ struct XxHash3 {
 
 /// 以指定种子构造 XXH3（64 位）流式哈希器。
 @public
-func XxHash3::make_with_seed(seed: u64): XxHash3 {
+func XxHash3::with_seed(seed: u64): XxHash3 {
     return XxHash3{ st = xxh3_state_make(seed) };
 }
 
 /// 以零种子构造 XXH3（64 位）流式哈希器。
 @public
 func XxHash3::make(): XxHash3 {
-    return XxHash3::make_with_seed(0_u64);
+    return XxHash3::with_seed(0_u64);
 }
 
 /// 向 XXH3（64 位）追加字节数据。
 @public
-func XxHash3::update(h: &XxHash3, data: Slice$[u8]) {
+func XxHash3::update(h: &XxHash3, data: View$[u8]) {
     xxh3_state_update(h.st, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH3 哈希器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func XxHash3::write(h: &XxHash3, data: Slice$[u8]): Result$[usize, Error] {
-    xxh3_state_update(h.st, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func XxHash3::as_writer(h: &XxHash3): Writer {
+    return crypto_as_writer$[XxHash3](h);
 }
 
 /// 计算当前 XXH3（64 位）哈希值（不修改状态）。
@@ -967,7 +964,7 @@ func XxHash3::write(h: &XxHash3, data: Slice$[u8]): Result$[usize, Error] {
 func XxHash3::finish(h: &readonly XxHash3): u64 {
     if (*(h.st.total_len) <= 240_u64) {
         return xxh3_64_short_mid(
-            Slice$[u8]{ data = h.st.buf[0u], len = *(h.st.buf_len) },
+            View$[u8]{ data = h.st.buf[0u], len = *(h.st.buf_len) },
             *(h.st.seed)
         );
     }
@@ -977,18 +974,18 @@ func XxHash3::finish(h: &readonly XxHash3): u64 {
 
 /// 一次性以指定种子计算 XXH3（64 位）哈希值。
 @public
-func XxHash3::hash_with_seed(data: Slice$[u8], seed: u64): u64 {
+func XxHash3::hash_with_seed(data: View$[u8], seed: u64): u64 {
     if (data.len <= 240u) {
         return xxh3_64_short_mid(data, seed);
     }
-    let h = @var(XxHash3::make_with_seed(seed));
+    let h = @var(XxHash3::with_seed(seed));
     XxHash3::update(h, data);
     return XxHash3::finish(h);
 }
 
 /// 一次性以零种子计算 XXH3（64 位）哈希值。
 @public
-func XxHash3::hash(data: Slice$[u8]): u64 {
+func XxHash3::hash(data: View$[u8]): u64 {
     return XxHash3::hash_with_seed(data, 0_u64);
 }
 
@@ -1004,27 +1001,26 @@ let XxHash3_128::DIGEST_SIZE: usize = 16u;
 
 /// 以指定种子构造 XXH3（128 位）流式哈希器。
 @public
-func XxHash3_128::make_with_seed(seed: u64): XxHash3_128 {
+func XxHash3_128::with_seed(seed: u64): XxHash3_128 {
     return XxHash3_128{ st = xxh3_state_make(seed) };
 }
 
 /// 以零种子构造 XXH3（128 位）流式哈希器。
 @public
 func XxHash3_128::make(): XxHash3_128 {
-    return XxHash3_128::make_with_seed(0_u64);
+    return XxHash3_128::with_seed(0_u64);
 }
 
 /// 向 XXH3（128 位）追加字节数据。
 @public
-func XxHash3_128::update(h: &XxHash3_128, data: Slice$[u8]) {
+func XxHash3_128::update(h: &XxHash3_128, data: View$[u8]) {
     xxh3_state_update(h.st, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH3_128 哈希器。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func XxHash3_128::write(h: &XxHash3_128, data: Slice$[u8]): Result$[usize, Error] {
-    xxh3_state_update(h.st, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func XxHash3_128::as_writer(h: &XxHash3_128): Writer {
+    return crypto_as_writer$[XxHash3_128](h);
 }
 
 /// 计算当前 XXH3（128 位）规范大端字节摘要（不修改状态）。
@@ -1033,7 +1029,7 @@ func XxHash3_128::finish(h: &readonly XxHash3_128): [16u]u8 {
     let pair = @var(Xxh128Pair{ lo = 0_u64, hi = 0_u64 });
     if (*(h.st.total_len) <= 240_u64) {
         set pair = xxh3_128_short_mid(
-            Slice$[u8]{ data = h.st.buf[0u], len = *(h.st.buf_len) },
+            View$[u8]{ data = h.st.buf[0u], len = *(h.st.buf_len) },
             *(h.st.seed)
         );
     } else {
@@ -1054,14 +1050,14 @@ func XxHash3_128::finish(h: &readonly XxHash3_128): [16u]u8 {
 
 /// 一次性以指定种子计算 XXH3（128 位）规范大端字节摘要。
 @public
-func XxHash3_128::hash_with_seed(data: Slice$[u8], seed: u64): [16u]u8 {
-    let h = @var(XxHash3_128::make_with_seed(seed));
+func XxHash3_128::hash_with_seed(data: View$[u8], seed: u64): [16u]u8 {
+    let h = @var(XxHash3_128::with_seed(seed));
     XxHash3_128::update(h, data);
     return XxHash3_128::finish(h);
 }
 
 /// 一次性以零种子计算 XXH3（128 位）规范大端字节摘要。
 @public
-func XxHash3_128::hash(data: Slice$[u8]): [16u]u8 {
+func XxHash3_128::hash(data: View$[u8]): [16u]u8 {
     return XxHash3_128::hash_with_seed(data, 0_u64);
 }

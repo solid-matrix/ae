@@ -23,7 +23,7 @@ func hex_digit_lower(v: u8): u8 {
 }
 
 @internal
-func hex_decode_into(hex: String, dst: MutSlice$[u8]): usize {
+func hex_decode_into(hex: String, dst: Slice$[u8]): usize {
     if ((hex.len & 1u) != 0u) {
         trap(@location("odd hex length in test vector"));
     }
@@ -42,7 +42,7 @@ func hex_decode_into(hex: String, dst: MutSlice$[u8]): usize {
 }
 
 @internal
-func assert_hex_eq(actual: Slice$[u8], expected_hex: String, msg: String) {
+func assert_hex_eq(actual: View$[u8], expected_hex: String, msg: String) {
     if (actual.len > 512u) {
         trap(@location("assert_hex_eq max 512 bytes"));
     }

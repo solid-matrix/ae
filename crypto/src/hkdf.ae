@@ -19,36 +19,36 @@ let HkdfSha256::MAX_OUTPUT_SIZE: usize = 8160u;
 
 /// HKDF-SHA256 Extract 阶段：从可选盐值 `salt` 与输入密钥材料 `ikm` 提取 32 字节 PRK。
 @public
-func HkdfSha256::extract(salt: Slice$[u8], ikm: Slice$[u8]): [32u]u8 {
+func HkdfSha256::extract(salt: View$[u8], ikm: View$[u8]): [32u]u8 {
     if (salt.len == 0u) {
         let zeros = @var(@zeroed([32u]u8));
-        return HmacSha256::mac(Slice$[u8]::of_array$[32u](zeros), ikm);
+        return HmacSha256::mac(View$[u8]::from_array$[32u](zeros), ikm);
     }
     return HmacSha256::mac(salt, ikm);
 }
 
 /// HKDF-SHA256 Expand 阶段：将 32 字节 `prk` 与上下文 `info` 扩展至 `dst`（最长 8160 字节）。
 @public
-func HkdfSha256::expand(prk: [32u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func HkdfSha256::expand(prk: [32u]u8, info: View$[u8], dst: Slice$[u8]): Status$[Error] {
     if (dst.len > HkdfSha256::MAX_OUTPUT_SIZE) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
     }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
     }
     let prk_buf = @var(prk);
-    let prk_s = Slice$[u8]::of_array$[32u](prk_buf);
+    let prk_s = View$[u8]::from_array$[32u](prk_buf);
     let prev = @var(@zeroed([32u]u8));
     let offset = @var(0u);
     let counter = @var(1_u8);
     while (*offset < dst.len) {
         let m = @var(HmacSha256::make(prk_s));
         if (*counter > 1_u8) {
-            HmacSha256::update(m, Slice$[u8]::of_array$[32u](prev));
+            HmacSha256::update(m, View$[u8]::from_array$[32u](prev));
         }
         HmacSha256::update(m, info);
         let cb = @var([1u]u8{ *counter });
-        HmacSha256::update(m, Slice$[u8]::of_array$[1u](cb));
+        HmacSha256::update(m, View$[u8]::from_array$[1u](cb));
         set prev = HmacSha256::finish(m);
         secure_zero$[HmacSha256](m);
         let take = usize::min(32u, dst.len - *offset);
@@ -63,7 +63,7 @@ func HkdfSha256::expand(prk: [32u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Sta
 
 /// 一次性执行 HKDF-SHA256 Extract + Expand，派生输出写入 `dst`。
 @public
-func HkdfSha256::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func HkdfSha256::derive(salt: View$[u8], ikm: View$[u8], info: View$[u8], dst: Slice$[u8]): Status$[Error] {
     let prk = @var(HkdfSha256::extract(salt, ikm));
     let st = HkdfSha256::expand(*prk, info, dst);
     secure_zero$[[32u]u8](prk);
@@ -88,36 +88,36 @@ let HkdfSha384::MAX_OUTPUT_SIZE: usize = 12240u;
 
 /// HKDF-SHA384 Extract 阶段：从可选盐值 `salt` 与输入密钥材料 `ikm` 提取 48 字节 PRK。
 @public
-func HkdfSha384::extract(salt: Slice$[u8], ikm: Slice$[u8]): [48u]u8 {
+func HkdfSha384::extract(salt: View$[u8], ikm: View$[u8]): [48u]u8 {
     if (salt.len == 0u) {
         let zeros = @var(@zeroed([48u]u8));
-        return HmacSha384::mac(Slice$[u8]::of_array$[48u](zeros), ikm);
+        return HmacSha384::mac(View$[u8]::from_array$[48u](zeros), ikm);
     }
     return HmacSha384::mac(salt, ikm);
 }
 
 /// HKDF-SHA384 Expand 阶段：将 48 字节 `prk` 与上下文 `info` 扩展至 `dst`（最长 12240 字节）。
 @public
-func HkdfSha384::expand(prk: [48u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func HkdfSha384::expand(prk: [48u]u8, info: View$[u8], dst: Slice$[u8]): Status$[Error] {
     if (dst.len > HkdfSha384::MAX_OUTPUT_SIZE) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
     }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
     }
     let prk_buf = @var(prk);
-    let prk_s = Slice$[u8]::of_array$[48u](prk_buf);
+    let prk_s = View$[u8]::from_array$[48u](prk_buf);
     let prev = @var(@zeroed([48u]u8));
     let offset = @var(0u);
     let counter = @var(1_u8);
     while (*offset < dst.len) {
         let m = @var(HmacSha384::make(prk_s));
         if (*counter > 1_u8) {
-            HmacSha384::update(m, Slice$[u8]::of_array$[48u](prev));
+            HmacSha384::update(m, View$[u8]::from_array$[48u](prev));
         }
         HmacSha384::update(m, info);
         let cb = @var([1u]u8{ *counter });
-        HmacSha384::update(m, Slice$[u8]::of_array$[1u](cb));
+        HmacSha384::update(m, View$[u8]::from_array$[1u](cb));
         set prev = HmacSha384::finish(m);
         secure_zero$[HmacSha384](m);
         let take = usize::min(48u, dst.len - *offset);
@@ -132,7 +132,7 @@ func HkdfSha384::expand(prk: [48u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Sta
 
 /// 一次性执行 HKDF-SHA384 Extract + Expand，派生输出写入 `dst`。
 @public
-func HkdfSha384::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func HkdfSha384::derive(salt: View$[u8], ikm: View$[u8], info: View$[u8], dst: Slice$[u8]): Status$[Error] {
     let prk = @var(HkdfSha384::extract(salt, ikm));
     let st = HkdfSha384::expand(*prk, info, dst);
     secure_zero$[[48u]u8](prk);
@@ -157,36 +157,36 @@ let HkdfSha512::MAX_OUTPUT_SIZE: usize = 16320u;
 
 /// HKDF-SHA512 Extract 阶段：从可选盐值 `salt` 与输入密钥材料 `ikm` 提取 64 字节 PRK。
 @public
-func HkdfSha512::extract(salt: Slice$[u8], ikm: Slice$[u8]): [64u]u8 {
+func HkdfSha512::extract(salt: View$[u8], ikm: View$[u8]): [64u]u8 {
     if (salt.len == 0u) {
         let zeros = @var(@zeroed([64u]u8));
-        return HmacSha512::mac(Slice$[u8]::of_array$[64u](zeros), ikm);
+        return HmacSha512::mac(View$[u8]::from_array$[64u](zeros), ikm);
     }
     return HmacSha512::mac(salt, ikm);
 }
 
 /// HKDF-SHA512 Expand 阶段：将 64 字节 `prk` 与上下文 `info` 扩展至 `dst`（最长 16320 字节）。
 @public
-func HkdfSha512::expand(prk: [64u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func HkdfSha512::expand(prk: [64u]u8, info: View$[u8], dst: Slice$[u8]): Status$[Error] {
     if (dst.len > HkdfSha512::MAX_OUTPUT_SIZE) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
     }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
     }
     let prk_buf = @var(prk);
-    let prk_s = Slice$[u8]::of_array$[64u](prk_buf);
+    let prk_s = View$[u8]::from_array$[64u](prk_buf);
     let prev = @var(@zeroed([64u]u8));
     let offset = @var(0u);
     let counter = @var(1_u8);
     while (*offset < dst.len) {
         let m = @var(HmacSha512::make(prk_s));
         if (*counter > 1_u8) {
-            HmacSha512::update(m, Slice$[u8]::of_array$[64u](prev));
+            HmacSha512::update(m, View$[u8]::from_array$[64u](prev));
         }
         HmacSha512::update(m, info);
         let cb = @var([1u]u8{ *counter });
-        HmacSha512::update(m, Slice$[u8]::of_array$[1u](cb));
+        HmacSha512::update(m, View$[u8]::from_array$[1u](cb));
         set prev = HmacSha512::finish(m);
         secure_zero$[HmacSha512](m);
         let take = usize::min(64u, dst.len - *offset);
@@ -201,7 +201,7 @@ func HkdfSha512::expand(prk: [64u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Sta
 
 /// 一次性执行 HKDF-SHA512 Extract + Expand，派生输出写入 `dst`。
 @public
-func HkdfSha512::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func HkdfSha512::derive(salt: View$[u8], ikm: View$[u8], info: View$[u8], dst: Slice$[u8]): Status$[Error] {
     let prk = @var(HkdfSha512::extract(salt, ikm));
     let st = HkdfSha512::expand(*prk, info, dst);
     secure_zero$[[64u]u8](prk);

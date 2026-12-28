@@ -1,15 +1,9 @@
 [project]
 name = "testing"
-version = "0.1.2"
+version = "0.1.4"
 
 [build]
 output = "ae_testing"
 
 [source]
 dir = "src"
-
-[test]
-dir = "tests"
-select = [
-    { files = "**/*.ae" },
-]

@@ -188,35 +188,35 @@ func modf_f32(x: f32): ModfF32 {
 }
 
 /// 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
-/// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。
+/// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilogb_f64(x: f64): Option$[i32] {
+func ilogb_f64(x: f64): Result$[i32, Error] {
     let u = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
     if (u == 0_u64 || u >= 0x7FF0_0000_0000_0000_u64) {
-        return Option$[i32]::None;
+        return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let e = @itoi(i32, u >> 52u);
     if (e == 0_i32) {
         let lz = @itoi(i32, u64::leading_zeros(u));
-        return Option$[i32]::Some{ -1022_i32 - (lz - 11_i32) };
+        return Result$[i32, Error]::Ok{ -1022_i32 - (lz - 11_i32) };
     }
-    return Option$[i32]::Some{ e - 1023_i32 };
+    return Result$[i32, Error]::Ok{ e - 1023_i32 };
 }
 
 /// 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
-/// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `None`。
+/// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilogb_f32(x: f32): Option$[i32] {
+func ilogb_f32(x: f32): Result$[i32, Error] {
     let u = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
     if (u == 0_u32 || u >= 0x7F80_0000_u32) {
-        return Option$[i32]::None;
+        return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let e = @itoi(i32, u >> 23u);
     if (e == 0_i32) {
         let lz = @itoi(i32, u32::leading_zeros(u));
-        return Option$[i32]::Some{ -126_i32 - (lz - 8_i32) };
+        return Result$[i32, Error]::Ok{ -126_i32 - (lz - 8_i32) };
     }
-    return Option$[i32]::Some{ e - 127_i32 };
+    return Result$[i32, Error]::Ok{ e - 127_i32 };
 }
 
 // =========================================================================
@@ -600,7 +600,7 @@ struct F64Parts {
 
 @internal
 func mul_u64_wide(a: u64, b: u64): U128 {
-    return U128{ hi = u64::mul_hi(a, b), lo = a * b };
+    return U128{ hi = u64::mul_high(a, b), lo = a * b };
 }
 
 @internal

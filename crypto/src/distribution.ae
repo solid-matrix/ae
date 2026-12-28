@@ -5,8 +5,8 @@
 @public
 func sample_standard_normal_f64(rng: &Random): f64 {
     while (true) {
-        let u = 2.0_f64 * Random::next_f64(rng) - 1.0_f64;
-        let v = 2.0_f64 * Random::next_f64(rng) - 1.0_f64;
+        let u = 2.0_f64 * f64::random(rng) - 1.0_f64;
+        let v = 2.0_f64 * f64::random(rng) - 1.0_f64;
         let s = u * u + v * v;
         if (s > 0.0_f64 && s < 1.0_f64) {
             let factor = f64::sqrt(-2.0_f64 * math::ln_f64(s) / s);
@@ -22,7 +22,7 @@ func sample_standard_normal_f64(rng: &Random): f64 {
 @public
 func sample_normal_f64(rng: &Random, mean: f64, stddev: f64): Result$[f64, Error] {
     if (!f64::is_finite(mean) || !f64::is_finite(stddev) || stddev < 0.0_f64) {
-        return Result$[f64, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[f64, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (stddev == 0.0_f64) {
         return Result$[f64, Error]::Ok{ mean };
@@ -42,7 +42,7 @@ func sample_standard_normal_f32(rng: &Random): f32 {
 @public
 func sample_normal_f32(rng: &Random, mean: f32, stddev: f32): Result$[f32, Error] {
     if (!f32::is_finite(mean) || !f32::is_finite(stddev) || stddev < 0.0_f32) {
-        return Result$[f32, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[f32, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (stddev == 0.0_f32) {
         return Result$[f32, Error]::Ok{ mean };
@@ -54,7 +54,7 @@ func sample_normal_f32(rng: &Random, mean: f32, stddev: f32): Result$[f32, Error
 /// 按标准指数分布 `Exp(1)` 采样一个 `f64`（逆变换法 `-ln(1 - U)`）。
 @public
 func sample_standard_exp_f64(rng: &Random): f64 {
-    let one_minus_u = 1.0_f64 - Random::next_f64(rng);
+    let one_minus_u = 1.0_f64 - f64::random(rng);
     return -math::ln_f64(one_minus_u);
 }
 
@@ -64,7 +64,7 @@ func sample_standard_exp_f64(rng: &Random): f64 {
 @public
 func sample_exp_f64(rng: &Random, lambda: f64): Result$[f64, Error] {
     if (!f64::is_finite(lambda) || lambda <= 0.0_f64) {
-        return Result$[f64, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[f64, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     return Result$[f64, Error]::Ok{ sample_standard_exp_f64(rng) / lambda };
 }
@@ -81,7 +81,7 @@ func sample_standard_exp_f32(rng: &Random): f32 {
 @public
 func sample_exp_f32(rng: &Random, lambda: f32): Result$[f32, Error] {
     if (!f32::is_finite(lambda) || lambda <= 0.0_f32) {
-        return Result$[f32, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[f32, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let val = sample_standard_exp_f64(rng) / @ftof(f64, lambda);
     return Result$[f32, Error]::Ok{ @ftof(f32, val) };
@@ -93,7 +93,7 @@ func sample_exp_f32(rng: &Random, lambda: f32): Result$[f32, Error] {
 @public
 func sample_bernoulli(rng: &Random, p: f64): Result$[bool, Error] {
     if (f64::is_nan(p) || p < 0.0_f64 || p > 1.0_f64) {
-        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (p == 0.0_f64) {
         return Result$[bool, Error]::Ok{ false };
@@ -101,32 +101,32 @@ func sample_bernoulli(rng: &Random, p: f64): Result$[bool, Error] {
     if (p == 1.0_f64) {
         return Result$[bool, Error]::Ok{ true };
     }
-    return Result$[bool, Error]::Ok{ Random::next_f64(rng) < p };
+    return Result$[bool, Error]::Ok{ f64::random(rng) < p };
 }
 
-/// 按非负整数权重切片 `weights` 执行无偏离散加权采样，返回命中下标（零堆分配，`O(n)`）。
+/// 按非负整数权重视图 `weights` 执行无偏离散加权采样，返回命中下标（零堆分配，`O(n)`）。
 ///
 /// 当 `weights` 为空、权重之和溢出 `u64` 或总和为 `0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_weighted_u64(rng: &Random, weights: Slice$[u64]): Result$[usize, Error] {
+func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize, Error] {
     if (weights.len == 0u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let total = @var(0_u64);
     let i = @var(0u);
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
-        let sum_opt = u64::checked_add(*total, w);
-        if (Option$[u64]::is_none(sum_opt)) {
-            return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        let sum_res = u64::checked_add(*total, w);
+        if (sum_res is Result$[u64, Error]::Err) {
+            return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
         }
-        set total = Option$[u64]::unwrap(sum_opt);
+        set total = sum_res as Result$[u64, Error]::Ok;
         set i = *i + 1u;
     }
     if (*total == 0_u64) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let pick = Random::range_u64(rng, 0_u64, *total);
+    let pick = u64::random_range(rng, 0_u64, *total);
     let acc = @var(0_u64);
     set i = 0u;
     while (*i < weights.len) {
@@ -142,13 +142,13 @@ func sample_weighted_u64(rng: &Random, weights: Slice$[u64]): Result$[usize, Err
     return Result$[usize, Error]::Ok{ weights.len - 1u };
 }
 
-/// 按非负浮点权重切片 `weights` 执行离散加权采样，返回命中下标（零堆分配，`O(n)`）。
+/// 按非负浮点权重视图 `weights` 执行离散加权采样，返回命中下标（零堆分配，`O(n)`）。
 ///
 /// 当 `weights` 为空、任一权重非有限或为负，或总权重非有限/`<= 0.0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_weighted_f64(rng: &Random, weights: Slice$[f64]): Result$[usize, Error] {
+func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize, Error] {
     if (weights.len == 0u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let total = @var(0.0_f64);
     let last_pos = @var(0u);
@@ -156,7 +156,7 @@ func sample_weighted_f64(rng: &Random, weights: Slice$[f64]): Result$[usize, Err
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         if (!f64::is_finite(w) || w < 0.0_f64) {
-            return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+            return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
         }
         if (w > 0.0_f64) {
             set last_pos = *i;
@@ -165,9 +165,9 @@ func sample_weighted_f64(rng: &Random, weights: Slice$[f64]): Result$[usize, Err
         set i = *i + 1u;
     }
     if (!f64::is_finite(*total) || *total <= 0.0_f64) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let target = Random::next_f64(rng) * (*total);
+    let target = f64::random(rng) * (*total);
     let acc = @var(0.0_f64);
     set i = 0u;
     while (*i < weights.len) {
@@ -199,9 +199,9 @@ struct WeightedAliasTable {
 ///
 /// 当 `weights` 为空、任一权重非有限/为负或总权重非有限/`<= 0.0` 时返回 `ERR_INVALID_PARAM`；内存不足时返回 `ERR_OUT_OF_MEMORY`。
 @public
-func WeightedAliasTable::new(alloc: Allocator, weights: Slice$[f64]): Result$[WeightedAliasTable, Error] {
+func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[WeightedAliasTable, Error] {
     if (weights.len == 0u) {
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let n = weights.len;
     let total = @var(0.0_f64);
@@ -209,54 +209,54 @@ func WeightedAliasTable::new(alloc: Allocator, weights: Slice$[f64]): Result$[We
     while (*i < n) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         if (!f64::is_finite(w) || w < 0.0_f64) {
-            return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+            return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
         }
         set total = *total + w;
         set i = *i + 1u;
     }
     if (!f64::is_finite(*total) || *total <= 0.0_f64) {
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
-    let prob_res = Allocator::alloc_slice$[f64](alloc, n);
-    if (Result$[MutSlice$[f64], Error]::is_err(prob_res)) {
+    let prob_res = Allocator::alloc$[f64](alloc, n);
+    if (prob_res is Result$[&f64, Error]::Err) {
         return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let prob = Result$[MutSlice$[f64], Error]::unwrap(prob_res);
+    let prob = prob_res as Result$[&f64, Error]::Ok;
 
-    let alias_res = Allocator::alloc_slice$[usize](alloc, n);
-    if (Result$[MutSlice$[usize], Error]::is_err(alias_res)) {
-        Allocator::free_slice$[f64](alloc, prob);
+    let alias_res = Allocator::alloc$[usize](alloc, n);
+    if (alias_res is Result$[&usize, Error]::Err) {
+        Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let alias = Result$[MutSlice$[usize], Error]::unwrap(alias_res);
+    let alias = alias_res as Result$[&usize, Error]::Ok;
 
-    let scaled_res = Allocator::alloc_slice$[f64](alloc, n);
-    if (Result$[MutSlice$[f64], Error]::is_err(scaled_res)) {
-        Allocator::free_slice$[usize](alloc, alias);
-        Allocator::free_slice$[f64](alloc, prob);
+    let scaled_res = Allocator::alloc$[f64](alloc, n);
+    if (scaled_res is Result$[&f64, Error]::Err) {
+        Allocator::free$[usize](alloc, alias, n);
+        Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let scaled = Result$[MutSlice$[f64], Error]::unwrap(scaled_res);
+    let scaled = scaled_res as Result$[&f64, Error]::Ok;
 
-    let small_res = Allocator::alloc_slice$[usize](alloc, n);
-    if (Result$[MutSlice$[usize], Error]::is_err(small_res)) {
-        Allocator::free_slice$[f64](alloc, scaled);
-        Allocator::free_slice$[usize](alloc, alias);
-        Allocator::free_slice$[f64](alloc, prob);
+    let small_res = Allocator::alloc$[usize](alloc, n);
+    if (small_res is Result$[&usize, Error]::Err) {
+        Allocator::free$[f64](alloc, scaled, n);
+        Allocator::free$[usize](alloc, alias, n);
+        Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let small = Result$[MutSlice$[usize], Error]::unwrap(small_res);
+    let small = small_res as Result$[&usize, Error]::Ok;
 
-    let large_res = Allocator::alloc_slice$[usize](alloc, n);
-    if (Result$[MutSlice$[usize], Error]::is_err(large_res)) {
-        Allocator::free_slice$[usize](alloc, small);
-        Allocator::free_slice$[f64](alloc, scaled);
-        Allocator::free_slice$[usize](alloc, alias);
-        Allocator::free_slice$[f64](alloc, prob);
+    let large_res = Allocator::alloc$[usize](alloc, n);
+    if (large_res is Result$[&usize, Error]::Err) {
+        Allocator::free$[usize](alloc, small, n);
+        Allocator::free$[f64](alloc, scaled, n);
+        Allocator::free$[usize](alloc, alias, n);
+        Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let large = Result$[MutSlice$[usize], Error]::unwrap(large_res);
+    let large = large_res as Result$[&usize, Error]::Ok;
 
     let scale = @itof(f64, n) / (*total);
     let small_len = @var(0u);
@@ -264,12 +264,12 @@ func WeightedAliasTable::new(alloc: Allocator, weights: Slice$[f64]): Result$[We
     set i = 0u;
     while (*i < n) {
         let s = *@offset(weights.data, @itoi(isize, *i)) * scale;
-        set @offset(scaled.data, @itoi(isize, *i)) = s;
+        set @offset(scaled, @itoi(isize, *i)) = s;
         if (s < 1.0_f64) {
-            set @offset(small.data, @itoi(isize, *small_len)) = *i;
+            set @offset(small, @itoi(isize, *small_len)) = *i;
             set small_len = *small_len + 1u;
         } else {
-            set @offset(large.data, @itoi(isize, *large_len)) = *i;
+            set @offset(large, @itoi(isize, *large_len)) = *i;
             set large_len = *large_len + 1u;
         }
         set i = *i + 1u;
@@ -278,47 +278,47 @@ func WeightedAliasTable::new(alloc: Allocator, weights: Slice$[f64]): Result$[We
     while (*small_len > 0u && *large_len > 0u) {
         set small_len = *small_len - 1u;
         set large_len = *large_len - 1u;
-        let l = *@offset(small.data, @itoi(isize, *small_len));
-        let g = *@offset(large.data, @itoi(isize, *large_len));
-        let sl = *@offset(scaled.data, @itoi(isize, l));
-        let sg = *@offset(scaled.data, @itoi(isize, g));
+        let l = *@offset(small, @itoi(isize, *small_len));
+        let g = *@offset(large, @itoi(isize, *large_len));
+        let sl = *@offset(scaled, @itoi(isize, l));
+        let sg = *@offset(scaled, @itoi(isize, g));
 
-        set @offset(prob.data, @itoi(isize, l)) = sl;
-        set @offset(alias.data, @itoi(isize, l)) = g;
+        set @offset(prob, @itoi(isize, l)) = sl;
+        set @offset(alias, @itoi(isize, l)) = g;
 
         let next_g = (sg + sl) - 1.0_f64;
-        set @offset(scaled.data, @itoi(isize, g)) = next_g;
+        set @offset(scaled, @itoi(isize, g)) = next_g;
         if (next_g < 1.0_f64) {
-            set @offset(small.data, @itoi(isize, *small_len)) = g;
+            set @offset(small, @itoi(isize, *small_len)) = g;
             set small_len = *small_len + 1u;
         } else {
-            set @offset(large.data, @itoi(isize, *large_len)) = g;
+            set @offset(large, @itoi(isize, *large_len)) = g;
             set large_len = *large_len + 1u;
         }
     }
 
     while (*large_len > 0u) {
         set large_len = *large_len - 1u;
-        let g = *@offset(large.data, @itoi(isize, *large_len));
-        set @offset(prob.data, @itoi(isize, g)) = 1.0_f64;
-        set @offset(alias.data, @itoi(isize, g)) = g;
+        let g = *@offset(large, @itoi(isize, *large_len));
+        set @offset(prob, @itoi(isize, g)) = 1.0_f64;
+        set @offset(alias, @itoi(isize, g)) = g;
     }
     while (*small_len > 0u) {
         set small_len = *small_len - 1u;
-        let l = *@offset(small.data, @itoi(isize, *small_len));
-        set @offset(prob.data, @itoi(isize, l)) = 1.0_f64;
-        set @offset(alias.data, @itoi(isize, l)) = l;
+        let l = *@offset(small, @itoi(isize, *small_len));
+        set @offset(prob, @itoi(isize, l)) = 1.0_f64;
+        set @offset(alias, @itoi(isize, l)) = l;
     }
 
-    Allocator::free_slice$[usize](alloc, large);
-    Allocator::free_slice$[usize](alloc, small);
-    Allocator::free_slice$[f64](alloc, scaled);
+    Allocator::free$[usize](alloc, large, n);
+    Allocator::free$[usize](alloc, small, n);
+    Allocator::free$[f64](alloc, scaled, n);
 
     return Result$[WeightedAliasTable, Error]::Ok{
         WeightedAliasTable{
             alloc = alloc,
-            prob = prob.data,
-            alias = alias.data,
+            prob = prob,
+            alias = alias,
             count = n,
         },
     };
@@ -337,10 +337,10 @@ func WeightedAliasTable::len(t: &readonly WeightedAliasTable): usize {
 @public
 func WeightedAliasTable::sample(t: &readonly WeightedAliasTable, rng: &Random): usize {
     if (*(t.count) == 0u) {
-        trap(@location("WeightedAliasTable::sample on destroyed/empty table"));
+        trap("WeightedAliasTable::sample: invalid state: table is empty or destroyed");
     }
-    let col = Random::range_usize(rng, 0u, *(t.count));
-    if (Random::next_f64(rng) < *@offset(*(t.prob), @itoi(isize, col))) {
+    let col = usize::random_range(rng, 0u, *(t.count));
+    if (f64::random(rng) < *@offset(*(t.prob), @itoi(isize, col))) {
         return col;
     }
     return *@offset(*(t.alias), @itoi(isize, col));
@@ -353,11 +353,11 @@ func WeightedAliasTable::destroy(t: &WeightedAliasTable) {
         return;
     }
     let n = *(t.count);
-    let prob = MutSlice$[f64]{ data = *(t.prob), len = n };
-    let alias = MutSlice$[usize]{ data = *(t.alias), len = n };
+    let prob = *(t.prob);
+    let alias = *(t.alias);
     set t.prob = @null(&f64);
     set t.alias = @null(&usize);
     set t.count = 0u;
-    Allocator::free_slice$[usize](*(t.alloc), alias);
-    Allocator::free_slice$[f64](*(t.alloc), prob);
+    Allocator::free$[usize](*(t.alloc), alias, n);
+    Allocator::free$[f64](*(t.alloc), prob, n);
 }

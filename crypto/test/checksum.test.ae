@@ -2,39 +2,39 @@
 
 @test
 func test_crc_and_adler32_vectors() {
-    let check = String::as_bytes("123456789");
-    testing::assert_u64_eq(@itoi(u64, Crc32::hash(Slice$[u8]::empty())), 0_u64, "crc32 empty");
+    let check = String::as_view("123456789");
+    testing::assert_u64_eq(@itoi(u64, Crc32::hash(View$[u8]::empty())), 0_u64, "crc32 empty");
     testing::assert_u64_eq(@itoi(u64, Crc32::hash(check)), 0xCBF4_3926_u64, "crc32 123456789");
 
-    testing::assert_u64_eq(@itoi(u64, Crc32c::hash(Slice$[u8]::empty())), 0_u64, "crc32c empty");
+    testing::assert_u64_eq(@itoi(u64, Crc32c::hash(View$[u8]::empty())), 0_u64, "crc32c empty");
     testing::assert_u64_eq(@itoi(u64, Crc32c::hash(check)), 0xE306_9283_u64, "crc32c 123456789");
 
-    testing::assert_u64_eq(Crc64::hash(Slice$[u8]::empty()), 0_u64, "crc64 empty");
+    testing::assert_u64_eq(Crc64::hash(View$[u8]::empty()), 0_u64, "crc64 empty");
     testing::assert_u64_eq(Crc64::hash(check), 0x995D_C9BB_DF19_39FA_u64, "crc64 ecma 123456789");
 
-    testing::assert_u64_eq(Crc64Iso::hash(Slice$[u8]::empty()), 0_u64, "crc64iso empty");
+    testing::assert_u64_eq(Crc64Iso::hash(View$[u8]::empty()), 0_u64, "crc64iso empty");
     testing::assert_u64_eq(Crc64Iso::hash(check), 0xB909_56C7_75A4_1001_u64, "crc64iso 123456789");
 
-    testing::assert_u64_eq(@itoi(u64, Adler32::hash(Slice$[u8]::empty())), 1_u64, "adler32 empty");
+    testing::assert_u64_eq(@itoi(u64, Adler32::hash(View$[u8]::empty())), 1_u64, "adler32 empty");
     testing::assert_u64_eq(@itoi(u64, Adler32::hash(check)), 0x091E_01DE_u64, "adler32 123456789");
-    testing::assert_u64_eq(@itoi(u64, Adler32::hash(String::as_bytes("Wikipedia"))), 0x11E6_0398_u64, "adler32 Wikipedia");
+    testing::assert_u64_eq(@itoi(u64, Adler32::hash(String::as_view("Wikipedia"))), 0x11E6_0398_u64, "adler32 Wikipedia");
 
     // Streaming split check
     let h = @var(Crc32c::make());
-    Crc32c::update(h, String::as_bytes("1234"));
-    Crc32c::update(h, String::as_bytes("56789"));
+    Crc32c::update(h, String::as_view("1234"));
+    Crc32c::update(h, String::as_view("56789"));
     testing::assert_u64_eq(@itoi(u64, Crc32c::finish(h)), 0xE306_9283_u64, "crc32c streaming");
 }
 
 @test
 func test_fnv1a_vectors() {
-    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_bytes(""))), 0x811C_9DC5_u64, "fnv1a32 empty");
-    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_bytes("a"))), 0xE40C_292C_u64, "fnv1a32 a");
-    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_bytes("foobar"))), 0xBF9C_F968_u64, "fnv1a32 foobar");
-    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_bytes("123456789"))), 0xBB86_B11C_u64, "fnv1a32 123456789");
+    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_view(""))), 0x811C_9DC5_u64, "fnv1a32 empty");
+    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_view("a"))), 0xE40C_292C_u64, "fnv1a32 a");
+    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_view("foobar"))), 0xBF9C_F968_u64, "fnv1a32 foobar");
+    testing::assert_u64_eq(@itoi(u64, Fnv1a32::hash(String::as_view("123456789"))), 0xBB86_B11C_u64, "fnv1a32 123456789");
 
-    testing::assert_u64_eq(Fnv1a64::hash(String::as_bytes("")), 0xCBF2_9CE4_8422_2325_u64, "fnv1a64 empty");
-    testing::assert_u64_eq(Fnv1a64::hash(String::as_bytes("a")), 0xAF63_DC4C_8601_EC8C_u64, "fnv1a64 a");
-    testing::assert_u64_eq(Fnv1a64::hash(String::as_bytes("foobar")), 0x8594_4171_F739_67E8_u64, "fnv1a64 foobar");
-    testing::assert_u64_eq(Fnv1a64::hash(String::as_bytes("123456789")), 0x06D5_5739_23C6_CDFC_u64, "fnv1a64 123456789");
+    testing::assert_u64_eq(Fnv1a64::hash(String::as_view("")), 0xCBF2_9CE4_8422_2325_u64, "fnv1a64 empty");
+    testing::assert_u64_eq(Fnv1a64::hash(String::as_view("a")), 0xAF63_DC4C_8601_EC8C_u64, "fnv1a64 a");
+    testing::assert_u64_eq(Fnv1a64::hash(String::as_view("foobar")), 0x8594_4171_F739_67E8_u64, "fnv1a64 foobar");
+    testing::assert_u64_eq(Fnv1a64::hash(String::as_view("123456789")), 0x06D5_5739_23C6_CDFC_u64, "fnv1a64 123456789");
 }

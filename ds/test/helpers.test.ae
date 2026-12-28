@@ -1,0 +1,82 @@
+// Order-independent leak-tracking allocator wrapper for ae/ds unit tests.
+// Delegates backing storage to FixedArena while tracking exact live allocation count and live bytes.
+
+@internal
+struct TrackingAllocator {
+    inner: Allocator,
+    live_allocs: usize,
+    live_bytes: usize,
+    total_allocs: usize,
+    total_frees: usize,
+}
+
+@internal
+func tracking_alloc_proc(
+    ctx: &Opaque,
+    op: u8,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let t = @bitcast(&TrackingAllocator, ctx);
+    let inner = *(t.inner);
+    if (op == Allocator::OP_ALLOC || op == Allocator::OP_ALLOC_ZEROED) {
+        let res = @var(Result$[&u8, Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) });
+        if (op == Allocator::OP_ALLOC_ZEROED) {
+            set res = Allocator::alloc_raw_zeroed(inner, new_len, align);
+        } else {
+            set res = Allocator::alloc_raw(inner, new_len, align);
+        }
+        if (*res is Result$[&u8, Error]::Err) {
+            return @null(&u8);
+        }
+        set t.live_allocs = *(t.live_allocs) + 1u;
+        set t.total_allocs = *(t.total_allocs) + 1u;
+        set t.live_bytes = *(t.live_bytes) + new_len;
+        return *res as Result$[&u8, Error]::Ok;
+    }
+    if (op == Allocator::OP_RESIZE) {
+        if (!Allocator::resize_raw(inner, old_ref, old_len, new_len, align)) {
+            return @null(&u8);
+        }
+        set t.live_bytes = *(t.live_bytes) - old_len + new_len;
+        return old_ref;
+    }
+    if (op == Allocator::OP_REMAP) {
+        return @null(&u8);
+    }
+    if (op == Allocator::OP_FREE) {
+        if (*(t.live_allocs) == 0u || *(t.live_bytes) < old_len) {
+            trap(@location("TrackingAllocator double free or size mismatch"));
+        }
+        Allocator::free_raw(inner, old_ref, old_len, align);
+        set t.live_allocs = *(t.live_allocs) - 1u;
+        set t.total_frees = *(t.total_frees) + 1u;
+        set t.live_bytes = *(t.live_bytes) - old_len;
+        return @null(&u8);
+    }
+    return @null(&u8);
+}
+
+@internal
+func tracking_allocator_make(inner: Allocator): TrackingAllocator {
+    return TrackingAllocator{
+        inner = inner,
+        live_allocs = 0u,
+        live_bytes = 0u,
+        total_allocs = 0u,
+        total_frees = 0u,
+    };
+}
+
+@internal
+func tracking_allocator_as_allocator(t: &TrackingAllocator): Allocator {
+    return Allocator::make(@bitcast(&Opaque, t), tracking_alloc_proc);
+}
+
+@internal
+func assert_no_leaks(t: &readonly TrackingAllocator, label: String) {
+    testing::assert_u64_eq(@itoi(u64, *(t.live_allocs)), 0_u64, label);
+    testing::assert_u64_eq(@itoi(u64, *(t.live_bytes)), 0_u64, label);
+}

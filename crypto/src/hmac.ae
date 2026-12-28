@@ -18,7 +18,7 @@ let HmacSha1::TAG_SIZE: usize = 20u;
 
 /// 使用密钥 `key` 构造 HMAC-SHA1 流式认证器。
 @public
-func HmacSha1::make(key: Slice$[u8]): HmacSha1 {
+func HmacSha1::make(key: View$[u8]): HmacSha1 {
     let kblock = @var(@zeroed([64u]u8));
     if (key.len > 64u) {
         let kh = @var(Sha1::hash(key));
@@ -38,8 +38,8 @@ func HmacSha1::make(key: Slice$[u8]): HmacSha1 {
     }
     let inner = @var(Sha1::make());
     let outer = @var(Sha1::make());
-    Sha1::update(inner, Slice$[u8]::of_array$[64u](ipad));
-    Sha1::update(outer, Slice$[u8]::of_array$[64u](opad));
+    Sha1::update(inner, View$[u8]::from_array$[64u](ipad));
+    Sha1::update(outer, View$[u8]::from_array$[64u](opad));
     secure_zero$[[64u]u8](kblock);
     secure_zero$[[64u]u8](ipad);
     secure_zero$[[64u]u8](opad);
@@ -48,15 +48,14 @@ func HmacSha1::make(key: Slice$[u8]): HmacSha1 {
 
 /// 向 HMAC-SHA1 追加消息字节。
 @public
-func HmacSha1::update(m: &HmacSha1, data: Slice$[u8]) {
+func HmacSha1::update(m: &HmacSha1, data: View$[u8]) {
     Sha1::update(m.inner, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA1。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func HmacSha1::write(m: &HmacSha1, data: Slice$[u8]): Result$[usize, Error] {
-    Sha1::update(m.inner, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func HmacSha1::as_writer(m: &HmacSha1): Writer {
+    return crypto_as_writer$[HmacSha1](m);
 }
 
 /// 计算 20 字节 HMAC-SHA1 认证标签（不修改 `m`）。
@@ -64,7 +63,7 @@ func HmacSha1::write(m: &HmacSha1, data: Slice$[u8]): Result$[usize, Error] {
 func HmacSha1::finish(m: &readonly HmacSha1): [20u]u8 {
     let inner_dig = @var(Sha1::finish(m.inner));
     let out_h = @var(*(m.outer));
-    Sha1::update(out_h, Slice$[u8]::of_array$[20u](inner_dig));
+    Sha1::update(out_h, View$[u8]::from_array$[20u](inner_dig));
     let tag = Sha1::finish(out_h);
     secure_zero$[[20u]u8](inner_dig);
     secure_zero$[Sha1](out_h);
@@ -73,7 +72,7 @@ func HmacSha1::finish(m: &readonly HmacSha1): [20u]u8 {
 
 /// 一次性计算 HMAC-SHA1 标签。
 @public
-func HmacSha1::mac(key: Slice$[u8], data: Slice$[u8]): [20u]u8 {
+func HmacSha1::mac(key: View$[u8], data: View$[u8]): [20u]u8 {
     let m = @var(HmacSha1::make(key));
     HmacSha1::update(m, data);
     let tag = HmacSha1::finish(m);
@@ -83,10 +82,10 @@ func HmacSha1::mac(key: Slice$[u8], data: Slice$[u8]): [20u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha1::mac(key, data)` 一致。
 @public
-func HmacSha1::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [20u]u8): bool {
+func HmacSha1::verify(key: View$[u8], data: View$[u8], expected_tag: [20u]u8): bool {
     let actual = @var(HmacSha1::mac(key, data));
     let exp = @var(expected_tag);
-    let ok = ct_equal(Slice$[u8]::of_array$[20u](actual), Slice$[u8]::of_array$[20u](exp));
+    let ok = ct_equal(View$[u8]::from_array$[20u](actual), View$[u8]::from_array$[20u](exp));
     secure_zero$[[20u]u8](actual);
     return ok;
 }
@@ -108,7 +107,7 @@ let HmacSha256::TAG_SIZE: usize = 32u;
 
 /// 使用密钥 `key` 构造 HMAC-SHA256 流式认证器。
 @public
-func HmacSha256::make(key: Slice$[u8]): HmacSha256 {
+func HmacSha256::make(key: View$[u8]): HmacSha256 {
     let kblock = @var(@zeroed([64u]u8));
     if (key.len > 64u) {
         let kh = @var(Sha256::hash(key));
@@ -128,8 +127,8 @@ func HmacSha256::make(key: Slice$[u8]): HmacSha256 {
     }
     let inner = @var(Sha256::make());
     let outer = @var(Sha256::make());
-    Sha256::update(inner, Slice$[u8]::of_array$[64u](ipad));
-    Sha256::update(outer, Slice$[u8]::of_array$[64u](opad));
+    Sha256::update(inner, View$[u8]::from_array$[64u](ipad));
+    Sha256::update(outer, View$[u8]::from_array$[64u](opad));
     secure_zero$[[64u]u8](kblock);
     secure_zero$[[64u]u8](ipad);
     secure_zero$[[64u]u8](opad);
@@ -138,15 +137,14 @@ func HmacSha256::make(key: Slice$[u8]): HmacSha256 {
 
 /// 向 HMAC-SHA256 追加消息字节。
 @public
-func HmacSha256::update(m: &HmacSha256, data: Slice$[u8]) {
+func HmacSha256::update(m: &HmacSha256, data: View$[u8]) {
     Sha256::update(m.inner, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA256。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func HmacSha256::write(m: &HmacSha256, data: Slice$[u8]): Result$[usize, Error] {
-    Sha256::update(m.inner, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func HmacSha256::as_writer(m: &HmacSha256): Writer {
+    return crypto_as_writer$[HmacSha256](m);
 }
 
 /// 计算 32 字节 HMAC-SHA256 认证标签（不修改 `m`）。
@@ -154,7 +152,7 @@ func HmacSha256::write(m: &HmacSha256, data: Slice$[u8]): Result$[usize, Error] 
 func HmacSha256::finish(m: &readonly HmacSha256): [32u]u8 {
     let inner_dig = @var(Sha256::finish(m.inner));
     let out_h = @var(*(m.outer));
-    Sha256::update(out_h, Slice$[u8]::of_array$[32u](inner_dig));
+    Sha256::update(out_h, View$[u8]::from_array$[32u](inner_dig));
     let tag = Sha256::finish(out_h);
     secure_zero$[[32u]u8](inner_dig);
     secure_zero$[Sha256](out_h);
@@ -163,7 +161,7 @@ func HmacSha256::finish(m: &readonly HmacSha256): [32u]u8 {
 
 /// 一次性计算 HMAC-SHA256 标签。
 @public
-func HmacSha256::mac(key: Slice$[u8], data: Slice$[u8]): [32u]u8 {
+func HmacSha256::mac(key: View$[u8], data: View$[u8]): [32u]u8 {
     let m = @var(HmacSha256::make(key));
     HmacSha256::update(m, data);
     let tag = HmacSha256::finish(m);
@@ -173,10 +171,10 @@ func HmacSha256::mac(key: Slice$[u8], data: Slice$[u8]): [32u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha256::mac(key, data)` 一致。
 @public
-func HmacSha256::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [32u]u8): bool {
+func HmacSha256::verify(key: View$[u8], data: View$[u8], expected_tag: [32u]u8): bool {
     let actual = @var(HmacSha256::mac(key, data));
     let exp = @var(expected_tag);
-    let ok = ct_equal(Slice$[u8]::of_array$[32u](actual), Slice$[u8]::of_array$[32u](exp));
+    let ok = ct_equal(View$[u8]::from_array$[32u](actual), View$[u8]::from_array$[32u](exp));
     secure_zero$[[32u]u8](actual);
     return ok;
 }
@@ -198,7 +196,7 @@ let HmacSha384::TAG_SIZE: usize = 48u;
 
 /// 使用密钥 `key` 构造 HMAC-SHA384 流式认证器。
 @public
-func HmacSha384::make(key: Slice$[u8]): HmacSha384 {
+func HmacSha384::make(key: View$[u8]): HmacSha384 {
     let kblock = @var(@zeroed([128u]u8));
     if (key.len > 128u) {
         let kh = @var(Sha384::hash(key));
@@ -218,8 +216,8 @@ func HmacSha384::make(key: Slice$[u8]): HmacSha384 {
     }
     let inner = @var(Sha384::make());
     let outer = @var(Sha384::make());
-    Sha384::update(inner, Slice$[u8]::of_array$[128u](ipad));
-    Sha384::update(outer, Slice$[u8]::of_array$[128u](opad));
+    Sha384::update(inner, View$[u8]::from_array$[128u](ipad));
+    Sha384::update(outer, View$[u8]::from_array$[128u](opad));
     secure_zero$[[128u]u8](kblock);
     secure_zero$[[128u]u8](ipad);
     secure_zero$[[128u]u8](opad);
@@ -228,15 +226,14 @@ func HmacSha384::make(key: Slice$[u8]): HmacSha384 {
 
 /// 向 HMAC-SHA384 追加消息字节。
 @public
-func HmacSha384::update(m: &HmacSha384, data: Slice$[u8]) {
+func HmacSha384::update(m: &HmacSha384, data: View$[u8]) {
     Sha384::update(m.inner, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA384。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func HmacSha384::write(m: &HmacSha384, data: Slice$[u8]): Result$[usize, Error] {
-    Sha384::update(m.inner, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func HmacSha384::as_writer(m: &HmacSha384): Writer {
+    return crypto_as_writer$[HmacSha384](m);
 }
 
 /// 计算 48 字节 HMAC-SHA384 认证标签（不修改 `m`）。
@@ -244,7 +241,7 @@ func HmacSha384::write(m: &HmacSha384, data: Slice$[u8]): Result$[usize, Error] 
 func HmacSha384::finish(m: &readonly HmacSha384): [48u]u8 {
     let inner_dig = @var(Sha384::finish(m.inner));
     let out_h = @var(*(m.outer));
-    Sha384::update(out_h, Slice$[u8]::of_array$[48u](inner_dig));
+    Sha384::update(out_h, View$[u8]::from_array$[48u](inner_dig));
     let tag = Sha384::finish(out_h);
     secure_zero$[[48u]u8](inner_dig);
     secure_zero$[Sha384](out_h);
@@ -253,7 +250,7 @@ func HmacSha384::finish(m: &readonly HmacSha384): [48u]u8 {
 
 /// 一次性计算 HMAC-SHA384 标签。
 @public
-func HmacSha384::mac(key: Slice$[u8], data: Slice$[u8]): [48u]u8 {
+func HmacSha384::mac(key: View$[u8], data: View$[u8]): [48u]u8 {
     let m = @var(HmacSha384::make(key));
     HmacSha384::update(m, data);
     let tag = HmacSha384::finish(m);
@@ -263,10 +260,10 @@ func HmacSha384::mac(key: Slice$[u8], data: Slice$[u8]): [48u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha384::mac(key, data)` 一致。
 @public
-func HmacSha384::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [48u]u8): bool {
+func HmacSha384::verify(key: View$[u8], data: View$[u8], expected_tag: [48u]u8): bool {
     let actual = @var(HmacSha384::mac(key, data));
     let exp = @var(expected_tag);
-    let ok = ct_equal(Slice$[u8]::of_array$[48u](actual), Slice$[u8]::of_array$[48u](exp));
+    let ok = ct_equal(View$[u8]::from_array$[48u](actual), View$[u8]::from_array$[48u](exp));
     secure_zero$[[48u]u8](actual);
     return ok;
 }
@@ -288,7 +285,7 @@ let HmacSha512::TAG_SIZE: usize = 64u;
 
 /// 使用密钥 `key` 构造 HMAC-SHA512 流式认证器。
 @public
-func HmacSha512::make(key: Slice$[u8]): HmacSha512 {
+func HmacSha512::make(key: View$[u8]): HmacSha512 {
     let kblock = @var(@zeroed([128u]u8));
     if (key.len > 128u) {
         let kh = @var(Sha512::hash(key));
@@ -308,8 +305,8 @@ func HmacSha512::make(key: Slice$[u8]): HmacSha512 {
     }
     let inner = @var(Sha512::make());
     let outer = @var(Sha512::make());
-    Sha512::update(inner, Slice$[u8]::of_array$[128u](ipad));
-    Sha512::update(outer, Slice$[u8]::of_array$[128u](opad));
+    Sha512::update(inner, View$[u8]::from_array$[128u](ipad));
+    Sha512::update(outer, View$[u8]::from_array$[128u](opad));
     secure_zero$[[128u]u8](kblock);
     secure_zero$[[128u]u8](ipad);
     secure_zero$[[128u]u8](opad);
@@ -318,15 +315,14 @@ func HmacSha512::make(key: Slice$[u8]): HmacSha512 {
 
 /// 向 HMAC-SHA512 追加消息字节。
 @public
-func HmacSha512::update(m: &HmacSha512, data: Slice$[u8]) {
+func HmacSha512::update(m: &HmacSha512, data: View$[u8]) {
     Sha512::update(m.inner, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA512。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func HmacSha512::write(m: &HmacSha512, data: Slice$[u8]): Result$[usize, Error] {
-    Sha512::update(m.inner, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func HmacSha512::as_writer(m: &HmacSha512): Writer {
+    return crypto_as_writer$[HmacSha512](m);
 }
 
 /// 计算 64 字节 HMAC-SHA512 认证标签（不修改 `m`）。
@@ -334,7 +330,7 @@ func HmacSha512::write(m: &HmacSha512, data: Slice$[u8]): Result$[usize, Error] 
 func HmacSha512::finish(m: &readonly HmacSha512): [64u]u8 {
     let inner_dig = @var(Sha512::finish(m.inner));
     let out_h = @var(*(m.outer));
-    Sha512::update(out_h, Slice$[u8]::of_array$[64u](inner_dig));
+    Sha512::update(out_h, View$[u8]::from_array$[64u](inner_dig));
     let tag = Sha512::finish(out_h);
     secure_zero$[[64u]u8](inner_dig);
     secure_zero$[Sha512](out_h);
@@ -343,7 +339,7 @@ func HmacSha512::finish(m: &readonly HmacSha512): [64u]u8 {
 
 /// 一次性计算 HMAC-SHA512 标签。
 @public
-func HmacSha512::mac(key: Slice$[u8], data: Slice$[u8]): [64u]u8 {
+func HmacSha512::mac(key: View$[u8], data: View$[u8]): [64u]u8 {
     let m = @var(HmacSha512::make(key));
     HmacSha512::update(m, data);
     let tag = HmacSha512::finish(m);
@@ -353,10 +349,10 @@ func HmacSha512::mac(key: Slice$[u8], data: Slice$[u8]): [64u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha512::mac(key, data)` 一致。
 @public
-func HmacSha512::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [64u]u8): bool {
+func HmacSha512::verify(key: View$[u8], data: View$[u8], expected_tag: [64u]u8): bool {
     let actual = @var(HmacSha512::mac(key, data));
     let exp = @var(expected_tag);
-    let ok = ct_equal(Slice$[u8]::of_array$[64u](actual), Slice$[u8]::of_array$[64u](exp));
+    let ok = ct_equal(View$[u8]::from_array$[64u](actual), View$[u8]::from_array$[64u](exp));
     secure_zero$[[64u]u8](actual);
     return ok;
 }

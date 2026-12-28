@@ -6,86 +6,86 @@ func test_aes_ctr_and_cbc_vectors() {
     let iv_cbc = @var_uninit([16u]u8);
     let iv_ctr = @var_uninit([16u]u8);
     let pt = @var_uninit([32u]u8);
-    hex_decode_into("2b7e151628aed2a6abf7158809cf4f3c", MutSlice$[u8]::of_array$[16u](k128));
-    hex_decode_into("000102030405060708090a0b0c0d0e0f", MutSlice$[u8]::of_array$[16u](iv_cbc));
-    hex_decode_into("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", MutSlice$[u8]::of_array$[16u](iv_ctr));
-    hex_decode_into("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51", MutSlice$[u8]::of_array$[32u](pt));
+    hex_decode_into("2b7e151628aed2a6abf7158809cf4f3c", Slice$[u8]::from_array$[16u](k128));
+    hex_decode_into("000102030405060708090a0b0c0d0e0f", Slice$[u8]::from_array$[16u](iv_cbc));
+    hex_decode_into("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", Slice$[u8]::from_array$[16u](iv_ctr));
+    hex_decode_into("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51", Slice$[u8]::from_array$[32u](pt));
 
     // AES-128-CBC
     let cbc = @var(Aes128Cbc::make(*k128));
     let buf = @var(*pt);
-    testing::assert_status_ok$[Error](Aes128Cbc::encrypt_blocks(cbc, *iv_cbc, MutSlice$[u8]::of_array$[32u](buf)), "cbc128 enc");
-    assert_hex_eq(Slice$[u8]::of_array$[32u](buf), "7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2", "cbc128 ct");
-    testing::assert_status_ok$[Error](Aes128Cbc::decrypt_blocks(cbc, *iv_cbc, MutSlice$[u8]::of_array$[32u](buf)), "cbc128 dec");
-    testing::assert(ct_equal(Slice$[u8]::of_array$[32u](buf), Slice$[u8]::of_array$[32u](pt)), "cbc128 roundtrip");
+    testing::assert_status_ok$[Error](Aes128Cbc::encrypt_blocks(cbc, *iv_cbc, Slice$[u8]::from_array$[32u](buf)), "cbc128 enc");
+    assert_hex_eq(View$[u8]::from_array$[32u](buf), "7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2", "cbc128 ct");
+    testing::assert_status_ok$[Error](Aes128Cbc::decrypt_blocks(cbc, *iv_cbc, Slice$[u8]::from_array$[32u](buf)), "cbc128 dec");
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](buf), View$[u8]::from_array$[32u](pt)), "cbc128 roundtrip");
 
     // AES-128-CTR (including counter carry across 0xFF -> 0x00)
     let ctr = @var(Aes128Ctr::make(*k128, *iv_ctr));
     let out = @var_uninit([32u]u8);
-    Aes128Ctr::xor_bytes(ctr, Slice$[u8]::of_array$[32u](pt), MutSlice$[u8]::of_array$[32u](out));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](out), "874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff", "ctr128 ct");
+    Aes128Ctr::xor_bytes(ctr, View$[u8]::from_array$[32u](pt), Slice$[u8]::from_array$[32u](out));
+    assert_hex_eq(View$[u8]::from_array$[32u](out), "874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff", "ctr128 ct");
 
     // PKCS#7 pad & unpad (normal, exact block multiple, and invalid padding rejection)
     let pbuf = @var_uninit([32u]u8);
-    let plen = testing::assert_ok$[usize, Error](pkcs7_pad(String::as_bytes("hello"), 16u, MutSlice$[u8]::of_array$[32u](pbuf)), "pkcs7 pad");
+    let plen = testing::assert_ok$[usize, Error](pkcs7_pad(String::as_view("hello"), 16u, Slice$[u8]::from_array$[32u](pbuf)), "pkcs7 pad");
     testing::assert_u64_eq(@itoi(u64, plen), 16_u64, "pkcs7 len 16");
-    let unp = testing::assert_ok$[Slice$[u8], Error](pkcs7_unpad(Slice$[u8]{ data = pbuf[0u], len = plen }, 16u), "pkcs7 unpad");
-    testing::assert(ct_equal(unp, String::as_bytes("hello")), "pkcs7 unpad matches");
+    let unp = testing::assert_ok$[View$[u8], Error](pkcs7_unpad(View$[u8]{ data = pbuf[0u], len = plen }, 16u), "pkcs7 unpad");
+    testing::assert(ct_equal(unp, String::as_view("hello")), "pkcs7 unpad matches");
 
-    let plen2 = testing::assert_ok$[usize, Error](pkcs7_pad(Slice$[u8]::subslice(Slice$[u8]::of_array$[32u](pt), 0u, 16u), 16u, MutSlice$[u8]::of_array$[32u](pbuf)), "pkcs7 full block");
+    let plen2 = testing::assert_ok$[usize, Error](pkcs7_pad(View$[u8]::sub(View$[u8]::from_array$[32u](pt), 0u, 16u), 16u, Slice$[u8]::from_array$[32u](pbuf)), "pkcs7 full block");
     testing::assert_u64_eq(@itoi(u64, plen2), 32_u64, "pkcs7 full block adds 16B");
-    let unp2 = testing::assert_ok$[Slice$[u8], Error](pkcs7_unpad(Slice$[u8]::of_array$[32u](pbuf), 16u), "pkcs7 unpad full");
+    let unp2 = testing::assert_ok$[View$[u8], Error](pkcs7_unpad(View$[u8]::from_array$[32u](pbuf), 16u), "pkcs7 unpad full");
     testing::assert_u64_eq(@itoi(u64, unp2.len), 16_u64, "pkcs7 unpad full len");
 
     set pbuf[30u] = 0_u8;
-    let bad_pad = testing::assert_err$[Slice$[u8], Error](pkcs7_unpad(Slice$[u8]::of_array$[32u](pbuf), 16u), "pkcs7 tampered");
+    let bad_pad = testing::assert_err$[View$[u8], Error](pkcs7_unpad(View$[u8]::from_array$[32u](pbuf), 16u), "pkcs7 tampered");
     testing::assert_u64_eq(@itoi(u64, bad_pad.code), @itoi(u64, ERR_INVALID_PADDING), "pkcs7 tampered code");
 }
 
 @test
 func test_aes_cmac_and_keywrap_vectors() {
     let k128 = @var_uninit([16u]u8);
-    hex_decode_into("2b7e151628aed2a6abf7158809cf4f3c", MutSlice$[u8]::of_array$[16u](k128));
+    hex_decode_into("2b7e151628aed2a6abf7158809cf4f3c", Slice$[u8]::from_array$[16u](k128));
 
-    let t0 = @var(Aes128Cmac::mac(*k128, Slice$[u8]::empty()));
-    assert_hex_eq(Slice$[u8]::of_array$[16u](t0), "bb1d6929e95937287fa37d129b756746", "cmac128 empty");
+    let t0 = @var(Aes128Cmac::mac(*k128, View$[u8]::empty()));
+    assert_hex_eq(View$[u8]::from_array$[16u](t0), "bb1d6929e95937287fa37d129b756746", "cmac128 empty");
 
     let m40 = @var_uninit([40u]u8);
-    hex_decode_into("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411", MutSlice$[u8]::of_array$[40u](m40));
-    let t16 = @var(Aes128Cmac::mac(*k128, Slice$[u8]::subslice(Slice$[u8]::of_array$[40u](m40), 0u, 16u)));
-    assert_hex_eq(Slice$[u8]::of_array$[16u](t16), "070a16b46b4d4144f79bdd9dd04a287c", "cmac128 16B");
+    hex_decode_into("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411", Slice$[u8]::from_array$[40u](m40));
+    let t16 = @var(Aes128Cmac::mac(*k128, View$[u8]::sub(View$[u8]::from_array$[40u](m40), 0u, 16u)));
+    assert_hex_eq(View$[u8]::from_array$[16u](t16), "070a16b46b4d4144f79bdd9dd04a287c", "cmac128 16B");
 
-    let t40 = @var(Aes128Cmac::mac(*k128, Slice$[u8]::of_array$[40u](m40)));
-    assert_hex_eq(Slice$[u8]::of_array$[16u](t40), "dfa66747de9ae63030ca32611497c827", "cmac128 40B");
-    testing::assert(Aes128Cmac::verify(*k128, Slice$[u8]::of_array$[40u](m40), *t40), "cmac128 verify");
+    let t40 = @var(Aes128Cmac::mac(*k128, View$[u8]::from_array$[40u](m40)));
+    assert_hex_eq(View$[u8]::from_array$[16u](t40), "dfa66747de9ae63030ca32611497c827", "cmac128 40B");
+    testing::assert(Aes128Cmac::verify(*k128, View$[u8]::from_array$[40u](m40), *t40), "cmac128 verify");
 
     let k256 = @var_uninit([32u]u8);
-    hex_decode_into("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4", MutSlice$[u8]::of_array$[32u](k256));
-    let t256 = @var(Aes256Cmac::mac(*k256, Slice$[u8]::subslice(Slice$[u8]::of_array$[40u](m40), 0u, 16u)));
-    assert_hex_eq(Slice$[u8]::of_array$[16u](t256), "28a7023f452e8f82bd4bf28d8c37c35c", "cmac256 16B");
+    hex_decode_into("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4", Slice$[u8]::from_array$[32u](k256));
+    let t256 = @var(Aes256Cmac::mac(*k256, View$[u8]::sub(View$[u8]::from_array$[40u](m40), 0u, 16u)));
+    assert_hex_eq(View$[u8]::from_array$[16u](t256), "28a7023f452e8f82bd4bf28d8c37c35c", "cmac256 16B");
 
     // RFC 3394 Key Wrap
     let kek128 = @var_uninit([16u]u8);
     let kd128 = @var_uninit([16u]u8);
-    hex_decode_into("000102030405060708090a0b0c0d0e0f", MutSlice$[u8]::of_array$[16u](kek128));
-    hex_decode_into("00112233445566778899aabbccddeeff", MutSlice$[u8]::of_array$[16u](kd128));
+    hex_decode_into("000102030405060708090a0b0c0d0e0f", Slice$[u8]::from_array$[16u](kek128));
+    hex_decode_into("00112233445566778899aabbccddeeff", Slice$[u8]::from_array$[16u](kd128));
     let wrapped128 = @var_uninit([24u]u8);
-    testing::assert_status_ok$[Error](Aes128KeyWrap::wrap(*kek128, Slice$[u8]::of_array$[16u](kd128), MutSlice$[u8]::of_array$[24u](wrapped128)), "kw128 wrap");
-    assert_hex_eq(Slice$[u8]::of_array$[24u](wrapped128), "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5", "kw128 hex");
+    testing::assert_status_ok$[Error](Aes128KeyWrap::wrap(*kek128, View$[u8]::from_array$[16u](kd128), Slice$[u8]::from_array$[24u](wrapped128)), "kw128 wrap");
+    assert_hex_eq(View$[u8]::from_array$[24u](wrapped128), "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5", "kw128 hex");
     let unwrapped128 = @var_uninit([16u]u8);
-    testing::assert_status_ok$[Error](Aes128KeyWrap::unwrap(*kek128, Slice$[u8]::of_array$[24u](wrapped128), MutSlice$[u8]::of_array$[16u](unwrapped128)), "kw128 unwrap");
-    testing::assert(ct_equal(Slice$[u8]::of_array$[16u](unwrapped128), Slice$[u8]::of_array$[16u](kd128)), "kw128 roundtrip");
+    testing::assert_status_ok$[Error](Aes128KeyWrap::unwrap(*kek128, View$[u8]::from_array$[24u](wrapped128), Slice$[u8]::from_array$[16u](unwrapped128)), "kw128 unwrap");
+    testing::assert(ct_equal(View$[u8]::from_array$[16u](unwrapped128), View$[u8]::from_array$[16u](kd128)), "kw128 roundtrip");
 
     // Tampered wrapped key rejected
     set wrapped128[0u] = *(wrapped128[0u]) ^ 1_u8;
-    let kw_err = testing::assert_status_err$[Error](Aes128KeyWrap::unwrap(*kek128, Slice$[u8]::of_array$[24u](wrapped128), MutSlice$[u8]::of_array$[16u](unwrapped128)), "kw128 tampered");
+    let kw_err = testing::assert_status_err$[Error](Aes128KeyWrap::unwrap(*kek128, View$[u8]::from_array$[24u](wrapped128), Slice$[u8]::from_array$[16u](unwrapped128)), "kw128 tampered");
     testing::assert_u64_eq(@itoi(u64, kw_err.code), @itoi(u64, ERR_AUTH_FAILED), "kw128 tampered code");
 
     let kek256 = @var_uninit([32u]u8);
     let kd256 = @var_uninit([32u]u8);
-    hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", MutSlice$[u8]::of_array$[32u](kek256));
-    hex_decode_into("00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f", MutSlice$[u8]::of_array$[32u](kd256));
+    hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", Slice$[u8]::from_array$[32u](kek256));
+    hex_decode_into("00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f", Slice$[u8]::from_array$[32u](kd256));
     let wrapped256 = @var_uninit([40u]u8);
-    testing::assert_status_ok$[Error](Aes256KeyWrap::wrap(*kek256, Slice$[u8]::of_array$[32u](kd256), MutSlice$[u8]::of_array$[40u](wrapped256)), "kw256 wrap");
-    assert_hex_eq(Slice$[u8]::of_array$[40u](wrapped256), "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21", "kw256 hex");
+    testing::assert_status_ok$[Error](Aes256KeyWrap::wrap(*kek256, View$[u8]::from_array$[32u](kd256), Slice$[u8]::from_array$[40u](wrapped256)), "kw256 wrap");
+    assert_hex_eq(View$[u8]::from_array$[40u](wrapped256), "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21", "kw256 hex");
 }

@@ -133,12 +133,12 @@ func blake2b_inc_counter(s: &Blake2b, inc: u64) {
 
 /// 构造自定义输出长度（`1..=64` 字节）和可选密钥（`0..=64` 字节）的 BLAKE2b 状态。
 @public
-func Blake2b::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2b, Error] {
+func Blake2b::with_len(out_len: usize, key: View$[u8]): Result$[Blake2b, Error] {
     if (out_len == 0u || out_len > 64u) {
-        return Result$[Blake2b, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[Blake2b, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (key.len > 64u) {
-        return Result$[Blake2b, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+        return Result$[Blake2b, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let st = @var(Blake2b{
         h = *BLAKE2B_IV,
@@ -160,19 +160,19 @@ func Blake2b::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2b, E
 /// 构造默认 64 字节无密钥 BLAKE2b 流式哈希器。
 @public
 func Blake2b::make(): Blake2b {
-    let r = Blake2b::make_with_len(64u, Slice$[u8]::empty());
+    let r = Blake2b::with_len(64u, View$[u8]::empty());
     return r as Result$[Blake2b, Error]::Ok;
 }
 
 /// 构造带密钥的 64 字节 BLAKE2b MAC 状态（密钥长度 `0..=64` 字节）。
 @public
-func Blake2b::make_keyed(key: Slice$[u8]): Result$[Blake2b, Error] {
-    return Blake2b::make_with_len(64u, key);
+func Blake2b::make_keyed(key: View$[u8]): Result$[Blake2b, Error] {
+    return Blake2b::with_len(64u, key);
 }
 
 /// 向 BLAKE2b 状态追加输入字节。
 @public
-func Blake2b::update(s: &Blake2b, data: Slice$[u8]) {
+func Blake2b::update(s: &Blake2b, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -195,23 +195,22 @@ func Blake2b::update(s: &Blake2b, data: Slice$[u8]) {
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE2b 状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Blake2b::write(s: &Blake2b, data: Slice$[u8]): Result$[usize, Error] {
-    Blake2b::update(s, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Blake2b::as_writer(s: &Blake2b): Writer {
+    return crypto_as_writer$[Blake2b](s);
 }
 
 /// 将 BLAKE2b 摘要写入 `dst`（不修改 `s`；要求 `dst.len == out_len`）。
 @public
-func Blake2b::finish_into(s: &readonly Blake2b, dst: MutSlice$[u8]): Status$[Error] {
+func Blake2b::finish_to(s: &readonly Blake2b, dst: Slice$[u8]): Status$[Error] {
     if (dst.len != *(s.out_len)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let copy = @var(*s);
     blake2b_inc_counter(copy, @itoi(u64, *(copy.buf_len)));
     if (*(copy.buf_len) < 128u) {
-        Memory::set_bytes(@offset(copy.buf[0u], @itoi(isize, *(copy.buf_len))), 0_u8, 128u - *(copy.buf_len));
+        Memory::fill_bytes(@offset(copy.buf[0u], @itoi(isize, *(copy.buf_len))), 0_u8, 128u - *(copy.buf_len));
     }
     blake2b_compress(copy, copy.buf[0u], true);
 
@@ -230,16 +229,16 @@ func Blake2b::finish_into(s: &readonly Blake2b, dst: MutSlice$[u8]): Status$[Err
 @public
 func Blake2b::finish(s: &readonly Blake2b): [64u]u8 {
     if (*(s.out_len) != 64u) {
-        trap(@location("Blake2b::finish requires out_len == 64; use finish_into for custom lengths"));
+        trap(@location("Blake2b::finish requires out_len == 64; use finish_to for custom lengths"));
     }
     let out = @var_uninit([64u]u8);
-    let _ = Blake2b::finish_into(s, MutSlice$[u8]::of_array$[64u](out));
+    let _ = Blake2b::finish_to(s, Slice$[u8]::from_array$[64u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 64 字节 BLAKE2b 摘要。
 @public
-func Blake2b::hash(data: Slice$[u8]): [64u]u8 {
+func Blake2b::hash(data: View$[u8]): [64u]u8 {
     let s = @var(Blake2b::make());
     Blake2b::update(s, data);
     return Blake2b::finish(s);
@@ -247,14 +246,14 @@ func Blake2b::hash(data: Slice$[u8]): [64u]u8 {
 
 /// 一次性计算自定义长度（`dst.len` 在 `1..=64` 之间）及可选密钥的 BLAKE2b 摘要。
 @public
-func Blake2b::hash_into(data: Slice$[u8], key: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
-    let res = Blake2b::make_with_len(dst.len, key);
+func Blake2b::hash_to(data: View$[u8], key: View$[u8], dst: Slice$[u8]): Status$[Error] {
+    let res = Blake2b::with_len(dst.len, key);
     if (res is Result$[Blake2b, Error]::Err) {
         return Status$[Error]::Err{ res as Result$[Blake2b, Error]::Err };
     }
     let s = @var(res as Result$[Blake2b, Error]::Ok);
     Blake2b::update(s, data);
-    let st = Blake2b::finish_into(s, dst);
+    let st = Blake2b::finish_to(s, dst);
     secure_zero$[Blake2b](s);
     return st;
 }
@@ -352,12 +351,12 @@ func blake2s_inc_counter(s: &Blake2s, inc: u32) {
 
 /// 构造自定义输出长度（`1..=32` 字节）和可选密钥（`0..=32` 字节）的 BLAKE2s 状态。
 @public
-func Blake2s::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2s, Error] {
+func Blake2s::with_len(out_len: usize, key: View$[u8]): Result$[Blake2s, Error] {
     if (out_len == 0u || out_len > 32u) {
-        return Result$[Blake2s, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[Blake2s, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (key.len > 32u) {
-        return Result$[Blake2s, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+        return Result$[Blake2s, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let st = @var(Blake2s{
         h = *BLAKE2S_IV,
@@ -379,19 +378,19 @@ func Blake2s::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2s, E
 /// 构造默认 32 字节无密钥 BLAKE2s 流式哈希器。
 @public
 func Blake2s::make(): Blake2s {
-    let r = Blake2s::make_with_len(32u, Slice$[u8]::empty());
+    let r = Blake2s::with_len(32u, View$[u8]::empty());
     return r as Result$[Blake2s, Error]::Ok;
 }
 
 /// 构造带密钥的 32 字节 BLAKE2s MAC 状态（密钥长度 `0..=32` 字节）。
 @public
-func Blake2s::make_keyed(key: Slice$[u8]): Result$[Blake2s, Error] {
-    return Blake2s::make_with_len(32u, key);
+func Blake2s::make_keyed(key: View$[u8]): Result$[Blake2s, Error] {
+    return Blake2s::with_len(32u, key);
 }
 
 /// 向 BLAKE2s 状态追加输入字节。
 @public
-func Blake2s::update(s: &Blake2s, data: Slice$[u8]) {
+func Blake2s::update(s: &Blake2s, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -414,23 +413,22 @@ func Blake2s::update(s: &Blake2s, data: Slice$[u8]) {
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE2s 状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Blake2s::write(s: &Blake2s, data: Slice$[u8]): Result$[usize, Error] {
-    Blake2s::update(s, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Blake2s::as_writer(s: &Blake2s): Writer {
+    return crypto_as_writer$[Blake2s](s);
 }
 
 /// 将 BLAKE2s 摘要写入 `dst`（不修改 `s`；要求 `dst.len == out_len`）。
 @public
-func Blake2s::finish_into(s: &readonly Blake2s, dst: MutSlice$[u8]): Status$[Error] {
+func Blake2s::finish_to(s: &readonly Blake2s, dst: Slice$[u8]): Status$[Error] {
     if (dst.len != *(s.out_len)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let copy = @var(*s);
     blake2s_inc_counter(copy, @itoi(u32, *(copy.buf_len)));
     if (*(copy.buf_len) < 64u) {
-        Memory::set_bytes(@offset(copy.buf[0u], @itoi(isize, *(copy.buf_len))), 0_u8, 64u - *(copy.buf_len));
+        Memory::fill_bytes(@offset(copy.buf[0u], @itoi(isize, *(copy.buf_len))), 0_u8, 64u - *(copy.buf_len));
     }
     blake2s_compress(copy, copy.buf[0u], true);
 
@@ -449,16 +447,16 @@ func Blake2s::finish_into(s: &readonly Blake2s, dst: MutSlice$[u8]): Status$[Err
 @public
 func Blake2s::finish(s: &readonly Blake2s): [32u]u8 {
     if (*(s.out_len) != 32u) {
-        trap(@location("Blake2s::finish requires out_len == 32; use finish_into for custom lengths"));
+        trap(@location("Blake2s::finish requires out_len == 32; use finish_to for custom lengths"));
     }
     let out = @var_uninit([32u]u8);
-    let _ = Blake2s::finish_into(s, MutSlice$[u8]::of_array$[32u](out));
+    let _ = Blake2s::finish_to(s, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 32 字节 BLAKE2s 摘要。
 @public
-func Blake2s::hash(data: Slice$[u8]): [32u]u8 {
+func Blake2s::hash(data: View$[u8]): [32u]u8 {
     let s = @var(Blake2s::make());
     Blake2s::update(s, data);
     return Blake2s::finish(s);
@@ -466,14 +464,14 @@ func Blake2s::hash(data: Slice$[u8]): [32u]u8 {
 
 /// 一次性计算自定义长度（`dst.len` 在 `1..=32` 之间）及可选密钥的 BLAKE2s 摘要。
 @public
-func Blake2s::hash_into(data: Slice$[u8], key: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
-    let res = Blake2s::make_with_len(dst.len, key);
+func Blake2s::hash_to(data: View$[u8], key: View$[u8], dst: Slice$[u8]): Status$[Error] {
+    let res = Blake2s::with_len(dst.len, key);
     if (res is Result$[Blake2s, Error]::Err) {
         return Status$[Error]::Err{ res as Result$[Blake2s, Error]::Err };
     }
     let s = @var(res as Result$[Blake2s, Error]::Ok);
     Blake2s::update(s, data);
-    let st = Blake2s::finish_into(s, dst);
+    let st = Blake2s::finish_to(s, dst);
     secure_zero$[Blake2s](s);
     return st;
 }

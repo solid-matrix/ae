@@ -2,29 +2,29 @@
 
 @test
 func test_pbkdf2_vectors() {
-    let pw = String::as_bytes("password");
-    let salt = String::as_bytes("salt");
+    let pw = String::as_view("password");
+    let salt = String::as_view("salt");
 
     let o32 = @var_uninit([32u]u8);
     let o40 = @var_uninit([40u]u8);
 
-    testing::assert_status_ok$[Error](Pbkdf2Sha1::derive(pw, salt, 1_u32, MutSlice$[u8]::of_array$[32u](o32)), "pbkdf2-sha1 c1");
-    assert_hex_eq(Slice$[u8]::of_array$[32u](o32), "0c60c80f961f0e71f3a9b524af6012062fe037a6e0f0eb94fe8fc46bdc637164", "pbkdf2-sha1 c1");
-    testing::assert_status_ok$[Error](Pbkdf2Sha1::derive(pw, salt, 4096_u32, MutSlice$[u8]::of_array$[40u](o40)), "pbkdf2-sha1 c4096");
-    assert_hex_eq(Slice$[u8]::of_array$[40u](o40), "4b007901b765489abead49d926f721d065a429c12e463f6c4cd79401085b03dbc7e8b88f1447f8c3", "pbkdf2-sha1 c4096");
+    testing::assert_status_ok$[Error](Pbkdf2Sha1::derive(pw, salt, 1_u32, Slice$[u8]::from_array$[32u](o32)), "pbkdf2-sha1 c1");
+    assert_hex_eq(View$[u8]::from_array$[32u](o32), "0c60c80f961f0e71f3a9b524af6012062fe037a6e0f0eb94fe8fc46bdc637164", "pbkdf2-sha1 c1");
+    testing::assert_status_ok$[Error](Pbkdf2Sha1::derive(pw, salt, 4096_u32, Slice$[u8]::from_array$[40u](o40)), "pbkdf2-sha1 c4096");
+    assert_hex_eq(View$[u8]::from_array$[40u](o40), "4b007901b765489abead49d926f721d065a429c12e463f6c4cd79401085b03dbc7e8b88f1447f8c3", "pbkdf2-sha1 c4096");
 
-    testing::assert_status_ok$[Error](Pbkdf2Sha256::derive(pw, salt, 1_u32, MutSlice$[u8]::of_array$[32u](o32)), "pbkdf2-sha256 c1");
-    assert_hex_eq(Slice$[u8]::of_array$[32u](o32), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b", "pbkdf2-sha256 c1");
-    testing::assert_status_ok$[Error](Pbkdf2Sha256::derive(pw, salt, 2_u32, MutSlice$[u8]::of_array$[32u](o32)), "pbkdf2-sha256 c2");
-    assert_hex_eq(Slice$[u8]::of_array$[32u](o32), "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43", "pbkdf2-sha256 c2");
-    testing::assert_status_ok$[Error](Pbkdf2Sha256::derive(pw, salt, 4096_u32, MutSlice$[u8]::of_array$[40u](o40)), "pbkdf2-sha256 c4096");
-    assert_hex_eq(Slice$[u8]::of_array$[40u](o40), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134af7ad98c1b458ce3f", "pbkdf2-sha256 c4096");
+    testing::assert_status_ok$[Error](Pbkdf2Sha256::derive(pw, salt, 1_u32, Slice$[u8]::from_array$[32u](o32)), "pbkdf2-sha256 c1");
+    assert_hex_eq(View$[u8]::from_array$[32u](o32), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b", "pbkdf2-sha256 c1");
+    testing::assert_status_ok$[Error](Pbkdf2Sha256::derive(pw, salt, 2_u32, Slice$[u8]::from_array$[32u](o32)), "pbkdf2-sha256 c2");
+    assert_hex_eq(View$[u8]::from_array$[32u](o32), "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43", "pbkdf2-sha256 c2");
+    testing::assert_status_ok$[Error](Pbkdf2Sha256::derive(pw, salt, 4096_u32, Slice$[u8]::from_array$[40u](o40)), "pbkdf2-sha256 c4096");
+    assert_hex_eq(View$[u8]::from_array$[40u](o40), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134af7ad98c1b458ce3f", "pbkdf2-sha256 c4096");
 
-    testing::assert_status_ok$[Error](Pbkdf2Sha512::derive(pw, salt, 1_u32, MutSlice$[u8]::of_array$[32u](o32)), "pbkdf2-sha512 c1");
-    assert_hex_eq(Slice$[u8]::of_array$[32u](o32), "867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5d513554e1c8cf252", "pbkdf2-sha512 c1");
-    testing::assert_status_ok$[Error](Pbkdf2Sha512::derive(pw, salt, 2_u32, MutSlice$[u8]::of_array$[32u](o32)), "pbkdf2-sha512 c2");
-    assert_hex_eq(Slice$[u8]::of_array$[32u](o32), "e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53c", "pbkdf2-sha512 c2");
+    testing::assert_status_ok$[Error](Pbkdf2Sha512::derive(pw, salt, 1_u32, Slice$[u8]::from_array$[32u](o32)), "pbkdf2-sha512 c1");
+    assert_hex_eq(View$[u8]::from_array$[32u](o32), "867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5d513554e1c8cf252", "pbkdf2-sha512 c1");
+    testing::assert_status_ok$[Error](Pbkdf2Sha512::derive(pw, salt, 2_u32, Slice$[u8]::from_array$[32u](o32)), "pbkdf2-sha512 c2");
+    assert_hex_eq(View$[u8]::from_array$[32u](o32), "e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53c", "pbkdf2-sha512 c2");
 
-    let err = testing::assert_status_err$[Error](Pbkdf2Sha256::derive(pw, salt, 0_u32, MutSlice$[u8]::of_array$[32u](o32)), "iter=0");
+    let err = testing::assert_status_err$[Error](Pbkdf2Sha256::derive(pw, salt, 0_u32, Slice$[u8]::from_array$[32u](o32)), "iter=0");
     testing::assert_u64_eq(@itoi(u64, err.code), @itoi(u64, ERR_INVALID_PARAM), "pbkdf2 iter=0 err");
 }

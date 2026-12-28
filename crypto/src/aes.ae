@@ -279,7 +279,7 @@ func aes_add_round_key(s: &[16u]u8, rk: &readonly [60u]u32, round: usize) {
 }
 
 @internal
-func aes_expand_key(key: Slice$[u8], nk: usize, nr: usize): [60u]u32 {
+func aes_expand_key(key: View$[u8], nk: usize, nr: usize): [60u]u32 {
     let rk = @var(@zeroed([60u]u32));
     let i = @var(0u);
     while (*i < nk) {
@@ -360,7 +360,7 @@ let Aes128::BLOCK_SIZE: usize = 16u;
 @public
 func Aes128::make(key: [16u]u8): Aes128 {
     let kb = @var(key);
-    let rk = aes_expand_key(Slice$[u8]::of_array$[16u](kb), 4u, 10u);
+    let rk = aes_expand_key(View$[u8]::from_array$[16u](kb), 4u, 10u);
     secure_zero$[[16u]u8](kb);
     return Aes128{ rk = rk };
 }
@@ -395,7 +395,7 @@ let Aes192::BLOCK_SIZE: usize = 16u;
 @public
 func Aes192::make(key: [24u]u8): Aes192 {
     let kb = @var(key);
-    let rk = aes_expand_key(Slice$[u8]::of_array$[24u](kb), 6u, 12u);
+    let rk = aes_expand_key(View$[u8]::from_array$[24u](kb), 6u, 12u);
     secure_zero$[[24u]u8](kb);
     return Aes192{ rk = rk };
 }
@@ -430,7 +430,7 @@ let Aes256::BLOCK_SIZE: usize = 16u;
 @public
 func Aes256::make(key: [32u]u8): Aes256 {
     let kb = @var(key);
-    let rk = aes_expand_key(Slice$[u8]::of_array$[32u](kb), 8u, 14u);
+    let rk = aes_expand_key(View$[u8]::from_array$[32u](kb), 8u, 14u);
     secure_zero$[[32u]u8](kb);
     return Aes256{ rk = rk };
 }

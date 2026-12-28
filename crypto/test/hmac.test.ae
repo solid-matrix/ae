@@ -3,53 +3,53 @@
 @test
 func test_hmac_rfc4231_vectors() {
     let k1 = @var_uninit([20u]u8);
-    MutSlice$[u8]::fill(MutSlice$[u8]::of_array$[20u](k1), 0x0B_u8);
-    let k1_s = Slice$[u8]::of_array$[20u](k1);
-    let d1 = String::as_bytes("Hi There");
+    Slice$[u8]::fill(Slice$[u8]::from_array$[20u](k1), 0x0B_u8);
+    let k1_s = View$[u8]::from_array$[20u](k1);
+    let d1 = String::as_view("Hi There");
 
     let t1_1 = @var(HmacSha1::mac(k1_s, d1));
-    assert_hex_eq(Slice$[u8]::of_array$[20u](t1_1), "b617318655057264e28bc0b6fb378c8ef146be00", "hmac-sha1 tc1");
+    assert_hex_eq(View$[u8]::from_array$[20u](t1_1), "b617318655057264e28bc0b6fb378c8ef146be00", "hmac-sha1 tc1");
     testing::assert(HmacSha1::verify(k1_s, d1, *t1_1), "hmac-sha1 verify ok");
     set t1_1[0u] = *(t1_1[0u]) ^ 1_u8;
     testing::assert(!HmacSha1::verify(k1_s, d1, *t1_1), "hmac-sha1 verify tampered");
 
     let t1_256 = @var(HmacSha256::mac(k1_s, d1));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](t1_256), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7", "hmac-sha256 tc1");
+    assert_hex_eq(View$[u8]::from_array$[32u](t1_256), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7", "hmac-sha256 tc1");
     testing::assert(HmacSha256::verify(k1_s, d1, *t1_256), "hmac-sha256 verify ok");
 
     let t1_384 = @var(HmacSha384::mac(k1_s, d1));
     assert_hex_eq(
-        Slice$[u8]::of_array$[48u](t1_384),
+        View$[u8]::from_array$[48u](t1_384),
         "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6",
         "hmac-sha384 tc1"
     );
 
     let t1_512 = @var(HmacSha512::mac(k1_s, d1));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](t1_512),
+        View$[u8]::from_array$[64u](t1_512),
         "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854",
         "hmac-sha512 tc1"
     );
 
     // Test Case 6: 131-byte key (> 128B block size, forces key hashing on all 4 algorithms)
     let k6 = @var_uninit([131u]u8);
-    MutSlice$[u8]::fill(MutSlice$[u8]::of_array$[131u](k6), 0xAA_u8);
-    let k6_s = Slice$[u8]::of_array$[131u](k6);
-    let d6 = String::as_bytes("Test Using Larger Than Block-Size Key - Hash Key First");
+    Slice$[u8]::fill(Slice$[u8]::from_array$[131u](k6), 0xAA_u8);
+    let k6_s = View$[u8]::from_array$[131u](k6);
+    let d6 = String::as_view("Test Using Larger Than Block-Size Key - Hash Key First");
 
     let t6_1 = @var(HmacSha1::mac(k6_s, d6));
-    assert_hex_eq(Slice$[u8]::of_array$[20u](t6_1), "90d0dace1c1bdc957339307803160335bde6df2b", "hmac-sha1 tc6");
+    assert_hex_eq(View$[u8]::from_array$[20u](t6_1), "90d0dace1c1bdc957339307803160335bde6df2b", "hmac-sha1 tc6");
     let t6_256 = @var(HmacSha256::mac(k6_s, d6));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](t6_256), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54", "hmac-sha256 tc6");
+    assert_hex_eq(View$[u8]::from_array$[32u](t6_256), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54", "hmac-sha256 tc6");
     let t6_384 = @var(HmacSha384::mac(k6_s, d6));
     assert_hex_eq(
-        Slice$[u8]::of_array$[48u](t6_384),
+        View$[u8]::from_array$[48u](t6_384),
         "4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952",
         "hmac-sha384 tc6"
     );
     let t6_512 = @var(HmacSha512::mac(k6_s, d6));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](t6_512),
+        View$[u8]::from_array$[64u](t6_512),
         "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598",
         "hmac-sha512 tc6"
     );

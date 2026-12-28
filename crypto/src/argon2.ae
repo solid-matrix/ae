@@ -21,16 +21,16 @@ enum Argon2Mode: u32 {
 /// - `memory_kib`: 内存开销（KiB），须 `>= 8 * lanes`。
 /// - `iterations`: 迭代次数 `t`，须 `>= 1`。
 /// - `lanes`: 并行度（通道数）`p`，须满足 `1 <= lanes <= 0x00FF_FFFF`。
-/// - `secret`: 可选密钥（Pepper），不用时传 `Slice$[u8]::empty()`。
-/// - `ad`: 可选关联数据，不用时传 `Slice$[u8]::empty()`。
+/// - `secret`: 可选密钥（Pepper），不用时传 `View$[u8]::empty()`。
+/// - `ad`: 可选关联数据，不用时传 `View$[u8]::empty()`。
 @public
 struct Argon2Params {
     mode: Argon2Mode,
     memory_kib: u32,
     iterations: u32,
     lanes: u32,
-    secret: Slice$[u8],
-    ad: Slice$[u8],
+    secret: View$[u8],
+    ad: View$[u8],
 }
 
 /// Argon2 内存困难口令密钥派生算法（RFC 9106 v1.3）。
@@ -143,23 +143,23 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
 }
 
 @internal
-func argon2_h_prime(input: Slice$[u8], dst: MutSlice$[u8]) {
+func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
     let le_len = @var_uninit([4u]u8);
     store_le_u32(le_len[0u], @itoi(u32, dst.len));
 
     if (dst.len <= 64u) {
-        let res = Blake2b::make_with_len(dst.len, Slice$[u8]::empty());
+        let res = Blake2b::with_len(dst.len, View$[u8]::empty());
         let h = @var(res as Result$[Blake2b, Error]::Ok);
-        Blake2b::update(h, Slice$[u8]::of_array$[4u](le_len));
+        Blake2b::update(h, View$[u8]::from_array$[4u](le_len));
         Blake2b::update(h, input);
-        let _ = Blake2b::finish_into(h, dst);
+        let _ = Blake2b::finish_to(h, dst);
         secure_zero$[Blake2b](h);
         return;
     }
 
     let v = @var_uninit([64u]u8);
     let h0 = @var(Blake2b::make());
-    Blake2b::update(h0, Slice$[u8]::of_array$[4u](le_len));
+    Blake2b::update(h0, View$[u8]::from_array$[4u](le_len));
     Blake2b::update(h0, input);
     set v = Blake2b::finish(h0);
     secure_zero$[Blake2b](h0);
@@ -167,15 +167,15 @@ func argon2_h_prime(input: Slice$[u8], dst: MutSlice$[u8]) {
     Memory::copy_bytes(dst.data, v[0u], 32u);
     let offset = @var(32u);
     while (dst.len - *offset > 64u) {
-        set v = Blake2b::hash(Slice$[u8]::of_array$[64u](v));
+        set v = Blake2b::hash(View$[u8]::from_array$[64u](v));
         Memory::copy_bytes(@offset(dst.data, @itoi(isize, *offset)), v[0u], 32u);
         set offset = *offset + 32u;
     }
     let rem = dst.len - *offset;
-    let _ = Blake2b::hash_into(
-        Slice$[u8]::of_array$[64u](v),
-        Slice$[u8]::empty(),
-        MutSlice$[u8]::subslice(dst, *offset, rem)
+    let _ = Blake2b::hash_to(
+        View$[u8]::from_array$[64u](v),
+        View$[u8]::empty(),
+        Slice$[u8]::sub(dst, *offset, rem)
     );
     secure_zero$[[64u]u8](v);
 }
@@ -184,7 +184,7 @@ func argon2_h_prime(input: Slice$[u8], dst: MutSlice$[u8]) {
 func argon2_blake2b_update_u32(h: &Blake2b, v: u32) {
     let tmp = @var_uninit([4u]u8);
     store_le_u32(tmp[0u], v);
-    Blake2b::update(h, Slice$[u8]::of_array$[4u](tmp));
+    Blake2b::update(h, View$[u8]::from_array$[4u](tmp));
 }
 
 @internal
@@ -262,10 +262,10 @@ func argon2_index_alpha(
 @public
 func Argon2::derive(
     alloc: Allocator,
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     params: Argon2Params,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error] {
     if (params.iterations == 0_u32
         || params.lanes == 0_u32
@@ -277,11 +277,11 @@ func Argon2::derive(
         || @itoi(u64, salt.len) > 0xFFFF_FFFF_u64
         || @itoi(u64, params.secret.len) > 0xFFFF_FFFF_u64
         || @itoi(u64, params.ad.len) > 0xFFFF_FFFF_u64) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let min_mem = @itoi(u64, params.lanes) * 8_u64;
     if (@itoi(u64, params.memory_kib) < min_mem) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let p = params.lanes;
@@ -289,22 +289,22 @@ func Argon2::derive(
     let lane_len = seg_len * 4_u32;
     let total_blocks = lane_len * p;
 
-    let mem_bytes_opt = usize::checked_mul(@itoi(usize, total_blocks), 1024u);
-    if (mem_bytes_opt is Option$[usize]::None) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    let mem_bytes_res = usize::checked_mul(@itoi(usize, total_blocks), 1024u);
+    if (mem_bytes_res is Result$[usize, Error]::Err) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let mem_bytes = mem_bytes_opt as Option$[usize]::Some;
+    let mem_bytes = mem_bytes_res as Result$[usize, Error]::Ok;
 
-    let mem_res = Allocator::raw_alloc(alloc, mem_bytes, 8u);
-    if (mem_res is Result$[MutSlice$[u8], Error]::Err) {
+    let mem_res = Allocator::alloc_raw(alloc, mem_bytes, 8u);
+    if (mem_res is Result$[&u8, Error]::Err) {
         return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let mem_buf = mem_res as Result$[MutSlice$[u8], Error]::Ok;
+    let mem_ptr = mem_res as Result$[&u8, Error]::Ok;
     defer {
-        secure_zero_bytes(mem_buf);
-        Allocator::raw_free(alloc, mem_buf, 8u);
+        Memory::volatile_zero_bytes(mem_ptr, mem_bytes);
+        Allocator::free_raw(alloc, mem_ptr, mem_bytes, 8u);
     }
-    let blocks = @bitcast(&u64, mem_buf.data);
+    let blocks = @bitcast(&u64, mem_ptr);
 
     // Step 1: Compute H_0 (64 bytes)
     let mode_val = @etoi(params.mode);
@@ -337,7 +337,7 @@ func Argon2::derive(
         while (*init_j < 2_u32) {
             store_le_u32(seed_in[64u], *init_j);
             store_le_u32(seed_in[68u], *lane);
-            argon2_h_prime(Slice$[u8]::of_array$[72u](seed_in), MutSlice$[u8]::of_array$[1024u](blk_bytes));
+            argon2_h_prime(View$[u8]::from_array$[72u](seed_in), Slice$[u8]::from_array$[1024u](blk_bytes));
             let blk_off = (@itoi(usize, *lane) * @itoi(usize, lane_len) + @itoi(usize, *init_j)) * 128u;
             let k = @var(0u);
             while (*k < 128u) {
@@ -435,7 +435,7 @@ func Argon2::derive(
         store_le_u64(@offset(blk_bytes[0u], @itoi(isize, *k * 8u)), *(final_blk[*k]));
         set k = *k + 1u;
     }
-    argon2_h_prime(Slice$[u8]::of_array$[1024u](blk_bytes), dst);
+    argon2_h_prime(View$[u8]::from_array$[1024u](blk_bytes), dst);
     secure_zero$[[128u]u64](final_blk);
     secure_zero$[[1024u]u8](blk_bytes);
     return Status$[Error]::Ok;
@@ -445,20 +445,20 @@ func Argon2::derive(
 @public
 func Argon2id::derive(
     alloc: Allocator,
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     memory_kib: u32,
     iterations: u32,
     lanes: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error] {
     let params = Argon2Params{
         mode = Argon2Mode::Argon2id,
         memory_kib = memory_kib,
         iterations = iterations,
         lanes = lanes,
-        secret = Slice$[u8]::empty(),
-        ad = Slice$[u8]::empty(),
+        secret = View$[u8]::empty(),
+        ad = View$[u8]::empty(),
     };
     return Argon2::derive(alloc, password, salt, params, dst);
 }

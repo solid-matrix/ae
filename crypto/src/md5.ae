@@ -221,7 +221,7 @@ func Md5::reset(h: &Md5) {
 
 /// 向 MD5 状态追加输入字节。
 @public
-func Md5::update(h: &Md5, data: Slice$[u8]) {
+func Md5::update(h: &Md5, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -249,11 +249,10 @@ func Md5::update(h: &Md5, data: Slice$[u8]) {
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 MD5 哈希状态并返回写入字节数。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Md5::write(h: &Md5, data: Slice$[u8]): Result$[usize, Error] {
-    Md5::update(h, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Md5::as_writer(h: &Md5): Writer {
+    return crypto_as_writer$[Md5](h);
 }
 
 /// 计算当前 MD5 摘要（不修改 `h` 的内部状态，可继续追加输入）。
@@ -335,15 +334,15 @@ func Md5::finish(h: &readonly Md5): [16u]u8 {
         set pad_len = 120u - rem;
     }
     if (*pad_len <= 64u) {
-        Md5::update(copy, Slice$[u8]{ data = pad[0u], len = *pad_len });
+        Md5::update(copy, View$[u8]{ data = pad[0u], len = *pad_len });
     } else {
-        Md5::update(copy, Slice$[u8]{ data = pad[0u], len = 64u });
+        Md5::update(copy, View$[u8]{ data = pad[0u], len = 64u });
         let zeros = @var(@zeroed([64u]u8));
-        Md5::update(copy, Slice$[u8]{ data = zeros[0u], len = *pad_len - 64u });
+        Md5::update(copy, View$[u8]{ data = zeros[0u], len = *pad_len - 64u });
     }
     let len_bytes = @var_uninit([8u]u8);
     store_le_u64(len_bytes[0u], total_bits);
-    Md5::update(copy, Slice$[u8]::of_array$[8u](len_bytes));
+    Md5::update(copy, View$[u8]::from_array$[8u](len_bytes));
 
     let out = @var_uninit([16u]u8);
     store_le_u32(out[0u], *(copy.state[0u]));
@@ -355,7 +354,7 @@ func Md5::finish(h: &readonly Md5): [16u]u8 {
 
 /// 一次性计算输入切片的 MD5 摘要。
 @public
-func Md5::hash(data: Slice$[u8]): [16u]u8 {
+func Md5::hash(data: View$[u8]): [16u]u8 {
     let h = @var(Md5::make());
     Md5::update(h, data);
     return Md5::finish(h);

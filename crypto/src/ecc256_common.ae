@@ -1,4 +1,4 @@
-// Shared constant-time 256-bit Montgomery arithmetic (4x64-bit limbs, powered by u64::mul_hi)
+// Shared constant-time 256-bit Montgomery arithmetic (4x64-bit limbs, powered by u64::mul_high)
 // and RFC 6979 HMAC-SHA256 deterministic nonce DRBG for P-256 and secp256k1.
 
 @internal
@@ -163,7 +163,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
         let j = @var(0u);
         while (*j < 4u) {
             let p_lo = ai * b.l[*j];
-            let p_hi = u64::mul_hi(ai, b.l[*j]);
+            let p_hi = u64::mul_high(ai, b.l[*j]);
             let s1 = p_lo + *(t[*j]);
             let c1 = u64_lt_bit(s1, p_lo);
             let s2 = s1 + *c;
@@ -178,7 +178,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
 
         let u = *(t[0u]) * m0_inv;
         let p0_lo = u * m.l[0u];
-        let p0_hi = u64::mul_hi(u, m.l[0u]);
+        let p0_hi = u64::mul_high(u, m.l[0u]);
         let z0 = p0_lo + *(t[0u]);
         let cz0 = u64_lt_bit(z0, p0_lo);
         set c = p0_hi + cz0;
@@ -186,7 +186,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
         set j = 1u;
         while (*j < 4u) {
             let pm_lo = u * m.l[*j];
-            let pm_hi = u64::mul_hi(u, m.l[*j]);
+            let pm_hi = u64::mul_high(u, m.l[*j]);
             let r1 = pm_lo + *(t[*j]);
             let cr1 = u64_lt_bit(r1, pm_lo);
             let r2 = r1 + *c;
@@ -271,7 +271,7 @@ func u256_is_valid_scalar(a: U256, n: U256): bool {
 func u256_sample_scalar(rng: &Random, n: U256): [32u]u8 {
     let buf = @var_uninit([32u]u8);
     while (true) {
-        Random::fill(rng, MutSlice$[u8]::of_array$[32u](buf));
+        Random::fill(rng, Slice$[u8]::from_array$[32u](buf));
         let s = u256_from_be_bytes(buf);
         if (u256_is_valid_scalar(s, n)) {
             return *buf;
@@ -295,7 +295,7 @@ func rfc6979_sha256_init(
     secret: [32u]u8,
     digest: [32u]u8,
     order_n: U256,
-    extra: Slice$[u8]
+    extra: View$[u8]
 ): Rfc6979Sha256 {
     let d_buf = @var(digest);
     let h_red = u256_reduce_once(u256_from_be_bytes(d_buf), order_n);
@@ -314,32 +314,32 @@ func rfc6979_sha256_init(
     let sep1 = @var([1u]u8{ 0x01_u8 });
 
     // K = HMAC(K, V || 0x00 || bx || bh [|| extra])
-    let hm = @var(HmacSha256::make(Slice$[u8]::of_array$[32u](k)));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](v));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep0));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bx));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bh));
+    let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](k)));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](v));
+    HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](bx));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](bh));
     if (extra.len > 0u) {
         HmacSha256::update(hm, extra);
     }
     set k = HmacSha256::finish(hm);
 
     // V = HMAC(K, V)
-    set v = HmacSha256::mac(Slice$[u8]::of_array$[32u](k), Slice$[u8]::of_array$[32u](v));
+    set v = HmacSha256::mac(View$[u8]::from_array$[32u](k), View$[u8]::from_array$[32u](v));
 
     // K = HMAC(K, V || 0x01 || bx || bh [|| extra])
-    set hm = HmacSha256::make(Slice$[u8]::of_array$[32u](k));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](v));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep1));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bx));
-    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bh));
+    set hm = HmacSha256::make(View$[u8]::from_array$[32u](k));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](v));
+    HmacSha256::update(hm, View$[u8]::from_array$[1u](sep1));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](bx));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](bh));
     if (extra.len > 0u) {
         HmacSha256::update(hm, extra);
     }
     set k = HmacSha256::finish(hm);
 
     // V = HMAC(K, V)
-    set v = HmacSha256::mac(Slice$[u8]::of_array$[32u](k), Slice$[u8]::of_array$[32u](v));
+    set v = HmacSha256::mac(View$[u8]::from_array$[32u](k), View$[u8]::from_array$[32u](v));
 
     secure_zero$[[32u]u8](bx);
     return Rfc6979Sha256{ k = *k, v = *v };
@@ -350,29 +350,29 @@ func rfc6979_sha256_next_k(drbg: &Rfc6979Sha256, order_n: U256): U256 {
     let sep0 = @var([1u]u8{ 0x00_u8 });
     while (true) {
         set drbg.v = HmacSha256::mac(
-            Slice$[u8]::of_array$[32u](drbg.k),
-            Slice$[u8]::of_array$[32u](drbg.v)
+            View$[u8]::from_array$[32u](drbg.k),
+            View$[u8]::from_array$[32u](drbg.v)
         );
         let cand = u256_from_be_bytes(drbg.v);
         if (u256_is_valid_scalar(cand, order_n)) {
             // Pre-advance K, V in case caller needs to retry (r == 0 or s == 0)
-            let hm = @var(HmacSha256::make(Slice$[u8]::of_array$[32u](drbg.k)));
-            HmacSha256::update(hm, Slice$[u8]::of_array$[32u](drbg.v));
-            HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep0));
+            let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](drbg.k)));
+            HmacSha256::update(hm, View$[u8]::from_array$[32u](drbg.v));
+            HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
             set drbg.k = HmacSha256::finish(hm);
             set drbg.v = HmacSha256::mac(
-                Slice$[u8]::of_array$[32u](drbg.k),
-                Slice$[u8]::of_array$[32u](drbg.v)
+                View$[u8]::from_array$[32u](drbg.k),
+                View$[u8]::from_array$[32u](drbg.v)
             );
             return cand;
         }
-        let hm = @var(HmacSha256::make(Slice$[u8]::of_array$[32u](drbg.k)));
-        HmacSha256::update(hm, Slice$[u8]::of_array$[32u](drbg.v));
-        HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep0));
+        let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](drbg.k)));
+        HmacSha256::update(hm, View$[u8]::from_array$[32u](drbg.v));
+        HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
         set drbg.k = HmacSha256::finish(hm);
         set drbg.v = HmacSha256::mac(
-            Slice$[u8]::of_array$[32u](drbg.k),
-            Slice$[u8]::of_array$[32u](drbg.v)
+            View$[u8]::from_array$[32u](drbg.k),
+            View$[u8]::from_array$[32u](drbg.v)
         );
     }
     return u256_zero();

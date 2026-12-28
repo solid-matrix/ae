@@ -2,94 +2,94 @@
 
 @test
 func test_sha256_and_sha224_vectors() {
-    let d0 = @var(Sha256::hash(String::as_bytes("")));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](d0), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 empty");
+    let d0 = @var(Sha256::hash(String::as_view("")));
+    assert_hex_eq(View$[u8]::from_array$[32u](d0), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 empty");
 
-    let d1 = @var(Sha256::hash(String::as_bytes("abc")));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](d1), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc");
+    let d1 = @var(Sha256::hash(String::as_view("abc")));
+    assert_hex_eq(View$[u8]::from_array$[32u](d1), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc");
 
-    let d2 = @var(Sha256::hash(String::as_bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](d2), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 448-bit");
+    let d2 = @var(Sha256::hash(String::as_view("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")));
+    assert_hex_eq(View$[u8]::from_array$[32u](d2), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 448-bit");
 
-    let d3 = @var(Sha256::hash(String::as_bytes("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
-    assert_hex_eq(Slice$[u8]::of_array$[32u](d3), "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1", "sha256 896-bit");
+    let d3 = @var(Sha256::hash(String::as_view("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
+    assert_hex_eq(View$[u8]::from_array$[32u](d3), "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1", "sha256 896-bit");
 
-    let s224_0 = @var(Sha224::hash(String::as_bytes("")));
-    assert_hex_eq(Slice$[u8]::of_array$[28u](s224_0), "d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f", "sha224 empty");
+    let s224_0 = @var(Sha224::hash(String::as_view("")));
+    assert_hex_eq(View$[u8]::from_array$[28u](s224_0), "d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f", "sha224 empty");
 
-    let s224_1 = @var(Sha224::hash(String::as_bytes("abc")));
-    assert_hex_eq(Slice$[u8]::of_array$[28u](s224_1), "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7", "sha224 abc");
+    let s224_1 = @var(Sha224::hash(String::as_view("abc")));
+    assert_hex_eq(View$[u8]::from_array$[28u](s224_1), "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7", "sha224 abc");
 
-    let s224_2 = @var(Sha224::hash(String::as_bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")));
-    assert_hex_eq(Slice$[u8]::of_array$[28u](s224_2), "75388b16512776cc5dba5da1fd890150b0c6455cb4f58b1952522525", "sha224 448-bit");
+    let s224_2 = @var(Sha224::hash(String::as_view("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")));
+    assert_hex_eq(View$[u8]::from_array$[28u](s224_2), "75388b16512776cc5dba5da1fd890150b0c6455cb4f58b1952522525", "sha224 448-bit");
 }
 
 @test
 func test_sha512_sha384_sha512_256_vectors() {
-    let s512_0 = @var(Sha512::hash(String::as_bytes("")));
+    let s512_0 = @var(Sha512::hash(String::as_view("")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](s512_0),
+        View$[u8]::from_array$[64u](s512_0),
         "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
         "sha512 empty"
     );
 
-    let s512_1 = @var(Sha512::hash(String::as_bytes("abc")));
+    let s512_1 = @var(Sha512::hash(String::as_view("abc")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](s512_1),
+        View$[u8]::from_array$[64u](s512_1),
         "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
         "sha512 abc"
     );
 
-    let s512_2 = @var(Sha512::hash(String::as_bytes("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
+    let s512_2 = @var(Sha512::hash(String::as_view("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[64u](s512_2),
+        View$[u8]::from_array$[64u](s512_2),
         "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909",
         "sha512 896-bit"
     );
 
-    let s384_0 = @var(Sha384::hash(String::as_bytes("")));
+    let s384_0 = @var(Sha384::hash(String::as_view("")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[48u](s384_0),
+        View$[u8]::from_array$[48u](s384_0),
         "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b",
         "sha384 empty"
     );
 
-    let s384_1 = @var(Sha384::hash(String::as_bytes("abc")));
+    let s384_1 = @var(Sha384::hash(String::as_view("abc")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[48u](s384_1),
+        View$[u8]::from_array$[48u](s384_1),
         "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
         "sha384 abc"
     );
 
-    let s512_256_0 = @var(Sha512_256::hash(String::as_bytes("")));
+    let s512_256_0 = @var(Sha512_256::hash(String::as_view("")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[32u](s512_256_0),
+        View$[u8]::from_array$[32u](s512_256_0),
         "c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a",
         "sha512/256 empty"
     );
 
-    let s512_256_1 = @var(Sha512_256::hash(String::as_bytes("abc")));
+    let s512_256_1 = @var(Sha512_256::hash(String::as_view("abc")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[32u](s512_256_1),
+        View$[u8]::from_array$[32u](s512_256_1),
         "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23",
         "sha512/256 abc"
     );
 
-    let s512_256_2 = @var(Sha512_256::hash(String::as_bytes("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
+    let s512_256_2 = @var(Sha512_256::hash(String::as_view("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
     assert_hex_eq(
-        Slice$[u8]::of_array$[32u](s512_256_2),
+        View$[u8]::from_array$[32u](s512_256_2),
         "3928e184fb8690f840da3988121d31be65cb9d3ef83ee6146feac861e19b563a",
         "sha512/256 896-bit"
     );
 
     // Byte-by-byte streaming across 128B block boundary
     let h = @var(Sha512::make());
-    let msg = String::as_bytes("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu");
+    let msg = String::as_view("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu");
     let i = @var(0u);
     while (*i < msg.len) {
-        Sha512::update(h, Slice$[u8]::subslice(msg, *i, 1u));
+        Sha512::update(h, View$[u8]::sub(msg, *i, 1u));
         set i = *i + 1u;
     }
     let streamed = @var(Sha512::finish(h));
-    testing::assert(ct_equal(Slice$[u8]::of_array$[64u](streamed), Slice$[u8]::of_array$[64u](s512_2)), "sha512 1-byte streaming");
+    testing::assert(ct_equal(View$[u8]::from_array$[64u](streamed), View$[u8]::from_array$[64u](s512_2)), "sha512 1-byte streaming");
 }

@@ -5,35 +5,35 @@ func test_bcrypt_openbsd_vectors() {
     // Official OpenBSD / Go x/crypto/bcrypt vectors
     testing::assert(
         testing::assert_ok$[bool, Error](
-            Bcrypt::verify_mcf(String::as_bytes(""), "$2a$06$DCq7YPn5Rq63x1Lad4cll.TV4S6ytwfsfvkgY8jIucDrjc8deX1s."),
+            Bcrypt::verify_mcf(String::as_view(""), "$2a$06$DCq7YPn5Rq63x1Lad4cll.TV4S6ytwfsfvkgY8jIucDrjc8deX1s."),
             "bcrypt empty"
         ),
         "bcrypt empty match"
     );
     testing::assert(
         testing::assert_ok$[bool, Error](
-            Bcrypt::verify_mcf(String::as_bytes("a"), "$2a$06$m0CrhHm10qJ3lXRY.5zDGO3rS2KdeeWLuGmsfGlMfOxih58VYVfxe"),
+            Bcrypt::verify_mcf(String::as_view("a"), "$2a$06$m0CrhHm10qJ3lXRY.5zDGO3rS2KdeeWLuGmsfGlMfOxih58VYVfxe"),
             "bcrypt a"
         ),
         "bcrypt a match"
     );
     testing::assert(
         testing::assert_ok$[bool, Error](
-            Bcrypt::verify_mcf(String::as_bytes("abc"), "$2a$06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i"),
+            Bcrypt::verify_mcf(String::as_view("abc"), "$2a$06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i"),
             "bcrypt abc"
         ),
         "bcrypt abc match"
     );
     testing::assert(
         testing::assert_ok$[bool, Error](
-            Bcrypt::verify_mcf(String::as_bytes("abcdefghijklmnopqrstuvwxyz"), "$2a$06$.rCVZVOThsIa97pEDOxvGuRRgzG64bvtJ0938xuqzv18d3ZpQhstC"),
+            Bcrypt::verify_mcf(String::as_view("abcdefghijklmnopqrstuvwxyz"), "$2a$06$.rCVZVOThsIa97pEDOxvGuRRgzG64bvtJ0938xuqzv18d3ZpQhstC"),
             "bcrypt a-z"
         ),
         "bcrypt a-z match"
     );
     testing::assert(
         testing::assert_ok$[bool, Error](
-            Bcrypt::verify_mcf(String::as_bytes("~!@#$%^&*()      ~!@#$%^&*()PNBFRD"), "$2a$06$fPIsBO8qRqkjj273rfaOI.HtSV9jLDpTbZn782DC6/t7qT67P6FfO"),
+            Bcrypt::verify_mcf(String::as_view("~!@#$%^&*()      ~!@#$%^&*()PNBFRD"), "$2a$06$fPIsBO8qRqkjj273rfaOI.HtSV9jLDpTbZn782DC6/t7qT67P6FfO"),
             "bcrypt symbols"
         ),
         "bcrypt symbols match"
@@ -42,7 +42,7 @@ func test_bcrypt_openbsd_vectors() {
     // Wrong password rejected
     testing::assert(
         !testing::assert_ok$[bool, Error](
-            Bcrypt::verify_mcf(String::as_bytes("abd"), "$2a$06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i"),
+            Bcrypt::verify_mcf(String::as_view("abd"), "$2a$06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i"),
             "bcrypt wrong pw"
         ),
         "bcrypt wrong pw rejected"
@@ -68,12 +68,12 @@ func test_bcrypt_openbsd_vectors() {
         16_u8,
     });
     let mcf_bytes = @var(testing::assert_ok$[[60u]u8, Error](
-        Bcrypt::hash_mcf(String::as_bytes("correct horse battery staple"), *salt, 4_u32),
+        Bcrypt::hash_mcf(String::as_view("correct horse battery staple"), *salt, 4_u32),
         "bcrypt hash_mcf"
     ));
     let mcf_str = String{ data = mcf_bytes[0u], len = 60u };
     testing::assert(
-        testing::assert_ok$[bool, Error](Bcrypt::verify_mcf(String::as_bytes("correct horse battery staple"), mcf_str), "bcrypt roundtrip"),
+        testing::assert_ok$[bool, Error](Bcrypt::verify_mcf(String::as_view("correct horse battery staple"), mcf_str), "bcrypt roundtrip"),
         "bcrypt roundtrip ok"
     );
 }

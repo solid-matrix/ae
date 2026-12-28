@@ -1,0 +1,14 @@
+[project]
+name = "ds"
+version = "0.1.4"
+
+[build]
+output = "ae_ds"
+
+[dependency]
+select = [
+    { key = "testing", repo = "ae/testing", when = { test = true } },
+]
+
+[source]
+dir = "src"

@@ -1,4 +1,4 @@
-// Poly1305 one-time authenticator (RFC 8439), constant-time radix-2^44 using u64::mul_hi.
+// Poly1305 one-time authenticator (RFC 8439), constant-time radix-2^44 using u64::mul_high.
 
 /// Poly1305 一次性消息认证码状态（RFC 8439）。
 ///
@@ -34,7 +34,7 @@ struct PolyU128 {
 @internal
 func poly_mul_add(acc: PolyU128, a: u64, b: u64): PolyU128 {
     let p_lo = a * b;
-    let p_hi = u64::mul_hi(a, b);
+    let p_hi = u64::mul_high(a, b);
     let lo = acc.lo + p_lo;
     let carry = @itoi(u64, @bitcast(u8, lo < acc.lo));
     return PolyU128{
@@ -118,7 +118,7 @@ func Poly1305::make(key: [32u]u8): Poly1305 {
 
 /// 向 Poly1305 追加消息字节。
 @public
-func Poly1305::update(p: &Poly1305, data: Slice$[u8]) {
+func Poly1305::update(p: &Poly1305, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
@@ -146,11 +146,10 @@ func Poly1305::update(p: &Poly1305, data: Slice$[u8]) {
     }
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 Poly1305 状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Poly1305::write(p: &Poly1305, data: Slice$[u8]): Result$[usize, Error] {
-    Poly1305::update(p, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Poly1305::as_writer(p: &Poly1305): Writer {
+    return crypto_as_writer$[Poly1305](p);
 }
 
 /// 计算 16 字节 Poly1305 认证标签（不修改 `p` 的内部状态）。
@@ -219,7 +218,7 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
 
 /// 一次性计算 Poly1305 认证标签。
 @public
-func Poly1305::mac(key: [32u]u8, data: Slice$[u8]): [16u]u8 {
+func Poly1305::mac(key: [32u]u8, data: View$[u8]): [16u]u8 {
     let p = @var(Poly1305::make(key));
     Poly1305::update(p, data);
     let tag = Poly1305::finish(p);
@@ -229,10 +228,10 @@ func Poly1305::mac(key: [32u]u8, data: Slice$[u8]): [16u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `Poly1305::mac(key, data)` 一致。
 @public
-func Poly1305::verify(key: [32u]u8, data: Slice$[u8], expected_tag: [16u]u8): bool {
+func Poly1305::verify(key: [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool {
     let actual = @var(Poly1305::mac(key, data));
     let exp = @var(expected_tag);
-    let ok = ct_equal(Slice$[u8]::of_array$[16u](actual), Slice$[u8]::of_array$[16u](exp));
+    let ok = ct_equal(View$[u8]::from_array$[16u](actual), View$[u8]::from_array$[16u](exp));
     secure_zero$[[16u]u8](actual);
     return ok;
 }

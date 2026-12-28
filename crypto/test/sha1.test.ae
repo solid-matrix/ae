@@ -2,28 +2,28 @@
 
 @test
 func test_sha1_fips180_vectors() {
-    let d0 = @var(Sha1::hash(String::as_bytes("")));
-    assert_hex_eq(Slice$[u8]::of_array$[20u](d0), "da39a3ee5e6b4b0d3255bfef95601890afd80709", "sha1 empty");
+    let d0 = @var(Sha1::hash(String::as_view("")));
+    assert_hex_eq(View$[u8]::from_array$[20u](d0), "da39a3ee5e6b4b0d3255bfef95601890afd80709", "sha1 empty");
 
-    let d1 = @var(Sha1::hash(String::as_bytes("abc")));
-    assert_hex_eq(Slice$[u8]::of_array$[20u](d1), "a9993e364706816aba3e25717850c26c9cd0d89d", "sha1 abc");
+    let d1 = @var(Sha1::hash(String::as_view("abc")));
+    assert_hex_eq(View$[u8]::from_array$[20u](d1), "a9993e364706816aba3e25717850c26c9cd0d89d", "sha1 abc");
 
-    let d2 = @var(Sha1::hash(String::as_bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")));
-    assert_hex_eq(Slice$[u8]::of_array$[20u](d2), "84983e441c3bd26ebaae4aa1f95129e5e54670f1", "sha1 448-bit");
+    let d2 = @var(Sha1::hash(String::as_view("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")));
+    assert_hex_eq(View$[u8]::from_array$[20u](d2), "84983e441c3bd26ebaae4aa1f95129e5e54670f1", "sha1 448-bit");
 
-    let d3 = @var(Sha1::hash(String::as_bytes("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
-    assert_hex_eq(Slice$[u8]::of_array$[20u](d3), "a49b2446a02c645bf419f995b67091253a04a259", "sha1 896-bit");
+    let d3 = @var(Sha1::hash(String::as_view("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")));
+    assert_hex_eq(View$[u8]::from_array$[20u](d3), "a49b2446a02c645bf419f995b67091253a04a259", "sha1 896-bit");
 
     // 1,000,000 repetitions of 'a'
     let h = @var(Sha1::make());
     let chunk = @var_uninit([1000u]u8);
-    MutSlice$[u8]::fill(MutSlice$[u8]::of_array$[1000u](chunk), 97_u8);
-    let chunk_s = Slice$[u8]::of_array$[1000u](chunk);
+    Slice$[u8]::fill(Slice$[u8]::from_array$[1000u](chunk), 97_u8);
+    let chunk_s = View$[u8]::from_array$[1000u](chunk);
     let i = @var(0u);
     while (*i < 1000u) {
         Sha1::update(h, chunk_s);
         set i = *i + 1u;
     }
     let d4 = @var(Sha1::finish(h));
-    assert_hex_eq(Slice$[u8]::of_array$[20u](d4), "34aa973cd4c4daa4f61eeb2bdbad27316534016f", "sha1 million a");
+    assert_hex_eq(View$[u8]::from_array$[20u](d4), "34aa973cd4c4daa4f61eeb2bdbad27316534016f", "sha1 million a");
 }

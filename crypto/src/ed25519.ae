@@ -350,7 +350,7 @@ func ed_scalar_reduce64(in64: &readonly [64u]u8): [32u]u8 {
 
 @internal
 func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [32u]u8): [32u]u8 {
-    // Compute exact 512-bit integer (a * b + c) using u64::mul_hi, then reduce mod L
+    // Compute exact 512-bit integer (a * b + c) using u64::mul_high, then reduce mod L
     let aw = @var([4u]u64{ load_le_u64(a[0u]), load_le_u64(a[8u]), load_le_u64(a[16u]), load_le_u64(a[24u]) });
     let bw = @var([4u]u64{ load_le_u64(b[0u]), load_le_u64(b[8u]), load_le_u64(b[16u]), load_le_u64(b[24u]) });
     let prod = @var([8u]u64{
@@ -370,7 +370,7 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
         let j = @var(0u);
         while (*j < 4u) {
             let p_lo = *(aw[*i]) * *(bw[*j]);
-            let p_hi = u64::mul_hi(*(aw[*i]), *(bw[*j]));
+            let p_hi = u64::mul_high(*(aw[*i]), *(bw[*j]));
             let s1 = *(prod[*i + *j]) + p_lo;
             let c1 = @itoi(u64, @bitcast(u8, s1 < p_lo));
             let s2 = s1 + *carry;
@@ -399,7 +399,7 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
 @internal
 func ed_expand_seed(seed: [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
     let sb = @var(seed);
-    let h = @var(Sha512::hash(Slice$[u8]::of_array$[32u](sb)));
+    let h = @var(Sha512::hash(View$[u8]::from_array$[32u](sb)));
     Memory::copy_bytes(out_scalar[0u], h[0u], 32u);
     Memory::copy_bytes(out_prefix[0u], h[32u], 32u);
     set out_scalar[0u] = *(out_scalar[0u]) & 248_u8;
@@ -414,7 +414,7 @@ func ed_expand_seed(seed: [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
 
 /// 从 32 字节私钥种子派生对应的 Ed25519 压缩公钥。
 @public
-func Ed25519::public_of_seed(seed: [32u]u8): [32u]u8 {
+func Ed25519::public_from_seed(seed: [32u]u8): [32u]u8 {
     let s = @var_uninit([32u]u8);
     let prefix = @var_uninit([32u]u8);
     ed_expand_seed(seed, s, prefix);
@@ -427,23 +427,23 @@ func Ed25519::public_of_seed(seed: [32u]u8): [32u]u8 {
 
 /// 从 32 字节高熵种子构造 Ed25519 密钥对。
 @public
-func Ed25519::keypair_of_seed(seed: [32u]u8): Ed25519Keypair {
+func Ed25519::keypair_from_seed(seed: [32u]u8): Ed25519Keypair {
     return Ed25519Keypair{
         seed = seed,
-        public = Ed25519::public_of_seed(seed),
+        public = Ed25519::public_from_seed(seed),
     };
 }
 
 /// 使用 Ed25519 密钥对为消息 `message` 生成确定性 64 字节签名（RFC 8032 §5.1.6，常量时间）。
 @public
-func Ed25519::sign(kp: &readonly Ed25519Keypair, message: Slice$[u8]): [64u]u8 {
+func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
     let s = @var_uninit([32u]u8);
     let prefix = @var_uninit([32u]u8);
     ed_expand_seed(*(kp.seed), s, prefix);
 
     // r = SHA-512(prefix || message) mod L
     let rh = @var(Sha512::make());
-    Sha512::update(rh, Slice$[u8]::of_array$[32u](prefix));
+    Sha512::update(rh, View$[u8]::from_array$[32u](prefix));
     Sha512::update(rh, message);
     let r_hash = @var(Sha512::finish(rh));
     let r = @var(ed_scalar_reduce64(r_hash));
@@ -454,8 +454,8 @@ func Ed25519::sign(kp: &readonly Ed25519Keypair, message: Slice$[u8]): [64u]u8 {
 
     // k = SHA-512(R || A || message) mod L
     let kh = @var(Sha512::make());
-    Sha512::update(kh, Slice$[u8]::of_array$[32u](r_bytes));
-    Sha512::update(kh, Slice$[u8]::of_array$[32u](kp.public));
+    Sha512::update(kh, View$[u8]::from_array$[32u](r_bytes));
+    Sha512::update(kh, View$[u8]::from_array$[32u](kp.public));
     Sha512::update(kh, message);
     let k_hash = @var(Sha512::finish(kh));
     let k = @var(ed_scalar_reduce64(k_hash));
@@ -478,11 +478,11 @@ func Ed25519::sign(kp: &readonly Ed25519Keypair, message: Slice$[u8]): [64u]u8 {
 /// 严格按 RFC 8032 校验 Ed25519 签名（拒绝非规范 `S >= L`、非规范公钥与非法点编码）。
 /// 校验通过返回 `Ok`，签名无效返回 `ERR_INVALID_SIGNATURE`，公钥非法返回 `ERR_INVALID_PUBLIC_KEY`。
 @public
-func Ed25519::verify(public_key: [32u]u8, message: Slice$[u8], signature: [64u]u8): Status$[Error] {
+func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8): Status$[Error] {
     let pub_buf = @var(public_key);
     let a_opt = ed_point_from_bytes(pub_buf);
     if (a_opt is Option$[EdPoint]::None) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     let a_pt = a_opt as Option$[EdPoint]::Some;
 
@@ -493,17 +493,17 @@ func Ed25519::verify(public_key: [32u]u8, message: Slice$[u8], signature: [64u]u
     Memory::copy_bytes(s_bytes[0u], sig_buf[32u], 32u);
 
     if (!ed_scalar_is_canonical(s_bytes)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let r_opt = ed_point_from_bytes(r_bytes);
     if (r_opt is Option$[EdPoint]::None) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let r_pt = r_opt as Option$[EdPoint]::Some;
 
     let kh = @var(Sha512::make());
-    Sha512::update(kh, Slice$[u8]::of_array$[32u](r_bytes));
-    Sha512::update(kh, Slice$[u8]::of_array$[32u](pub_buf));
+    Sha512::update(kh, View$[u8]::from_array$[32u](r_bytes));
+    Sha512::update(kh, View$[u8]::from_array$[32u](pub_buf));
     Sha512::update(kh, message);
     let k_hash = @var(Sha512::finish(kh));
     let k = @var(ed_scalar_reduce64(k_hash));
@@ -515,8 +515,8 @@ func Ed25519::verify(public_key: [32u]u8, message: Slice$[u8], signature: [64u]u
 
     let lhs_bytes = @var(ed_point_to_bytes(lhs));
     let rhs_bytes = @var(ed_point_to_bytes(rhs));
-    if (!ct_equal(Slice$[u8]::of_array$[32u](lhs_bytes), Slice$[u8]::of_array$[32u](rhs_bytes))) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    if (!ct_equal(View$[u8]::from_array$[32u](lhs_bytes), View$[u8]::from_array$[32u](rhs_bytes))) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     return Status$[Error]::Ok;
 }

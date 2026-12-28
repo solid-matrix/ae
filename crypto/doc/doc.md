@@ -6,14 +6,14 @@
 
 - **零隐式堆分配**：除内存困难口令派生（`Scrypt`、`Argon2` / `Argon2id`）与 `O(1)` 别名采样表（`WeightedAliasTable`）显式接收 `core::Allocator`（敏感工作区在释放前以 `volatile` 方式清零）外，其余所有算法（含 P-256/P-384/secp256k1、ML-KEM 与最高 4096 位 RSA）均为栈上值类型。
 - **常量时间与侧信道防护**：提供基于 `volatile` 屏障的常量时间原语（`ct_*`）与安全擦除（`secure_zero_bytes` / `secure_zero$[T]`）；AES 采用纯代数位切片实现（零 S-box 查表）；椭圆曲线与 RSA 均采用常量时间 Montgomery 算术与固定窗口查表；ML-KEM 解封装实现恒定时间隐式拒绝；AEAD 验证失败时清零明文缓冲区。
-- **与 `core` 契约无缝集成**：流式哈希、校验和与 MAC 均提供 `write`（对接 `core::Writer`）；随机数生成器均提供 `fill` 与 `as_random`（对接 `core::Random`）；错误统一归属 `ERROR_DOMAIN`。
+- **与 `core` 契约无缝集成**：流式哈希、校验和与 MAC 均提供 `as_writer`（对接 `core::Writer`）；随机数生成器均提供 `fill` 与 `as_random`（对接 `core::Random`）；错误统一通过 `format_error` 格式化为 `crypto: <kind>: <message>`。
 - **安全提示**：`Md5`、`Sha1`、`HmacSha1`、`Pbkdf2Sha1`、裸 CBC 模式（`Aes128Cbc` / `Aes256Cbc`）与 `Rsa::encrypt_pkcs1v15` / `decrypt_pkcs1v15` 仅保留用于历史协议与格式兼容；新设计请优先选用 `Sha256` / `Blake3`、`ChaCha20Poly1305` / `XChaCha20Poly1305` / `Aes256Gcm` / `Aes256GcmSiv`、`Argon2id`、`X25519` / `Ed25519` / `P256` / `P384`、`MlKem768` 与 `Rsa::sign_pss` / `encrypt_oaep`。
 
 ## 模块总览
 
 | 分类 | 公开类型与函数 |
 | --- | --- |
-| 错误与常量时间 | `ERROR_DOMAIN`、`ERR_*`、`ct_equal`、`ct_is_zero`、`ct_select_u8` / `u32` / `u64`、`ct_copy_if`、`ct_lookup_u8`、`secure_zero_bytes`、`secure_zero` |
+| 错误与常量时间 | `format_error`、`ERR_*`、`ct_equal`、`ct_is_zero`、`ct_select_u8` / `u32` / `u64`、`ct_copy_if`、`ct_lookup_u8`、`secure_zero_bytes`、`secure_zero` |
 | SHA-2 / SHA-3 / Keccak | `Sha224`、`Sha256`、`Sha384`、`Sha512`、`Sha512_256`、`Sha3_224`、`Sha3_256`、`Sha3_384`、`Sha3_512`、`Keccak256`、`Shake128`、`Shake256` |
 | BLAKE 系列 | `Blake2b`、`Blake2s`、`Blake3`、`Blake3Output` |
 | 遗留哈希（仅兼容） | `Md5`、`Sha1` |
@@ -100,7 +100,7 @@
 | [`Pbkdf2Sha256`](#struct-pbkdf2sha256) | `struct` | PBKDF2-HMAC-SHA256 密钥派生算法（RFC 8018）。 |
 | [`Pbkdf2Sha512`](#struct-pbkdf2sha512) | `struct` | PBKDF2-HMAC-SHA512 密钥派生算法（RFC 8018）。 |
 | [`Pcg32`](#struct-pcg32) | `struct` | PCG32（PCG-XSH-RR 64/32）非密码学伪随机数生成器（支持多流 ID，对接 `core::Random`）。 |
-| [`Pcg64`](#struct-pcg64) | `struct` | PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_hi` 硬件 128 位 LCG，对接 `core::Random`）。 |
+| [`Pcg64`](#struct-pcg64) | `struct` | PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_high` 硬件 128 位 LCG，对接 `core::Random`）。 |
 | [`Poly1305`](#struct-poly1305) | `struct` | Poly1305 一次性消息认证码状态（RFC 8439）。 |
 | [`Rsa`](#struct-rsa) | `struct` | RSA 签名、验签、加密与解密算法命名空间（RFC 8017）。 |
 | [`RsaHash`](#enum-rsahash) | `enum` | RSA 签名与 OAEP 加密所用的底层密码学哈希算法。 |
@@ -130,7 +130,7 @@
 | [`XChaCha20Poly1305`](#struct-xchacha20poly1305) | `struct` | XChaCha20-Poly1305 扩展 Nonce 认证加密器（32 字节密钥，24 字节 Nonce，16 字节标签，可安全使用随机 Nonce）。 |
 | [`Xoshiro256PlusPlus`](#struct-xoshiro256plusplus) | `struct` | Xoshiro256++ 高速非密码学伪随机数生成器（周期 `2^256 - 1`，全 64 位统计质量极佳，对接 `core::Random`）。 |
 | [`Xoshiro256StarStar`](#struct-xoshiro256starstar) | `struct` | `Xoshiro256**` 高速非密码学伪随机数生成器（周期 `2^256 - 1`，对接 `core::Random`）。 |
-| [`XxHash3`](#struct-xxhash3) | `struct` | XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_hi` 硬件加速）。 |
+| [`XxHash3`](#struct-xxhash3) | `struct` | XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_high` 硬件加速）。 |
 | [`XxHash32`](#struct-xxhash32) | `struct` | XXH32 32 位高速非密码学流式哈希器。 |
 | [`XxHash3_128`](#struct-xxhash3_128) | `struct` | XXH3 128 位高速非密码学流式哈希器（输出 16 字节大端规范摘要）。 |
 | [`XxHash64`](#struct-xxhash64) | `struct` | XXH64 64 位高速非密码学流式哈希器。 |
@@ -139,7 +139,6 @@
 
 | Name | Summary |
 | --- | --- |
-| [`ERROR_DOMAIN`](#error_domain) | `ae/crypto` 专属错误域。 |
 | [`ERR_AUTH_FAILED`](#err_auth_failed) | 认证标签或 MAC 校验失败。 |
 | [`ERR_BUFFER_TOO_SMALL`](#err_buffer_too_small) | 目标输出缓冲区容量不足。 |
 | [`ERR_INVALID_INPUT_LEN`](#err_invalid_input_len) | 输入数据长度不符合分组或协议要求。 |
@@ -165,6 +164,7 @@
 | [`ct_select_u32`](#ct_select_u32) | 常量时间条件选择：`cond` 为 `true` 时返回 `when_true`，否则返回 `when_false`。 |
 | [`ct_select_u64`](#ct_select_u64) | 常量时间条件选择：`cond` 为 `true` 时返回 `when_true`，否则返回 `when_false`。 |
 | [`ct_select_u8`](#ct_select_u8) | 常量时间条件选择：`cond` 为 `true` 时返回 `when_true`，否则返回 `when_false`。 |
+| [`format_error`](#format_error) | `ae/crypto` 专属错误格式化函数（输出 `crypto: <error_kind>: <error_message>`）。 |
 | [`pkcs7_pad`](#pkcs7_pad) | 对输入切片执行 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），写入 `dst` 并返回填充后总长度。 |
 | [`pkcs7_unpad`](#pkcs7_unpad) | 以常量时间校验并移除 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），返回去除填充后的有效前缀切片。 |
 | [`sample_bernoulli`](#sample_bernoulli) | 按伯努利分布 `Bernoulli(p)` 采样：以概率 `p` 返回 `true`。 |
@@ -176,8 +176,8 @@
 | [`sample_standard_exp_f64`](#sample_standard_exp_f64) | 按标准指数分布 `Exp(1)` 采样一个 `f64`（逆变换法 `-ln(1 - U)`）。 |
 | [`sample_standard_normal_f32`](#sample_standard_normal_f32) | 按标准正态分布 `N(0, 1)` 采样一个 `f32`。 |
 | [`sample_standard_normal_f64`](#sample_standard_normal_f64) | 按标准正态分布 `N(0, 1)` 采样一个 `f64`（Marsaglia 极坐标法）。 |
-| [`sample_weighted_f64`](#sample_weighted_f64) | 按非负浮点权重切片 `weights` 执行离散加权采样，返回命中下标（零堆分配，`O(n)`）。 |
-| [`sample_weighted_u64`](#sample_weighted_u64) | 按非负整数权重切片 `weights` 执行无偏离散加权采样，返回命中下标（零堆分配，`O(n)`）。 |
+| [`sample_weighted_f64`](#sample_weighted_f64) | 按非负浮点权重视图 `weights` 执行离散加权采样，返回命中下标（零堆分配，`O(n)`）。 |
+| [`sample_weighted_u64`](#sample_weighted_u64) | 按非负整数权重视图 `weights` 执行无偏离散加权采样，返回命中下标（零堆分配，`O(n)`）。 |
 | [`secure_zero`](#secure_zero) | 使用易失写入与编译器屏障安全清零任意完整类型对象（含结构体填充字节）。 |
 | [`secure_zero_bytes`](#secure_zero_bytes) | 使用易失写入与编译器屏障安全清零字节切片，防止优化器移除敏感数据擦除。 |
 
@@ -194,6 +194,15 @@ struct Adler32 {
 
 Adler-32 流式校验和状态（RFC 1950 / zlib，非密码学）。
 
+#### `Adler32::as_writer`
+
+```ae
+@public
+func Adler32::as_writer(h: &Adler32): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Adler32::finish`
 
 ```ae
@@ -207,7 +216,7 @@ func Adler32::finish(h: &readonly Adler32): u32
 
 ```ae
 @public
-func Adler32::hash(data: Slice$[u8]): u32
+func Adler32::hash(data: View$[u8]): u32
 ```
 
 一次性计算输入切片的 Adler-32 校验值。
@@ -234,19 +243,10 @@ func Adler32::reset(h: &Adler32)
 
 ```ae
 @public
-func Adler32::update(h: &Adler32, data: Slice$[u8])
+func Adler32::update(h: &Adler32, data: View$[u8])
 ```
 
 向 Adler-32 追加字节数据。
-
-#### `Adler32::write`
-
-```ae
-@public
-func Adler32::write(h: &Adler32, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 Adler-32 校验器。
 
 ### `struct Aes128`
 
@@ -339,7 +339,7 @@ AES-128-CBC 密钥长度（16 字节）。
 
 ```ae
 @public
-func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error]
+func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error]
 ```
 
 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
@@ -348,7 +348,7 @@ func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: MutSli
 
 ```ae
 @public
-func Aes128Cbc::encrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error]
+func Aes128Cbc::encrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error]
 ```
 
 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
@@ -391,6 +391,15 @@ let Aes128Cmac::TAG_SIZE: usize = 16u;
 
 AES-128-CMAC 标签长度（16 字节）。
 
+#### `Aes128Cmac::as_writer`
+
+```ae
+@public
+func Aes128Cmac::as_writer(m: &Aes128Cmac): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Aes128Cmac::finish`
 
 ```ae
@@ -404,7 +413,7 @@ func Aes128Cmac::finish(m: &readonly Aes128Cmac): [16u]u8
 
 ```ae
 @public
-func Aes128Cmac::mac(key: [16u]u8, data: Slice$[u8]): [16u]u8
+func Aes128Cmac::mac(key: [16u]u8, data: View$[u8]): [16u]u8
 ```
 
 一次性计算 AES-128-CMAC 标签。
@@ -422,7 +431,7 @@ func Aes128Cmac::make(key: [16u]u8): Aes128Cmac
 
 ```ae
 @public
-func Aes128Cmac::update(m: &Aes128Cmac, data: Slice$[u8])
+func Aes128Cmac::update(m: &Aes128Cmac, data: View$[u8])
 ```
 
 向 AES-128-CMAC 追加消息字节。
@@ -431,19 +440,10 @@ func Aes128Cmac::update(m: &Aes128Cmac, data: Slice$[u8])
 
 ```ae
 @public
-func Aes128Cmac::verify(key: [16u]u8, data: Slice$[u8], expected_tag: [16u]u8): bool
+func Aes128Cmac::verify(key: [16u]u8, data: View$[u8], expected_tag: [16u]u8): bool
 ```
 
 以常量时间验证 AES-128-CMAC 标签。
-
-#### `Aes128Cmac::write`
-
-```ae
-@public
-func Aes128Cmac::write(m: &Aes128Cmac, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 AES-128-CMAC。
 
 ### `struct Aes128Ctr`
 
@@ -480,7 +480,7 @@ AES-128-CTR 密钥长度（16 字节）。
 
 ```ae
 @public
-func Aes128Ctr::apply_keystream(c: &Aes128Ctr, data: MutSlice$[u8])
+func Aes128Ctr::apply_keystream(c: &Aes128Ctr, data: Slice$[u8])
 ```
 
 将 AES-128-CTR 密钥流原地异或到 `data`。
@@ -498,7 +498,7 @@ func Aes128Ctr::make(key: [16u]u8, iv: [16u]u8): Aes128Ctr
 
 ```ae
 @public
-func Aes128Ctr::xor_bytes(c: &Aes128Ctr, src: Slice$[u8], dst: MutSlice$[u8])
+func Aes128Ctr::xor_bytes(c: &Aes128Ctr, src: View$[u8], dst: Slice$[u8])
 ```
 
 将 `src` 与 AES-128-CTR 密钥流异或并写入 `dst`（要求 `dst.len == src.len`）。
@@ -554,7 +554,7 @@ func Aes128Gcm::make(key: [16u]u8): Aes128Gcm
 
 ```ae
 @public
-func Aes128Gcm::open(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes128Gcm::open(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 校验并解密 `ciphertext_and_tag` 到 `dst`。
@@ -563,7 +563,7 @@ func Aes128Gcm::open(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], 
 
 ```ae
 @public
-func Aes128Gcm::open_in_place(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8], tag: [16u]u8): Status$[Error]
+func Aes128Gcm::open_in_place(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8], tag: [16u]u8): Status$[Error]
 ```
 
 先校验认证标签再原地解密 `buffer`；校验失败返回 `ERR_AUTH_FAILED` 且不修改 `buffer`。
@@ -572,7 +572,7 @@ func Aes128Gcm::open_in_place(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Sli
 
 ```ae
 @public
-func Aes128Gcm::seal(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes128Gcm::seal(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
@@ -581,7 +581,7 @@ func Aes128Gcm::seal(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], 
 
 ```ae
 @public
-func Aes128Gcm::seal_in_place(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8
+func Aes128Gcm::seal_in_place(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8
 ```
 
 原地加密 `buffer` 并返回 16 字节认证标签。
@@ -637,7 +637,7 @@ func Aes128GcmSiv::make(key: [16u]u8): Aes128GcmSiv
 
 ```ae
 @public
-func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 校验并解密 `ciphertext_and_tag` 到 `dst`。
@@ -649,8 +649,8 @@ func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$
 func Aes128GcmSiv::open_in_place(
     aead: &readonly Aes128GcmSiv,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8],
+    ad: View$[u8],
+    buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error]
 ```
@@ -661,7 +661,7 @@ func Aes128GcmSiv::open_in_place(
 
 ```ae
 @public
-func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
@@ -670,7 +670,7 @@ func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$
 
 ```ae
 @public
-func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8
+func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8
 ```
 
 原地加密 `buffer` 并返回 16 字节认证标签。
@@ -688,7 +688,7 @@ AES-128 密钥包装算法（RFC 3394）。
 
 ```ae
 @public
-func Aes128KeyWrap::unwrap(kek: [16u]u8, ciphertext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes128KeyWrap::unwrap(kek: [16u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 使用 16 字节 KEK 解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
@@ -697,7 +697,7 @@ func Aes128KeyWrap::unwrap(kek: [16u]u8, ciphertext: Slice$[u8], dst: MutSlice$[
 
 ```ae
 @public
-func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 使用 16 字节 KEK 包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
@@ -791,7 +791,7 @@ AES-192-CTR 密钥长度（24 字节）。
 
 ```ae
 @public
-func Aes192Ctr::apply_keystream(c: &Aes192Ctr, data: MutSlice$[u8])
+func Aes192Ctr::apply_keystream(c: &Aes192Ctr, data: Slice$[u8])
 ```
 
 将 AES-192-CTR 密钥流原地异或到 `data`。
@@ -809,7 +809,7 @@ func Aes192Ctr::make(key: [24u]u8, iv: [16u]u8): Aes192Ctr
 
 ```ae
 @public
-func Aes192Ctr::xor_bytes(c: &Aes192Ctr, src: Slice$[u8], dst: MutSlice$[u8])
+func Aes192Ctr::xor_bytes(c: &Aes192Ctr, src: View$[u8], dst: Slice$[u8])
 ```
 
 将 `src` 与 AES-192-CTR 密钥流异或并写入 `dst`。
@@ -865,7 +865,7 @@ func Aes192Gcm::make(key: [24u]u8): Aes192Gcm
 
 ```ae
 @public
-func Aes192Gcm::open(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes192Gcm::open(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 校验并解密 `ciphertext_and_tag` 到 `dst`。
@@ -874,7 +874,7 @@ func Aes192Gcm::open(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], 
 
 ```ae
 @public
-func Aes192Gcm::open_in_place(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8], tag: [16u]u8): Status$[Error]
+func Aes192Gcm::open_in_place(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8], tag: [16u]u8): Status$[Error]
 ```
 
 先校验认证标签再原地解密 `buffer`。
@@ -883,7 +883,7 @@ func Aes192Gcm::open_in_place(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Sli
 
 ```ae
 @public
-func Aes192Gcm::seal(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes192Gcm::seal(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
@@ -892,7 +892,7 @@ func Aes192Gcm::seal(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], 
 
 ```ae
 @public
-func Aes192Gcm::seal_in_place(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8
+func Aes192Gcm::seal_in_place(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8
 ```
 
 原地加密 `buffer` 并返回 16 字节认证标签。
@@ -986,7 +986,7 @@ AES-256-CBC 密钥长度（32 字节）。
 
 ```ae
 @public
-func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error]
+func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error]
 ```
 
 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
@@ -995,7 +995,7 @@ func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: MutSli
 
 ```ae
 @public
-func Aes256Cbc::encrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error]
+func Aes256Cbc::encrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error]
 ```
 
 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
@@ -1038,6 +1038,15 @@ let Aes256Cmac::TAG_SIZE: usize = 16u;
 
 AES-256-CMAC 标签长度（16 字节）。
 
+#### `Aes256Cmac::as_writer`
+
+```ae
+@public
+func Aes256Cmac::as_writer(m: &Aes256Cmac): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Aes256Cmac::finish`
 
 ```ae
@@ -1051,7 +1060,7 @@ func Aes256Cmac::finish(m: &readonly Aes256Cmac): [16u]u8
 
 ```ae
 @public
-func Aes256Cmac::mac(key: [32u]u8, data: Slice$[u8]): [16u]u8
+func Aes256Cmac::mac(key: [32u]u8, data: View$[u8]): [16u]u8
 ```
 
 一次性计算 AES-256-CMAC 标签。
@@ -1069,7 +1078,7 @@ func Aes256Cmac::make(key: [32u]u8): Aes256Cmac
 
 ```ae
 @public
-func Aes256Cmac::update(m: &Aes256Cmac, data: Slice$[u8])
+func Aes256Cmac::update(m: &Aes256Cmac, data: View$[u8])
 ```
 
 向 AES-256-CMAC 追加消息字节。
@@ -1078,19 +1087,10 @@ func Aes256Cmac::update(m: &Aes256Cmac, data: Slice$[u8])
 
 ```ae
 @public
-func Aes256Cmac::verify(key: [32u]u8, data: Slice$[u8], expected_tag: [16u]u8): bool
+func Aes256Cmac::verify(key: [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool
 ```
 
 以常量时间验证 AES-256-CMAC 标签。
-
-#### `Aes256Cmac::write`
-
-```ae
-@public
-func Aes256Cmac::write(m: &Aes256Cmac, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 AES-256-CMAC。
 
 ### `struct Aes256Ctr`
 
@@ -1125,7 +1125,7 @@ AES-256-CTR 密钥长度（32 字节）。
 
 ```ae
 @public
-func Aes256Ctr::apply_keystream(c: &Aes256Ctr, data: MutSlice$[u8])
+func Aes256Ctr::apply_keystream(c: &Aes256Ctr, data: Slice$[u8])
 ```
 
 将 AES-256-CTR 密钥流原地异或到 `data`。
@@ -1143,7 +1143,7 @@ func Aes256Ctr::make(key: [32u]u8, iv: [16u]u8): Aes256Ctr
 
 ```ae
 @public
-func Aes256Ctr::xor_bytes(c: &Aes256Ctr, src: Slice$[u8], dst: MutSlice$[u8])
+func Aes256Ctr::xor_bytes(c: &Aes256Ctr, src: View$[u8], dst: Slice$[u8])
 ```
 
 将 `src` 与 AES-256-CTR 密钥流异或并写入 `dst`。
@@ -1199,7 +1199,7 @@ func Aes256Gcm::make(key: [32u]u8): Aes256Gcm
 
 ```ae
 @public
-func Aes256Gcm::open(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes256Gcm::open(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 校验并解密 `ciphertext_and_tag` 到 `dst`。
@@ -1208,7 +1208,7 @@ func Aes256Gcm::open(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], 
 
 ```ae
 @public
-func Aes256Gcm::open_in_place(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8], tag: [16u]u8): Status$[Error]
+func Aes256Gcm::open_in_place(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8], tag: [16u]u8): Status$[Error]
 ```
 
 先校验认证标签再原地解密 `buffer`。
@@ -1217,7 +1217,7 @@ func Aes256Gcm::open_in_place(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Sli
 
 ```ae
 @public
-func Aes256Gcm::seal(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes256Gcm::seal(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
@@ -1226,7 +1226,7 @@ func Aes256Gcm::seal(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], 
 
 ```ae
 @public
-func Aes256Gcm::seal_in_place(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8
+func Aes256Gcm::seal_in_place(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8
 ```
 
 原地加密 `buffer` 并返回 16 字节认证标签。
@@ -1282,7 +1282,7 @@ func Aes256GcmSiv::make(key: [32u]u8): Aes256GcmSiv
 
 ```ae
 @public
-func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 校验并解密 `ciphertext_and_tag` 到 `dst`。
@@ -1294,8 +1294,8 @@ func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$
 func Aes256GcmSiv::open_in_place(
     aead: &readonly Aes256GcmSiv,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8],
+    ad: View$[u8],
+    buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error]
 ```
@@ -1306,7 +1306,7 @@ func Aes256GcmSiv::open_in_place(
 
 ```ae
 @public
-func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
@@ -1315,7 +1315,7 @@ func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$
 
 ```ae
 @public
-func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8
+func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8
 ```
 
 原地加密 `buffer` 并返回 16 字节认证标签。
@@ -1333,7 +1333,7 @@ AES-256 密钥包装算法（RFC 3394）。
 
 ```ae
 @public
-func Aes256KeyWrap::unwrap(kek: [32u]u8, ciphertext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes256KeyWrap::unwrap(kek: [32u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 使用 32 字节 KEK 解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
@@ -1342,7 +1342,7 @@ func Aes256KeyWrap::unwrap(kek: [32u]u8, ciphertext: Slice$[u8], dst: MutSlice$[
 
 ```ae
 @public
-func Aes256KeyWrap::wrap(kek: [32u]u8, plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Aes256KeyWrap::wrap(kek: [32u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 使用 32 字节 KEK 包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
@@ -1362,10 +1362,10 @@ Argon2 内存困难口令密钥派生算法（RFC 9106 v1.3）。
 @public
 func Argon2::derive(
     alloc: Allocator,
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     params: Argon2Params,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -1399,8 +1399,8 @@ struct Argon2Params {
     memory_kib: u32,
     iterations: u32,
     lanes: u32,
-    secret: Slice$[u8],
-    ad: Slice$[u8],
+    secret: View$[u8],
+    ad: View$[u8],
 }
 ```
 
@@ -1411,8 +1411,8 @@ Argon2 参数配置（RFC 9106，版本 `0x13`）。
 - `memory_kib`: 内存开销（KiB），须 `>= 8 * lanes`。
 - `iterations`: 迭代次数 `t`，须 `>= 1`。
 - `lanes`: 并行度（通道数）`p`，须满足 `1 <= lanes <= 0x00FF_FFFF`。
-- `secret`: 可选密钥（Pepper），不用时传 `Slice$[u8]::empty()`。
-- `ad`: 可选关联数据，不用时传 `Slice$[u8]::empty()`。
+- `secret`: 可选密钥（Pepper），不用时传 `View$[u8]::empty()`。
+- `ad`: 可选关联数据，不用时传 `View$[u8]::empty()`。
 
 ### `struct Argon2id`
 
@@ -1429,12 +1429,12 @@ Argon2id 便捷入口（RFC 9106 默认推荐变体）。
 @public
 func Argon2id::derive(
     alloc: Allocator,
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     memory_kib: u32,
     iterations: u32,
     lanes: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -1498,7 +1498,7 @@ Bcrypt 盐值长度（16 字节）。
 
 ```ae
 @public
-func Bcrypt::hash_mcf(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[60u]u8, Error]
+func Bcrypt::hash_mcf(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[60u]u8, Error]
 ```
 
 生成标准 60 字节 `$2b$` MCF 编码 Bcrypt 口令哈希。
@@ -1507,7 +1507,7 @@ func Bcrypt::hash_mcf(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[
 
 ```ae
 @public
-func Bcrypt::hash_raw(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[23u]u8, Error]
+func Bcrypt::hash_raw(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[23u]u8, Error]
 ```
 
 计算 Bcrypt 23 字节原始摘要（按 `$2b$` 规范截断至前 72 字节并附加 `\0`；`cost` 须在 `4..=31`）。
@@ -1516,7 +1516,7 @@ func Bcrypt::hash_raw(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[
 
 ```ae
 @public
-func Bcrypt::verify_mcf(password: Slice$[u8], mcf: String): Result$[bool, Error]
+func Bcrypt::verify_mcf(password: View$[u8], mcf: String): Result$[bool, Error]
 ```
 
 常量时间校验口令与 60 字节 Bcrypt MCF 哈希（兼容 `$2a$` / `$2b$` / `$2y$` 前缀）。
@@ -1560,6 +1560,15 @@ let Blake2b::MAX_KEY_SIZE: usize = 64u;
 
 BLAKE2b 最大密钥长度（64 字节）。
 
+#### `Blake2b::as_writer`
+
+```ae
+@public
+func Blake2b::as_writer(s: &Blake2b): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Blake2b::finish`
 
 ```ae
@@ -1569,11 +1578,11 @@ func Blake2b::finish(s: &readonly Blake2b): [64u]u8
 
 计算 64 字节 BLAKE2b 摘要（不修改 `s`；仅适用于 `out_len == 64`）。
 
-#### `Blake2b::finish_into`
+#### `Blake2b::finish_to`
 
 ```ae
 @public
-func Blake2b::finish_into(s: &readonly Blake2b, dst: MutSlice$[u8]): Status$[Error]
+func Blake2b::finish_to(s: &readonly Blake2b, dst: Slice$[u8]): Status$[Error]
 ```
 
 将 BLAKE2b 摘要写入 `dst`（不修改 `s`；要求 `dst.len == out_len`）。
@@ -1582,16 +1591,16 @@ func Blake2b::finish_into(s: &readonly Blake2b, dst: MutSlice$[u8]): Status$[Err
 
 ```ae
 @public
-func Blake2b::hash(data: Slice$[u8]): [64u]u8
+func Blake2b::hash(data: View$[u8]): [64u]u8
 ```
 
 一次性计算输入切片的 64 字节 BLAKE2b 摘要。
 
-#### `Blake2b::hash_into`
+#### `Blake2b::hash_to`
 
 ```ae
 @public
-func Blake2b::hash_into(data: Slice$[u8], key: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Blake2b::hash_to(data: View$[u8], key: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 一次性计算自定义长度（`dst.len` 在 `1..=64` 之间）及可选密钥的 BLAKE2b 摘要。
@@ -1609,37 +1618,28 @@ func Blake2b::make(): Blake2b
 
 ```ae
 @public
-func Blake2b::make_keyed(key: Slice$[u8]): Result$[Blake2b, Error]
+func Blake2b::make_keyed(key: View$[u8]): Result$[Blake2b, Error]
 ```
 
 构造带密钥的 64 字节 BLAKE2b MAC 状态（密钥长度 `0..=64` 字节）。
-
-#### `Blake2b::make_with_len`
-
-```ae
-@public
-func Blake2b::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2b, Error]
-```
-
-构造自定义输出长度（`1..=64` 字节）和可选密钥（`0..=64` 字节）的 BLAKE2b 状态。
 
 #### `Blake2b::update`
 
 ```ae
 @public
-func Blake2b::update(s: &Blake2b, data: Slice$[u8])
+func Blake2b::update(s: &Blake2b, data: View$[u8])
 ```
 
 向 BLAKE2b 状态追加输入字节。
 
-#### `Blake2b::write`
+#### `Blake2b::with_len`
 
 ```ae
 @public
-func Blake2b::write(s: &Blake2b, data: Slice$[u8]): Result$[usize, Error]
+func Blake2b::with_len(out_len: usize, key: View$[u8]): Result$[Blake2b, Error]
 ```
 
-实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE2b 状态。
+构造自定义输出长度（`1..=64` 字节）和可选密钥（`0..=64` 字节）的 BLAKE2b 状态。
 
 ### `struct Blake2s`
 
@@ -1679,6 +1679,15 @@ let Blake2s::MAX_KEY_SIZE: usize = 32u;
 
 BLAKE2s 最大密钥长度（32 字节）。
 
+#### `Blake2s::as_writer`
+
+```ae
+@public
+func Blake2s::as_writer(s: &Blake2s): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Blake2s::finish`
 
 ```ae
@@ -1688,11 +1697,11 @@ func Blake2s::finish(s: &readonly Blake2s): [32u]u8
 
 计算 32 字节 BLAKE2s 摘要（不修改 `s`；仅适用于 `out_len == 32`）。
 
-#### `Blake2s::finish_into`
+#### `Blake2s::finish_to`
 
 ```ae
 @public
-func Blake2s::finish_into(s: &readonly Blake2s, dst: MutSlice$[u8]): Status$[Error]
+func Blake2s::finish_to(s: &readonly Blake2s, dst: Slice$[u8]): Status$[Error]
 ```
 
 将 BLAKE2s 摘要写入 `dst`（不修改 `s`；要求 `dst.len == out_len`）。
@@ -1701,16 +1710,16 @@ func Blake2s::finish_into(s: &readonly Blake2s, dst: MutSlice$[u8]): Status$[Err
 
 ```ae
 @public
-func Blake2s::hash(data: Slice$[u8]): [32u]u8
+func Blake2s::hash(data: View$[u8]): [32u]u8
 ```
 
 一次性计算输入切片的 32 字节 BLAKE2s 摘要。
 
-#### `Blake2s::hash_into`
+#### `Blake2s::hash_to`
 
 ```ae
 @public
-func Blake2s::hash_into(data: Slice$[u8], key: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func Blake2s::hash_to(data: View$[u8], key: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 一次性计算自定义长度（`dst.len` 在 `1..=32` 之间）及可选密钥的 BLAKE2s 摘要。
@@ -1728,37 +1737,28 @@ func Blake2s::make(): Blake2s
 
 ```ae
 @public
-func Blake2s::make_keyed(key: Slice$[u8]): Result$[Blake2s, Error]
+func Blake2s::make_keyed(key: View$[u8]): Result$[Blake2s, Error]
 ```
 
 构造带密钥的 32 字节 BLAKE2s MAC 状态（密钥长度 `0..=32` 字节）。
-
-#### `Blake2s::make_with_len`
-
-```ae
-@public
-func Blake2s::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2s, Error]
-```
-
-构造自定义输出长度（`1..=32` 字节）和可选密钥（`0..=32` 字节）的 BLAKE2s 状态。
 
 #### `Blake2s::update`
 
 ```ae
 @public
-func Blake2s::update(s: &Blake2s, data: Slice$[u8])
+func Blake2s::update(s: &Blake2s, data: View$[u8])
 ```
 
 向 BLAKE2s 状态追加输入字节。
 
-#### `Blake2s::write`
+#### `Blake2s::with_len`
 
 ```ae
 @public
-func Blake2s::write(s: &Blake2s, data: Slice$[u8]): Result$[usize, Error]
+func Blake2s::with_len(out_len: usize, key: View$[u8]): Result$[Blake2s, Error]
 ```
 
-实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE2s 状态。
+构造自定义输出长度（`1..=32` 字节）和可选密钥（`0..=32` 字节）的 BLAKE2s 状态。
 
 ### `struct Blake3`
 
@@ -1798,11 +1798,20 @@ let Blake3::KEY_SIZE: usize = 32u;
 
 BLAKE3 密钥长度（32 字节）。
 
+#### `Blake3::as_writer`
+
+```ae
+@public
+func Blake3::as_writer(h: &Blake3): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Blake3::derive_key`
 
 ```ae
 @public
-func Blake3::derive_key(context: String, key_material: Slice$[u8], dst: MutSlice$[u8])
+func Blake3::derive_key(context: String, key_material: View$[u8], dst: Slice$[u8])
 ```
 
 一次性使用 BLAKE3 KDF 模式从上下文 `context` 与密钥材料 `key_material` 派生任意长度密钥写入 `dst`。
@@ -1829,7 +1838,7 @@ func Blake3::finish_xof(h: &readonly Blake3): Blake3Output
 
 ```ae
 @public
-func Blake3::hash(data: Slice$[u8]): [32u]u8
+func Blake3::hash(data: View$[u8]): [32u]u8
 ```
 
 一次性计算输入切片的 32 字节 BLAKE3 摘要。
@@ -1838,7 +1847,7 @@ func Blake3::hash(data: Slice$[u8]): [32u]u8
 
 ```ae
 @public
-func Blake3::hash_keyed(key: [32u]u8, data: Slice$[u8]): [32u]u8
+func Blake3::hash_keyed(key: [32u]u8, data: View$[u8]): [32u]u8
 ```
 
 一次性计算 32 字节 BLAKE3 Keyed MAC。
@@ -1874,19 +1883,10 @@ func Blake3::make_keyed(key: [32u]u8): Blake3
 
 ```ae
 @public
-func Blake3::update(h: &Blake3, data: Slice$[u8])
+func Blake3::update(h: &Blake3, data: View$[u8])
 ```
 
 向 BLAKE3 状态追加输入字节。
-
-#### `Blake3::write`
-
-```ae
-@public
-func Blake3::write(h: &Blake3, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE3 状态。
 
 ### `struct Blake3Output`
 
@@ -1903,7 +1903,7 @@ BLAKE3 可寻址可扩展输出（XOF）读取器，由 `Blake3::finish_xof` 返
 
 ```ae
 @public
-func Blake3Output::fill(o: &Blake3Output, dst: MutSlice$[u8])
+func Blake3Output::fill(o: &Blake3Output, dst: Slice$[u8])
 ```
 
 从当前偏移位置连续生成任意长度 BLAKE3 XOF 输出字节到 `dst`。
@@ -1950,7 +1950,7 @@ func ChaCha12Rng::as_random(r: &ChaCha12Rng): Random
 
 ```ae
 @public
-func ChaCha12Rng::fill(r: &ChaCha12Rng, dst: MutSlice$[u8])
+func ChaCha12Rng::fill(r: &ChaCha12Rng, dst: Slice$[u8])
 ```
 
 填充密码学随机字节到 `dst`（实现 `core::Random` 契约）。
@@ -1963,15 +1963,6 @@ func ChaCha12Rng::make(seed: [32u]u8): ChaCha12Rng
 ```
 
 使用 32 字节高熵种子构造 ChaCha12Rng。
-
-#### `ChaCha12Rng::make_with_stream`
-
-```ae
-@public
-func ChaCha12Rng::make_with_stream(seed: [32u]u8, stream: u64): ChaCha12Rng
-```
-
-使用 32 字节种子与 64 位流 ID 构造 ChaCha12Rng。
 
 #### `ChaCha12Rng::next_u32`
 
@@ -1990,6 +1981,15 @@ func ChaCha12Rng::next_u64(r: &ChaCha12Rng): u64
 ```
 
 生成下一个随机 `u64`。
+
+#### `ChaCha12Rng::with_stream`
+
+```ae
+@public
+func ChaCha12Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha12Rng
+```
+
+使用 32 字节种子与 64 位流 ID 构造 ChaCha12Rng。
 
 ### `struct ChaCha20`
 
@@ -2033,7 +2033,7 @@ ChaCha20 Nonce 长度（12 字节）。
 
 ```ae
 @public
-func ChaCha20::apply_keystream(c: &ChaCha20, data: MutSlice$[u8])
+func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8])
 ```
 
 将 ChaCha20 密钥流原地异或到 `data`（加密与解密相同）。
@@ -2060,7 +2060,7 @@ func ChaCha20::seek(c: &ChaCha20, block_counter: u32)
 
 ```ae
 @public
-func ChaCha20::xor_bytes(c: &ChaCha20, src: Slice$[u8], dst: MutSlice$[u8])
+func ChaCha20::xor_bytes(c: &ChaCha20, src: View$[u8], dst: Slice$[u8])
 ```
 
 将 `src` 与 ChaCha20 密钥流异或并写入 `dst`；要求 `dst.len == src.len`，否则触发 `trap`。
@@ -2119,9 +2119,9 @@ func ChaCha20Poly1305::make(key: [32u]u8): ChaCha20Poly1305
 func ChaCha20Poly1305::open(
     aead: &readonly ChaCha20Poly1305,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    ciphertext_and_tag: Slice$[u8],
-    dst: MutSlice$[u8]
+    ad: View$[u8],
+    ciphertext_and_tag: View$[u8],
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -2134,8 +2134,8 @@ func ChaCha20Poly1305::open(
 func ChaCha20Poly1305::open_in_place(
     aead: &readonly ChaCha20Poly1305,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8],
+    ad: View$[u8],
+    buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error]
 ```
@@ -2150,9 +2150,9 @@ func ChaCha20Poly1305::open_in_place(
 func ChaCha20Poly1305::seal(
     aead: &readonly ChaCha20Poly1305,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    plaintext: Slice$[u8],
-    dst: MutSlice$[u8]
+    ad: View$[u8],
+    plaintext: View$[u8],
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -2165,8 +2165,8 @@ func ChaCha20Poly1305::seal(
 func ChaCha20Poly1305::seal_in_place(
     aead: &readonly ChaCha20Poly1305,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8]
+    ad: View$[u8],
+    buffer: Slice$[u8]
 ): [16u]u8
 ```
 
@@ -2205,7 +2205,7 @@ func ChaCha20Rng::as_random(r: &ChaCha20Rng): Random
 
 ```ae
 @public
-func ChaCha20Rng::fill(r: &ChaCha20Rng, dst: MutSlice$[u8])
+func ChaCha20Rng::fill(r: &ChaCha20Rng, dst: Slice$[u8])
 ```
 
 填充密码学随机字节到 `dst`（实现 `core::Random` 契约）。
@@ -2218,15 +2218,6 @@ func ChaCha20Rng::make(seed: [32u]u8): ChaCha20Rng
 ```
 
 使用 32 字节高熵种子构造 ChaCha20Rng（生产环境请从 `os::random_bytes` 获取种子）。
-
-#### `ChaCha20Rng::make_with_stream`
-
-```ae
-@public
-func ChaCha20Rng::make_with_stream(seed: [32u]u8, stream: u64): ChaCha20Rng
-```
-
-使用 32 字节种子与 64 位独立流 ID 构造 ChaCha20Rng。
 
 #### `ChaCha20Rng::next_u32`
 
@@ -2245,6 +2236,15 @@ func ChaCha20Rng::next_u64(r: &ChaCha20Rng): u64
 ```
 
 生成下一个随机 `u64`。
+
+#### `ChaCha20Rng::with_stream`
+
+```ae
+@public
+func ChaCha20Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha20Rng
+```
+
+使用 32 字节种子与 64 位独立流 ID 构造 ChaCha20Rng。
 
 ### `struct ChaCha8Rng`
 
@@ -2279,7 +2279,7 @@ func ChaCha8Rng::as_random(r: &ChaCha8Rng): Random
 
 ```ae
 @public
-func ChaCha8Rng::fill(r: &ChaCha8Rng, dst: MutSlice$[u8])
+func ChaCha8Rng::fill(r: &ChaCha8Rng, dst: Slice$[u8])
 ```
 
 填充随机字节到 `dst`（实现 `core::Random` 契约）。
@@ -2292,15 +2292,6 @@ func ChaCha8Rng::make(seed: [32u]u8): ChaCha8Rng
 ```
 
 使用 32 字节种子构造 ChaCha8Rng。
-
-#### `ChaCha8Rng::make_with_stream`
-
-```ae
-@public
-func ChaCha8Rng::make_with_stream(seed: [32u]u8, stream: u64): ChaCha8Rng
-```
-
-使用 32 字节种子与 64 位流 ID 构造 ChaCha8Rng。
 
 #### `ChaCha8Rng::next_u32`
 
@@ -2320,6 +2311,15 @@ func ChaCha8Rng::next_u64(r: &ChaCha8Rng): u64
 
 生成下一个随机 `u64`。
 
+#### `ChaCha8Rng::with_stream`
+
+```ae
+@public
+func ChaCha8Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha8Rng
+```
+
+使用 32 字节种子与 64 位流 ID 构造 ChaCha8Rng。
+
 ### `struct Crc32`
 
 ```ae
@@ -2330,6 +2330,15 @@ struct Crc32 {
 ```
 
 CRC-32（IEEE 802.3 / zlib / PNG / gzip）流式校验和状态（非密码学）。
+
+#### `Crc32::as_writer`
+
+```ae
+@public
+func Crc32::as_writer(h: &Crc32): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `Crc32::finish`
 
@@ -2344,7 +2353,7 @@ func Crc32::finish(h: &readonly Crc32): u32
 
 ```ae
 @public
-func Crc32::hash(data: Slice$[u8]): u32
+func Crc32::hash(data: View$[u8]): u32
 ```
 
 一次性计算输入切片的 CRC-32（IEEE）校验值。
@@ -2371,19 +2380,10 @@ func Crc32::reset(h: &Crc32)
 
 ```ae
 @public
-func Crc32::update(h: &Crc32, data: Slice$[u8])
+func Crc32::update(h: &Crc32, data: View$[u8])
 ```
 
 向 CRC-32 追加字节数据。
-
-#### `Crc32::write`
-
-```ae
-@public
-func Crc32::write(h: &Crc32, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 CRC-32 校验器。
 
 ### `struct Crc32c`
 
@@ -2395,6 +2395,15 @@ struct Crc32c {
 ```
 
 CRC-32C（Castagnoli / iSCSI / HTTP3 / RocksDB / ext4）流式校验和状态（非密码学）。
+
+#### `Crc32c::as_writer`
+
+```ae
+@public
+func Crc32c::as_writer(h: &Crc32c): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `Crc32c::finish`
 
@@ -2409,7 +2418,7 @@ func Crc32c::finish(h: &readonly Crc32c): u32
 
 ```ae
 @public
-func Crc32c::hash(data: Slice$[u8]): u32
+func Crc32c::hash(data: View$[u8]): u32
 ```
 
 一次性计算输入切片的 CRC-32C（Castagnoli）校验值。
@@ -2436,19 +2445,10 @@ func Crc32c::reset(h: &Crc32c)
 
 ```ae
 @public
-func Crc32c::update(h: &Crc32c, data: Slice$[u8])
+func Crc32c::update(h: &Crc32c, data: View$[u8])
 ```
 
 向 CRC-32C 追加字节数据。
-
-#### `Crc32c::write`
-
-```ae
-@public
-func Crc32c::write(h: &Crc32c, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 CRC-32C 校验器。
 
 ### `struct Crc64`
 
@@ -2460,6 +2460,15 @@ struct Crc64 {
 ```
 
 CRC-64/XZ（ECMA-182 反射多项式 `0xC96C5795D7870F42`，与 Go `crc64.ECMA` / xz 一致）流式校验器（非密码学）。
+
+#### `Crc64::as_writer`
+
+```ae
+@public
+func Crc64::as_writer(h: &Crc64): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `Crc64::finish`
 
@@ -2474,7 +2483,7 @@ func Crc64::finish(h: &readonly Crc64): u64
 
 ```ae
 @public
-func Crc64::hash(data: Slice$[u8]): u64
+func Crc64::hash(data: View$[u8]): u64
 ```
 
 一次性计算输入切片的 CRC-64（ECMA/XZ）校验值。
@@ -2501,19 +2510,10 @@ func Crc64::reset(h: &Crc64)
 
 ```ae
 @public
-func Crc64::update(h: &Crc64, data: Slice$[u8])
+func Crc64::update(h: &Crc64, data: View$[u8])
 ```
 
 向 CRC-64 追加字节数据。
-
-#### `Crc64::write`
-
-```ae
-@public
-func Crc64::write(h: &Crc64, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 CRC-64 校验器。
 
 ### `struct Crc64Iso`
 
@@ -2525,6 +2525,15 @@ struct Crc64Iso {
 ```
 
 CRC-64/ISO（ISO-3309 反射多项式 `0xD800000000000000`，与 Go `crc64.ISO` 一致）流式校验器（非密码学）。
+
+#### `Crc64Iso::as_writer`
+
+```ae
+@public
+func Crc64Iso::as_writer(h: &Crc64Iso): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `Crc64Iso::finish`
 
@@ -2539,7 +2548,7 @@ func Crc64Iso::finish(h: &readonly Crc64Iso): u64
 
 ```ae
 @public
-func Crc64Iso::hash(data: Slice$[u8]): u64
+func Crc64Iso::hash(data: View$[u8]): u64
 ```
 
 一次性计算输入切片的 CRC-64/ISO 校验值。
@@ -2566,19 +2575,10 @@ func Crc64Iso::reset(h: &Crc64Iso)
 
 ```ae
 @public
-func Crc64Iso::update(h: &Crc64Iso, data: Slice$[u8])
+func Crc64Iso::update(h: &Crc64Iso, data: View$[u8])
 ```
 
 向 CRC-64/ISO 追加字节数据。
-
-#### `Crc64Iso::write`
-
-```ae
-@public
-func Crc64Iso::write(h: &Crc64Iso, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 CRC-64/ISO 校验器。
 
 ### `struct Ed25519`
 
@@ -2616,20 +2616,20 @@ let Ed25519::SIGNATURE_SIZE: usize = 64u;
 
 Ed25519 签名长度（64 字节）。
 
-#### `Ed25519::keypair_of_seed`
+#### `Ed25519::keypair_from_seed`
 
 ```ae
 @public
-func Ed25519::keypair_of_seed(seed: [32u]u8): Ed25519Keypair
+func Ed25519::keypair_from_seed(seed: [32u]u8): Ed25519Keypair
 ```
 
 从 32 字节高熵种子构造 Ed25519 密钥对。
 
-#### `Ed25519::public_of_seed`
+#### `Ed25519::public_from_seed`
 
 ```ae
 @public
-func Ed25519::public_of_seed(seed: [32u]u8): [32u]u8
+func Ed25519::public_from_seed(seed: [32u]u8): [32u]u8
 ```
 
 从 32 字节私钥种子派生对应的 Ed25519 压缩公钥。
@@ -2638,7 +2638,7 @@ func Ed25519::public_of_seed(seed: [32u]u8): [32u]u8
 
 ```ae
 @public
-func Ed25519::sign(kp: &readonly Ed25519Keypair, message: Slice$[u8]): [64u]u8
+func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8
 ```
 
 使用 Ed25519 密钥对为消息 `message` 生成确定性 64 字节签名（RFC 8032 §5.1.6，常量时间）。
@@ -2647,7 +2647,7 @@ func Ed25519::sign(kp: &readonly Ed25519Keypair, message: Slice$[u8]): [64u]u8
 
 ```ae
 @public
-func Ed25519::verify(public_key: [32u]u8, message: Slice$[u8], signature: [64u]u8): Status$[Error]
+func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8): Status$[Error]
 ```
 
 严格按 RFC 8032 校验 Ed25519 签名（拒绝非规范 `S >= L`、非规范公钥与非法点编码）。
@@ -2680,6 +2680,15 @@ struct Fnv1a32 {
 
 FNV-1a 32 位流式非密码学哈希器。
 
+#### `Fnv1a32::as_writer`
+
+```ae
+@public
+func Fnv1a32::as_writer(h: &Fnv1a32): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Fnv1a32::finish`
 
 ```ae
@@ -2693,7 +2702,7 @@ func Fnv1a32::finish(h: &readonly Fnv1a32): u32
 
 ```ae
 @public
-func Fnv1a32::hash(data: Slice$[u8]): u32
+func Fnv1a32::hash(data: View$[u8]): u32
 ```
 
 一次性计算输入切片的 FNV-1a 32 位哈希值。
@@ -2720,19 +2729,10 @@ func Fnv1a32::reset(h: &Fnv1a32)
 
 ```ae
 @public
-func Fnv1a32::update(h: &Fnv1a32, data: Slice$[u8])
+func Fnv1a32::update(h: &Fnv1a32, data: View$[u8])
 ```
 
 向 FNV-1a 32 位哈希器追加字节数据。
-
-#### `Fnv1a32::write`
-
-```ae
-@public
-func Fnv1a32::write(h: &Fnv1a32, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 FNV-1a 32 位哈希器。
 
 ### `struct Fnv1a64`
 
@@ -2744,6 +2744,15 @@ struct Fnv1a64 {
 ```
 
 FNV-1a 64 位流式非密码学哈希器。
+
+#### `Fnv1a64::as_writer`
+
+```ae
+@public
+func Fnv1a64::as_writer(h: &Fnv1a64): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `Fnv1a64::finish`
 
@@ -2758,7 +2767,7 @@ func Fnv1a64::finish(h: &readonly Fnv1a64): u64
 
 ```ae
 @public
-func Fnv1a64::hash(data: Slice$[u8]): u64
+func Fnv1a64::hash(data: View$[u8]): u64
 ```
 
 一次性计算输入切片的 FNV-1a 64 位哈希值。
@@ -2785,19 +2794,10 @@ func Fnv1a64::reset(h: &Fnv1a64)
 
 ```ae
 @public
-func Fnv1a64::update(h: &Fnv1a64, data: Slice$[u8])
+func Fnv1a64::update(h: &Fnv1a64, data: View$[u8])
 ```
 
 向 FNV-1a 64 位哈希器追加字节数据。
-
-#### `Fnv1a64::write`
-
-```ae
-@public
-func Fnv1a64::write(h: &Fnv1a64, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 FNV-1a 64 位哈希器。
 
 ### `struct HkdfSha256`
 
@@ -2830,7 +2830,7 @@ HKDF-SHA256 伪随机密钥（PRK）长度（32 字节）。
 
 ```ae
 @public
-func HkdfSha256::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func HkdfSha256::derive(salt: View$[u8], ikm: View$[u8], info: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 一次性执行 HKDF-SHA256 Extract + Expand，派生输出写入 `dst`。
@@ -2839,7 +2839,7 @@ func HkdfSha256::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst
 
 ```ae
 @public
-func HkdfSha256::expand(prk: [32u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func HkdfSha256::expand(prk: [32u]u8, info: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 HKDF-SHA256 Expand 阶段：将 32 字节 `prk` 与上下文 `info` 扩展至 `dst`（最长 8160 字节）。
@@ -2848,7 +2848,7 @@ HKDF-SHA256 Expand 阶段：将 32 字节 `prk` 与上下文 `info` 扩展至 `d
 
 ```ae
 @public
-func HkdfSha256::extract(salt: Slice$[u8], ikm: Slice$[u8]): [32u]u8
+func HkdfSha256::extract(salt: View$[u8], ikm: View$[u8]): [32u]u8
 ```
 
 HKDF-SHA256 Extract 阶段：从可选盐值 `salt` 与输入密钥材料 `ikm` 提取 32 字节 PRK。
@@ -2884,7 +2884,7 @@ HKDF-SHA384 伪随机密钥（PRK）长度（48 字节）。
 
 ```ae
 @public
-func HkdfSha384::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func HkdfSha384::derive(salt: View$[u8], ikm: View$[u8], info: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 一次性执行 HKDF-SHA384 Extract + Expand，派生输出写入 `dst`。
@@ -2893,7 +2893,7 @@ func HkdfSha384::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst
 
 ```ae
 @public
-func HkdfSha384::expand(prk: [48u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func HkdfSha384::expand(prk: [48u]u8, info: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 HKDF-SHA384 Expand 阶段：将 48 字节 `prk` 与上下文 `info` 扩展至 `dst`（最长 12240 字节）。
@@ -2902,7 +2902,7 @@ HKDF-SHA384 Expand 阶段：将 48 字节 `prk` 与上下文 `info` 扩展至 `d
 
 ```ae
 @public
-func HkdfSha384::extract(salt: Slice$[u8], ikm: Slice$[u8]): [48u]u8
+func HkdfSha384::extract(salt: View$[u8], ikm: View$[u8]): [48u]u8
 ```
 
 HKDF-SHA384 Extract 阶段：从可选盐值 `salt` 与输入密钥材料 `ikm` 提取 48 字节 PRK。
@@ -2938,7 +2938,7 @@ HKDF-SHA512 伪随机密钥（PRK）长度（64 字节）。
 
 ```ae
 @public
-func HkdfSha512::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func HkdfSha512::derive(salt: View$[u8], ikm: View$[u8], info: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 一次性执行 HKDF-SHA512 Extract + Expand，派生输出写入 `dst`。
@@ -2947,7 +2947,7 @@ func HkdfSha512::derive(salt: Slice$[u8], ikm: Slice$[u8], info: Slice$[u8], dst
 
 ```ae
 @public
-func HkdfSha512::expand(prk: [64u]u8, info: Slice$[u8], dst: MutSlice$[u8]): Status$[Error]
+func HkdfSha512::expand(prk: [64u]u8, info: View$[u8], dst: Slice$[u8]): Status$[Error]
 ```
 
 HKDF-SHA512 Expand 阶段：将 64 字节 `prk` 与上下文 `info` 扩展至 `dst`（最长 16320 字节）。
@@ -2956,7 +2956,7 @@ HKDF-SHA512 Expand 阶段：将 64 字节 `prk` 与上下文 `info` 扩展至 `d
 
 ```ae
 @public
-func HkdfSha512::extract(salt: Slice$[u8], ikm: Slice$[u8]): [64u]u8
+func HkdfSha512::extract(salt: View$[u8], ikm: View$[u8]): [64u]u8
 ```
 
 HKDF-SHA512 Extract 阶段：从可选盐值 `salt` 与输入密钥材料 `ikm` 提取 64 字节 PRK。
@@ -2981,6 +2981,15 @@ let HmacSha1::TAG_SIZE: usize = 20u;
 
 HMAC-SHA1 标签长度（20 字节）。
 
+#### `HmacSha1::as_writer`
+
+```ae
+@public
+func HmacSha1::as_writer(m: &HmacSha1): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `HmacSha1::finish`
 
 ```ae
@@ -2994,7 +3003,7 @@ func HmacSha1::finish(m: &readonly HmacSha1): [20u]u8
 
 ```ae
 @public
-func HmacSha1::mac(key: Slice$[u8], data: Slice$[u8]): [20u]u8
+func HmacSha1::mac(key: View$[u8], data: View$[u8]): [20u]u8
 ```
 
 一次性计算 HMAC-SHA1 标签。
@@ -3003,7 +3012,7 @@ func HmacSha1::mac(key: Slice$[u8], data: Slice$[u8]): [20u]u8
 
 ```ae
 @public
-func HmacSha1::make(key: Slice$[u8]): HmacSha1
+func HmacSha1::make(key: View$[u8]): HmacSha1
 ```
 
 使用密钥 `key` 构造 HMAC-SHA1 流式认证器。
@@ -3012,7 +3021,7 @@ func HmacSha1::make(key: Slice$[u8]): HmacSha1
 
 ```ae
 @public
-func HmacSha1::update(m: &HmacSha1, data: Slice$[u8])
+func HmacSha1::update(m: &HmacSha1, data: View$[u8])
 ```
 
 向 HMAC-SHA1 追加消息字节。
@@ -3021,19 +3030,10 @@ func HmacSha1::update(m: &HmacSha1, data: Slice$[u8])
 
 ```ae
 @public
-func HmacSha1::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [20u]u8): bool
+func HmacSha1::verify(key: View$[u8], data: View$[u8], expected_tag: [20u]u8): bool
 ```
 
 以常量时间验证 `expected_tag` 是否与 `HmacSha1::mac(key, data)` 一致。
-
-#### `HmacSha1::write`
-
-```ae
-@public
-func HmacSha1::write(m: &HmacSha1, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA1。
 
 ### `struct HmacSha256`
 
@@ -3055,6 +3055,15 @@ let HmacSha256::TAG_SIZE: usize = 32u;
 
 HMAC-SHA256 标签长度（32 字节）。
 
+#### `HmacSha256::as_writer`
+
+```ae
+@public
+func HmacSha256::as_writer(m: &HmacSha256): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `HmacSha256::finish`
 
 ```ae
@@ -3068,7 +3077,7 @@ func HmacSha256::finish(m: &readonly HmacSha256): [32u]u8
 
 ```ae
 @public
-func HmacSha256::mac(key: Slice$[u8], data: Slice$[u8]): [32u]u8
+func HmacSha256::mac(key: View$[u8], data: View$[u8]): [32u]u8
 ```
 
 一次性计算 HMAC-SHA256 标签。
@@ -3077,7 +3086,7 @@ func HmacSha256::mac(key: Slice$[u8], data: Slice$[u8]): [32u]u8
 
 ```ae
 @public
-func HmacSha256::make(key: Slice$[u8]): HmacSha256
+func HmacSha256::make(key: View$[u8]): HmacSha256
 ```
 
 使用密钥 `key` 构造 HMAC-SHA256 流式认证器。
@@ -3086,7 +3095,7 @@ func HmacSha256::make(key: Slice$[u8]): HmacSha256
 
 ```ae
 @public
-func HmacSha256::update(m: &HmacSha256, data: Slice$[u8])
+func HmacSha256::update(m: &HmacSha256, data: View$[u8])
 ```
 
 向 HMAC-SHA256 追加消息字节。
@@ -3095,19 +3104,10 @@ func HmacSha256::update(m: &HmacSha256, data: Slice$[u8])
 
 ```ae
 @public
-func HmacSha256::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [32u]u8): bool
+func HmacSha256::verify(key: View$[u8], data: View$[u8], expected_tag: [32u]u8): bool
 ```
 
 以常量时间验证 `expected_tag` 是否与 `HmacSha256::mac(key, data)` 一致。
-
-#### `HmacSha256::write`
-
-```ae
-@public
-func HmacSha256::write(m: &HmacSha256, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA256。
 
 ### `struct HmacSha384`
 
@@ -3129,6 +3129,15 @@ let HmacSha384::TAG_SIZE: usize = 48u;
 
 HMAC-SHA384 标签长度（48 字节）。
 
+#### `HmacSha384::as_writer`
+
+```ae
+@public
+func HmacSha384::as_writer(m: &HmacSha384): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `HmacSha384::finish`
 
 ```ae
@@ -3142,7 +3151,7 @@ func HmacSha384::finish(m: &readonly HmacSha384): [48u]u8
 
 ```ae
 @public
-func HmacSha384::mac(key: Slice$[u8], data: Slice$[u8]): [48u]u8
+func HmacSha384::mac(key: View$[u8], data: View$[u8]): [48u]u8
 ```
 
 一次性计算 HMAC-SHA384 标签。
@@ -3151,7 +3160,7 @@ func HmacSha384::mac(key: Slice$[u8], data: Slice$[u8]): [48u]u8
 
 ```ae
 @public
-func HmacSha384::make(key: Slice$[u8]): HmacSha384
+func HmacSha384::make(key: View$[u8]): HmacSha384
 ```
 
 使用密钥 `key` 构造 HMAC-SHA384 流式认证器。
@@ -3160,7 +3169,7 @@ func HmacSha384::make(key: Slice$[u8]): HmacSha384
 
 ```ae
 @public
-func HmacSha384::update(m: &HmacSha384, data: Slice$[u8])
+func HmacSha384::update(m: &HmacSha384, data: View$[u8])
 ```
 
 向 HMAC-SHA384 追加消息字节。
@@ -3169,19 +3178,10 @@ func HmacSha384::update(m: &HmacSha384, data: Slice$[u8])
 
 ```ae
 @public
-func HmacSha384::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [48u]u8): bool
+func HmacSha384::verify(key: View$[u8], data: View$[u8], expected_tag: [48u]u8): bool
 ```
 
 以常量时间验证 `expected_tag` 是否与 `HmacSha384::mac(key, data)` 一致。
-
-#### `HmacSha384::write`
-
-```ae
-@public
-func HmacSha384::write(m: &HmacSha384, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA384。
 
 ### `struct HmacSha512`
 
@@ -3203,6 +3203,15 @@ let HmacSha512::TAG_SIZE: usize = 64u;
 
 HMAC-SHA512 标签长度（64 字节）。
 
+#### `HmacSha512::as_writer`
+
+```ae
+@public
+func HmacSha512::as_writer(m: &HmacSha512): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `HmacSha512::finish`
 
 ```ae
@@ -3216,7 +3225,7 @@ func HmacSha512::finish(m: &readonly HmacSha512): [64u]u8
 
 ```ae
 @public
-func HmacSha512::mac(key: Slice$[u8], data: Slice$[u8]): [64u]u8
+func HmacSha512::mac(key: View$[u8], data: View$[u8]): [64u]u8
 ```
 
 一次性计算 HMAC-SHA512 标签。
@@ -3225,7 +3234,7 @@ func HmacSha512::mac(key: Slice$[u8], data: Slice$[u8]): [64u]u8
 
 ```ae
 @public
-func HmacSha512::make(key: Slice$[u8]): HmacSha512
+func HmacSha512::make(key: View$[u8]): HmacSha512
 ```
 
 使用密钥 `key` 构造 HMAC-SHA512 流式认证器。
@@ -3234,7 +3243,7 @@ func HmacSha512::make(key: Slice$[u8]): HmacSha512
 
 ```ae
 @public
-func HmacSha512::update(m: &HmacSha512, data: Slice$[u8])
+func HmacSha512::update(m: &HmacSha512, data: View$[u8])
 ```
 
 向 HMAC-SHA512 追加消息字节。
@@ -3243,19 +3252,10 @@ func HmacSha512::update(m: &HmacSha512, data: Slice$[u8])
 
 ```ae
 @public
-func HmacSha512::verify(key: Slice$[u8], data: Slice$[u8], expected_tag: [64u]u8): bool
+func HmacSha512::verify(key: View$[u8], data: View$[u8], expected_tag: [64u]u8): bool
 ```
 
 以常量时间验证 `expected_tag` 是否与 `HmacSha512::mac(key, data)` 一致。
-
-#### `HmacSha512::write`
-
-```ae
-@public
-func HmacSha512::write(m: &HmacSha512, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 HMAC-SHA512。
 
 ### `struct Keccak256`
 
@@ -3286,6 +3286,15 @@ let Keccak256::DIGEST_SIZE: usize = 32u;
 
 Keccak-256 摘要长度（32 字节）。
 
+#### `Keccak256::as_writer`
+
+```ae
+@public
+func Keccak256::as_writer(h: &Keccak256): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Keccak256::finish`
 
 ```ae
@@ -3299,7 +3308,7 @@ func Keccak256::finish(h: &readonly Keccak256): [32u]u8
 
 ```ae
 @public
-func Keccak256::hash(data: Slice$[u8]): [32u]u8
+func Keccak256::hash(data: View$[u8]): [32u]u8
 ```
 
 一次性计算输入切片的 Keccak-256 摘要。
@@ -3326,19 +3335,10 @@ func Keccak256::reset(h: &Keccak256)
 
 ```ae
 @public
-func Keccak256::update(h: &Keccak256, data: Slice$[u8])
+func Keccak256::update(h: &Keccak256, data: View$[u8])
 ```
 
 向 Keccak-256 状态追加输入字节。
-
-#### `Keccak256::write`
-
-```ae
-@public
-func Keccak256::write(h: &Keccak256, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 Keccak-256 哈希状态。
 
 ### `struct Md5`
 
@@ -3371,6 +3371,15 @@ let Md5::DIGEST_SIZE: usize = 16u;
 
 MD5 摘要长度（16 字节）。
 
+#### `Md5::as_writer`
+
+```ae
+@public
+func Md5::as_writer(h: &Md5): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Md5::finish`
 
 ```ae
@@ -3384,7 +3393,7 @@ func Md5::finish(h: &readonly Md5): [16u]u8
 
 ```ae
 @public
-func Md5::hash(data: Slice$[u8]): [16u]u8
+func Md5::hash(data: View$[u8]): [16u]u8
 ```
 
 一次性计算输入切片的 MD5 摘要。
@@ -3411,19 +3420,10 @@ func Md5::reset(h: &Md5)
 
 ```ae
 @public
-func Md5::update(h: &Md5, data: Slice$[u8])
+func Md5::update(h: &Md5, data: View$[u8])
 ```
 
 向 MD5 状态追加输入字节。
-
-#### `Md5::write`
-
-```ae
-@public
-func Md5::write(h: &Md5, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 MD5 哈希状态并返回写入字节数。
 
 ### `struct MlKem1024`
 
@@ -3521,11 +3521,11 @@ func MlKem1024::generate_keypair(rng: &Random): MlKem1024Keypair
 
 使用 `rng` 生成 ML-KEM-1024 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
 
-#### `MlKem1024::keypair_of_seed`
+#### `MlKem1024::keypair_from_seed`
 
 ```ae
 @public
-func MlKem1024::keypair_of_seed(seed: [64u]u8): MlKem1024Keypair
+func MlKem1024::keypair_from_seed(seed: [64u]u8): MlKem1024Keypair
 ```
 
 从 64 字节种子 `d || z` 确定性派生 ML-KEM-1024 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
@@ -3662,11 +3662,11 @@ func MlKem512::generate_keypair(rng: &Random): MlKem512Keypair
 
 使用 `rng` 生成 ML-KEM-512 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
 
-#### `MlKem512::keypair_of_seed`
+#### `MlKem512::keypair_from_seed`
 
 ```ae
 @public
-func MlKem512::keypair_of_seed(seed: [64u]u8): MlKem512Keypair
+func MlKem512::keypair_from_seed(seed: [64u]u8): MlKem512Keypair
 ```
 
 从 64 字节种子 `d || z` 确定性派生 ML-KEM-512 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
@@ -3799,11 +3799,11 @@ func MlKem768::generate_keypair(rng: &Random): MlKem768Keypair
 
 使用 `rng` 生成 ML-KEM-768 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
 
-#### `MlKem768::keypair_of_seed`
+#### `MlKem768::keypair_from_seed`
 
 ```ae
 @public
-func MlKem768::keypair_of_seed(seed: [64u]u8): MlKem768Keypair
+func MlKem768::keypair_from_seed(seed: [64u]u8): MlKem768Keypair
 ```
 
 从 64 字节种子 `d || z` 确定性派生 ML-KEM-768 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
@@ -3898,7 +3898,7 @@ P-256 ECDSA 固定宽度签名长度（64 字节，IEEE P1363 `r || s` 大端编
 
 ```ae
 @public
-func P256::compress_public(public_key: Slice$[u8]): Result$[[33u]u8, Error]
+func P256::compress_public(public_key: View$[u8]): Result$[[33u]u8, Error]
 ```
 
 校验并转换 P-256 公钥（兼容 33 字节压缩与 65 字节未压缩格式）为 33 字节压缩 SEC 1 编码。
@@ -3907,7 +3907,7 @@ func P256::compress_public(public_key: Slice$[u8]): Result$[[33u]u8, Error]
 
 ```ae
 @public
-func P256::decompress_public(public_key: Slice$[u8]): Result$[[65u]u8, Error]
+func P256::decompress_public(public_key: View$[u8]): Result$[[65u]u8, Error]
 ```
 
 校验并转换 P-256 公钥（兼容 33 字节压缩与 65 字节未压缩格式）为 65 字节未压缩 SEC 1 编码。
@@ -3916,7 +3916,7 @@ func P256::decompress_public(public_key: Slice$[u8]): Result$[[65u]u8, Error]
 
 ```ae
 @public
-func P256::diffie_hellman(secret: [32u]u8, peer_public: Slice$[u8]): Result$[[32u]u8, Error]
+func P256::diffie_hellman(secret: [32u]u8, peer_public: View$[u8]): Result$[[32u]u8, Error]
 ```
 
 执行 P-256 ECDH 密钥交换（自动校验私钥与对端曲线点，兼容压缩/未压缩 SEC 1 公钥），返回 32 字节共享 `x` 坐标。
@@ -3930,29 +3930,29 @@ func P256::generate_keypair(rng: &Random): P256Keypair
 
 使用 `rng` 拒绝采样生成一对合法的 P-256 密钥对（生产环境请使用密码学安全随机源）。
 
-#### `P256::keypair_of_secret`
+#### `P256::keypair_from_secret`
 
 ```ae
 @public
-func P256::keypair_of_secret(secret: [32u]u8): Result$[P256Keypair, Error]
+func P256::keypair_from_secret(secret: [32u]u8): Result$[P256Keypair, Error]
 ```
 
 从 32 字节私钥构造 P-256 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 
-#### `P256::public_compressed_of_secret`
+#### `P256::public_compressed_from_secret`
 
 ```ae
 @public
-func P256::public_compressed_of_secret(secret: [32u]u8): Result$[[33u]u8, Error]
+func P256::public_compressed_from_secret(secret: [32u]u8): Result$[[33u]u8, Error]
 ```
 
 从 32 字节大端私钥派生 33 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 
-#### `P256::public_of_secret`
+#### `P256::public_from_secret`
 
 ```ae
 @public
-func P256::public_of_secret(secret: [32u]u8): Result$[[65u]u8, Error]
+func P256::public_from_secret(secret: [32u]u8): Result$[[65u]u8, Error]
 ```
 
 从 32 字节大端私钥派生 65 字节未压缩 SEC 1 公钥；私钥为 0 或 `>= n` 时返回 `ERR_INVALID_PARAM`。
@@ -3961,7 +3961,7 @@ func P256::public_of_secret(secret: [32u]u8): Result$[[65u]u8, Error]
 
 ```ae
 @public
-func P256::sign(secret: [32u]u8, message: Slice$[u8]): Result$[[64u]u8, Error]
+func P256::sign(secret: [32u]u8, message: View$[u8]): Result$[[64u]u8, Error]
 ```
 
 使用 SHA-256 与 RFC 6979 确定性 Nonce 对 `message` 生成 64 字节 P-256 ECDSA 签名（`r || s`）。
@@ -3979,7 +3979,7 @@ func P256::sign_prehashed(secret: [32u]u8, digest: [32u]u8): Result$[[64u]u8, Er
 
 ```ae
 @public
-func P256::sign_with_random(secret: [32u]u8, message: Slice$[u8], rng: &Random): Result$[[64u]u8, Error]
+func P256::sign_with_random(secret: [32u]u8, message: View$[u8], rng: &Random): Result$[[64u]u8, Error]
 ```
 
 使用 SHA-256 与 RFC 6979 §3.6 混合随机熵（Hedged Nonce）对 `message` 生成 P-256 ECDSA 签名。
@@ -3988,7 +3988,7 @@ func P256::sign_with_random(secret: [32u]u8, message: Slice$[u8], rng: &Random):
 
 ```ae
 @public
-func P256::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [64u]u8): Status$[Error]
+func P256::verify(public_key: View$[u8], message: View$[u8], signature: [64u]u8): Status$[Error]
 ```
 
 使用 SHA-256 校验 `message` 的 P-256 ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
@@ -3997,7 +3997,7 @@ func P256::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [64u]u
 
 ```ae
 @public
-func P256::verify_prehashed(public_key: Slice$[u8], digest: [32u]u8, signature: [64u]u8): Status$[Error]
+func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [64u]u8): Status$[Error]
 ```
 
 校验预哈希 32 字节摘要 `digest` 的 P-256 ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
@@ -4076,7 +4076,7 @@ P-384 ECDSA 固定宽度签名长度（96 字节，IEEE P1363 `r || s` 大端编
 
 ```ae
 @public
-func P384::compress_public(public_key: Slice$[u8]): Result$[[49u]u8, Error]
+func P384::compress_public(public_key: View$[u8]): Result$[[49u]u8, Error]
 ```
 
 校验并转换 P-384 公钥（兼容 49/97 字节 SEC 1 格式）为 49 字节压缩 SEC 1 编码。
@@ -4085,7 +4085,7 @@ func P384::compress_public(public_key: Slice$[u8]): Result$[[49u]u8, Error]
 
 ```ae
 @public
-func P384::decompress_public(public_key: Slice$[u8]): Result$[[97u]u8, Error]
+func P384::decompress_public(public_key: View$[u8]): Result$[[97u]u8, Error]
 ```
 
 校验并转换 P-384 公钥（兼容 49/97 字节 SEC 1 格式）为 97 字节未压缩 SEC 1 编码。
@@ -4094,7 +4094,7 @@ func P384::decompress_public(public_key: Slice$[u8]): Result$[[97u]u8, Error]
 
 ```ae
 @public
-func P384::diffie_hellman(secret: [48u]u8, peer_public: Slice$[u8]): Result$[[48u]u8, Error]
+func P384::diffie_hellman(secret: [48u]u8, peer_public: View$[u8]): Result$[[48u]u8, Error]
 ```
 
 执行 P-384 ECDH 密钥交换（自动校验私钥与对端曲线点，兼容 49/97 字节公钥），返回 48 字节共享 `x` 坐标。
@@ -4108,29 +4108,29 @@ func P384::generate_keypair(rng: &Random): P384Keypair
 
 使用 `rng` 拒绝采样生成一对合法的 P-384 密钥对。
 
-#### `P384::keypair_of_secret`
+#### `P384::keypair_from_secret`
 
 ```ae
 @public
-func P384::keypair_of_secret(secret: [48u]u8): Result$[P384Keypair, Error]
+func P384::keypair_from_secret(secret: [48u]u8): Result$[P384Keypair, Error]
 ```
 
 从 48 字节私钥构造 P-384 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 
-#### `P384::public_compressed_of_secret`
+#### `P384::public_compressed_from_secret`
 
 ```ae
 @public
-func P384::public_compressed_of_secret(secret: [48u]u8): Result$[[49u]u8, Error]
+func P384::public_compressed_from_secret(secret: [48u]u8): Result$[[49u]u8, Error]
 ```
 
 从 48 字节大端私钥派生 49 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 
-#### `P384::public_of_secret`
+#### `P384::public_from_secret`
 
 ```ae
 @public
-func P384::public_of_secret(secret: [48u]u8): Result$[[97u]u8, Error]
+func P384::public_from_secret(secret: [48u]u8): Result$[[97u]u8, Error]
 ```
 
 从 48 字节大端私钥派生 97 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
@@ -4139,7 +4139,7 @@ func P384::public_of_secret(secret: [48u]u8): Result$[[97u]u8, Error]
 
 ```ae
 @public
-func P384::sign(secret: [48u]u8, message: Slice$[u8]): Result$[[96u]u8, Error]
+func P384::sign(secret: [48u]u8, message: View$[u8]): Result$[[96u]u8, Error]
 ```
 
 使用 SHA-384 与 RFC 6979 确定性 Nonce 对 `message` 生成 96 字节 P-384 ECDSA 签名（`r || s`）。
@@ -4157,7 +4157,7 @@ func P384::sign_prehashed(secret: [48u]u8, digest: [48u]u8): Result$[[96u]u8, Er
 
 ```ae
 @public
-func P384::sign_with_random(secret: [48u]u8, message: Slice$[u8], rng: &Random): Result$[[96u]u8, Error]
+func P384::sign_with_random(secret: [48u]u8, message: View$[u8], rng: &Random): Result$[[96u]u8, Error]
 ```
 
 使用 SHA-384 与 RFC 6979 §3.6 混合随机熵（Hedged Nonce）对 `message` 生成 P-384 ECDSA 签名。
@@ -4166,7 +4166,7 @@ func P384::sign_with_random(secret: [48u]u8, message: Slice$[u8], rng: &Random):
 
 ```ae
 @public
-func P384::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [96u]u8): Status$[Error]
+func P384::verify(public_key: View$[u8], message: View$[u8], signature: [96u]u8): Status$[Error]
 ```
 
 使用 SHA-384 校验 `message` 的 P-384 ECDSA 签名（公钥兼容 49/97 字节 SEC 1 格式）。
@@ -4175,7 +4175,7 @@ func P384::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [96u]u
 
 ```ae
 @public
-func P384::verify_prehashed(public_key: Slice$[u8], digest: [48u]u8, signature: [96u]u8): Status$[Error]
+func P384::verify_prehashed(public_key: View$[u8], digest: [48u]u8, signature: [96u]u8): Status$[Error]
 ```
 
 校验预哈希 48 字节摘要 `digest` 的 P-384 ECDSA 签名（公钥兼容 49/97 字节 SEC 1 格式）。
@@ -4210,10 +4210,10 @@ PBKDF2-HMAC-SHA1 密钥派生算法（RFC 2898 / RFC 6070，主要用于兼容 W
 ```ae
 @public
 func Pbkdf2Sha1::derive(
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     iterations: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -4233,10 +4233,10 @@ PBKDF2-HMAC-SHA256 密钥派生算法（RFC 8018）。
 ```ae
 @public
 func Pbkdf2Sha256::derive(
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     iterations: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -4256,10 +4256,10 @@ PBKDF2-HMAC-SHA512 密钥派生算法（RFC 8018）。
 ```ae
 @public
 func Pbkdf2Sha512::derive(
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     iterations: u32,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -4289,7 +4289,7 @@ func Pcg32::as_random(r: &Pcg32): Random
 
 ```ae
 @public
-func Pcg32::fill(r: &Pcg32, dst: MutSlice$[u8])
+func Pcg32::fill(r: &Pcg32, dst: Slice$[u8])
 ```
 
 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
@@ -4321,7 +4321,7 @@ struct Pcg64 {
 }
 ```
 
-PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_hi` 硬件 128 位 LCG，对接 `core::Random`）。
+PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_high` 硬件 128 位 LCG，对接 `core::Random`）。
 
 #### `Pcg64::as_random`
 
@@ -4336,7 +4336,7 @@ func Pcg64::as_random(r: &Pcg64): Random
 
 ```ae
 @public
-func Pcg64::fill(r: &Pcg64, dst: MutSlice$[u8])
+func Pcg64::fill(r: &Pcg64, dst: Slice$[u8])
 ```
 
 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
@@ -4350,15 +4350,6 @@ func Pcg64::make(seed: u64): Pcg64
 
 使用 64 位种子构造默认流 PCG64。
 
-#### `Pcg64::make_with_stream`
-
-```ae
-@public
-func Pcg64::make_with_stream(seed_hi: u64, seed_lo: u64, stream_hi: u64, stream_lo: u64): Pcg64
-```
-
-使用 128 位种子 `(seed_hi, seed_lo)` 与 128 位流序号 `(stream_hi, stream_lo)` 构造 PCG64。
-
 #### `Pcg64::next_u64`
 
 ```ae
@@ -4367,6 +4358,15 @@ func Pcg64::next_u64(r: &Pcg64): u64
 ```
 
 生成下一个 64 位伪随机整数（PCG-XSL-RR 输出变换）。
+
+#### `Pcg64::with_stream`
+
+```ae
+@public
+func Pcg64::with_stream(seed_hi: u64, seed_lo: u64, stream_hi: u64, stream_lo: u64): Pcg64
+```
+
+使用 128 位种子 `(seed_hi, seed_lo)` 与 128 位流序号 `(stream_hi, stream_lo)` 构造 PCG64。
 
 ### `struct Poly1305`
 
@@ -4399,6 +4399,15 @@ let Poly1305::TAG_SIZE: usize = 16u;
 
 Poly1305 标签长度（16 字节）。
 
+#### `Poly1305::as_writer`
+
+```ae
+@public
+func Poly1305::as_writer(p: &Poly1305): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Poly1305::finish`
 
 ```ae
@@ -4412,7 +4421,7 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8
 
 ```ae
 @public
-func Poly1305::mac(key: [32u]u8, data: Slice$[u8]): [16u]u8
+func Poly1305::mac(key: [32u]u8, data: View$[u8]): [16u]u8
 ```
 
 一次性计算 Poly1305 认证标签。
@@ -4430,7 +4439,7 @@ func Poly1305::make(key: [32u]u8): Poly1305
 
 ```ae
 @public
-func Poly1305::update(p: &Poly1305, data: Slice$[u8])
+func Poly1305::update(p: &Poly1305, data: View$[u8])
 ```
 
 向 Poly1305 追加消息字节。
@@ -4439,19 +4448,10 @@ func Poly1305::update(p: &Poly1305, data: Slice$[u8])
 
 ```ae
 @public
-func Poly1305::verify(key: [32u]u8, data: Slice$[u8], expected_tag: [16u]u8): bool
+func Poly1305::verify(key: [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool
 ```
 
 以常量时间验证 `expected_tag` 是否与 `Poly1305::mac(key, data)` 一致。
-
-#### `Poly1305::write`
-
-```ae
-@public
-func Poly1305::write(p: &Poly1305, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 Poly1305 状态。
 
 ### `struct Rsa`
 
@@ -4487,9 +4487,9 @@ RSA 最大支持的模数字节长度（512 字节 = 4096 位）。
 func Rsa::decrypt_oaep(
     priv: &readonly RsaPrivateKey,
     hash: RsaHash,
-    label: Slice$[u8],
-    ciphertext: Slice$[u8],
-    pt_out: MutSlice$[u8]
+    label: View$[u8],
+    ciphertext: View$[u8],
+    pt_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4501,8 +4501,8 @@ func Rsa::decrypt_oaep(
 @public
 func Rsa::decrypt_pkcs1v15(
     priv: &readonly RsaPrivateKey,
-    ciphertext: Slice$[u8],
-    pt_out: MutSlice$[u8]
+    ciphertext: View$[u8],
+    pt_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4517,10 +4517,10 @@ func Rsa::decrypt_pkcs1v15(
 func Rsa::encrypt_oaep(
     pub_key: &readonly RsaPublicKey,
     hash: RsaHash,
-    label: Slice$[u8],
-    plaintext: Slice$[u8],
+    label: View$[u8],
+    plaintext: View$[u8],
     rng: &Random,
-    ct_out: MutSlice$[u8]
+    ct_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4533,10 +4533,10 @@ func Rsa::encrypt_oaep(
 func Rsa::encrypt_oaep_with_seed(
     pub_key: &readonly RsaPublicKey,
     hash: RsaHash,
-    label: Slice$[u8],
-    plaintext: Slice$[u8],
-    seed: Slice$[u8],
-    ct_out: MutSlice$[u8]
+    label: View$[u8],
+    plaintext: View$[u8],
+    seed: View$[u8],
+    ct_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4548,9 +4548,9 @@ func Rsa::encrypt_oaep_with_seed(
 @public
 func Rsa::encrypt_pkcs1v15(
     pub_key: &readonly RsaPublicKey,
-    plaintext: Slice$[u8],
+    plaintext: View$[u8],
     rng: &Random,
-    ct_out: MutSlice$[u8]
+    ct_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4565,8 +4565,8 @@ func Rsa::encrypt_pkcs1v15(
 func Rsa::sign_pkcs1v15(
     priv: &readonly RsaPrivateKey,
     hash: RsaHash,
-    message: Slice$[u8],
-    sig_out: MutSlice$[u8]
+    message: View$[u8],
+    sig_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4579,9 +4579,9 @@ func Rsa::sign_pkcs1v15(
 func Rsa::sign_pss(
     priv: &readonly RsaPrivateKey,
     hash: RsaHash,
-    message: Slice$[u8],
+    message: View$[u8],
     rng: &Random,
-    sig_out: MutSlice$[u8]
+    sig_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4594,9 +4594,9 @@ func Rsa::sign_pss(
 func Rsa::sign_pss_with_salt(
     priv: &readonly RsaPrivateKey,
     hash: RsaHash,
-    message: Slice$[u8],
-    salt: Slice$[u8],
-    sig_out: MutSlice$[u8]
+    message: View$[u8],
+    salt: View$[u8],
+    sig_out: Slice$[u8]
 ): Result$[usize, Error]
 ```
 
@@ -4609,8 +4609,8 @@ func Rsa::sign_pss_with_salt(
 func Rsa::verify_pkcs1v15(
     pub_key: &readonly RsaPublicKey,
     hash: RsaHash,
-    message: Slice$[u8],
-    signature: Slice$[u8]
+    message: View$[u8],
+    signature: View$[u8]
 ): Status$[Error]
 ```
 
@@ -4623,8 +4623,8 @@ func Rsa::verify_pkcs1v15(
 func Rsa::verify_pss(
     pub_key: &readonly RsaPublicKey,
     hash: RsaHash,
-    message: Slice$[u8],
-    signature: Slice$[u8],
+    message: View$[u8],
+    signature: View$[u8],
     salt_len: usize
 ): Status$[Error]
 ```
@@ -4675,7 +4675,7 @@ func RsaPrivateKey::generate(rng: &Random, bits: usize): Result$[RsaPrivateKey, 
 
 ```ae
 @public
-func RsaPrivateKey::make_from_components(n_be: Slice$[u8], e: u64, d_be: Slice$[u8]): Result$[RsaPrivateKey, Error]
+func RsaPrivateKey::make_from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): Result$[RsaPrivateKey, Error]
 ```
 
 从原始分量 `(n_be, e, d_be)` 构造 RSA 私钥（无 CRT 加速，直接执行常量时间模幂）。
@@ -4684,7 +4684,7 @@ func RsaPrivateKey::make_from_components(n_be: Slice$[u8], e: u64, d_be: Slice$[
 
 ```ae
 @public
-func RsaPrivateKey::make_from_primes(p_be: Slice$[u8], q_be: Slice$[u8], e: u64): Result$[RsaPrivateKey, Error]
+func RsaPrivateKey::make_from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Result$[RsaPrivateKey, Error]
 ```
 
 从一对大素数 `p_be`、`q_be`（大端编码）与公钥指数 `e` 构造带 CRT 加速的 RSA 私钥。
@@ -4740,7 +4740,7 @@ func RsaPublicKey::exponent(pub_key: &readonly RsaPublicKey): u64
 
 ```ae
 @public
-func RsaPublicKey::make(n_be: Slice$[u8], e: u64): Result$[RsaPublicKey, Error]
+func RsaPublicKey::make(n_be: View$[u8], e: u64): Result$[RsaPublicKey, Error]
 ```
 
 从大端模数 `n_be`（512..=4096 位奇数）与公钥指数 `e`（`>= 3` 奇数）构造 RSA 公钥。
@@ -4769,7 +4769,7 @@ func RsaPublicKey::modulus_len(pub_key: &readonly RsaPublicKey): usize
 
 ```ae
 @public
-func RsaPublicKey::to_modulus_bytes(pub_key: &readonly RsaPublicKey, dst: MutSlice$[u8]): Result$[usize, Error]
+func RsaPublicKey::to_modulus_bytes(pub_key: &readonly RsaPublicKey, dst: Slice$[u8]): Result$[usize, Error]
 ```
 
 将 RSA 公钥模数按大端编码写入 `dst`（要求 `dst.len >= modulus_len`），返回写入字节数。
@@ -4789,10 +4789,10 @@ Scrypt 内存困难口令密钥派生算法（RFC 7914）。
 @public
 func Scrypt::derive(
     alloc: Allocator,
-    password: Slice$[u8],
-    salt: Slice$[u8],
+    password: View$[u8],
+    salt: View$[u8],
     params: ScryptParams,
-    dst: MutSlice$[u8]
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -4884,7 +4884,7 @@ let Secp256k1::XONLY_PUBLIC_SIZE: usize = 32u;
 
 ```ae
 @public
-func Secp256k1::compress_public(public_key: Slice$[u8]): Result$[[33u]u8, Error]
+func Secp256k1::compress_public(public_key: View$[u8]): Result$[[33u]u8, Error]
 ```
 
 校验并转换 `secp256k1` 公钥（兼容 33/65 字节 SEC 1 格式）为 33 字节压缩编码。
@@ -4893,7 +4893,7 @@ func Secp256k1::compress_public(public_key: Slice$[u8]): Result$[[33u]u8, Error]
 
 ```ae
 @public
-func Secp256k1::decompress_public(public_key: Slice$[u8]): Result$[[65u]u8, Error]
+func Secp256k1::decompress_public(public_key: View$[u8]): Result$[[65u]u8, Error]
 ```
 
 校验并转换 `secp256k1` 公钥（兼容 33/65 字节 SEC 1 格式）为 65 字节未压缩编码。
@@ -4902,7 +4902,7 @@ func Secp256k1::decompress_public(public_key: Slice$[u8]): Result$[[65u]u8, Erro
 
 ```ae
 @public
-func Secp256k1::diffie_hellman(secret: [32u]u8, peer_public: Slice$[u8]): Result$[[32u]u8, Error]
+func Secp256k1::diffie_hellman(secret: [32u]u8, peer_public: View$[u8]): Result$[[32u]u8, Error]
 ```
 
 执行 `secp256k1` ECDH 密钥交换，返回 32 字节共享点 `x` 坐标。
@@ -4916,29 +4916,29 @@ func Secp256k1::generate_keypair(rng: &Random): Secp256k1Keypair
 
 使用 `rng` 拒绝采样生成一对合法的 `secp256k1` 密钥对。
 
-#### `Secp256k1::keypair_of_secret`
+#### `Secp256k1::keypair_from_secret`
 
 ```ae
 @public
-func Secp256k1::keypair_of_secret(secret: [32u]u8): Result$[Secp256k1Keypair, Error]
+func Secp256k1::keypair_from_secret(secret: [32u]u8): Result$[Secp256k1Keypair, Error]
 ```
 
 从 32 字节私钥构造 `secp256k1` 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 
-#### `Secp256k1::public_compressed_of_secret`
+#### `Secp256k1::public_compressed_from_secret`
 
 ```ae
 @public
-func Secp256k1::public_compressed_of_secret(secret: [32u]u8): Result$[[33u]u8, Error]
+func Secp256k1::public_compressed_from_secret(secret: [32u]u8): Result$[[33u]u8, Error]
 ```
 
 从 32 字节私钥派生 33 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 
-#### `Secp256k1::public_of_secret`
+#### `Secp256k1::public_from_secret`
 
 ```ae
 @public
-func Secp256k1::public_of_secret(secret: [32u]u8): Result$[[65u]u8, Error]
+func Secp256k1::public_from_secret(secret: [32u]u8): Result$[[65u]u8, Error]
 ```
 
 从 32 字节私钥派生 65 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
@@ -4947,7 +4947,7 @@ func Secp256k1::public_of_secret(secret: [32u]u8): Result$[[65u]u8, Error]
 
 ```ae
 @public
-func Secp256k1::schnorr_sign(secret: [32u]u8, message: Slice$[u8]): Result$[[64u]u8, Error]
+func Secp256k1::schnorr_sign(secret: [32u]u8, message: View$[u8]): Result$[[64u]u8, Error]
 ```
 
 生成确定性 BIP-340 Schnorr 签名（`aux_rand` 固定为全零 32 字节）。
@@ -4958,7 +4958,7 @@ func Secp256k1::schnorr_sign(secret: [32u]u8, message: Slice$[u8]): Result$[[64u
 @public
 func Secp256k1::schnorr_sign_with_aux(
     secret: [32u]u8,
-    message: Slice$[u8],
+    message: View$[u8],
     aux_rand: [32u]u8
 ): Result$[[64u]u8, Error]
 ```
@@ -4971,7 +4971,7 @@ func Secp256k1::schnorr_sign_with_aux(
 @public
 func Secp256k1::schnorr_sign_with_random(
     secret: [32u]u8,
-    message: Slice$[u8],
+    message: View$[u8],
     rng: &Random
 ): Result$[[64u]u8, Error]
 ```
@@ -4984,7 +4984,7 @@ func Secp256k1::schnorr_sign_with_random(
 @public
 func Secp256k1::schnorr_verify(
     xonly_public: [32u]u8,
-    message: Slice$[u8],
+    message: View$[u8],
     signature: [64u]u8
 ): Status$[Error]
 ```
@@ -4995,7 +4995,7 @@ func Secp256k1::schnorr_verify(
 
 ```ae
 @public
-func Secp256k1::sign(secret: [32u]u8, message: Slice$[u8]): Result$[[64u]u8, Error]
+func Secp256k1::sign(secret: [32u]u8, message: View$[u8]): Result$[[64u]u8, Error]
 ```
 
 使用 SHA-256 与 RFC 6979 确定性 Nonce 对 `message` 生成 64 字节低 S 规范化 ECDSA 签名（`r || s`）。
@@ -5013,7 +5013,7 @@ func Secp256k1::sign_prehashed(secret: [32u]u8, digest: [32u]u8): Result$[[64u]u
 
 ```ae
 @public
-func Secp256k1::sign_with_random(secret: [32u]u8, message: Slice$[u8], rng: &Random): Result$[[64u]u8, Error]
+func Secp256k1::sign_with_random(secret: [32u]u8, message: View$[u8], rng: &Random): Result$[[64u]u8, Error]
 ```
 
 使用 SHA-256 与 RFC 6979 §3.6 混合随机熵对 `message` 生成低 S 规范化 ECDSA 签名。
@@ -5022,7 +5022,7 @@ func Secp256k1::sign_with_random(secret: [32u]u8, message: Slice$[u8], rng: &Ran
 
 ```ae
 @public
-func Secp256k1::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [64u]u8): Status$[Error]
+func Secp256k1::verify(public_key: View$[u8], message: View$[u8], signature: [64u]u8): Status$[Error]
 ```
 
 使用 SHA-256 校验 `message` 的 `secp256k1` ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
@@ -5031,16 +5031,16 @@ func Secp256k1::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [
 
 ```ae
 @public
-func Secp256k1::verify_prehashed(public_key: Slice$[u8], digest: [32u]u8, signature: [64u]u8): Status$[Error]
+func Secp256k1::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [64u]u8): Status$[Error]
 ```
 
 校验预哈希 32 字节摘要的 `secp256k1` ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
 
-#### `Secp256k1::xonly_public_of_secret`
+#### `Secp256k1::xonly_public_from_secret`
 
 ```ae
 @public
-func Secp256k1::xonly_public_of_secret(secret: [32u]u8): Result$[[32u]u8, Error]
+func Secp256k1::xonly_public_from_secret(secret: [32u]u8): Result$[[32u]u8, Error]
 ```
 
 从 32 字节私钥派生 32 字节 BIP-340 x-only 公钥（仅含 `x` 坐标）；私钥非法时返回 `ERR_INVALID_PARAM`。
@@ -5092,6 +5092,15 @@ let Sha1::DIGEST_SIZE: usize = 20u;
 
 SHA-1 摘要长度（20 字节）。
 
+#### `Sha1::as_writer`
+
+```ae
+@public
+func Sha1::as_writer(h: &Sha1): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha1::finish`
 
 ```ae
@@ -5105,7 +5114,7 @@ func Sha1::finish(h: &readonly Sha1): [20u]u8
 
 ```ae
 @public
-func Sha1::hash(data: Slice$[u8]): [20u]u8
+func Sha1::hash(data: View$[u8]): [20u]u8
 ```
 
 一次性计算输入切片的 SHA-1 摘要。
@@ -5132,19 +5141,10 @@ func Sha1::reset(h: &Sha1)
 
 ```ae
 @public
-func Sha1::update(h: &Sha1, data: Slice$[u8])
+func Sha1::update(h: &Sha1, data: View$[u8])
 ```
 
 向 SHA-1 状态追加输入字节。
-
-#### `Sha1::write`
-
-```ae
-@public
-func Sha1::write(h: &Sha1, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA-1 哈希状态并返回写入字节数。
 
 ### `struct Sha224`
 
@@ -5175,6 +5175,15 @@ let Sha224::DIGEST_SIZE: usize = 28u;
 
 SHA-224 摘要长度（28 字节）。
 
+#### `Sha224::as_writer`
+
+```ae
+@public
+func Sha224::as_writer(h: &Sha224): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha224::finish`
 
 ```ae
@@ -5188,7 +5197,7 @@ func Sha224::finish(h: &readonly Sha224): [28u]u8
 
 ```ae
 @public
-func Sha224::hash(data: Slice$[u8]): [28u]u8
+func Sha224::hash(data: View$[u8]): [28u]u8
 ```
 
 一次性计算输入切片的 SHA-224 摘要。
@@ -5215,19 +5224,10 @@ func Sha224::reset(h: &Sha224)
 
 ```ae
 @public
-func Sha224::update(h: &Sha224, data: Slice$[u8])
+func Sha224::update(h: &Sha224, data: View$[u8])
 ```
 
 向 SHA-224 状态追加输入字节。
-
-#### `Sha224::write`
-
-```ae
-@public
-func Sha224::write(h: &Sha224, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA-224 哈希状态。
 
 ### `struct Sha256`
 
@@ -5258,6 +5258,15 @@ let Sha256::DIGEST_SIZE: usize = 32u;
 
 SHA-256 摘要长度（32 字节）。
 
+#### `Sha256::as_writer`
+
+```ae
+@public
+func Sha256::as_writer(h: &Sha256): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha256::finish`
 
 ```ae
@@ -5271,7 +5280,7 @@ func Sha256::finish(h: &readonly Sha256): [32u]u8
 
 ```ae
 @public
-func Sha256::hash(data: Slice$[u8]): [32u]u8
+func Sha256::hash(data: View$[u8]): [32u]u8
 ```
 
 一次性计算输入切片的 SHA-256 摘要。
@@ -5298,19 +5307,10 @@ func Sha256::reset(h: &Sha256)
 
 ```ae
 @public
-func Sha256::update(h: &Sha256, data: Slice$[u8])
+func Sha256::update(h: &Sha256, data: View$[u8])
 ```
 
 向 SHA-256 状态追加输入字节。
-
-#### `Sha256::write`
-
-```ae
-@public
-func Sha256::write(h: &Sha256, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA-256 哈希状态。
 
 ### `struct Sha384`
 
@@ -5341,6 +5341,15 @@ let Sha384::DIGEST_SIZE: usize = 48u;
 
 SHA-384 摘要长度（48 字节）。
 
+#### `Sha384::as_writer`
+
+```ae
+@public
+func Sha384::as_writer(h: &Sha384): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha384::finish`
 
 ```ae
@@ -5354,7 +5363,7 @@ func Sha384::finish(h: &readonly Sha384): [48u]u8
 
 ```ae
 @public
-func Sha384::hash(data: Slice$[u8]): [48u]u8
+func Sha384::hash(data: View$[u8]): [48u]u8
 ```
 
 一次性计算输入切片的 SHA-384 摘要。
@@ -5381,19 +5390,10 @@ func Sha384::reset(h: &Sha384)
 
 ```ae
 @public
-func Sha384::update(h: &Sha384, data: Slice$[u8])
+func Sha384::update(h: &Sha384, data: View$[u8])
 ```
 
 向 SHA-384 状态追加输入字节。
-
-#### `Sha384::write`
-
-```ae
-@public
-func Sha384::write(h: &Sha384, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA-384 哈希状态。
 
 ### `struct Sha3_224`
 
@@ -5424,6 +5424,15 @@ let Sha3_224::DIGEST_SIZE: usize = 28u;
 
 SHA3-224 摘要长度（28 字节）。
 
+#### `Sha3_224::as_writer`
+
+```ae
+@public
+func Sha3_224::as_writer(h: &Sha3_224): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha3_224::finish`
 
 ```ae
@@ -5437,7 +5446,7 @@ func Sha3_224::finish(h: &readonly Sha3_224): [28u]u8
 
 ```ae
 @public
-func Sha3_224::hash(data: Slice$[u8]): [28u]u8
+func Sha3_224::hash(data: View$[u8]): [28u]u8
 ```
 
 一次性计算输入切片的 SHA3-224 摘要。
@@ -5464,19 +5473,10 @@ func Sha3_224::reset(h: &Sha3_224)
 
 ```ae
 @public
-func Sha3_224::update(h: &Sha3_224, data: Slice$[u8])
+func Sha3_224::update(h: &Sha3_224, data: View$[u8])
 ```
 
 向 SHA3-224 状态追加输入字节。
-
-#### `Sha3_224::write`
-
-```ae
-@public
-func Sha3_224::write(h: &Sha3_224, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-224 哈希状态。
 
 ### `struct Sha3_256`
 
@@ -5507,6 +5507,15 @@ let Sha3_256::DIGEST_SIZE: usize = 32u;
 
 SHA3-256 摘要长度（32 字节）。
 
+#### `Sha3_256::as_writer`
+
+```ae
+@public
+func Sha3_256::as_writer(h: &Sha3_256): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha3_256::finish`
 
 ```ae
@@ -5520,7 +5529,7 @@ func Sha3_256::finish(h: &readonly Sha3_256): [32u]u8
 
 ```ae
 @public
-func Sha3_256::hash(data: Slice$[u8]): [32u]u8
+func Sha3_256::hash(data: View$[u8]): [32u]u8
 ```
 
 一次性计算输入切片的 SHA3-256 摘要。
@@ -5547,19 +5556,10 @@ func Sha3_256::reset(h: &Sha3_256)
 
 ```ae
 @public
-func Sha3_256::update(h: &Sha3_256, data: Slice$[u8])
+func Sha3_256::update(h: &Sha3_256, data: View$[u8])
 ```
 
 向 SHA3-256 状态追加输入字节。
-
-#### `Sha3_256::write`
-
-```ae
-@public
-func Sha3_256::write(h: &Sha3_256, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-256 哈希状态。
 
 ### `struct Sha3_384`
 
@@ -5590,6 +5590,15 @@ let Sha3_384::DIGEST_SIZE: usize = 48u;
 
 SHA3-384 摘要长度（48 字节）。
 
+#### `Sha3_384::as_writer`
+
+```ae
+@public
+func Sha3_384::as_writer(h: &Sha3_384): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha3_384::finish`
 
 ```ae
@@ -5603,7 +5612,7 @@ func Sha3_384::finish(h: &readonly Sha3_384): [48u]u8
 
 ```ae
 @public
-func Sha3_384::hash(data: Slice$[u8]): [48u]u8
+func Sha3_384::hash(data: View$[u8]): [48u]u8
 ```
 
 一次性计算输入切片的 SHA3-384 摘要。
@@ -5630,19 +5639,10 @@ func Sha3_384::reset(h: &Sha3_384)
 
 ```ae
 @public
-func Sha3_384::update(h: &Sha3_384, data: Slice$[u8])
+func Sha3_384::update(h: &Sha3_384, data: View$[u8])
 ```
 
 向 SHA3-384 状态追加输入字节。
-
-#### `Sha3_384::write`
-
-```ae
-@public
-func Sha3_384::write(h: &Sha3_384, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-384 哈希状态。
 
 ### `struct Sha3_512`
 
@@ -5673,6 +5673,15 @@ let Sha3_512::DIGEST_SIZE: usize = 64u;
 
 SHA3-512 摘要长度（64 字节）。
 
+#### `Sha3_512::as_writer`
+
+```ae
+@public
+func Sha3_512::as_writer(h: &Sha3_512): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha3_512::finish`
 
 ```ae
@@ -5686,7 +5695,7 @@ func Sha3_512::finish(h: &readonly Sha3_512): [64u]u8
 
 ```ae
 @public
-func Sha3_512::hash(data: Slice$[u8]): [64u]u8
+func Sha3_512::hash(data: View$[u8]): [64u]u8
 ```
 
 一次性计算输入切片的 SHA3-512 摘要。
@@ -5713,19 +5722,10 @@ func Sha3_512::reset(h: &Sha3_512)
 
 ```ae
 @public
-func Sha3_512::update(h: &Sha3_512, data: Slice$[u8])
+func Sha3_512::update(h: &Sha3_512, data: View$[u8])
 ```
 
 向 SHA3-512 状态追加输入字节。
-
-#### `Sha3_512::write`
-
-```ae
-@public
-func Sha3_512::write(h: &Sha3_512, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-512 哈希状态。
 
 ### `struct Sha512`
 
@@ -5756,6 +5756,15 @@ let Sha512::DIGEST_SIZE: usize = 64u;
 
 SHA-512 摘要长度（64 字节）。
 
+#### `Sha512::as_writer`
+
+```ae
+@public
+func Sha512::as_writer(h: &Sha512): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha512::finish`
 
 ```ae
@@ -5769,7 +5778,7 @@ func Sha512::finish(h: &readonly Sha512): [64u]u8
 
 ```ae
 @public
-func Sha512::hash(data: Slice$[u8]): [64u]u8
+func Sha512::hash(data: View$[u8]): [64u]u8
 ```
 
 一次性计算输入切片的 SHA-512 摘要。
@@ -5796,19 +5805,10 @@ func Sha512::reset(h: &Sha512)
 
 ```ae
 @public
-func Sha512::update(h: &Sha512, data: Slice$[u8])
+func Sha512::update(h: &Sha512, data: View$[u8])
 ```
 
 向 SHA-512 状态追加输入字节。
-
-#### `Sha512::write`
-
-```ae
-@public
-func Sha512::write(h: &Sha512, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA-512 哈希状态。
 
 ### `struct Sha512_256`
 
@@ -5839,6 +5839,15 @@ let Sha512_256::DIGEST_SIZE: usize = 32u;
 
 SHA-512/256 摘要长度（32 字节）。
 
+#### `Sha512_256::as_writer`
+
+```ae
+@public
+func Sha512_256::as_writer(h: &Sha512_256): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Sha512_256::finish`
 
 ```ae
@@ -5852,7 +5861,7 @@ func Sha512_256::finish(h: &readonly Sha512_256): [32u]u8
 
 ```ae
 @public
-func Sha512_256::hash(data: Slice$[u8]): [32u]u8
+func Sha512_256::hash(data: View$[u8]): [32u]u8
 ```
 
 一次性计算输入切片的 SHA-512/256 摘要。
@@ -5879,19 +5888,10 @@ func Sha512_256::reset(h: &Sha512_256)
 
 ```ae
 @public
-func Sha512_256::update(h: &Sha512_256, data: Slice$[u8])
+func Sha512_256::update(h: &Sha512_256, data: View$[u8])
 ```
 
 向 SHA-512/256 状态追加输入字节。
-
-#### `Sha512_256::write`
-
-```ae
-@public
-func Sha512_256::write(h: &Sha512_256, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：将 `data` 写入 SHA-512/256 哈希状态。
 
 ### `struct Shake128`
 
@@ -5913,11 +5913,20 @@ let Shake128::BLOCK_SIZE: usize = 168u;
 
 SHAKE128 速率分组长度（168 字节）。
 
+#### `Shake128::as_writer`
+
+```ae
+@public
+func Shake128::as_writer(h: &Shake128): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Shake128::hash`
 
 ```ae
 @public
-func Shake128::hash(data: Slice$[u8], dst: MutSlice$[u8])
+func Shake128::hash(data: View$[u8], dst: Slice$[u8])
 ```
 
 一次性计算输入切片的 SHAKE128 输出并写入 `dst`。
@@ -5944,7 +5953,7 @@ func Shake128::reset(h: &Shake128)
 
 ```ae
 @public
-func Shake128::squeeze(h: &Shake128, dst: MutSlice$[u8])
+func Shake128::squeeze(h: &Shake128, dst: Slice$[u8])
 ```
 
 从 SHAKE128 挤出任意长度输出到 `dst`（可连续多次调用以流式读取）。
@@ -5953,19 +5962,10 @@ func Shake128::squeeze(h: &Shake128, dst: MutSlice$[u8])
 
 ```ae
 @public
-func Shake128::update(h: &Shake128, data: Slice$[u8])
+func Shake128::update(h: &Shake128, data: View$[u8])
 ```
 
 向 SHAKE128 吸收输入字节；若已开始 `squeeze` 则触发 `trap`。
-
-#### `Shake128::write`
-
-```ae
-@public
-func Shake128::write(h: &Shake128, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：向 SHAKE128 吸收输入字节。
 
 ### `struct Shake256`
 
@@ -5987,11 +5987,20 @@ let Shake256::BLOCK_SIZE: usize = 136u;
 
 SHAKE256 速率分组长度（136 字节）。
 
+#### `Shake256::as_writer`
+
+```ae
+@public
+func Shake256::as_writer(h: &Shake256): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `Shake256::hash`
 
 ```ae
 @public
-func Shake256::hash(data: Slice$[u8], dst: MutSlice$[u8])
+func Shake256::hash(data: View$[u8], dst: Slice$[u8])
 ```
 
 一次性计算输入切片的 SHAKE256 输出并写入 `dst`。
@@ -6018,7 +6027,7 @@ func Shake256::reset(h: &Shake256)
 
 ```ae
 @public
-func Shake256::squeeze(h: &Shake256, dst: MutSlice$[u8])
+func Shake256::squeeze(h: &Shake256, dst: Slice$[u8])
 ```
 
 从 SHAKE256 挤出任意长度输出到 `dst`（可连续多次调用以流式读取）。
@@ -6027,19 +6036,10 @@ func Shake256::squeeze(h: &Shake256, dst: MutSlice$[u8])
 
 ```ae
 @public
-func Shake256::update(h: &Shake256, data: Slice$[u8])
+func Shake256::update(h: &Shake256, data: View$[u8])
 ```
 
 向 SHAKE256 吸收输入字节；若已开始 `squeeze` 则触发 `trap`。
-
-#### `Shake256::write`
-
-```ae
-@public
-func Shake256::write(h: &Shake256, data: Slice$[u8]): Result$[usize, Error]
-```
-
-实现 `core::Writer` 汇契约：向 SHAKE256 吸收输入字节。
 
 ### `struct SplitMix64`
 
@@ -6065,7 +6065,7 @@ func SplitMix64::as_random(r: &SplitMix64): Random
 
 ```ae
 @public
-func SplitMix64::fill(r: &SplitMix64, dst: MutSlice$[u8])
+func SplitMix64::fill(r: &SplitMix64, dst: Slice$[u8])
 ```
 
 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
@@ -6124,7 +6124,7 @@ func WeightedAliasTable::len(t: &readonly WeightedAliasTable): usize
 
 ```ae
 @public
-func WeightedAliasTable::new(alloc: Allocator, weights: Slice$[f64]): Result$[WeightedAliasTable, Error]
+func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[WeightedAliasTable, Error]
 ```
 
 使用显式 `alloc` 根据非负浮点权重 `weights` 构建 Vose Alias 采样表（构建 `O(n)`，单次采样 `O(1)`）。
@@ -6170,20 +6170,20 @@ func X25519::diffie_hellman(secret: [32u]u8, peer_public: [32u]u8): Result$[[32u
 
 执行 X25519 Diffie-Hellman 密钥交换；若结果为全零低阶点则返回 `ERR_LOW_ORDER_POINT`。
 
-#### `X25519::keypair_of_secret`
+#### `X25519::keypair_from_secret`
 
 ```ae
 @public
-func X25519::keypair_of_secret(secret: [32u]u8): X25519Keypair
+func X25519::keypair_from_secret(secret: [32u]u8): X25519Keypair
 ```
 
 从 32 字节高熵私钥种子构造 X25519 密钥对。
 
-#### `X25519::public_of_secret`
+#### `X25519::public_from_secret`
 
 ```ae
 @public
-func X25519::public_of_secret(secret: [32u]u8): [32u]u8
+func X25519::public_from_secret(secret: [32u]u8): [32u]u8
 ```
 
 从 32 字节私钥派生对应的 X25519 公钥（基点 `u = 9`）。
@@ -6257,7 +6257,7 @@ XChaCha20 Nonce 长度（24 字节）。
 
 ```ae
 @public
-func XChaCha20::apply_keystream(c: &XChaCha20, data: MutSlice$[u8])
+func XChaCha20::apply_keystream(c: &XChaCha20, data: Slice$[u8])
 ```
 
 将 XChaCha20 密钥流原地异或到 `data`。
@@ -6284,7 +6284,7 @@ func XChaCha20::seek(c: &XChaCha20, block_counter: u32)
 
 ```ae
 @public
-func XChaCha20::xor_bytes(c: &XChaCha20, src: Slice$[u8], dst: MutSlice$[u8])
+func XChaCha20::xor_bytes(c: &XChaCha20, src: View$[u8], dst: Slice$[u8])
 ```
 
 将 `src` 与 XChaCha20 密钥流异或并写入 `dst`；要求 `dst.len == src.len`。
@@ -6343,9 +6343,9 @@ func XChaCha20Poly1305::make(key: [32u]u8): XChaCha20Poly1305
 func XChaCha20Poly1305::open(
     aead: &readonly XChaCha20Poly1305,
     nonce: [24u]u8,
-    ad: Slice$[u8],
-    ciphertext_and_tag: Slice$[u8],
-    dst: MutSlice$[u8]
+    ad: View$[u8],
+    ciphertext_and_tag: View$[u8],
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -6358,8 +6358,8 @@ func XChaCha20Poly1305::open(
 func XChaCha20Poly1305::open_in_place(
     aead: &readonly XChaCha20Poly1305,
     nonce: [24u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8],
+    ad: View$[u8],
+    buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error]
 ```
@@ -6373,9 +6373,9 @@ func XChaCha20Poly1305::open_in_place(
 func XChaCha20Poly1305::seal(
     aead: &readonly XChaCha20Poly1305,
     nonce: [24u]u8,
-    ad: Slice$[u8],
-    plaintext: Slice$[u8],
-    dst: MutSlice$[u8]
+    ad: View$[u8],
+    plaintext: View$[u8],
+    dst: Slice$[u8]
 ): Status$[Error]
 ```
 
@@ -6388,8 +6388,8 @@ func XChaCha20Poly1305::seal(
 func XChaCha20Poly1305::seal_in_place(
     aead: &readonly XChaCha20Poly1305,
     nonce: [24u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8]
+    ad: View$[u8],
+    buffer: Slice$[u8]
 ): [16u]u8
 ```
 
@@ -6419,10 +6419,19 @@ func Xoshiro256PlusPlus::as_random(r: &Xoshiro256PlusPlus): Random
 
 ```ae
 @public
-func Xoshiro256PlusPlus::fill(r: &Xoshiro256PlusPlus, dst: MutSlice$[u8])
+func Xoshiro256PlusPlus::fill(r: &Xoshiro256PlusPlus, dst: Slice$[u8])
 ```
 
 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
+
+#### `Xoshiro256PlusPlus::from_state`
+
+```ae
+@public
+func Xoshiro256PlusPlus::from_state(state: [4u]u64): Xoshiro256PlusPlus
+```
+
+直接以 256 位非全零状态构造 Xoshiro256++（全零状态将触发 `trap`）。
 
 #### `Xoshiro256PlusPlus::jump`
 
@@ -6451,15 +6460,6 @@ func Xoshiro256PlusPlus::next_u64(r: &Xoshiro256PlusPlus): u64
 
 生成下一个 64 位伪随机整数。
 
-#### `Xoshiro256PlusPlus::of_state`
-
-```ae
-@public
-func Xoshiro256PlusPlus::of_state(state: [4u]u64): Xoshiro256PlusPlus
-```
-
-直接以 256 位非全零状态构造 Xoshiro256++（全零状态将触发 `trap`）。
-
 ### `struct Xoshiro256StarStar`
 
 ```ae
@@ -6484,10 +6484,19 @@ func Xoshiro256StarStar::as_random(r: &Xoshiro256StarStar): Random
 
 ```ae
 @public
-func Xoshiro256StarStar::fill(r: &Xoshiro256StarStar, dst: MutSlice$[u8])
+func Xoshiro256StarStar::fill(r: &Xoshiro256StarStar, dst: Slice$[u8])
 ```
 
 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
+
+#### `Xoshiro256StarStar::from_state`
+
+```ae
+@public
+func Xoshiro256StarStar::from_state(state: [4u]u64): Xoshiro256StarStar
+```
+
+直接以 256 位非全零状态构造 Xoshiro256**（全零状态将触发 `trap`）。
 
 #### `Xoshiro256StarStar::jump`
 
@@ -6516,15 +6525,6 @@ func Xoshiro256StarStar::next_u64(r: &Xoshiro256StarStar): u64
 
 生成下一个 64 位伪随机整数。
 
-#### `Xoshiro256StarStar::of_state`
-
-```ae
-@public
-func Xoshiro256StarStar::of_state(state: [4u]u64): Xoshiro256StarStar
-```
-
-直接以 256 位非全零状态构造 Xoshiro256**（全零状态将触发 `trap`）。
-
 ### `struct XxHash3`
 
 ```ae
@@ -6534,7 +6534,16 @@ struct XxHash3 {
 }
 ```
 
-XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_hi` 硬件加速）。
+XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_high` 硬件加速）。
+
+#### `XxHash3::as_writer`
+
+```ae
+@public
+func XxHash3::as_writer(h: &XxHash3): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `XxHash3::finish`
 
@@ -6549,7 +6558,7 @@ func XxHash3::finish(h: &readonly XxHash3): u64
 
 ```ae
 @public
-func XxHash3::hash(data: Slice$[u8]): u64
+func XxHash3::hash(data: View$[u8]): u64
 ```
 
 一次性以零种子计算 XXH3（64 位）哈希值。
@@ -6558,7 +6567,7 @@ func XxHash3::hash(data: Slice$[u8]): u64
 
 ```ae
 @public
-func XxHash3::hash_with_seed(data: Slice$[u8], seed: u64): u64
+func XxHash3::hash_with_seed(data: View$[u8], seed: u64): u64
 ```
 
 一次性以指定种子计算 XXH3（64 位）哈希值。
@@ -6572,32 +6581,23 @@ func XxHash3::make(): XxHash3
 
 以零种子构造 XXH3（64 位）流式哈希器。
 
-#### `XxHash3::make_with_seed`
-
-```ae
-@public
-func XxHash3::make_with_seed(seed: u64): XxHash3
-```
-
-以指定种子构造 XXH3（64 位）流式哈希器。
-
 #### `XxHash3::update`
 
 ```ae
 @public
-func XxHash3::update(h: &XxHash3, data: Slice$[u8])
+func XxHash3::update(h: &XxHash3, data: View$[u8])
 ```
 
 向 XXH3（64 位）追加字节数据。
 
-#### `XxHash3::write`
+#### `XxHash3::with_seed`
 
 ```ae
 @public
-func XxHash3::write(h: &XxHash3, data: Slice$[u8]): Result$[usize, Error]
+func XxHash3::with_seed(seed: u64): XxHash3
 ```
 
-实现 `core::Writer` 汇契约：将 `data` 写入 XXH3 哈希器。
+以指定种子构造 XXH3（64 位）流式哈希器。
 
 ### `struct XxHash32`
 
@@ -6609,6 +6609,15 @@ struct XxHash32 {
 ```
 
 XXH32 32 位高速非密码学流式哈希器。
+
+#### `XxHash32::as_writer`
+
+```ae
+@public
+func XxHash32::as_writer(h: &XxHash32): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `XxHash32::finish`
 
@@ -6623,7 +6632,7 @@ func XxHash32::finish(h: &readonly XxHash32): u32
 
 ```ae
 @public
-func XxHash32::hash(data: Slice$[u8]): u32
+func XxHash32::hash(data: View$[u8]): u32
 ```
 
 一次性以零种子计算 XXH32 哈希值。
@@ -6632,7 +6641,7 @@ func XxHash32::hash(data: Slice$[u8]): u32
 
 ```ae
 @public
-func XxHash32::hash_with_seed(data: Slice$[u8], seed: u32): u32
+func XxHash32::hash_with_seed(data: View$[u8], seed: u32): u32
 ```
 
 一次性以指定种子计算 XXH32 哈希值。
@@ -6646,32 +6655,23 @@ func XxHash32::make(): XxHash32
 
 以零种子构造 XXH32 流式哈希器。
 
-#### `XxHash32::make_with_seed`
-
-```ae
-@public
-func XxHash32::make_with_seed(seed: u32): XxHash32
-```
-
-以指定种子构造 XXH32 流式哈希器。
-
 #### `XxHash32::update`
 
 ```ae
 @public
-func XxHash32::update(h: &XxHash32, data: Slice$[u8])
+func XxHash32::update(h: &XxHash32, data: View$[u8])
 ```
 
 向 XXH32 追加字节数据。
 
-#### `XxHash32::write`
+#### `XxHash32::with_seed`
 
 ```ae
 @public
-func XxHash32::write(h: &XxHash32, data: Slice$[u8]): Result$[usize, Error]
+func XxHash32::with_seed(seed: u32): XxHash32
 ```
 
-实现 `core::Writer` 汇契约：将 `data` 写入 XXH32 哈希器。
+以指定种子构造 XXH32 流式哈希器。
 
 ### `struct XxHash3_128`
 
@@ -6693,6 +6693,15 @@ let XxHash3_128::DIGEST_SIZE: usize = 16u;
 
 XXH3_128 摘要长度（16 字节）。
 
+#### `XxHash3_128::as_writer`
+
+```ae
+@public
+func XxHash3_128::as_writer(h: &XxHash3_128): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
+
 #### `XxHash3_128::finish`
 
 ```ae
@@ -6706,7 +6715,7 @@ func XxHash3_128::finish(h: &readonly XxHash3_128): [16u]u8
 
 ```ae
 @public
-func XxHash3_128::hash(data: Slice$[u8]): [16u]u8
+func XxHash3_128::hash(data: View$[u8]): [16u]u8
 ```
 
 一次性以零种子计算 XXH3（128 位）规范大端字节摘要。
@@ -6715,7 +6724,7 @@ func XxHash3_128::hash(data: Slice$[u8]): [16u]u8
 
 ```ae
 @public
-func XxHash3_128::hash_with_seed(data: Slice$[u8], seed: u64): [16u]u8
+func XxHash3_128::hash_with_seed(data: View$[u8], seed: u64): [16u]u8
 ```
 
 一次性以指定种子计算 XXH3（128 位）规范大端字节摘要。
@@ -6729,32 +6738,23 @@ func XxHash3_128::make(): XxHash3_128
 
 以零种子构造 XXH3（128 位）流式哈希器。
 
-#### `XxHash3_128::make_with_seed`
-
-```ae
-@public
-func XxHash3_128::make_with_seed(seed: u64): XxHash3_128
-```
-
-以指定种子构造 XXH3（128 位）流式哈希器。
-
 #### `XxHash3_128::update`
 
 ```ae
 @public
-func XxHash3_128::update(h: &XxHash3_128, data: Slice$[u8])
+func XxHash3_128::update(h: &XxHash3_128, data: View$[u8])
 ```
 
 向 XXH3（128 位）追加字节数据。
 
-#### `XxHash3_128::write`
+#### `XxHash3_128::with_seed`
 
 ```ae
 @public
-func XxHash3_128::write(h: &XxHash3_128, data: Slice$[u8]): Result$[usize, Error]
+func XxHash3_128::with_seed(seed: u64): XxHash3_128
 ```
 
-实现 `core::Writer` 汇契约：将 `data` 写入 XXH3_128 哈希器。
+以指定种子构造 XXH3（128 位）流式哈希器。
 
 ### `struct XxHash64`
 
@@ -6766,6 +6766,15 @@ struct XxHash64 {
 ```
 
 XXH64 64 位高速非密码学流式哈希器。
+
+#### `XxHash64::as_writer`
+
+```ae
+@public
+func XxHash64::as_writer(h: &XxHash64): Writer
+```
+
+借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 
 #### `XxHash64::finish`
 
@@ -6780,7 +6789,7 @@ func XxHash64::finish(h: &readonly XxHash64): u64
 
 ```ae
 @public
-func XxHash64::hash(data: Slice$[u8]): u64
+func XxHash64::hash(data: View$[u8]): u64
 ```
 
 一次性以零种子计算 XXH64 哈希值。
@@ -6789,7 +6798,7 @@ func XxHash64::hash(data: Slice$[u8]): u64
 
 ```ae
 @public
-func XxHash64::hash_with_seed(data: Slice$[u8], seed: u64): u64
+func XxHash64::hash_with_seed(data: View$[u8], seed: u64): u64
 ```
 
 一次性以指定种子计算 XXH64 哈希值。
@@ -6803,43 +6812,25 @@ func XxHash64::make(): XxHash64
 
 以零种子构造 XXH64 流式哈希器。
 
-#### `XxHash64::make_with_seed`
-
-```ae
-@public
-func XxHash64::make_with_seed(seed: u64): XxHash64
-```
-
-以指定种子构造 XXH64 流式哈希器。
-
 #### `XxHash64::update`
 
 ```ae
 @public
-func XxHash64::update(h: &XxHash64, data: Slice$[u8])
+func XxHash64::update(h: &XxHash64, data: View$[u8])
 ```
 
 向 XXH64 追加字节数据。
 
-#### `XxHash64::write`
+#### `XxHash64::with_seed`
 
 ```ae
 @public
-func XxHash64::write(h: &XxHash64, data: Slice$[u8]): Result$[usize, Error]
+func XxHash64::with_seed(seed: u64): XxHash64
 ```
 
-实现 `core::Writer` 汇契约：将 `data` 写入 XXH64 哈希器。
+以指定种子构造 XXH64 流式哈希器。
 
 ## Constants
-
-### `ERROR_DOMAIN`
-
-```ae
-@public
-let ERROR_DOMAIN: &readonly ErrorDomain;
-```
-
-`ae/crypto` 专属错误域。
 
 ### `ERR_AUTH_FAILED`
 
@@ -6964,7 +6955,7 @@ let ERR_OUT_OF_MEMORY: u32 = 13_u32;
 
 ```ae
 @public
-func ct_copy_if(cond: bool, dst: MutSlice$[u8], src: Slice$[u8])
+func ct_copy_if(cond: bool, dst: Slice$[u8], src: View$[u8])
 ```
 
 常量时间条件拷贝：当 `cond` 为 `true` 时将 `src` 覆盖到 `dst`，否则保持 `dst` 不变。
@@ -6974,7 +6965,7 @@ func ct_copy_if(cond: bool, dst: MutSlice$[u8], src: Slice$[u8])
 
 ```ae
 @public
-func ct_equal(left: Slice$[u8], right: Slice$[u8]): bool
+func ct_equal(left: View$[u8], right: View$[u8]): bool
 ```
 
 以常量时间比较两个字节切片是否逐字节相等。
@@ -6984,7 +6975,7 @@ func ct_equal(left: Slice$[u8], right: Slice$[u8]): bool
 
 ```ae
 @public
-func ct_is_zero(data: Slice$[u8]): bool
+func ct_is_zero(data: View$[u8]): bool
 ```
 
 以常量时间判断字节切片是否全为零字节（空切片返回 `true`）。
@@ -6993,7 +6984,7 @@ func ct_is_zero(data: Slice$[u8]): bool
 
 ```ae
 @public
-func ct_lookup_u8(table: Slice$[u8], index: usize): u8
+func ct_lookup_u8(table: View$[u8], index: usize): u8
 ```
 
 常量时间字节表查找：完整扫描 `table` 并返回 `table[index]`，避免依赖秘密下标的缓存时序泄露。
@@ -7026,11 +7017,20 @@ func ct_select_u8(cond: bool, when_true: u8, when_false: u8): u8
 
 常量时间条件选择：`cond` 为 `true` 时返回 `when_true`，否则返回 `when_false`。
 
+### `format_error`
+
+```ae
+@public
+func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error]
+```
+
+`ae/crypto` 专属错误格式化函数（输出 `crypto: <error_kind>: <error_message>`）。
+
 ### `pkcs7_pad`
 
 ```ae
 @public
-func pkcs7_pad(src: Slice$[u8], block_size: usize, dst: MutSlice$[u8]): Result$[usize, Error]
+func pkcs7_pad(src: View$[u8], block_size: usize, dst: Slice$[u8]): Result$[usize, Error]
 ```
 
 对输入切片执行 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），写入 `dst` 并返回填充后总长度。
@@ -7039,7 +7039,7 @@ func pkcs7_pad(src: Slice$[u8], block_size: usize, dst: MutSlice$[u8]): Result$[
 
 ```ae
 @public
-func pkcs7_unpad(data: Slice$[u8], block_size: usize): Result$[Slice$[u8], Error]
+func pkcs7_unpad(data: View$[u8], block_size: usize): Result$[View$[u8], Error]
 ```
 
 以常量时间校验并移除 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），返回去除填充后的有效前缀切片。
@@ -7139,10 +7139,10 @@ func sample_standard_normal_f64(rng: &Random): f64
 
 ```ae
 @public
-func sample_weighted_f64(rng: &Random, weights: Slice$[f64]): Result$[usize, Error]
+func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize, Error]
 ```
 
-按非负浮点权重切片 `weights` 执行离散加权采样，返回命中下标（零堆分配，`O(n)`）。
+按非负浮点权重视图 `weights` 执行离散加权采样，返回命中下标（零堆分配，`O(n)`）。
 
 当 `weights` 为空、任一权重非有限或为负，或总权重非有限/`<= 0.0` 时返回 `ERR_INVALID_PARAM`。
 
@@ -7150,10 +7150,10 @@ func sample_weighted_f64(rng: &Random, weights: Slice$[f64]): Result$[usize, Err
 
 ```ae
 @public
-func sample_weighted_u64(rng: &Random, weights: Slice$[u64]): Result$[usize, Error]
+func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize, Error]
 ```
 
-按非负整数权重切片 `weights` 执行无偏离散加权采样，返回命中下标（零堆分配，`O(n)`）。
+按非负整数权重视图 `weights` 执行无偏离散加权采样，返回命中下标（零堆分配，`O(n)`）。
 
 当 `weights` 为空、权重之和溢出 `u64` 或总和为 `0` 时返回 `ERR_INVALID_PARAM`。
 
@@ -7170,7 +7170,7 @@ func secure_zero$[T](dst: &writeonly T)
 
 ```ae
 @public
-func secure_zero_bytes(dst: MutSlice$[u8])
+func secure_zero_bytes(dst: Slice$[u8])
 ```
 
 使用易失写入与编译器屏障安全清零字节切片，防止优化器移除敏感数据擦除。

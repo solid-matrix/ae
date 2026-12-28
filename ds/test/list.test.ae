@@ -1,0 +1,254 @@
+// Comprehensive unit tests for ds::List$[T]:
+// lifecycle, zero-alloc empty, growth/shrink, self-aliasing push/insert,
+// owned nested elements (*_with), OOM strong safety, View projection contracts, and traps.
+
+@internal
+struct BigPair {
+    a: u64,
+    b: u64,
+}
+
+@test
+func test_list_basic_push_pop_access_and_lifecycle() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let alloc = FixedArena::as_allocator(arena);
+
+    // Empty list performs zero heap allocation
+    let list = @var(List$[i32]::new(alloc));
+    testing::assert(List$[i32]::is_empty(list), "new list is empty");
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::len(list)), 0_u64, "len == 0");
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::cap(list)), 0_u64, "cap == 0");
+    testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "zero heap alloc on empty");
+    testing::assert_none$[i32](List$[i32]::first(list), "empty first is none");
+    testing::assert_none$[i32](List$[i32]::last(list), "empty last is none");
+    testing::assert_err_kind$[i32](List$[i32]::get(list, 0u), ErrorKind::OutOfRange, "empty get oob");
+    testing::assert_none$[i32](List$[i32]::pop(list), "empty pop is none");
+
+    // Push past initial capacity (8) to trigger growth
+    let i = @var(0_i32);
+    while (*i < 20_i32) {
+        testing::assert_status_ok$[Error](List$[i32]::push(list, *i * 10_i32), "push ok");
+        set i = *i + 1_i32;
+    }
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::len(list)), 20_u64, "len == 20");
+    testing::assert(List$[i32]::cap(list) >= 20u, "cap >= 20");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](List$[i32]::first(list), "first")), 0_i64, "first == 0");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](List$[i32]::last(list), "last")), 190_i64, "last == 190");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_ok$[i32, Error](List$[i32]::get(list, 5u), "get(5)")), 50_i64, "get(5) == 50");
+    testing::assert_err_kind$[i32](List$[i32]::get(list, 20u), ErrorKind::OutOfRange, "get(20) oob");
+
+    // at / put / replace
+    testing::assert_i64_eq(@itoi(i64, *List$[i32]::at(list, 3u)), 30_i64, "at(3) == 30");
+    set List$[i32]::at(list, 3u) = 333_i32;
+    testing::assert_i64_eq(@itoi(i64, *List$[i32]::at(list, 3u)), 333_i64, "at wrote 333");
+    testing::assert_status_ok$[Error](List$[i32]::put(list, 3u, 444_i32), "put ok");
+    testing::assert_status_err_kind(List$[i32]::put(list, 99u, 0_i32), ErrorKind::OutOfRange, "put oob");
+    let old = testing::assert_ok$[i32, Error](List$[i32]::replace(list, 3u, 30_i32), "replace ok");
+    testing::assert_i64_eq(@itoi(i64, old), 444_i64, "replace returned old 444");
+    testing::assert_i64_eq(@itoi(i64, *List$[i32]::at(list, 3u)), 30_i64, "replace wrote 30");
+    testing::assert_err_kind$[i32](List$[i32]::replace(list, 99u, 0_i32), ErrorKind::OutOfRange, "replace oob");
+
+    // pop
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](List$[i32]::pop(list), "pop")), 190_i64, "pop 190");
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::len(list)), 19_u64, "len == 19");
+
+    // shrink_to_fit & idempotent destroy -> zero leak
+    testing::assert_status_ok$[Error](List$[i32]::shrink_to_fit(list), "shrink ok");
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::cap(list)), 19_u64, "cap shrunk to 19");
+    List$[i32]::destroy(list);
+    List$[i32]::destroy(list);
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::len(list)), 0_u64, "destroyed len == 0");
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::cap(list)), 0_u64, "destroyed cap == 0");
+    testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "arena completely freed");
+}
+
+@test
+func test_list_insert_remove_swap_reverse_and_self_aliasing() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let alloc = FixedArena::as_allocator(arena);
+
+    let init = @var([4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 });
+    let list = @var(testing::assert_ok$[List$[i32], Error](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[4u](init)), "new_from_view"));
+
+    // Self-aliasing insert_view: insert entire list at index 1 -> [10, 10, 20, 30, 40, 20, 30, 40]
+    testing::assert_status_ok$[Error](List$[i32]::insert_view(list, 1u, List$[i32]::as_view(list)), "self insert_view ok");
+    let exp1 = @var([8u]i32{ 10_i32, 10_i32, 20_i32, 30_i32, 40_i32, 20_i32, 30_i32, 40_i32 });
+    testing::assert_view_eq_fmt$[i32](List$[i32]::as_view(list), View$[i32]::from_array$[8u](exp1), "self insert_view exact match");
+
+    // Self-aliasing push_view (subview [2..5] = [20, 30, 40]) across reallocation
+    let sub = View$[i32]::sub(List$[i32]::as_view(list), 2u, 3u);
+    testing::assert_status_ok$[Error](List$[i32]::push_view(list, sub), "self push_view ok");
+    testing::assert_u64_eq(@itoi(u64, List$[i32]::len(list)), 11_u64, "len == 11");
+    testing::assert_i64_eq(@itoi(i64, *List$[i32]::at(list, 8u)), 20_i64, "self push [8]");
+    testing::assert_i64_eq(@itoi(i64, *List$[i32]::at(list, 9u)), 30_i64, "self push [9]");
+    testing::assert_i64_eq(@itoi(i64, *List$[i32]::at(list, 10u)), 40_i64, "self push [10]");
+
+    // Single insert, ordered remove, swap_remove, swap, reverse
+    List$[i32]::truncate(list, 4u); // [10, 10, 20, 30]
+    testing::assert_status_ok$[Error](List$[i32]::insert(list, 0u, 5_i32), "insert head");
+    testing::assert_status_ok$[Error](List$[i32]::insert(list, 5u, 99_i32), "insert tail");
+    // [5, 10, 10, 20, 30, 99]
+    let r1 = List$[i32]::remove(list, 2u); // removes second 10 -> [5, 10, 20, 30, 99]
+    testing::assert_i64_eq(@itoi(i64, r1), 10_i64, "remove returned 10");
+    let r2 = List$[i32]::swap_remove(list, 1u); // replaces 10 with 99 -> [5, 99, 20, 30]
+    testing::assert_i64_eq(@itoi(i64, r2), 10_i64, "swap_remove returned 10");
+    List$[i32]::swap(list, 1u, 3u); // [5, 30, 20, 99]
+    List$[i32]::reverse(list); // [99, 20, 30, 5]
+    let exp2 = @var([4u]i32{ 99_i32, 20_i32, 30_i32, 5_i32 });
+    testing::assert_view_eq_fmt$[i32](List$[i32]::as_view(list), View$[i32]::from_array$[4u](exp2), "remove/swap/reverse match");
+
+    List$[i32]::destroy(list);
+    testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "arena freed");
+}
+
+@test
+func test_list_resize_push_zeroed_and_multi_arena() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let alloc = FixedArena::as_allocator(arena);
+
+    // push_zeroed & resize_zeroed on struct
+    let pairs = @var(List$[BigPair]::new(alloc));
+    let p0 = testing::assert_ok$[&BigPair, Error](List$[BigPair]::push_zeroed(pairs), "push_zeroed");
+    testing::assert_u64_eq(*(p0.a), 0_u64, "push_zeroed a == 0");
+    testing::assert_u64_eq(*(p0.b), 0_u64, "push_zeroed b == 0");
+    set p0.a = 111_u64;
+    set p0.b = 222_u64;
+
+    testing::assert_status_ok$[Error](List$[BigPair]::resize_zeroed(pairs, 4u), "resize_zeroed ok");
+    testing::assert_u64_eq(@itoi(u64, List$[BigPair]::len(pairs)), 4_u64, "pairs len == 4");
+    testing::assert_u64_eq(*(List$[BigPair]::at(pairs, 3u).a), 0_u64, "zeroed tail a == 0");
+    testing::assert_status_ok$[Error](List$[BigPair]::resize(pairs, 6u, BigPair{ a = 7_u64, b = 8_u64 }), "resize fill ok");
+    testing::assert_u64_eq(*(List$[BigPair]::at(pairs, 5u).b), 8_u64, "resize fill b == 8");
+    List$[BigPair]::destroy(pairs);
+    testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "pairs arena freed");
+
+    // List$[String] + explicit copy via new_from_view across two independent FixedArenas
+    let mem2 = @var(@zeroed([2048u]u8));
+    let arena2 = @var(FixedArena::from_array$[2048u](mem2));
+    let alloc2 = FixedArena::as_allocator(arena2);
+
+    let names = @var(testing::assert_ok$[List$[String], Error](List$[String]::new_with_cap(alloc, 4u), "new_with_cap"));
+    testing::assert_status_ok$[Error](List$[String]::push(names, "alpha"), "str push 1");
+    testing::assert_status_ok$[Error](List$[String]::push(names, "gamma"), "str push 2");
+    testing::assert_status_ok$[Error](List$[String]::insert(names, 1u, "beta"), "str insert");
+    testing::assert_u64_eq(@itoi(u64, List$[String]::len(names)), 3_u64, "str len == 3");
+    testing::assert_str_eq(testing::assert_ok$[String, Error](List$[String]::get(names, 1u), "get(1)"), "beta", "str get(1)");
+
+    let copied = @var(testing::assert_ok$[List$[String], Error](List$[String]::new_from_view(alloc2, List$[String]::as_view(names)), "new_from_view arena2"));
+    testing::assert_view_eq_fmt$[String](List$[String]::as_view(names), List$[String]::as_view(copied), "copied view equal");
+    testing::assert(FixedArena::used(arena2) > 0u, "copied allocated in arena2");
+    List$[String]::destroy(names);
+    List$[String]::destroy(copied);
+    testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "arena1 freed");
+    testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena2)), 0_u64, "arena2 freed");
+}
+
+@test
+func test_list_nested_owned_with_callbacks_and_oom_safety() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let tracker = @var(tracking_allocator_make(FixedArena::as_allocator(arena)));
+    let alloc = tracking_allocator_as_allocator(tracker);
+
+    // Nested List$[Buffer] cleaned via truncate_with / clear_with / destroy_with
+    let bufs = @var(List$[Buffer]::new(alloc));
+    let i = @var(0u);
+    while (*i < 4u) {
+        let b = @var(Buffer::new(alloc));
+        testing::assert_status_ok$[Error](Buffer::push_string(b, "hello-aelang-buffer"), "buf push");
+        testing::assert_status_ok$[Error](List$[Buffer]::push(bufs, *b), "list push buf");
+        set i = *i + 1u;
+    }
+    List$[Buffer]::truncate_with(bufs, 2u, Buffer::destroy);
+    testing::assert_u64_eq(@itoi(u64, List$[Buffer]::len(bufs)), 2_u64, "truncated to 2");
+    List$[Buffer]::clear_with(bufs, Buffer::destroy);
+    testing::assert(List$[Buffer]::is_empty(bufs), "cleared");
+
+    let b_last = @var(Buffer::new(alloc));
+    testing::assert_status_ok$[Error](Buffer::push_string(b_last, "final"), "buf push final");
+    testing::assert_status_ok$[Error](List$[Buffer]::push(bufs, *b_last), "list push final");
+    List$[Buffer]::destroy_with(bufs, Buffer::destroy);
+    assert_no_leaks(tracker, "nested buffers zero leak");
+
+    // OOM strong guarantee with Allocator::failing()
+    let fail_list = @var(List$[i32]::new(Allocator::failing()));
+    testing::assert_status_err_kind(List$[i32]::push(fail_list, 1_i32), ErrorKind::OutOfMemory, "failing push errs");
+    testing::assert(List$[i32]::is_empty(fail_list), "failing push keeps len 0");
+    testing::assert_err_kind$[List$[i32]](List$[i32]::new_with_cap(Allocator::failing(), 4u), ErrorKind::OutOfMemory, "failing cap errs");
+
+    // OOM on growth preserves existing elements intact
+    let tiny_mem = @var(@zeroed([32u]u8));
+    let tiny_arena = @var(FixedArena::from_array$[32u](tiny_mem));
+    let tiny_list = @var(testing::assert_ok$[List$[u64], Error](List$[u64]::new_with_cap(FixedArena::as_allocator(tiny_arena), 2u), "tiny cap"));
+    testing::assert_status_ok$[Error](List$[u64]::push(tiny_list, 100_u64), "tiny push 1");
+    testing::assert_status_ok$[Error](List$[u64]::push(tiny_list, 200_u64), "tiny push 2");
+    testing::assert_status_err_kind(List$[u64]::insert(tiny_list, 1u, 300_u64), ErrorKind::OutOfMemory, "tiny insert OOM");
+    testing::assert_u64_eq(@itoi(u64, List$[u64]::len(tiny_list)), 2_u64, "OOM preserves len");
+    testing::assert_u64_eq(*List$[u64]::at(tiny_list, 0u), 100_u64, "OOM preserves [0]");
+    testing::assert_u64_eq(*List$[u64]::at(tiny_list, 1u), 200_u64, "OOM preserves [1]");
+    List$[u64]::destroy(tiny_list);
+    testing::assert_u64_eq(@itoi(u64, FixedArena::used(tiny_arena)), 0_u64, "tiny arena freed");
+}
+
+@test
+func test_list_search_and_view_projection_contracts() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let tracker = @var(tracking_allocator_make(FixedArena::as_allocator(arena)));
+    let alloc = tracking_allocator_as_allocator(tracker);
+
+    let a_arr = @var([3u]i32{ 1_i32, 2_i32, 3_i32 });
+    let b_arr = @var([3u]i32{ 1_i32, 2_i32, 4_i32 });
+    let a = @var(testing::assert_ok$[List$[i32], Error](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[3u](a_arr)), "new a"));
+    let a_copy = @var(testing::assert_ok$[List$[i32], Error](List$[i32]::new_from_view(alloc, List$[i32]::as_view(a)), "copy a"));
+    let b = @var(testing::assert_ok$[List$[i32], Error](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[3u](b_arr)), "new b"));
+
+    // find & contain
+    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[usize](List$[i32]::find(a, 2_i32), "find 2")), 1_u64, "find 2 == 1");
+    testing::assert_none$[usize](List$[i32]::find(a, 9_i32), "find 9 none");
+    testing::assert(List$[i32]::contain(a, 3_i32), "contain 3");
+    testing::assert(!List$[i32]::contain(a, 9_i32), "not contain 9");
+
+    // Standard value contracts via forgetful projection as_view()
+    let va = List$[i32]::as_view(a);
+    let vac = List$[i32]::as_view(a_copy);
+    let vb = List$[i32]::as_view(b);
+    testing::assert_eq_fmt$[View$[i32]](va, vac, "a == a_copy");
+    testing::assert_ne_fmt$[View$[i32]](va, vb, "a != b");
+    testing::assert(View$[i32]::compare(va, vb) is Ordering::Less, "a < b");
+    testing::assert(View$[i32]::compare(va, vac) is Ordering::Equal, "a == a_copy compare");
+
+    // hash consistency via View
+    let h1 = @var(Hasher::make_default());
+    let h2 = @var(Hasher::make_default());
+    View$[i32]::hash(h1, va);
+    View$[i32]::hash(h2, vac);
+    testing::assert_u64_eq(Hasher::finish(h1), Hasher::finish(h2), "equal views produce equal hash");
+
+    // format via View -> "[1, 2, 3]"
+    let out = @var(Buffer::new(alloc));
+    let w = @var(Buffer::as_writer(out));
+    testing::assert_status_ok$[Error](View$[i32]::format(w, va, ""), "format ok");
+    testing::assert_str_eq(Buffer::as_string(out), "[1, 2, 3]", "format output");
+
+    Buffer::destroy(out);
+    List$[i32]::destroy(a);
+    List$[i32]::destroy(a_copy);
+    List$[i32]::destroy(b);
+    assert_no_leaks(tracker, "contracts arena freed");
+}
+
+@test @expect_trap("List::at: out of range")
+func test_list_at_out_of_bounds_traps() {
+    let list = @var(List$[i32]::new(Allocator::failing()));
+    let _p = List$[i32]::at(list, 0u);
+}
+
+@test @expect_trap("List::remove: out of range")
+func test_list_remove_out_of_bounds_traps() {
+    let list = @var(List$[i32]::new(Allocator::failing()));
+    let _v = List$[i32]::remove(list, 0u);
+}

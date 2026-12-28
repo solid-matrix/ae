@@ -53,7 +53,7 @@ func ct_eq_usize_mask_u8(a: usize, b: usize): u8 {
 /// 以常量时间比较两个字节切片是否逐字节相等。
 /// 长度不等时直接返回 `false`；长度相等时完整扫描全部字节，避免时序侧信道泄露。
 @public
-func ct_equal(left: Slice$[u8], right: Slice$[u8]): bool {
+func ct_equal(left: View$[u8], right: View$[u8]): bool {
     if (left.len != right.len) {
         return false;
     }
@@ -69,7 +69,7 @@ func ct_equal(left: Slice$[u8], right: Slice$[u8]): bool {
 
 /// 以常量时间判断字节切片是否全为零字节（空切片返回 `true`）。
 @public
-func ct_is_zero(data: Slice$[u8]): bool {
+func ct_is_zero(data: View$[u8]): bool {
     let acc = @var(0_u8);
     let i = @var(0u);
     while (*i < data.len) {
@@ -103,7 +103,7 @@ func ct_select_u64(cond: bool, when_true: u64, when_false: u64): u64 {
 /// 常量时间条件拷贝：当 `cond` 为 `true` 时将 `src` 覆盖到 `dst`，否则保持 `dst` 不变。
 /// 要求 `dst.len == src.len`，否则触发 `trap`。
 @public
-func ct_copy_if(cond: bool, dst: MutSlice$[u8], src: Slice$[u8]) {
+func ct_copy_if(cond: bool, dst: Slice$[u8], src: View$[u8]) {
     if (dst.len != src.len) {
         trap(@location("ct_copy_if requires dst.len == src.len"));
     }
@@ -123,7 +123,7 @@ func ct_copy_if(cond: bool, dst: MutSlice$[u8], src: Slice$[u8]) {
 /// 常量时间字节表查找：完整扫描 `table` 并返回 `table[index]`，避免依赖秘密下标的缓存时序泄露。
 /// 当 `index >= table.len` 时返回 `0_u8`。
 @public
-func ct_lookup_u8(table: Slice$[u8], index: usize): u8 {
+func ct_lookup_u8(table: View$[u8], index: usize): u8 {
     let out = @var(0_u8);
     let i = @var(0u);
     while (*i < table.len) {
@@ -136,7 +136,7 @@ func ct_lookup_u8(table: Slice$[u8], index: usize): u8 {
 
 /// 使用易失写入与编译器屏障安全清零字节切片，防止优化器移除敏感数据擦除。
 @public
-func secure_zero_bytes(dst: MutSlice$[u8]) {
+func secure_zero_bytes(dst: Slice$[u8]) {
     Memory::volatile_zero_bytes(dst.data, dst.len);
 }
 

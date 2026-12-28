@@ -72,29 +72,29 @@ func gcd_usize(a: usize, b: usize): usize {
     return *u << shift;
 }
 
-/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。
+/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
 @public
-func lcm_u32(a: u32, b: u32): Option$[u32] {
+func lcm_u32(a: u32, b: u32): Result$[u32, Error] {
     if (a == 0_u32 || b == 0_u32) {
-        return Option$[u32]::Some{ 0_u32 };
+        return Result$[u32, Error]::Ok{ 0_u32 };
     }
     return u32::checked_mul(a / gcd_u32(a, b), b);
 }
 
-/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。
+/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
 @public
-func lcm_u64(a: u64, b: u64): Option$[u64] {
+func lcm_u64(a: u64, b: u64): Result$[u64, Error] {
     if (a == 0_u64 || b == 0_u64) {
-        return Option$[u64]::Some{ 0_u64 };
+        return Result$[u64, Error]::Ok{ 0_u64 };
     }
     return u64::checked_mul(a / gcd_u64(a, b), b);
 }
 
-/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Some{ 0 }`，结果溢出时返回 `None`。
+/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
 @public
-func lcm_usize(a: usize, b: usize): Option$[usize] {
+func lcm_usize(a: usize, b: usize): Result$[usize, Error] {
     if (a == 0u || b == 0u) {
-        return Option$[usize]::Some{ 0u };
+        return Result$[usize, Error]::Ok{ 0u };
     }
     return usize::checked_mul(a / gcd_usize(a, b), b);
 }
@@ -154,38 +154,38 @@ func isqrt_usize(n: usize): usize {
     return *x;
 }
 
-/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。
+/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog2_u32(n: u32): Option$[u32] {
+func ilog2_u32(n: u32): Result$[u32, Error] {
     if (n == 0_u32) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Option$[u32]::Some{ 31_u32 - u32::leading_zeros(n) };
+    return Result$[u32, Error]::Ok{ 31_u32 - u32::leading_zeros(n) };
 }
 
-/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。
+/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog2_u64(n: u64): Option$[u32] {
+func ilog2_u64(n: u64): Result$[u32, Error] {
     if (n == 0_u64) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Option$[u32]::Some{ 63_u32 - u64::leading_zeros(n) };
+    return Result$[u32, Error]::Ok{ 63_u32 - u64::leading_zeros(n) };
 }
 
-/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `None`。
+/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog2_usize(n: usize): Option$[u32] {
+func ilog2_usize(n: usize): Result$[u32, Error] {
     if (n == 0u) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Option$[u32]::Some{ (usize::BITS - 1_u32) - usize::leading_zeros(n) };
+    return Result$[u32, Error]::Ok{ (usize::BITS - 1_u32) - usize::leading_zeros(n) };
 }
 
-/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。
+/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog10_u32(n: u32): Option$[u32] {
+func ilog10_u32(n: u32): Result$[u32, Error] {
     if (n == 0_u32) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let p = @var(0_u32);
     let v = @var(n);
@@ -204,14 +204,14 @@ func ilog10_u32(n: u32): Option$[u32] {
     if (*v >= 10_u32) {
         set p = *p + 1_u32;
     }
-    return Option$[u32]::Some{ *p };
+    return Result$[u32, Error]::Ok{ *p };
 }
 
-/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。
+/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog10_u64(n: u64): Option$[u32] {
+func ilog10_u64(n: u64): Result$[u32, Error] {
     if (n == 0_u64) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let p = @var(0_u32);
     let v = @var(n);
@@ -234,20 +234,20 @@ func ilog10_u64(n: u64): Option$[u32] {
     if (*v >= 10_u64) {
         set p = *p + 1_u32;
     }
-    return Option$[u32]::Some{ *p };
+    return Result$[u32, Error]::Ok{ *p };
 }
 
-/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `None`。
+/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog10_usize(n: usize): Option$[u32] {
+func ilog10_usize(n: usize): Result$[u32, Error] {
     return ilog10_u64(@itoi(u64, n));
 }
 
-/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。
+/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog_u32(n: u32, base: u32): Option$[u32] {
+func ilog_u32(n: u32, base: u32): Result$[u32, Error] {
     if (n == 0_u32 || base < 2_u32) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let acc = @var(0_u32);
     let v = @var(n);
@@ -255,14 +255,14 @@ func ilog_u32(n: u32, base: u32): Option$[u32] {
         set v = *v / base;
         set acc = *acc + 1_u32;
     }
-    return Option$[u32]::Some{ *acc };
+    return Result$[u32, Error]::Ok{ *acc };
 }
 
-/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。
+/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog_u64(n: u64, base: u64): Option$[u32] {
+func ilog_u64(n: u64, base: u64): Result$[u32, Error] {
     if (n == 0_u64 || base < 2_u64) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let acc = @var(0_u32);
     let v = @var(n);
@@ -270,14 +270,14 @@ func ilog_u64(n: u64, base: u64): Option$[u32] {
         set v = *v / base;
         set acc = *acc + 1_u32;
     }
-    return Option$[u32]::Some{ *acc };
+    return Result$[u32, Error]::Ok{ *acc };
 }
 
-/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `None`。
+/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog_usize(n: usize, base: usize): Option$[u32] {
+func ilog_usize(n: usize, base: usize): Result$[u32, Error] {
     if (n == 0u || base < 2u) {
-        return Option$[u32]::None;
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let acc = @var(0_u32);
     let v = @var(n);
@@ -285,163 +285,163 @@ func ilog_usize(n: usize, base: usize): Option$[u32] {
         set v = *v / base;
         set acc = *acc + 1_u32;
     }
-    return Option$[u32]::Some{ *acc };
+    return Result$[u32, Error]::Ok{ *acc };
 }
 
-/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 @public
-func checked_pow_u32(base: u32, exp: u32): Option$[u32] {
+func checked_pow_u32(base: u32, exp: u32): Result$[u32, Error] {
     let acc = @var(1_u32);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = u32::checked_mul(*acc, *b);
-            if (next is Option$[u32]::None) {
-                return Option$[u32]::None;
+            if (next is Result$[u32, Error]::Err) {
+                return next;
             }
-            set acc = next as Option$[u32]::Some;
+            set acc = next as Result$[u32, Error]::Ok;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = u32::checked_mul(*b, *b);
-            if (sq is Option$[u32]::None) {
-                return Option$[u32]::None;
+            if (sq is Result$[u32, Error]::Err) {
+                return sq;
             }
-            set b = sq as Option$[u32]::Some;
+            set b = sq as Result$[u32, Error]::Ok;
         }
     }
-    return Option$[u32]::Some{ *acc };
+    return Result$[u32, Error]::Ok{ *acc };
 }
 
-/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 @public
-func checked_pow_u64(base: u64, exp: u32): Option$[u64] {
+func checked_pow_u64(base: u64, exp: u32): Result$[u64, Error] {
     let acc = @var(1_u64);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = u64::checked_mul(*acc, *b);
-            if (next is Option$[u64]::None) {
-                return Option$[u64]::None;
+            if (next is Result$[u64, Error]::Err) {
+                return next;
             }
-            set acc = next as Option$[u64]::Some;
+            set acc = next as Result$[u64, Error]::Ok;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = u64::checked_mul(*b, *b);
-            if (sq is Option$[u64]::None) {
-                return Option$[u64]::None;
+            if (sq is Result$[u64, Error]::Err) {
+                return sq;
             }
-            set b = sq as Option$[u64]::Some;
+            set b = sq as Result$[u64, Error]::Ok;
         }
     }
-    return Option$[u64]::Some{ *acc };
+    return Result$[u64, Error]::Ok{ *acc };
 }
 
-/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 @public
-func checked_pow_usize(base: usize, exp: u32): Option$[usize] {
+func checked_pow_usize(base: usize, exp: u32): Result$[usize, Error] {
     let acc = @var(1u);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = usize::checked_mul(*acc, *b);
-            if (next is Option$[usize]::None) {
-                return Option$[usize]::None;
+            if (next is Result$[usize, Error]::Err) {
+                return next;
             }
-            set acc = next as Option$[usize]::Some;
+            set acc = next as Result$[usize, Error]::Ok;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = usize::checked_mul(*b, *b);
-            if (sq is Option$[usize]::None) {
-                return Option$[usize]::None;
+            if (sq is Result$[usize, Error]::Err) {
+                return sq;
             }
-            set b = sq as Option$[usize]::Some;
+            set b = sq as Result$[usize, Error]::Ok;
         }
     }
-    return Option$[usize]::Some{ *acc };
+    return Result$[usize, Error]::Ok{ *acc };
 }
 
-/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 @public
-func checked_pow_i32(base: i32, exp: u32): Option$[i32] {
+func checked_pow_i32(base: i32, exp: u32): Result$[i32, Error] {
     let acc = @var(1_i32);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = i32::checked_mul(*acc, *b);
-            if (next is Option$[i32]::None) {
-                return Option$[i32]::None;
+            if (next is Result$[i32, Error]::Err) {
+                return next;
             }
-            set acc = next as Option$[i32]::Some;
+            set acc = next as Result$[i32, Error]::Ok;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = i32::checked_mul(*b, *b);
-            if (sq is Option$[i32]::None) {
-                return Option$[i32]::None;
+            if (sq is Result$[i32, Error]::Err) {
+                return sq;
             }
-            set b = sq as Option$[i32]::Some;
+            set b = sq as Result$[i32, Error]::Ok;
         }
     }
-    return Option$[i32]::Some{ *acc };
+    return Result$[i32, Error]::Ok{ *acc };
 }
 
-/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 @public
-func checked_pow_i64(base: i64, exp: u32): Option$[i64] {
+func checked_pow_i64(base: i64, exp: u32): Result$[i64, Error] {
     let acc = @var(1_i64);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = i64::checked_mul(*acc, *b);
-            if (next is Option$[i64]::None) {
-                return Option$[i64]::None;
+            if (next is Result$[i64, Error]::Err) {
+                return next;
             }
-            set acc = next as Option$[i64]::Some;
+            set acc = next as Result$[i64, Error]::Ok;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = i64::checked_mul(*b, *b);
-            if (sq is Option$[i64]::None) {
-                return Option$[i64]::None;
+            if (sq is Result$[i64, Error]::Err) {
+                return sq;
             }
-            set b = sq as Option$[i64]::Some;
+            set b = sq as Result$[i64, Error]::Ok;
         }
     }
-    return Option$[i64]::Some{ *acc };
+    return Result$[i64, Error]::Ok{ *acc };
 }
 
-/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Some{ 1 }`）；溢出时返回 `None`。
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 @public
-func checked_pow_isize(base: isize, exp: u32): Option$[isize] {
+func checked_pow_isize(base: isize, exp: u32): Result$[isize, Error] {
     let acc = @var(1i);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = isize::checked_mul(*acc, *b);
-            if (next is Option$[isize]::None) {
-                return Option$[isize]::None;
+            if (next is Result$[isize, Error]::Err) {
+                return next;
             }
-            set acc = next as Option$[isize]::Some;
+            set acc = next as Result$[isize, Error]::Ok;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = isize::checked_mul(*b, *b);
-            if (sq is Option$[isize]::None) {
-                return Option$[isize]::None;
+            if (sq is Result$[isize, Error]::Err) {
+                return sq;
             }
-            set b = sq as Option$[isize]::Some;
+            set b = sq as Result$[isize, Error]::Ok;
         }
     }
-    return Option$[isize]::Some{ *acc };
+    return Result$[isize, Error]::Ok{ *acc };
 }
 
 /// 计算 `⌈lhs / rhs⌉`（全值域无加法溢出）。

@@ -8,12 +8,12 @@ func test_gcd_and_lcm() {
     testing::assert_u64_eq(gcd_u64(1071_u64, 462_u64), 21_u64, "gcd_u64(1071, 462)");
     testing::assert_u64_eq(@itoi(u64, gcd_usize(54u, 24u)), 6_u64, "gcd_usize(54, 24)");
 
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](lcm_u32(0_u32, 9_u32), "lcm(0,9)")), 0_u64, "lcm(0, 9)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](lcm_u32(12_u32, 18_u32), "lcm(12,18)")), 36_u64, "lcm(12, 18)");
-    testing::assert_none$[u32](lcm_u32(u32::MAX, u32::MAX - 1_u32), "lcm_u32 overflow");
-    testing::assert_u64_eq(testing::assert_some$[u64](lcm_u64(21_u64, 6_u64), "lcm64(21,6)"), 42_u64, "lcm64(21, 6)");
-    testing::assert_none$[u64](lcm_u64(u64::MAX, u64::MAX - 1_u64), "lcm_u64 overflow");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[usize](lcm_usize(15u, 20u), "lcm_usize")), 60_u64, "lcm_usize");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](lcm_u32(0_u32, 9_u32), "lcm(0,9)")), 0_u64, "lcm(0, 9)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](lcm_u32(12_u32, 18_u32), "lcm(12,18)")), 36_u64, "lcm(12, 18)");
+    testing::assert_err_kind$[u32](lcm_u32(u32::MAX, u32::MAX - 1_u32), ErrorKind::Overflow, "lcm_u32 overflow");
+    testing::assert_u64_eq(testing::assert_ok$[u64, Error](lcm_u64(21_u64, 6_u64), "lcm64(21,6)"), 42_u64, "lcm64(21, 6)");
+    testing::assert_err_kind$[u64](lcm_u64(u64::MAX, u64::MAX - 1_u64), ErrorKind::Overflow, "lcm_u64 overflow");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[usize, Error](lcm_usize(15u, 20u), "lcm_usize")), 60_u64, "lcm_usize");
 }
 
 @test
@@ -34,47 +34,47 @@ func test_isqrt() {
 
 @test
 func test_ilog2_and_ilog10() {
-    testing::assert_none$[u32](ilog2_u32(0_u32), "ilog2_u32(0)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog2_u32(1_u32), "ilog2(1)")), 0_u64, "ilog2(1)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog2_u32(u32::MAX), "ilog2(u32::MAX)")), 31_u64, "ilog2(u32::MAX)");
-    testing::assert_none$[u32](ilog2_u64(0_u64), "ilog2_u64(0)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog2_u64(u64::MAX), "ilog2(u64::MAX)")), 63_u64, "ilog2(u64::MAX)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog2_usize(1024u), "ilog2_usize(1024)")), 10_u64, "ilog2_usize(1024)");
+    testing::assert_err_kind$[u32](ilog2_u32(0_u32), ErrorKind::InvalidArgument, "ilog2_u32(0)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog2_u32(1_u32), "ilog2(1)")), 0_u64, "ilog2(1)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog2_u32(u32::MAX), "ilog2(u32::MAX)")), 31_u64, "ilog2(u32::MAX)");
+    testing::assert_err_kind$[u32](ilog2_u64(0_u64), ErrorKind::InvalidArgument, "ilog2_u64(0)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog2_u64(u64::MAX), "ilog2(u64::MAX)")), 63_u64, "ilog2(u64::MAX)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog2_usize(1024u), "ilog2_usize(1024)")), 10_u64, "ilog2_usize(1024)");
 
-    testing::assert_none$[u32](ilog10_u32(0_u32), "ilog10_u32(0)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u32(1_u32), "ilog10(1)")), 0_u64, "ilog10(1)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u32(9_u32), "ilog10(9)")), 0_u64, "ilog10(9)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u32(10_u32), "ilog10(10)")), 1_u64, "ilog10(10)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u32(999999999_u32), "ilog10(1e9-1)")), 8_u64, "ilog10(1e9-1)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u32(1000000000_u32), "ilog10(1e9)")), 9_u64, "ilog10(1e9)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u32(u32::MAX), "ilog10(u32::MAX)")), 9_u64, "ilog10(u32::MAX)");
+    testing::assert_err_kind$[u32](ilog10_u32(0_u32), ErrorKind::InvalidArgument, "ilog10_u32(0)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u32(1_u32), "ilog10(1)")), 0_u64, "ilog10(1)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u32(9_u32), "ilog10(9)")), 0_u64, "ilog10(9)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u32(10_u32), "ilog10(10)")), 1_u64, "ilog10(10)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u32(999999999_u32), "ilog10(1e9-1)")), 8_u64, "ilog10(1e9-1)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u32(1000000000_u32), "ilog10(1e9)")), 9_u64, "ilog10(1e9)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u32(u32::MAX), "ilog10(u32::MAX)")), 9_u64, "ilog10(u32::MAX)");
 
-    testing::assert_none$[u32](ilog10_u64(0_u64), "ilog10_u64(0)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u64(9999999999999999999_u64), "ilog10(1e19-1)")), 18_u64, "ilog10(1e19-1)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u64(10000000000000000000_u64), "ilog10(1e19)")), 19_u64, "ilog10(1e19)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_u64(u64::MAX), "ilog10(u64::MAX)")), 19_u64, "ilog10(u64::MAX)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog10_usize(1000u), "ilog10_usize(1000)")), 3_u64, "ilog10_usize(1000)");
+    testing::assert_err_kind$[u32](ilog10_u64(0_u64), ErrorKind::InvalidArgument, "ilog10_u64(0)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u64(9999999999999999999_u64), "ilog10(1e19-1)")), 18_u64, "ilog10(1e19-1)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u64(10000000000000000000_u64), "ilog10(1e19)")), 19_u64, "ilog10(1e19)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_u64(u64::MAX), "ilog10(u64::MAX)")), 19_u64, "ilog10(u64::MAX)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog10_usize(1000u), "ilog10_usize(1000)")), 3_u64, "ilog10_usize(1000)");
 
     // general ilog
-    testing::assert_none$[u32](ilog_u32(0_u32, 3_u32), "ilog(0, 3)");
-    testing::assert_none$[u32](ilog_u32(10_u32, 1_u32), "ilog(10, 1)");
-    testing::assert_none$[u32](ilog_u64(10_u64, 0_u64), "ilog(10, 0)");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog_u32(80_u32, 3_u32), "ilog(80,3)")), 3_u64, "ilog(80, 3) == 3");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog_u32(81_u32, 3_u32), "ilog(81,3)")), 4_u64, "ilog(81, 3) == 4");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog_u64(u64::MAX, 2_u64), "ilog(MAX,2)")), 63_u64, "ilog(MAX, 2) == 63");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](ilog_usize(125u, 5u), "ilog_usize(125,5)")), 3_u64, "ilog_usize(125, 5) == 3");
+    testing::assert_err_kind$[u32](ilog_u32(0_u32, 3_u32), ErrorKind::InvalidArgument, "ilog(0, 3)");
+    testing::assert_err_kind$[u32](ilog_u32(10_u32, 1_u32), ErrorKind::InvalidArgument, "ilog(10, 1)");
+    testing::assert_err_kind$[u32](ilog_u64(10_u64, 0_u64), ErrorKind::InvalidArgument, "ilog(10, 0)");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog_u32(80_u32, 3_u32), "ilog(80,3)")), 3_u64, "ilog(80, 3) == 3");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog_u32(81_u32, 3_u32), "ilog(81,3)")), 4_u64, "ilog(81, 3) == 4");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog_u64(u64::MAX, 2_u64), "ilog(MAX,2)")), 63_u64, "ilog(MAX, 2) == 63");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](ilog_usize(125u, 5u), "ilog_usize(125,5)")), 3_u64, "ilog_usize(125, 5) == 3");
 }
 
 @test
 func test_checked_pow_div_ceil_midpoint_signum() {
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](checked_pow_u32(0_u32, 0_u32), "0^0")), 1_u64, "0^0 == 1");
-    testing::assert_u64_eq(testing::assert_some$[u64](checked_pow_u64(3_u64, 10_u32), "3^10"), 59049_u64, "3^10");
-    testing::assert_none$[u64](checked_pow_u64(2_u64, 64_u32), "2^64 overflow");
-    testing::assert_i64_eq(testing::assert_some$[i64](checked_pow_i64(-2_i64, 63_u32), "(-2)^63"), i64::MIN, "(-2)^63 == i64::MIN");
-    testing::assert_none$[i64](checked_pow_i64(2_i64, 63_u32), "2^63 overflow i64");
-    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](checked_pow_i32(-3_i32, 5_u32), "(-3)^5")), -243_i64, "(-3)^5");
-    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[usize](checked_pow_usize(5u, 4_u32), "5^4")), 625_u64, "5^4");
-    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[isize](checked_pow_isize(-2i, 5_u32), "(-2)^5")), -32_i64, "(-2)^5");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[u32, Error](checked_pow_u32(0_u32, 0_u32), "0^0")), 1_u64, "0^0 == 1");
+    testing::assert_u64_eq(testing::assert_ok$[u64, Error](checked_pow_u64(3_u64, 10_u32), "3^10"), 59049_u64, "3^10");
+    testing::assert_err_kind$[u64](checked_pow_u64(2_u64, 64_u32), ErrorKind::Overflow, "2^64 overflow");
+    testing::assert_i64_eq(testing::assert_ok$[i64, Error](checked_pow_i64(-2_i64, 63_u32), "(-2)^63"), i64::MIN, "(-2)^63 == i64::MIN");
+    testing::assert_err_kind$[i64](checked_pow_i64(2_i64, 63_u32), ErrorKind::Overflow, "2^63 overflow i64");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_ok$[i32, Error](checked_pow_i32(-3_i32, 5_u32), "(-3)^5")), -243_i64, "(-3)^5");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_ok$[usize, Error](checked_pow_usize(5u, 4_u32), "5^4")), 625_u64, "5^4");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_ok$[isize, Error](checked_pow_isize(-2i, 5_u32), "(-2)^5")), -32_i64, "(-2)^5");
 
     // div_ceil
     testing::assert_u64_eq(@itoi(u64, div_ceil_u32(0_u32, 5_u32)), 0_u64, "div_ceil(0, 5)");

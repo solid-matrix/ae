@@ -1109,7 +1109,7 @@ func bf_encipher(st: &readonly BlowfishState, xl: &u32, xr: &u32) {
 }
 
 @internal
-func bf_next_key_word(key: Slice$[u8], pos: &usize): u32 {
+func bf_next_key_word(key: View$[u8], pos: &usize): u32 {
     let w = @var(0_u32);
     let k = @var(0u);
     while (*k < 4u) {
@@ -1125,7 +1125,7 @@ func bf_next_key_word(key: Slice$[u8], pos: &usize): u32 {
 }
 
 @internal
-func bf_expand_key(st: &BlowfishState, salt: Slice$[u8], key: Slice$[u8]) {
+func bf_expand_key(st: &BlowfishState, salt: View$[u8], key: View$[u8]) {
     let kpos = @var(0u);
     let i = @var(0u);
     while (*i < 18u) {
@@ -1158,7 +1158,7 @@ func bf_expand_key(st: &BlowfishState, salt: Slice$[u8], key: Slice$[u8]) {
 }
 
 @internal
-func bf_expand_key_no_salt(st: &BlowfishState, key: Slice$[u8]) {
+func bf_expand_key_no_salt(st: &BlowfishState, key: View$[u8]) {
     let kpos = @var(0u);
     let i = @var(0u);
     while (*i < 18u) {
@@ -1210,7 +1210,7 @@ func bcrypt_b64_val(ch: u8): Option$[u8] {
 }
 
 @internal
-func bcrypt_b64_encode(src: Slice$[u8], dst: &writeonly u8) {
+func bcrypt_b64_encode(src: View$[u8], dst: &writeonly u8) {
     let si = @var(0u);
     let di = @var(0u);
     while (*si < src.len) {
@@ -1276,9 +1276,9 @@ func bcrypt_b64_decode_16(src: &readonly u8, dst: &[16u]u8): bool {
 
 /// 计算 Bcrypt 23 字节原始摘要（按 `$2b$` 规范截断至前 72 字节并附加 `\0`；`cost` 须在 `4..=31`）。
 @public
-func Bcrypt::hash_raw(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[23u]u8, Error] {
+func Bcrypt::hash_raw(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[23u]u8, Error] {
     if (cost < Bcrypt::MIN_COST || cost > Bcrypt::MAX_COST) {
-        return Result$[[23u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+        return Result$[[23u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let key_buf = @var(@zeroed([73u]u8));
@@ -1286,9 +1286,9 @@ func Bcrypt::hash_raw(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[
     if (copy_len > 0u) {
         Memory::copy_bytes(key_buf[0u], password.data, copy_len);
     }
-    let key_slice = Slice$[u8]{ data = key_buf[0u], len = copy_len + 1u };
+    let key_slice = View$[u8]{ data = key_buf[0u], len = copy_len + 1u };
     let salt_buf = @var(salt);
-    let salt_slice = Slice$[u8]::of_array$[16u](salt_buf);
+    let salt_slice = View$[u8]::from_array$[16u](salt_buf);
 
     let st = @var(BlowfishState{
         p = *BCRYPT_INIT_P,
@@ -1338,7 +1338,7 @@ func Bcrypt::hash_raw(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[
 
 /// 生成标准 60 字节 `$2b$` MCF 编码 Bcrypt 口令哈希。
 @public
-func Bcrypt::hash_mcf(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[60u]u8, Error] {
+func Bcrypt::hash_mcf(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[60u]u8, Error] {
     let raw_res = Bcrypt::hash_raw(password, salt, cost);
     if (raw_res is Result$[[23u]u8, Error]::Err) {
         return Result$[[60u]u8, Error]::Err{ raw_res as Result$[[23u]u8, Error]::Err };
@@ -1353,8 +1353,8 @@ func Bcrypt::hash_mcf(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[
     set out[4u] = 48_u8 + @itoi(u8, cost / 10_u32);
     set out[5u] = 48_u8 + @itoi(u8, cost % 10_u32);
     set out[6u] = 36_u8; // '$'
-    bcrypt_b64_encode(Slice$[u8]::of_array$[16u](salt_buf), out[7u]);
-    bcrypt_b64_encode(Slice$[u8]::of_array$[23u](raw), out[29u]);
+    bcrypt_b64_encode(View$[u8]::from_array$[16u](salt_buf), out[7u]);
+    bcrypt_b64_encode(View$[u8]::from_array$[23u](raw), out[29u]);
     secure_zero$[[23u]u8](raw);
     return Result$[[60u]u8, Error]::Ok{ *out };
 }
@@ -1362,11 +1362,11 @@ func Bcrypt::hash_mcf(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[
 /// 常量时间校验口令与 60 字节 Bcrypt MCF 哈希（兼容 `$2a$` / `$2b$` / `$2y$` 前缀）。
 /// 若 `mcf` 格式非法返回 `Err`，校验通过返回 `Ok{ true }`，口令不匹配返回 `Ok{ false }`。
 @public
-func Bcrypt::verify_mcf(password: Slice$[u8], mcf: String): Result$[bool, Error] {
+func Bcrypt::verify_mcf(password: View$[u8], mcf: String): Result$[bool, Error] {
     if (mcf.len != 60u) {
         return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
     }
-    let b = String::as_bytes(mcf);
+    let b = String::as_view(mcf);
     let p0 = *@offset(b.data, 0i);
     let p1 = *@offset(b.data, 1i);
     let p2 = *@offset(b.data, 2i);
@@ -1401,7 +1401,7 @@ func Bcrypt::verify_mcf(password: Slice$[u8], mcf: String): Result$[bool, Error]
     let recomputed = @var(recomputed_res as Result$[[60u]u8, Error]::Ok);
     // Compare the 53-byte salt+hash suffix (or full 60 bytes after matching prefix version)
     set recomputed[2u] = p2;
-    let ok = ct_equal(Slice$[u8]::of_array$[60u](recomputed), b);
+    let ok = ct_equal(View$[u8]::from_array$[60u](recomputed), b);
     secure_zero$[[60u]u8](recomputed);
     return Result$[bool, Error]::Ok{ ok };
 }

@@ -50,7 +50,7 @@ func chacha_block_bytes(state: &readonly [16u]u32, double_rounds: usize, out: &[
 }
 
 @internal
-func hchacha20_subkey(key: [32u]u8, nonce16: Slice$[u8]): [32u]u8 {
+func hchacha20_subkey(key: [32u]u8, nonce16: View$[u8]): [32u]u8 {
     let kb = @var(key);
     let st = @var([16u]u32{
         CHACHA_CONST_0,
@@ -145,7 +145,7 @@ func ChaCha20::seek(c: &ChaCha20, block_counter: u32) {
 
 /// 将 ChaCha20 密钥流原地异或到 `data`（加密与解密相同）。
 @public
-func ChaCha20::apply_keystream(c: &ChaCha20, data: MutSlice$[u8]) {
+func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
     let i = @var(0u);
     while (*i < data.len) {
         if (*(c.buf_pos) == 64u) {
@@ -168,14 +168,14 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: MutSlice$[u8]) {
 
 /// 将 `src` 与 ChaCha20 密钥流异或并写入 `dst`；要求 `dst.len == src.len`，否则触发 `trap`。
 @public
-func ChaCha20::xor_bytes(c: &ChaCha20, src: Slice$[u8], dst: MutSlice$[u8]) {
+func ChaCha20::xor_bytes(c: &ChaCha20, src: View$[u8], dst: Slice$[u8]) {
     if (dst.len != src.len) {
         trap(@location("ChaCha20::xor_bytes requires dst.len == src.len"));
     }
     if (src.len == 0u) {
         return;
     }
-    MutSlice$[u8]::copy(dst, src);
+    Slice$[u8]::copy_from_view(dst, src);
     ChaCha20::apply_keystream(c, dst);
 }
 
@@ -201,7 +201,7 @@ let XChaCha20::BLOCK_SIZE: usize = 64u;
 @public
 func XChaCha20::make(key: [32u]u8, nonce: [24u]u8, counter: u32): XChaCha20 {
     let nb = @var(nonce);
-    let subkey = @var(hchacha20_subkey(key, Slice$[u8]{ data = nb[0u], len = 16u }));
+    let subkey = @var(hchacha20_subkey(key, View$[u8]{ data = nb[0u], len = 16u }));
     let n12 = @var(@zeroed([12u]u8));
     Memory::copy_bytes(n12[4u], nb[16u], 8u);
     let inner = ChaCha20::make(*subkey, *n12, counter);
@@ -217,12 +217,12 @@ func XChaCha20::seek(c: &XChaCha20, block_counter: u32) {
 
 /// 将 XChaCha20 密钥流原地异或到 `data`。
 @public
-func XChaCha20::apply_keystream(c: &XChaCha20, data: MutSlice$[u8]) {
+func XChaCha20::apply_keystream(c: &XChaCha20, data: Slice$[u8]) {
     ChaCha20::apply_keystream(c.inner, data);
 }
 
 /// 将 `src` 与 XChaCha20 密钥流异或并写入 `dst`；要求 `dst.len == src.len`。
 @public
-func XChaCha20::xor_bytes(c: &XChaCha20, src: Slice$[u8], dst: MutSlice$[u8]) {
+func XChaCha20::xor_bytes(c: &XChaCha20, src: View$[u8], dst: Slice$[u8]) {
     ChaCha20::xor_bytes(c.inner, src, dst);
 }

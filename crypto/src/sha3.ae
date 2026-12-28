@@ -183,7 +183,7 @@ func keccak_extract_block(state: &readonly [25u]u64, dst: &writeonly u8, rate: u
 }
 
 @internal
-func keccak_sponge_absorb(sp: &KeccakSponge, data: Slice$[u8]) {
+func keccak_sponge_absorb(sp: &KeccakSponge, data: View$[u8]) {
     if (*(sp.squeezed)) {
         trap(@location("Keccak sponge absorb called after squeeze"));
     }
@@ -220,7 +220,7 @@ func keccak_sponge_absorb(sp: &KeccakSponge, data: Slice$[u8]) {
 func keccak_sponge_finalize_pad(sp: &KeccakSponge) {
     let rate = *(sp.rate);
     let pos = *(sp.pos);
-    Memory::set_bytes(@offset(sp.buf[0u], @itoi(isize, pos)), 0_u8, rate - pos);
+    Memory::fill_bytes(@offset(sp.buf[0u], @itoi(isize, pos)), 0_u8, rate - pos);
     set sp.buf[pos] = *(sp.buf[pos]) ^ *(sp.pad);
     set sp.buf[rate - 1u] = *(sp.buf[rate - 1u]) ^ 0x80_u8;
     keccak_xor_block(sp.state, sp.buf[0u], rate);
@@ -231,7 +231,7 @@ func keccak_sponge_finalize_pad(sp: &KeccakSponge) {
 }
 
 @internal
-func keccak_sponge_squeeze(sp: &KeccakSponge, dst: MutSlice$[u8]) {
+func keccak_sponge_squeeze(sp: &KeccakSponge, dst: Slice$[u8]) {
     if (!(*(sp.squeezed))) {
         keccak_sponge_finalize_pad(sp);
     }
@@ -287,15 +287,14 @@ func Sha3_224::reset(h: &Sha3_224) {
 
 /// 向 SHA3-224 状态追加输入字节。
 @public
-func Sha3_224::update(h: &Sha3_224, data: Slice$[u8]) {
+func Sha3_224::update(h: &Sha3_224, data: View$[u8]) {
     keccak_sponge_absorb(h.sponge, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-224 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha3_224::write(h: &Sha3_224, data: Slice$[u8]): Result$[usize, Error] {
-    keccak_sponge_absorb(h.sponge, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha3_224::as_writer(h: &Sha3_224): Writer {
+    return crypto_as_writer$[Sha3_224](h);
 }
 
 /// 计算当前 SHA3-224 摘要（不修改 `h` 的内部状态）。
@@ -303,13 +302,13 @@ func Sha3_224::write(h: &Sha3_224, data: Slice$[u8]): Result$[usize, Error] {
 func Sha3_224::finish(h: &readonly Sha3_224): [28u]u8 {
     let copy = @var(*(h.sponge));
     let out = @var_uninit([28u]u8);
-    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[28u](out));
+    keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[28u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-224 摘要。
 @public
-func Sha3_224::hash(data: Slice$[u8]): [28u]u8 {
+func Sha3_224::hash(data: View$[u8]): [28u]u8 {
     let h = @var(Sha3_224::make());
     Sha3_224::update(h, data);
     return Sha3_224::finish(h);
@@ -343,15 +342,14 @@ func Sha3_256::reset(h: &Sha3_256) {
 
 /// 向 SHA3-256 状态追加输入字节。
 @public
-func Sha3_256::update(h: &Sha3_256, data: Slice$[u8]) {
+func Sha3_256::update(h: &Sha3_256, data: View$[u8]) {
     keccak_sponge_absorb(h.sponge, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-256 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha3_256::write(h: &Sha3_256, data: Slice$[u8]): Result$[usize, Error] {
-    keccak_sponge_absorb(h.sponge, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha3_256::as_writer(h: &Sha3_256): Writer {
+    return crypto_as_writer$[Sha3_256](h);
 }
 
 /// 计算当前 SHA3-256 摘要（不修改 `h` 的内部状态）。
@@ -359,13 +357,13 @@ func Sha3_256::write(h: &Sha3_256, data: Slice$[u8]): Result$[usize, Error] {
 func Sha3_256::finish(h: &readonly Sha3_256): [32u]u8 {
     let copy = @var(*(h.sponge));
     let out = @var_uninit([32u]u8);
-    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[32u](out));
+    keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-256 摘要。
 @public
-func Sha3_256::hash(data: Slice$[u8]): [32u]u8 {
+func Sha3_256::hash(data: View$[u8]): [32u]u8 {
     let h = @var(Sha3_256::make());
     Sha3_256::update(h, data);
     return Sha3_256::finish(h);
@@ -399,15 +397,14 @@ func Sha3_384::reset(h: &Sha3_384) {
 
 /// 向 SHA3-384 状态追加输入字节。
 @public
-func Sha3_384::update(h: &Sha3_384, data: Slice$[u8]) {
+func Sha3_384::update(h: &Sha3_384, data: View$[u8]) {
     keccak_sponge_absorb(h.sponge, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-384 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha3_384::write(h: &Sha3_384, data: Slice$[u8]): Result$[usize, Error] {
-    keccak_sponge_absorb(h.sponge, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha3_384::as_writer(h: &Sha3_384): Writer {
+    return crypto_as_writer$[Sha3_384](h);
 }
 
 /// 计算当前 SHA3-384 摘要（不修改 `h` 的内部状态）。
@@ -415,13 +412,13 @@ func Sha3_384::write(h: &Sha3_384, data: Slice$[u8]): Result$[usize, Error] {
 func Sha3_384::finish(h: &readonly Sha3_384): [48u]u8 {
     let copy = @var(*(h.sponge));
     let out = @var_uninit([48u]u8);
-    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[48u](out));
+    keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[48u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-384 摘要。
 @public
-func Sha3_384::hash(data: Slice$[u8]): [48u]u8 {
+func Sha3_384::hash(data: View$[u8]): [48u]u8 {
     let h = @var(Sha3_384::make());
     Sha3_384::update(h, data);
     return Sha3_384::finish(h);
@@ -455,15 +452,14 @@ func Sha3_512::reset(h: &Sha3_512) {
 
 /// 向 SHA3-512 状态追加输入字节。
 @public
-func Sha3_512::update(h: &Sha3_512, data: Slice$[u8]) {
+func Sha3_512::update(h: &Sha3_512, data: View$[u8]) {
     keccak_sponge_absorb(h.sponge, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-512 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Sha3_512::write(h: &Sha3_512, data: Slice$[u8]): Result$[usize, Error] {
-    keccak_sponge_absorb(h.sponge, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Sha3_512::as_writer(h: &Sha3_512): Writer {
+    return crypto_as_writer$[Sha3_512](h);
 }
 
 /// 计算当前 SHA3-512 摘要（不修改 `h` 的内部状态）。
@@ -471,13 +467,13 @@ func Sha3_512::write(h: &Sha3_512, data: Slice$[u8]): Result$[usize, Error] {
 func Sha3_512::finish(h: &readonly Sha3_512): [64u]u8 {
     let copy = @var(*(h.sponge));
     let out = @var_uninit([64u]u8);
-    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[64u](out));
+    keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[64u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-512 摘要。
 @public
-func Sha3_512::hash(data: Slice$[u8]): [64u]u8 {
+func Sha3_512::hash(data: View$[u8]): [64u]u8 {
     let h = @var(Sha3_512::make());
     Sha3_512::update(h, data);
     return Sha3_512::finish(h);
@@ -511,15 +507,14 @@ func Keccak256::reset(h: &Keccak256) {
 
 /// 向 Keccak-256 状态追加输入字节。
 @public
-func Keccak256::update(h: &Keccak256, data: Slice$[u8]) {
+func Keccak256::update(h: &Keccak256, data: View$[u8]) {
     keccak_sponge_absorb(h.sponge, data);
 }
 
-/// 实现 `core::Writer` 汇契约：将 `data` 写入 Keccak-256 哈希状态。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Keccak256::write(h: &Keccak256, data: Slice$[u8]): Result$[usize, Error] {
-    keccak_sponge_absorb(h.sponge, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Keccak256::as_writer(h: &Keccak256): Writer {
+    return crypto_as_writer$[Keccak256](h);
 }
 
 /// 计算当前 Keccak-256 摘要（不修改 `h` 的内部状态）。
@@ -527,13 +522,13 @@ func Keccak256::write(h: &Keccak256, data: Slice$[u8]): Result$[usize, Error] {
 func Keccak256::finish(h: &readonly Keccak256): [32u]u8 {
     let copy = @var(*(h.sponge));
     let out = @var_uninit([32u]u8);
-    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[32u](out));
+    keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 Keccak-256 摘要。
 @public
-func Keccak256::hash(data: Slice$[u8]): [32u]u8 {
+func Keccak256::hash(data: View$[u8]): [32u]u8 {
     let h = @var(Keccak256::make());
     Keccak256::update(h, data);
     return Keccak256::finish(h);
@@ -567,26 +562,25 @@ func Shake128::reset(h: &Shake128) {
 
 /// 向 SHAKE128 吸收输入字节；若已开始 `squeeze` 则触发 `trap`。
 @public
-func Shake128::update(h: &Shake128, data: Slice$[u8]) {
+func Shake128::update(h: &Shake128, data: View$[u8]) {
     keccak_sponge_absorb(h.sponge, data);
 }
 
-/// 实现 `core::Writer` 汇契约：向 SHAKE128 吸收输入字节。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Shake128::write(h: &Shake128, data: Slice$[u8]): Result$[usize, Error] {
-    keccak_sponge_absorb(h.sponge, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Shake128::as_writer(h: &Shake128): Writer {
+    return crypto_as_writer$[Shake128](h);
 }
 
 /// 从 SHAKE128 挤出任意长度输出到 `dst`（可连续多次调用以流式读取）。
 @public
-func Shake128::squeeze(h: &Shake128, dst: MutSlice$[u8]) {
+func Shake128::squeeze(h: &Shake128, dst: Slice$[u8]) {
     keccak_sponge_squeeze(h.sponge, dst);
 }
 
 /// 一次性计算输入切片的 SHAKE128 输出并写入 `dst`。
 @public
-func Shake128::hash(data: Slice$[u8], dst: MutSlice$[u8]) {
+func Shake128::hash(data: View$[u8], dst: Slice$[u8]) {
     let h = @var(Shake128::make());
     Shake128::update(h, data);
     Shake128::squeeze(h, dst);
@@ -616,26 +610,25 @@ func Shake256::reset(h: &Shake256) {
 
 /// 向 SHAKE256 吸收输入字节；若已开始 `squeeze` 则触发 `trap`。
 @public
-func Shake256::update(h: &Shake256, data: Slice$[u8]) {
+func Shake256::update(h: &Shake256, data: View$[u8]) {
     keccak_sponge_absorb(h.sponge, data);
 }
 
-/// 实现 `core::Writer` 汇契约：向 SHAKE256 吸收输入字节。
+/// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
 @public
-func Shake256::write(h: &Shake256, data: Slice$[u8]): Result$[usize, Error] {
-    keccak_sponge_absorb(h.sponge, data);
-    return Result$[usize, Error]::Ok{ data.len };
+func Shake256::as_writer(h: &Shake256): Writer {
+    return crypto_as_writer$[Shake256](h);
 }
 
 /// 从 SHAKE256 挤出任意长度输出到 `dst`（可连续多次调用以流式读取）。
 @public
-func Shake256::squeeze(h: &Shake256, dst: MutSlice$[u8]) {
+func Shake256::squeeze(h: &Shake256, dst: Slice$[u8]) {
     keccak_sponge_squeeze(h.sponge, dst);
 }
 
 /// 一次性计算输入切片的 SHAKE256 输出并写入 `dst`。
 @public
-func Shake256::hash(data: Slice$[u8], dst: MutSlice$[u8]) {
+func Shake256::hash(data: View$[u8], dst: Slice$[u8]) {
     let h = @var(Shake256::make());
     Shake256::update(h, data);
     Shake256::squeeze(h, dst);

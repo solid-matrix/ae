@@ -1,5 +1,5 @@
 // Constant-time multi-precision unsigned integer and Montgomery modular arithmetic engine
-// for RSA up to 4096 bits (64 x 64-bit limbs, zero heap allocation, powered by u64::mul_hi).
+// for RSA up to 4096 bits (64 x 64-bit limbs, zero heap allocation, powered by u64::mul_high).
 
 @internal
 let RSA_MAX_LIMBS: usize = 64u;
@@ -97,7 +97,7 @@ func bn_bit_len(a: &readonly BigUint): usize {
 }
 
 @internal
-func bn_from_be_bytes(src: Slice$[u8], n: usize, out: &BigUint): bool {
+func bn_from_be_bytes(src: View$[u8], n: usize, out: &BigUint): bool {
     // Strip leading zeros to verify value fits in n limbs
     let start = @var(0u);
     while (*start < src.len && *@offset(src.data, @itoi(isize, *start)) == 0_u8) {
@@ -121,7 +121,7 @@ func bn_from_be_bytes(src: Slice$[u8], n: usize, out: &BigUint): bool {
 }
 
 @internal
-func bn_to_be_bytes(a: &readonly BigUint, dst: MutSlice$[u8]) {
+func bn_to_be_bytes(a: &readonly BigUint, dst: Slice$[u8]) {
     let i = @var(0u);
     while (*i < dst.len) {
         let idx = dst.len - 1u - *i;
@@ -277,7 +277,7 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         while (*j < n) {
             let bj = *(b.l[*j]);
             let p_lo = ai * bj;
-            let p_hi = u64::mul_hi(ai, bj);
+            let p_hi = u64::mul_high(ai, bj);
             let s1 = p_lo + *(t[*j]);
             let c1 = u64_lt_bit(s1, p_lo);
             let s2 = s1 + *c;
@@ -293,7 +293,7 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         let u = *(t[0u]) * m0_inv;
         let m0 = *(ctx.m.l[0u]);
         let p0_lo = u * m0;
-        let p0_hi = u64::mul_hi(u, m0);
+        let p0_hi = u64::mul_high(u, m0);
         let z0 = p0_lo + *(t[0u]);
         let cz0 = u64_lt_bit(z0, p0_lo);
         set c = p0_hi + cz0;
@@ -302,7 +302,7 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         while (*j < n) {
             let mj = *(ctx.m.l[*j]);
             let pm_lo = u * mj;
-            let pm_hi = u64::mul_hi(u, mj);
+            let pm_hi = u64::mul_high(u, mj);
             let r1 = pm_lo + *(t[*j]);
             let cr1 = u64_lt_bit(r1, pm_lo);
             let r2 = r1 + *c;
@@ -453,7 +453,7 @@ func bn_mul_full(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
         while (*j < nb) {
             let bj = *(b.l[*j]);
             let p_lo = ai * bj;
-            let p_hi = u64::mul_hi(ai, bj);
+            let p_hi = u64::mul_high(ai, bj);
             let s1 = p_lo + *(out.l[*i + *j]);
             let c1 = u64_lt_bit(s1, p_lo);
             let s2 = s1 + *c;
@@ -614,7 +614,7 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
     while (*i < n) {
         let mi = *(m.l[*i]);
         let p_lo = k * mi;
-        let p_hi = u64::mul_hi(k, mi);
+        let p_hi = u64::mul_high(k, mi);
         let s1 = p_lo + *c;
         let c1 = u64_lt_bit(s1, p_lo);
         set tmp[*i] = s1;
@@ -788,7 +788,7 @@ func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize):
     // Additional random bases
     let r = @var(1u);
     while (*r < rounds) {
-        let a_val = Random::range_u64(rng, 3_u64, 0xFFFF_FFFF_FFFF_FFFF_u64);
+        let a_val = u64::random_range(rng, 3_u64, 0xFFFF_FFFF_FFFF_FFFF_u64);
         set base = bn_from_u64(a_val, n);
         if (!bn_miller_rabin_round(ctx, d, *s, base)) {
             return false;
@@ -806,11 +806,11 @@ func bn_generate_prime(rng: &Random, prime_bits: usize, e: u64, out: &BigUint) {
     let cand = @var(bn_zero(k));
 
     while (true) {
-        Random::fill(rng, MutSlice$[u8]{ data = buf[0u], len = byte_len });
+        Random::fill(rng, Slice$[u8]{ data = buf[0u], len = byte_len });
         // Set top 2 bits (so p*q has exact bit length 2*prime_bits) and LSB (odd).
         set buf[0u] = *(buf[0u]) | 0xC0_u8;
         set buf[byte_len - 1u] = *(buf[byte_len - 1u]) | 0x01_u8;
-        let _ok = bn_from_be_bytes(Slice$[u8]{ data = buf[0u], len = byte_len }, k, cand);
+        let _ok = bn_from_be_bytes(View$[u8]{ data = buf[0u], len = byte_len }, k, cand);
 
         // Quick check gcd(e, p - 1) == 1 before primality testing
         let pm1 = @var(bn_zero(k));

@@ -38,7 +38,7 @@ func gcmsiv_mulx_ghash(v: Gf128): Gf128 {
 }
 
 @internal
-func polyval_update_padded(acc: &Gf128, h_ghash: Gf128, data: Slice$[u8]) {
+func polyval_update_padded(acc: &Gf128, h_ghash: Gf128, data: View$[u8]) {
     let blk = @var_uninit([16u]u8);
     let offset = @var(0u);
     while (data.len - *offset >= 16u) {
@@ -49,7 +49,7 @@ func polyval_update_padded(acc: &Gf128, h_ghash: Gf128, data: Slice$[u8]) {
     }
     let rem = data.len - *offset;
     if (rem > 0u) {
-        Memory::set_bytes(blk[0u], 0_u8, 16u);
+        Memory::zero_bytes(blk[0u], 16u);
         Memory::copy_bytes(blk[0u], @offset(data.data, @itoi(isize, *offset)), rem);
         let x = gcmsiv_bytes_rev_to_gf128(blk);
         set acc = ghash_mul(Gf128{ hi = *(acc.hi) ^ x.hi, lo = *(acc.lo) ^ x.lo }, h_ghash);
@@ -62,8 +62,8 @@ func gcmsiv_compute_tag(
     enc_rk: &readonly [60u]u32,
     nr: usize,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    plaintext: Slice$[u8]
+    ad: View$[u8],
+    plaintext: View$[u8]
 ): [16u]u8 {
     let h_ghash = gcmsiv_mulx_ghash(gcmsiv_bytes_rev_to_gf128(auth_key));
     let acc = @var(Gf128{ hi = 0_u64, lo = 0_u64 });
@@ -88,7 +88,7 @@ func gcmsiv_compute_tag(
 }
 
 @internal
-func gcmsiv_ctr_apply(enc_rk: &readonly [60u]u32, nr: usize, tag: [16u]u8, buffer: MutSlice$[u8]) {
+func gcmsiv_ctr_apply(enc_rk: &readonly [60u]u32, nr: usize, tag: [16u]u8, buffer: Slice$[u8]) {
     let ctr = @var(tag);
     set ctr[15u] = *(ctr[15u]) | 0x80_u8;
     let offset = @var(0u);
@@ -139,9 +139,9 @@ func gcmsiv_derive_subkeys(
         set c = *c + 1u;
     }
     if (is_256) {
-        set out_enc_rk = aes_expand_key(Slice$[u8]::of_array$[32u](enc_key), 8u, 14u);
+        set out_enc_rk = aes_expand_key(View$[u8]::from_array$[32u](enc_key), 8u, 14u);
     } else {
-        set out_enc_rk = aes_expand_key(Slice$[u8]{ data = enc_key[0u], len = 16u }, 4u, 10u);
+        set out_enc_rk = aes_expand_key(View$[u8]{ data = enc_key[0u], len = 16u }, 4u, 10u);
     }
     secure_zero$[[32u]u8](enc_key);
 }
@@ -176,11 +176,11 @@ func Aes128GcmSiv::make(key: [16u]u8): Aes128GcmSiv {
 
 /// 原地加密 `buffer` 并返回 16 字节认证标签。
 @public
-func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8 {
+func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8 {
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 10u, nonce, false, auth_key, enc_rk);
-    let tag = gcmsiv_compute_tag(auth_key, enc_rk, 10u, nonce, ad, MutSlice$[u8]::as_readonly(buffer));
+    let tag = gcmsiv_compute_tag(auth_key, enc_rk, 10u, nonce, ad, Slice$[u8]::as_view(buffer));
     gcmsiv_ctr_apply(enc_rk, 10u, tag, buffer);
     secure_zero$[[16u]u8](auth_key);
     secure_zero$[[60u]u32](enc_rk);
@@ -192,36 +192,36 @@ func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, a
 func Aes128GcmSiv::open_in_place(
     aead: &readonly Aes128GcmSiv,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8],
+    ad: View$[u8],
+    buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error] {
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 10u, nonce, false, auth_key, enc_rk);
     gcmsiv_ctr_apply(enc_rk, 10u, tag, buffer);
-    let expected = @var(gcmsiv_compute_tag(auth_key, enc_rk, 10u, nonce, ad, MutSlice$[u8]::as_readonly(buffer)));
+    let expected = @var(gcmsiv_compute_tag(auth_key, enc_rk, 10u, nonce, ad, Slice$[u8]::as_view(buffer)));
     let given = @var(tag);
-    let ok = ct_equal(Slice$[u8]::of_array$[16u](expected), Slice$[u8]::of_array$[16u](given));
+    let ok = ct_equal(View$[u8]::from_array$[16u](expected), View$[u8]::from_array$[16u](given));
     secure_zero$[[16u]u8](expected);
     secure_zero$[[16u]u8](auth_key);
     secure_zero$[[60u]u32](enc_rk);
     if (!ok) {
         secure_zero_bytes(buffer);
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     return Status$[Error]::Ok;
 }
 
 /// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
 @public
-func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
     if (dst.len != plaintext.len + 16u) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
-    let ct_slice = MutSlice$[u8]::subslice(dst, 0u, plaintext.len);
+    let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
     if (plaintext.len > 0u) {
-        MutSlice$[u8]::copy(ct_slice, plaintext);
+        Slice$[u8]::copy_from_view(ct_slice, plaintext);
     }
     let tag = @var(Aes128GcmSiv::seal_in_place(aead, nonce, ad, ct_slice));
     Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
@@ -230,16 +230,16 @@ func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$
 
 /// 校验并解密 `ciphertext_and_tag` 到 `dst`。
 @public
-func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error] {
     if (ciphertext_and_tag.len < 16u) {
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     let ct_len = ciphertext_and_tag.len - 16u;
     if (dst.len != ct_len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (ct_len > 0u) {
-        MutSlice$[u8]::copy(dst, Slice$[u8]::subslice(ciphertext_and_tag, 0u, ct_len));
+        Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));
     }
     let tag = @var_uninit([16u]u8);
     Memory::copy_bytes(tag[0u], @offset(ciphertext_and_tag.data, @itoi(isize, ct_len)), 16u);
@@ -272,11 +272,11 @@ func Aes256GcmSiv::make(key: [32u]u8): Aes256GcmSiv {
 
 /// 原地加密 `buffer` 并返回 16 字节认证标签。
 @public
-func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8 {
+func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8 {
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 14u, nonce, true, auth_key, enc_rk);
-    let tag = gcmsiv_compute_tag(auth_key, enc_rk, 14u, nonce, ad, MutSlice$[u8]::as_readonly(buffer));
+    let tag = gcmsiv_compute_tag(auth_key, enc_rk, 14u, nonce, ad, Slice$[u8]::as_view(buffer));
     gcmsiv_ctr_apply(enc_rk, 14u, tag, buffer);
     secure_zero$[[16u]u8](auth_key);
     secure_zero$[[60u]u32](enc_rk);
@@ -288,36 +288,36 @@ func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, a
 func Aes256GcmSiv::open_in_place(
     aead: &readonly Aes256GcmSiv,
     nonce: [12u]u8,
-    ad: Slice$[u8],
-    buffer: MutSlice$[u8],
+    ad: View$[u8],
+    buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error] {
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 14u, nonce, true, auth_key, enc_rk);
     gcmsiv_ctr_apply(enc_rk, 14u, tag, buffer);
-    let expected = @var(gcmsiv_compute_tag(auth_key, enc_rk, 14u, nonce, ad, MutSlice$[u8]::as_readonly(buffer)));
+    let expected = @var(gcmsiv_compute_tag(auth_key, enc_rk, 14u, nonce, ad, Slice$[u8]::as_view(buffer)));
     let given = @var(tag);
-    let ok = ct_equal(Slice$[u8]::of_array$[16u](expected), Slice$[u8]::of_array$[16u](given));
+    let ok = ct_equal(View$[u8]::from_array$[16u](expected), View$[u8]::from_array$[16u](given));
     secure_zero$[[16u]u8](expected);
     secure_zero$[[16u]u8](auth_key);
     secure_zero$[[60u]u32](enc_rk);
     if (!ok) {
         secure_zero_bytes(buffer);
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     return Status$[Error]::Ok;
 }
 
 /// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
 @public
-func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
     if (dst.len != plaintext.len + 16u) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
-    let ct_slice = MutSlice$[u8]::subslice(dst, 0u, plaintext.len);
+    let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
     if (plaintext.len > 0u) {
-        MutSlice$[u8]::copy(ct_slice, plaintext);
+        Slice$[u8]::copy_from_view(ct_slice, plaintext);
     }
     let tag = @var(Aes256GcmSiv::seal_in_place(aead, nonce, ad, ct_slice));
     Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
@@ -326,16 +326,16 @@ func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$
 
 /// 校验并解密 `ciphertext_and_tag` 到 `dst`。
 @public
-func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error] {
     if (ciphertext_and_tag.len < 16u) {
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     let ct_len = ciphertext_and_tag.len - 16u;
     if (dst.len != ct_len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (ct_len > 0u) {
-        MutSlice$[u8]::copy(dst, Slice$[u8]::subslice(ciphertext_and_tag, 0u, ct_len));
+        Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));
     }
     let tag = @var_uninit([16u]u8);
     Memory::copy_bytes(tag[0u], @offset(ciphertext_and_tag.data, @itoi(isize, ct_len)), 16u);
