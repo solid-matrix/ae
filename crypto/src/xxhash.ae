@@ -1,0 +1,1067 @@
+// Non-cryptographic fast hashes: XxHash32, XxHash64, XxHash3 (64-bit), and XxHash3_128.
+
+@internal
+let XXH_PRIME32_1: u32 = 0x9E37_79B1_u32;
+@internal
+let XXH_PRIME32_2: u32 = 0x85EB_CA77_u32;
+@internal
+let XXH_PRIME32_3: u32 = 0xC2B2_AE3D_u32;
+@internal
+let XXH_PRIME32_4: u32 = 0x27D4_EB2F_u32;
+@internal
+let XXH_PRIME32_5: u32 = 0x1656_67B1_u32;
+
+@internal
+let XXH_PRIME64_1: u64 = 0x9E37_79B1_85EB_CA87_u64;
+@internal
+let XXH_PRIME64_2: u64 = 0xC2B2_AE3D_27D4_EB4F_u64;
+@internal
+let XXH_PRIME64_3: u64 = 0x1656_67B1_9E37_79F9_u64;
+@internal
+let XXH_PRIME64_4: u64 = 0x85EB_CA77_C2B2_AE63_u64;
+@internal
+let XXH_PRIME64_5: u64 = 0x27D4_EB2F_1656_67C5_u64;
+
+@internal
+let XXH3_PRIME_MX1: u64 = 0x1656_6791_9E37_79F9_u64;
+@internal
+let XXH3_PRIME_MX2: u64 = 0x9FB2_1C65_1E98_DF25_u64;
+
+@internal
+let XXH3_DEFAULT_SECRET: &readonly [192u]u8 = @const([192u]u8{
+    0xB8_u8,
+    0xFE_u8,
+    0x6C_u8,
+    0x39_u8,
+    0x23_u8,
+    0xA4_u8,
+    0x4B_u8,
+    0xBE_u8,
+    0x7C_u8,
+    0x01_u8,
+    0x81_u8,
+    0x2C_u8,
+    0xF7_u8,
+    0x21_u8,
+    0xAD_u8,
+    0x1C_u8,
+    0xDE_u8,
+    0xD4_u8,
+    0x6D_u8,
+    0xE9_u8,
+    0x83_u8,
+    0x90_u8,
+    0x97_u8,
+    0xDB_u8,
+    0x72_u8,
+    0x40_u8,
+    0xA4_u8,
+    0xA4_u8,
+    0xB7_u8,
+    0xB3_u8,
+    0x67_u8,
+    0x1F_u8,
+    0xCB_u8,
+    0x79_u8,
+    0xE6_u8,
+    0x4E_u8,
+    0xCC_u8,
+    0xC0_u8,
+    0xE5_u8,
+    0x78_u8,
+    0x82_u8,
+    0x5A_u8,
+    0xD0_u8,
+    0x7D_u8,
+    0xCC_u8,
+    0xFF_u8,
+    0x72_u8,
+    0x21_u8,
+    0xB8_u8,
+    0x08_u8,
+    0x46_u8,
+    0x74_u8,
+    0xF7_u8,
+    0x43_u8,
+    0x24_u8,
+    0x8E_u8,
+    0xE0_u8,
+    0x35_u8,
+    0x90_u8,
+    0xE6_u8,
+    0x81_u8,
+    0x3A_u8,
+    0x26_u8,
+    0x4C_u8,
+    0x3C_u8,
+    0x28_u8,
+    0x52_u8,
+    0xBB_u8,
+    0x91_u8,
+    0xC3_u8,
+    0x00_u8,
+    0xCB_u8,
+    0x88_u8,
+    0xD0_u8,
+    0x65_u8,
+    0x8B_u8,
+    0x1B_u8,
+    0x53_u8,
+    0x2E_u8,
+    0xA3_u8,
+    0x71_u8,
+    0x64_u8,
+    0x48_u8,
+    0x97_u8,
+    0xA2_u8,
+    0x0D_u8,
+    0xF9_u8,
+    0x4E_u8,
+    0x38_u8,
+    0x19_u8,
+    0xEF_u8,
+    0x46_u8,
+    0xA9_u8,
+    0xDE_u8,
+    0xAC_u8,
+    0xD8_u8,
+    0xA8_u8,
+    0xFA_u8,
+    0x76_u8,
+    0x3F_u8,
+    0xE3_u8,
+    0x9C_u8,
+    0x34_u8,
+    0x3F_u8,
+    0xF9_u8,
+    0xDC_u8,
+    0xBB_u8,
+    0xC7_u8,
+    0xC7_u8,
+    0x0B_u8,
+    0x4F_u8,
+    0x1D_u8,
+    0x8A_u8,
+    0x51_u8,
+    0xE0_u8,
+    0x4B_u8,
+    0xCD_u8,
+    0xB4_u8,
+    0x59_u8,
+    0x31_u8,
+    0xC8_u8,
+    0x9F_u8,
+    0x7E_u8,
+    0xC9_u8,
+    0xD9_u8,
+    0x78_u8,
+    0x73_u8,
+    0x64_u8,
+    0xEA_u8,
+    0xC5_u8,
+    0xAC_u8,
+    0x83_u8,
+    0x34_u8,
+    0xD3_u8,
+    0xEB_u8,
+    0xC3_u8,
+    0xC5_u8,
+    0x81_u8,
+    0xA0_u8,
+    0xFF_u8,
+    0xFA_u8,
+    0x13_u8,
+    0x63_u8,
+    0xEB_u8,
+    0x17_u8,
+    0x0D_u8,
+    0xDD_u8,
+    0x51_u8,
+    0xB7_u8,
+    0xF0_u8,
+    0xDA_u8,
+    0x49_u8,
+    0xD3_u8,
+    0x16_u8,
+    0x55_u8,
+    0x26_u8,
+    0x29_u8,
+    0xD4_u8,
+    0x68_u8,
+    0x9E_u8,
+    0x2B_u8,
+    0x16_u8,
+    0xBE_u8,
+    0x58_u8,
+    0x7D_u8,
+    0x47_u8,
+    0xA1_u8,
+    0xFC_u8,
+    0x8F_u8,
+    0xF8_u8,
+    0xB8_u8,
+    0xD1_u8,
+    0x7A_u8,
+    0xD0_u8,
+    0x31_u8,
+    0xCE_u8,
+    0x45_u8,
+    0xCB_u8,
+    0x3A_u8,
+    0x8F_u8,
+    0x95_u8,
+    0x16_u8,
+    0x04_u8,
+    0x28_u8,
+    0xAF_u8,
+    0xD7_u8,
+    0xFB_u8,
+    0xCA_u8,
+    0xBB_u8,
+    0x4B_u8,
+    0x40_u8,
+    0x7E_u8,
+});
+
+// =========================================================================
+// XxHash32
+// =========================================================================
+
+/// XXH32 32 位高速非密码学流式哈希器。
+@public
+struct XxHash32 {
+    @internal v1: u32,
+    @internal v2: u32,
+    @internal v3: u32,
+    @internal v4: u32,
+    @internal total_len: u64,
+    @internal buf: [16u]u8,
+    @internal buf_len: usize,
+    @internal seed: u32,
+}
+
+@internal
+func xxh32_round(acc: u32, input: u32): u32 {
+    return u32::rotate_left(acc + input * XXH_PRIME32_2, 13u) * XXH_PRIME32_1;
+}
+
+@internal
+func xxh32_avalanche(h: u32): u32 {
+    let x = (h ^ (h >> 15u)) * XXH_PRIME32_2;
+    let y = (x ^ (x >> 13u)) * XXH_PRIME32_3;
+    return y ^ (y >> 16u);
+}
+
+/// 以指定种子构造 XXH32 流式哈希器。
+@public
+func XxHash32::make_with_seed(seed: u32): XxHash32 {
+    return XxHash32{
+        v1 = seed + XXH_PRIME32_1 + XXH_PRIME32_2,
+        v2 = seed + XXH_PRIME32_2,
+        v3 = seed,
+        v4 = seed - XXH_PRIME32_1,
+        total_len = 0_u64,
+        buf = @zeroed([16u]u8),
+        buf_len = 0u,
+        seed = seed,
+    };
+}
+
+/// 以零种子构造 XXH32 流式哈希器。
+@public
+func XxHash32::make(): XxHash32 {
+    return XxHash32::make_with_seed(0_u32);
+}
+
+/// 向 XXH32 追加字节数据。
+@public
+func XxHash32::update(h: &XxHash32, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    set h.total_len = *(h.total_len) + @itoi(u64, data.len);
+    let offset = @var(0u);
+    let cur = *(h.buf_len);
+    if (cur > 0u) {
+        let take = usize::min(16u - cur, data.len);
+        Memory::copy_bytes(@offset(h.buf[0u], @itoi(isize, cur)), data.data, take);
+        set h.buf_len = cur + take;
+        set offset = take;
+        if (*(h.buf_len) == 16u) {
+            set h.v1 = xxh32_round(*(h.v1), load_le_u32(h.buf[0u]));
+            set h.v2 = xxh32_round(*(h.v2), load_le_u32(h.buf[4u]));
+            set h.v3 = xxh32_round(*(h.v3), load_le_u32(h.buf[8u]));
+            set h.v4 = xxh32_round(*(h.v4), load_le_u32(h.buf[12u]));
+            set h.buf_len = 0u;
+        }
+    }
+    while (data.len - *offset >= 16u) {
+        let p = @offset(data.data, @itoi(isize, *offset));
+        set h.v1 = xxh32_round(*(h.v1), load_le_u32(p));
+        set h.v2 = xxh32_round(*(h.v2), load_le_u32(@offset(p, 4i)));
+        set h.v3 = xxh32_round(*(h.v3), load_le_u32(@offset(p, 8i)));
+        set h.v4 = xxh32_round(*(h.v4), load_le_u32(@offset(p, 12i)));
+        set offset = *offset + 16u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(h.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set h.buf_len = rem;
+    }
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH32 哈希器。
+@public
+func XxHash32::write(h: &XxHash32, data: Slice$[u8]): Result$[usize, Error] {
+    XxHash32::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 XXH32 哈希值（不修改状态）。
+@public
+func XxHash32::finish(h: &readonly XxHash32): u32 {
+    let acc = @var(0_u32);
+    if (*(h.total_len) >= 16_u64) {
+        set acc = u32::rotate_left(*(h.v1), 1u)
+            + u32::rotate_left(*(h.v2), 7u)
+            + u32::rotate_left(*(h.v3), 12u)
+            + u32::rotate_left(*(h.v4), 18u);
+    } else {
+        set acc = *(h.seed) + XXH_PRIME32_5;
+    }
+    set acc = *acc + @itoi(u32, *(h.total_len));
+    let i = @var(0u);
+    let len = *(h.buf_len);
+    while (*i + 4u <= len) {
+        let k = load_le_u32(@offset(h.buf[0u], @itoi(isize, *i)));
+        set acc = u32::rotate_left(*acc + k * XXH_PRIME32_3, 17u) * XXH_PRIME32_4;
+        set i = *i + 4u;
+    }
+    while (*i < len) {
+        let b = @itoi(u32, *(h.buf[*i]));
+        set acc = u32::rotate_left(*acc + b * XXH_PRIME32_5, 11u) * XXH_PRIME32_1;
+        set i = *i + 1u;
+    }
+    return xxh32_avalanche(*acc);
+}
+
+/// 一次性以指定种子计算 XXH32 哈希值。
+@public
+func XxHash32::hash_with_seed(data: Slice$[u8], seed: u32): u32 {
+    let h = @var(XxHash32::make_with_seed(seed));
+    XxHash32::update(h, data);
+    return XxHash32::finish(h);
+}
+
+/// 一次性以零种子计算 XXH32 哈希值。
+@public
+func XxHash32::hash(data: Slice$[u8]): u32 {
+    return XxHash32::hash_with_seed(data, 0_u32);
+}
+
+// =========================================================================
+// XxHash64
+// =========================================================================
+
+/// XXH64 64 位高速非密码学流式哈希器。
+@public
+struct XxHash64 {
+    @internal v1: u64,
+    @internal v2: u64,
+    @internal v3: u64,
+    @internal v4: u64,
+    @internal total_len: u64,
+    @internal buf: [32u]u8,
+    @internal buf_len: usize,
+    @internal seed: u64,
+}
+
+@internal
+func xxh64_round(acc: u64, input: u64): u64 {
+    return u64::rotate_left(acc + input * XXH_PRIME64_2, 31u) * XXH_PRIME64_1;
+}
+
+@internal
+func xxh64_merge_round(acc: u64, val: u64): u64 {
+    let v = xxh64_round(0_u64, val);
+    return (acc ^ v) * XXH_PRIME64_1 + XXH_PRIME64_4;
+}
+
+@internal
+func xxh64_avalanche(h: u64): u64 {
+    let x = (h ^ (h >> 33u)) * XXH_PRIME64_2;
+    let y = (x ^ (x >> 29u)) * XXH_PRIME64_3;
+    return y ^ (y >> 32u);
+}
+
+/// 以指定种子构造 XXH64 流式哈希器。
+@public
+func XxHash64::make_with_seed(seed: u64): XxHash64 {
+    return XxHash64{
+        v1 = seed + XXH_PRIME64_1 + XXH_PRIME64_2,
+        v2 = seed + XXH_PRIME64_2,
+        v3 = seed,
+        v4 = seed - XXH_PRIME64_1,
+        total_len = 0_u64,
+        buf = @zeroed([32u]u8),
+        buf_len = 0u,
+        seed = seed,
+    };
+}
+
+/// 以零种子构造 XXH64 流式哈希器。
+@public
+func XxHash64::make(): XxHash64 {
+    return XxHash64::make_with_seed(0_u64);
+}
+
+/// 向 XXH64 追加字节数据。
+@public
+func XxHash64::update(h: &XxHash64, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    set h.total_len = *(h.total_len) + @itoi(u64, data.len);
+    let offset = @var(0u);
+    let cur = *(h.buf_len);
+    if (cur > 0u) {
+        let take = usize::min(32u - cur, data.len);
+        Memory::copy_bytes(@offset(h.buf[0u], @itoi(isize, cur)), data.data, take);
+        set h.buf_len = cur + take;
+        set offset = take;
+        if (*(h.buf_len) == 32u) {
+            set h.v1 = xxh64_round(*(h.v1), load_le_u64(h.buf[0u]));
+            set h.v2 = xxh64_round(*(h.v2), load_le_u64(h.buf[8u]));
+            set h.v3 = xxh64_round(*(h.v3), load_le_u64(h.buf[16u]));
+            set h.v4 = xxh64_round(*(h.v4), load_le_u64(h.buf[24u]));
+            set h.buf_len = 0u;
+        }
+    }
+    while (data.len - *offset >= 32u) {
+        let p = @offset(data.data, @itoi(isize, *offset));
+        set h.v1 = xxh64_round(*(h.v1), load_le_u64(p));
+        set h.v2 = xxh64_round(*(h.v2), load_le_u64(@offset(p, 8i)));
+        set h.v3 = xxh64_round(*(h.v3), load_le_u64(@offset(p, 16i)));
+        set h.v4 = xxh64_round(*(h.v4), load_le_u64(@offset(p, 24i)));
+        set offset = *offset + 32u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(h.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set h.buf_len = rem;
+    }
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH64 哈希器。
+@public
+func XxHash64::write(h: &XxHash64, data: Slice$[u8]): Result$[usize, Error] {
+    XxHash64::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 XXH64 哈希值（不修改状态）。
+@public
+func XxHash64::finish(h: &readonly XxHash64): u64 {
+    let acc = @var(0_u64);
+    if (*(h.total_len) >= 32_u64) {
+        let a = u64::rotate_left(*(h.v1), 1u)
+            + u64::rotate_left(*(h.v2), 7u)
+            + u64::rotate_left(*(h.v3), 12u)
+            + u64::rotate_left(*(h.v4), 18u);
+        set acc = xxh64_merge_round(a, *(h.v1));
+        set acc = xxh64_merge_round(*acc, *(h.v2));
+        set acc = xxh64_merge_round(*acc, *(h.v3));
+        set acc = xxh64_merge_round(*acc, *(h.v4));
+    } else {
+        set acc = *(h.seed) + XXH_PRIME64_5;
+    }
+    set acc = *acc + *(h.total_len);
+    let i = @var(0u);
+    let len = *(h.buf_len);
+    while (*i + 8u <= len) {
+        let k1 = xxh64_round(0_u64, load_le_u64(@offset(h.buf[0u], @itoi(isize, *i))));
+        set acc = u64::rotate_left(*acc ^ k1, 27u) * XXH_PRIME64_1 + XXH_PRIME64_4;
+        set i = *i + 8u;
+    }
+    if (*i + 4u <= len) {
+        let k = @itoi(u64, load_le_u32(@offset(h.buf[0u], @itoi(isize, *i))));
+        set acc = u64::rotate_left(*acc ^ (k * XXH_PRIME64_1), 23u) * XXH_PRIME64_2 + XXH_PRIME64_3;
+        set i = *i + 4u;
+    }
+    while (*i < len) {
+        let b = @itoi(u64, *(h.buf[*i]));
+        set acc = u64::rotate_left(*acc ^ (b * XXH_PRIME64_5), 11u) * XXH_PRIME64_1;
+        set i = *i + 1u;
+    }
+    return xxh64_avalanche(*acc);
+}
+
+/// 一次性以指定种子计算 XXH64 哈希值。
+@public
+func XxHash64::hash_with_seed(data: Slice$[u8], seed: u64): u64 {
+    let h = @var(XxHash64::make_with_seed(seed));
+    XxHash64::update(h, data);
+    return XxHash64::finish(h);
+}
+
+/// 一次性以零种子计算 XXH64 哈希值。
+@public
+func XxHash64::hash(data: Slice$[u8]): u64 {
+    return XxHash64::hash_with_seed(data, 0_u64);
+}
+
+// =========================================================================
+// XXH3 internal core (64-bit & 128-bit, powered by u64::mul_hi)
+// =========================================================================
+
+@internal
+struct Xxh128Pair {
+    lo: u64,
+    hi: u64,
+}
+
+@internal
+func xxh3_mul128(lhs: u64, rhs: u64): Xxh128Pair {
+    return Xxh128Pair{
+        lo = lhs * rhs,
+        hi = u64::mul_hi(lhs, rhs),
+    };
+}
+
+@internal
+func xxh3_mul128_fold64(lhs: u64, rhs: u64): u64 {
+    return (lhs * rhs) ^ u64::mul_hi(lhs, rhs);
+}
+
+@internal
+func xxh3_mix16b(input: &readonly u8, secret: &readonly u8, seed: u64): u64 {
+    let in_lo = load_le_u64(input);
+    let in_hi = load_le_u64(@offset(input, 8i));
+    let k_lo = load_le_u64(secret) + seed;
+    let k_hi = load_le_u64(@offset(secret, 8i)) - seed;
+    return xxh3_mul128_fold64(in_lo ^ k_lo, in_hi ^ k_hi);
+}
+
+@internal
+func xxh3_avalanche(h: u64): u64 {
+    let x = (h ^ (h >> 37u)) * XXH3_PRIME_MX1;
+    return x ^ (x >> 32u);
+}
+
+@internal
+func xxh3_rrmxmx(h: u64, len: u64): u64 {
+    let a = (h ^ u64::rotate_left(h, 49u) ^ u64::rotate_left(h, 24u)) * XXH3_PRIME_MX2;
+    let b = (a ^ ((a >> 35u) + len)) * XXH3_PRIME_MX2;
+    return b ^ (b >> 28u);
+}
+
+@internal
+func xxh3_init_secret_from_seed(dst: &[192u]u8, seed: u64) {
+    let i = @var(0u);
+    while (*i < 12u) {
+        let off = *i * 16u;
+        let lo = load_le_u64(@offset(XXH3_DEFAULT_SECRET[0u], @itoi(isize, off))) + seed;
+        let hi = load_le_u64(@offset(XXH3_DEFAULT_SECRET[0u], @itoi(isize, off + 8u))) - seed;
+        store_le_u64(@offset(dst[0u], @itoi(isize, off)), lo);
+        store_le_u64(@offset(dst[0u], @itoi(isize, off + 8u)), hi);
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func xxh3_accumulate_512(acc: &[8u]u64, stripe: &readonly u8, secret: &readonly u8) {
+    let i = @var(0u);
+    while (*i < 8u) {
+        let data_val = load_le_u64(@offset(stripe, @itoi(isize, *i * 8u)));
+        let data_key = data_val ^ load_le_u64(@offset(secret, @itoi(isize, *i * 8u)));
+        set acc[*i ^ 1u] = *(acc[*i ^ 1u]) + data_val;
+        let lo32 = data_key & 0xFFFF_FFFF_u64;
+        let hi32 = data_key >> 32u;
+        set acc[*i] = *(acc[*i]) + lo32 * hi32;
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func xxh3_scramble_acc(acc: &[8u]u64, secret: &readonly u8) {
+    let i = @var(0u);
+    while (*i < 8u) {
+        let key = load_le_u64(@offset(secret, @itoi(isize, *i * 8u)));
+        let v = *(acc[*i]);
+        set acc[*i] = ((v ^ (v >> 47u)) ^ key) * @itoi(u64, XXH_PRIME32_1);
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func xxh3_mix2_accs(acc: &readonly [8u]u64, idx: usize, secret: &readonly u8): u64 {
+    let a = *(acc[idx]) ^ load_le_u64(secret);
+    let b = *(acc[idx + 1u]) ^ load_le_u64(@offset(secret, 8i));
+    return xxh3_mul128_fold64(a, b);
+}
+
+@internal
+func xxh3_merge_accs(acc: &readonly [8u]u64, secret: &readonly u8, start: u64): u64 {
+    let r = start
+        + xxh3_mix2_accs(acc, 0u, secret)
+        + xxh3_mix2_accs(acc, 2u, @offset(secret, 16i))
+        + xxh3_mix2_accs(acc, 4u, @offset(secret, 32i))
+        + xxh3_mix2_accs(acc, 6u, @offset(secret, 48i));
+    return xxh3_avalanche(r);
+}
+
+@internal
+func xxh3_64_short_mid(data: Slice$[u8], seed: u64): u64 {
+    let sec = XXH3_DEFAULT_SECRET[0u];
+    let len = data.len;
+    if (len == 0u) {
+        return xxh64_avalanche(seed ^ (load_le_u64(@offset(sec, 56i)) ^ load_le_u64(@offset(sec, 64i))));
+    }
+    if (len <= 3u) {
+        let c1 = @itoi(u32, *@offset(data.data, 0i));
+        let c2 = @itoi(u32, *@offset(data.data, @itoi(isize, len >> 1u)));
+        let c3 = @itoi(u32, *@offset(data.data, @itoi(isize, len - 1u)));
+        let combined = (c1 << 16u) | (c2 << 24u) | c3 | (@itoi(u32, len) << 8u);
+        let bitflip = @itoi(u64, load_le_u32(sec) ^ load_le_u32(@offset(sec, 4i))) + seed;
+        return xxh64_avalanche(@itoi(u64, combined) ^ bitflip);
+    }
+    if (len <= 8u) {
+        let s = seed ^ (@itoi(u64, u32::byte_swap(@itoi(u32, seed))) << 32u);
+        let in1 = @itoi(u64, load_le_u32(data.data));
+        let in2 = @itoi(u64, load_le_u32(@offset(data.data, @itoi(isize, len - 4u))));
+        let bitflip = (load_le_u64(@offset(sec, 8i)) ^ load_le_u64(@offset(sec, 16i))) - s;
+        let input64 = in2 + (in1 << 32u);
+        return xxh3_rrmxmx(input64 ^ bitflip, @itoi(u64, len));
+    }
+    if (len <= 16u) {
+        let bf1 = (load_le_u64(@offset(sec, 24i)) ^ load_le_u64(@offset(sec, 32i))) + seed;
+        let bf2 = (load_le_u64(@offset(sec, 40i)) ^ load_le_u64(@offset(sec, 48i))) - seed;
+        let in_lo = load_le_u64(data.data) ^ bf1;
+        let in_hi = load_le_u64(@offset(data.data, @itoi(isize, len - 8u))) ^ bf2;
+        let acc = @itoi(u64, len) + u64::byte_swap(in_lo) + in_hi + xxh3_mul128_fold64(in_lo, in_hi);
+        return xxh3_avalanche(acc);
+    }
+    if (len <= 128u) {
+        let acc = @var(@itoi(u64, len) * XXH_PRIME64_1);
+        if (len > 32u) {
+            if (len > 64u) {
+                if (len > 96u) {
+                    set acc = *acc + xxh3_mix16b(@offset(data.data, 48i), @offset(sec, 96i), seed);
+                    set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, len - 64u)), @offset(sec, 112i), seed);
+                }
+                set acc = *acc + xxh3_mix16b(@offset(data.data, 32i), @offset(sec, 64i), seed);
+                set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, len - 48u)), @offset(sec, 80i), seed);
+            }
+            set acc = *acc + xxh3_mix16b(@offset(data.data, 16i), @offset(sec, 32i), seed);
+            set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, len - 32u)), @offset(sec, 48i), seed);
+        }
+        set acc = *acc + xxh3_mix16b(data.data, sec, seed);
+        set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, len - 16u)), @offset(sec, 16i), seed);
+        return xxh3_avalanche(*acc);
+    }
+    // 129..=240
+    let acc = @var(@itoi(u64, len) * XXH_PRIME64_1);
+    let nb_rounds = len >> 4u;
+    let i = @var(0u);
+    while (*i < 8u) {
+        set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, *i * 16u)), @offset(sec, @itoi(isize, *i * 16u)), seed);
+        set i = *i + 1u;
+    }
+    set acc = xxh3_avalanche(*acc);
+    set i = 8u;
+    while (*i < nb_rounds) {
+        set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, *i * 16u)), @offset(sec, @itoi(isize, (*i - 8u) * 16u + 3u)), seed);
+        set i = *i + 1u;
+    }
+    set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, len - 16u)), @offset(sec, 119i), seed);
+    return xxh3_avalanche(*acc);
+}
+
+@internal
+func xxh3_128_mix32b(acc: Xxh128Pair, in1: &readonly u8, in2: &readonly u8, secret: &readonly u8, seed: u64): Xxh128Pair {
+    let lo = acc.lo + xxh3_mix16b(in1, secret, seed);
+    let lo2 = lo ^ (load_le_u64(in2) + load_le_u64(@offset(in2, 8i)));
+    let hi = acc.hi + xxh3_mix16b(in2, @offset(secret, 16i), seed);
+    let hi2 = hi ^ (load_le_u64(in1) + load_le_u64(@offset(in1, 8i)));
+    return Xxh128Pair{ lo = lo2, hi = hi2 };
+}
+
+@internal
+func xxh3_128_short_mid(data: Slice$[u8], seed: u64): Xxh128Pair {
+    let sec = XXH3_DEFAULT_SECRET[0u];
+    let len = data.len;
+    if (len == 0u) {
+        let bf1 = load_le_u64(@offset(sec, 64i)) ^ load_le_u64(@offset(sec, 72i));
+        let bf2 = load_le_u64(@offset(sec, 80i)) ^ load_le_u64(@offset(sec, 88i));
+        return Xxh128Pair{
+            lo = xxh64_avalanche(seed ^ bf1),
+            hi = xxh64_avalanche(seed ^ bf2),
+        };
+    }
+    if (len <= 3u) {
+        let c1 = @itoi(u32, *@offset(data.data, 0i));
+        let c2 = @itoi(u32, *@offset(data.data, @itoi(isize, len >> 1u)));
+        let c3 = @itoi(u32, *@offset(data.data, @itoi(isize, len - 1u)));
+        let combinedl = (c1 << 16u) | (c2 << 24u) | c3 | (@itoi(u32, len) << 8u);
+        let combinedh = u32::rotate_left(u32::byte_swap(combinedl), 13u);
+        let bfl = @itoi(u64, load_le_u32(sec) ^ load_le_u32(@offset(sec, 4i))) + seed;
+        let bfh = @itoi(u64, load_le_u32(@offset(sec, 8i)) ^ load_le_u32(@offset(sec, 12i))) - seed;
+        return Xxh128Pair{
+            lo = xxh64_avalanche(@itoi(u64, combinedl) ^ bfl),
+            hi = xxh64_avalanche(@itoi(u64, combinedh) ^ bfh),
+        };
+    }
+    if (len <= 8u) {
+        let s = seed ^ (@itoi(u64, u32::byte_swap(@itoi(u32, seed))) << 32u);
+        let in_lo = @itoi(u64, load_le_u32(data.data));
+        let in_hi = @itoi(u64, load_le_u32(@offset(data.data, @itoi(isize, len - 4u))));
+        let input64 = in_lo + (in_hi << 32u);
+        let bitflip = (load_le_u64(@offset(sec, 16i)) ^ load_le_u64(@offset(sec, 24i))) + s;
+        let keyed = input64 ^ bitflip;
+        let m128 = @var(xxh3_mul128(keyed, XXH_PRIME64_1 + (@itoi(u64, len) << 2u)));
+        set m128.hi = *(m128.hi) + (*(m128.lo) << 1u);
+        set m128.lo = *(m128.lo) ^ (*(m128.hi) >> 3u);
+        set m128.lo = *(m128.lo) ^ (*(m128.lo) >> 35u);
+        set m128.lo = *(m128.lo) * XXH3_PRIME_MX2;
+        set m128.lo = *(m128.lo) ^ (*(m128.lo) >> 28u);
+        set m128.hi = xxh3_avalanche(*(m128.hi));
+        return *m128;
+    }
+    if (len <= 16u) {
+        let bfl = (load_le_u64(@offset(sec, 32i)) ^ load_le_u64(@offset(sec, 40i))) - seed;
+        let bfh = (load_le_u64(@offset(sec, 48i)) ^ load_le_u64(@offset(sec, 56i))) + seed;
+        let in_lo = load_le_u64(data.data);
+        let in_hi = load_le_u64(@offset(data.data, @itoi(isize, len - 8u)));
+        let m128 = @var(xxh3_mul128(in_lo ^ in_hi ^ bfl, XXH_PRIME64_1));
+        set m128.lo = *(m128.lo) + (@itoi(u64, len - 1u) << 54u);
+        let hi_mixed = in_hi ^ bfh;
+        set m128.hi = *(m128.hi) + hi_mixed + (hi_mixed & 0xFFFF_FFFF_u64) * @itoi(u64, XXH_PRIME32_2 - 1_u32);
+        set m128.lo = *(m128.lo) ^ u64::byte_swap(*(m128.hi));
+        let h128 = @var(xxh3_mul128(*(m128.lo), XXH_PRIME64_2));
+        set h128.hi = *(h128.hi) + *(m128.hi) * XXH_PRIME64_2;
+        set h128.lo = xxh3_avalanche(*(h128.lo));
+        set h128.hi = xxh3_avalanche(*(h128.hi));
+        return *h128;
+    }
+    if (len <= 128u) {
+        let acc = @var(Xxh128Pair{ lo = @itoi(u64, len) * XXH_PRIME64_1, hi = 0_u64 });
+        if (len > 32u) {
+            if (len > 64u) {
+                if (len > 96u) {
+                    set acc = xxh3_128_mix32b(*acc, @offset(data.data, 48i), @offset(data.data, @itoi(isize, len - 64u)), @offset(sec, 96i), seed);
+                }
+                set acc = xxh3_128_mix32b(*acc, @offset(data.data, 32i), @offset(data.data, @itoi(isize, len - 48u)), @offset(sec, 64i), seed);
+            }
+            set acc = xxh3_128_mix32b(*acc, @offset(data.data, 16i), @offset(data.data, @itoi(isize, len - 32u)), @offset(sec, 32i), seed);
+        }
+        set acc = xxh3_128_mix32b(*acc, data.data, @offset(data.data, @itoi(isize, len - 16u)), sec, seed);
+        let lo = *(acc.lo) + *(acc.hi);
+        let hi = (*(acc.lo) * XXH_PRIME64_1) + (*(acc.hi) * XXH_PRIME64_4) + ((@itoi(u64, len) - seed) * XXH_PRIME64_2);
+        return Xxh128Pair{
+            lo = xxh3_avalanche(lo),
+            hi = 0_u64 - xxh3_avalanche(hi),
+        };
+    }
+    // 129..=240
+    let acc = @var(Xxh128Pair{ lo = @itoi(u64, len) * XXH_PRIME64_1, hi = 0_u64 });
+    let nb_rounds = len >> 5u;
+    let i = @var(0u);
+    while (*i < 4u) {
+        set acc = xxh3_128_mix32b(
+            *acc,
+            @offset(data.data, @itoi(isize, *i * 32u)),
+            @offset(data.data, @itoi(isize, *i * 32u + 16u)),
+            @offset(sec, @itoi(isize, *i * 32u)),
+            seed
+        );
+        set i = *i + 1u;
+    }
+    set acc.lo = xxh3_avalanche(*(acc.lo));
+    set acc.hi = xxh3_avalanche(*(acc.hi));
+    set i = 4u;
+    while (*i < nb_rounds) {
+        set acc = xxh3_128_mix32b(
+            *acc,
+            @offset(data.data, @itoi(isize, *i * 32u)),
+            @offset(data.data, @itoi(isize, *i * 32u + 16u)),
+            @offset(sec, @itoi(isize, (*i - 4u) * 32u + 3u)),
+            seed
+        );
+        set i = *i + 1u;
+    }
+    set acc = xxh3_128_mix32b(
+        *acc,
+        @offset(data.data, @itoi(isize, len - 16u)),
+        @offset(data.data, @itoi(isize, len - 32u)),
+        @offset(sec, 103i),
+        0_u64 - seed
+    );
+    let lo = *(acc.lo) + *(acc.hi);
+    let hi = (*(acc.lo) * XXH_PRIME64_1) + (*(acc.hi) * XXH_PRIME64_4) + ((@itoi(u64, len) - seed) * XXH_PRIME64_2);
+    return Xxh128Pair{
+        lo = xxh3_avalanche(lo),
+        hi = 0_u64 - xxh3_avalanche(hi),
+    };
+}
+
+@internal
+struct Xxh3State {
+    acc: [8u]u64,
+    secret: [192u]u8,
+    buf: [256u]u8,
+    buf_len: usize,
+    stripes_so_far: usize,
+    total_len: u64,
+    seed: u64,
+}
+
+@internal
+func xxh3_state_make(seed: u64): Xxh3State {
+    let st = @var(Xxh3State{
+        acc = [8u]u64{
+            @itoi(u64, XXH_PRIME32_3),
+            XXH_PRIME64_1,
+            XXH_PRIME64_2,
+            XXH_PRIME64_3,
+            XXH_PRIME64_4,
+            @itoi(u64, XXH_PRIME32_2),
+            XXH_PRIME64_5,
+            @itoi(u64, XXH_PRIME32_1),
+        },
+        secret = *XXH3_DEFAULT_SECRET,
+        buf = @zeroed([256u]u8),
+        buf_len = 0u,
+        stripes_so_far = 0u,
+        total_len = 0_u64,
+        seed = seed,
+    });
+    if (seed != 0_u64) {
+        xxh3_init_secret_from_seed(st.secret, seed);
+    }
+    return *st;
+}
+
+@internal
+func xxh3_consume_stripes(st: &Xxh3State, data: &readonly u8, count: usize) {
+    let i = @var(0u);
+    while (*i < count) {
+        let s_idx = *(st.stripes_so_far);
+        xxh3_accumulate_512(
+            st.acc,
+            @offset(data, @itoi(isize, *i * 64u)),
+            @offset(st.secret[0u], @itoi(isize, s_idx * 8u))
+        );
+        set st.stripes_so_far = s_idx + 1u;
+        if (*(st.stripes_so_far) == 16u) {
+            xxh3_scramble_acc(st.acc, @offset(st.secret[0u], 128i));
+            set st.stripes_so_far = 0u;
+        }
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func xxh3_state_update(st: &Xxh3State, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    set st.total_len = *(st.total_len) + @itoi(u64, data.len);
+    let offset = @var(0u);
+
+    // Fill internal 256B buffer if it does not overflow
+    if (data.len <= 256u - *(st.buf_len)) {
+        Memory::copy_bytes(@offset(st.buf[0u], @itoi(isize, *(st.buf_len))), data.data, data.len);
+        set st.buf_len = *(st.buf_len) + data.len;
+        return;
+    }
+
+    // Flush existing buffered bytes + incoming to reach 256B, then consume 3 stripes (192B), keeping last 64B!
+    if (*(st.buf_len) > 0u) {
+        let fill = 256u - *(st.buf_len);
+        Memory::copy_bytes(@offset(st.buf[0u], @itoi(isize, *(st.buf_len))), data.data, fill);
+        xxh3_consume_stripes(st, st.buf[0u], 4u);
+        set offset = fill;
+        set st.buf_len = 0u;
+        // Keep last 64 bytes in tail of buf (buf[192..256]) for potential final overlapping stripe!
+    }
+
+    // Consume full 64-byte stripes directly while leaving at least 65 bytes or preserving last stripe
+    while (data.len - *offset > 256u) {
+        xxh3_consume_stripes(st, @offset(data.data, @itoi(isize, *offset)), 1u);
+        set offset = *offset + 64u;
+    }
+
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        if (*offset >= 64u) {
+            // Preserve the 64 bytes right before `offset` in buf[192..256] in case rem < 64
+            Memory::copy_bytes(st.buf[192u], @offset(data.data, @itoi(isize, *offset - 64u)), 64u);
+        }
+        Memory::copy_bytes(st.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set st.buf_len = rem;
+    }
+}
+
+@internal
+func xxh3_state_finalize_long(st: &readonly Xxh3State): [8u]u64 {
+    let copy = @var(*st);
+    let blen = *(copy.buf_len);
+    let last_stripe = @var_uninit([64u]u8);
+
+    if (blen >= 64u) {
+        let full_stripes = (blen - 1u) >> 6u;
+        if (full_stripes > 0u) {
+            xxh3_consume_stripes(copy, copy.buf[0u], full_stripes);
+        }
+        Memory::copy_bytes(last_stripe[0u], @offset(copy.buf[0u], @itoi(isize, blen - 64u)), 64u);
+    } else {
+        // Need 64 - blen bytes from end of previous stripe (stored in buf[192..256]) + blen bytes from buf[0..blen]
+        let from_prev = 64u - blen;
+        Memory::copy_bytes(last_stripe[0u], @offset(copy.buf[192u], @itoi(isize, blen)), from_prev);
+        if (blen > 0u) {
+            Memory::copy_bytes(@offset(last_stripe[0u], @itoi(isize, from_prev)), copy.buf[0u], blen);
+        }
+    }
+
+    xxh3_accumulate_512(copy.acc, last_stripe[0u], @offset(copy.secret[0u], 121i));
+    return *(copy.acc);
+}
+
+// =========================================================================
+// Public XxHash3 (64-bit) & XxHash3_128 (128-bit)
+// =========================================================================
+
+/// XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_hi` 硬件加速）。
+@public
+struct XxHash3 {
+    @internal st: Xxh3State,
+}
+
+/// 以指定种子构造 XXH3（64 位）流式哈希器。
+@public
+func XxHash3::make_with_seed(seed: u64): XxHash3 {
+    return XxHash3{ st = xxh3_state_make(seed) };
+}
+
+/// 以零种子构造 XXH3（64 位）流式哈希器。
+@public
+func XxHash3::make(): XxHash3 {
+    return XxHash3::make_with_seed(0_u64);
+}
+
+/// 向 XXH3（64 位）追加字节数据。
+@public
+func XxHash3::update(h: &XxHash3, data: Slice$[u8]) {
+    xxh3_state_update(h.st, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH3 哈希器。
+@public
+func XxHash3::write(h: &XxHash3, data: Slice$[u8]): Result$[usize, Error] {
+    xxh3_state_update(h.st, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 XXH3（64 位）哈希值（不修改状态）。
+@public
+func XxHash3::finish(h: &readonly XxHash3): u64 {
+    if (*(h.st.total_len) <= 240_u64) {
+        return xxh3_64_short_mid(
+            Slice$[u8]{ data = h.st.buf[0u], len = *(h.st.buf_len) },
+            *(h.st.seed)
+        );
+    }
+    let acc = @var(xxh3_state_finalize_long(h.st));
+    return xxh3_merge_accs(acc, @offset(h.st.secret[0u], 11i), *(h.st.total_len) * XXH_PRIME64_1);
+}
+
+/// 一次性以指定种子计算 XXH3（64 位）哈希值。
+@public
+func XxHash3::hash_with_seed(data: Slice$[u8], seed: u64): u64 {
+    if (data.len <= 240u) {
+        return xxh3_64_short_mid(data, seed);
+    }
+    let h = @var(XxHash3::make_with_seed(seed));
+    XxHash3::update(h, data);
+    return XxHash3::finish(h);
+}
+
+/// 一次性以零种子计算 XXH3（64 位）哈希值。
+@public
+func XxHash3::hash(data: Slice$[u8]): u64 {
+    return XxHash3::hash_with_seed(data, 0_u64);
+}
+
+/// XXH3 128 位高速非密码学流式哈希器（输出 16 字节大端规范摘要）。
+@public
+struct XxHash3_128 {
+    @internal st: Xxh3State,
+}
+
+/// XXH3_128 摘要长度（16 字节）。
+@public
+let XxHash3_128::DIGEST_SIZE: usize = 16u;
+
+/// 以指定种子构造 XXH3（128 位）流式哈希器。
+@public
+func XxHash3_128::make_with_seed(seed: u64): XxHash3_128 {
+    return XxHash3_128{ st = xxh3_state_make(seed) };
+}
+
+/// 以零种子构造 XXH3（128 位）流式哈希器。
+@public
+func XxHash3_128::make(): XxHash3_128 {
+    return XxHash3_128::make_with_seed(0_u64);
+}
+
+/// 向 XXH3（128 位）追加字节数据。
+@public
+func XxHash3_128::update(h: &XxHash3_128, data: Slice$[u8]) {
+    xxh3_state_update(h.st, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 XXH3_128 哈希器。
+@public
+func XxHash3_128::write(h: &XxHash3_128, data: Slice$[u8]): Result$[usize, Error] {
+    xxh3_state_update(h.st, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 XXH3（128 位）规范大端字节摘要（不修改状态）。
+@public
+func XxHash3_128::finish(h: &readonly XxHash3_128): [16u]u8 {
+    let pair = @var(Xxh128Pair{ lo = 0_u64, hi = 0_u64 });
+    if (*(h.st.total_len) <= 240_u64) {
+        set pair = xxh3_128_short_mid(
+            Slice$[u8]{ data = h.st.buf[0u], len = *(h.st.buf_len) },
+            *(h.st.seed)
+        );
+    } else {
+        let acc = @var(xxh3_state_finalize_long(h.st));
+        let lo = xxh3_merge_accs(acc, @offset(h.st.secret[0u], 11i), *(h.st.total_len) * XXH_PRIME64_1);
+        let hi = xxh3_merge_accs(
+            acc,
+            @offset(h.st.secret[0u], 117i),
+            ~(*(h.st.total_len) * XXH_PRIME64_2)
+        );
+        set pair = Xxh128Pair{ lo = lo, hi = hi };
+    }
+    let out = @var_uninit([16u]u8);
+    store_be_u64(out[0u], *(pair.hi));
+    store_be_u64(out[8u], *(pair.lo));
+    return *out;
+}
+
+/// 一次性以指定种子计算 XXH3（128 位）规范大端字节摘要。
+@public
+func XxHash3_128::hash_with_seed(data: Slice$[u8], seed: u64): [16u]u8 {
+    let h = @var(XxHash3_128::make_with_seed(seed));
+    XxHash3_128::update(h, data);
+    return XxHash3_128::finish(h);
+}
+
+/// 一次性以零种子计算 XXH3（128 位）规范大端字节摘要。
+@public
+func XxHash3_128::hash(data: Slice$[u8]): [16u]u8 {
+    return XxHash3_128::hash_with_seed(data, 0_u64);
+}

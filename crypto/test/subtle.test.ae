@@ -1,0 +1,59 @@
+// Tests for subtle constant-time primitives, secure zeroization, and error domain.
+
+@test
+func test_ct_equal_and_is_zero() {
+    let a = String::as_bytes("secret-tag-12345");
+    let b = String::as_bytes("secret-tag-12345");
+    let c = String::as_bytes("secret-tag-12346");
+    let short_s = String::as_bytes("secret");
+    testing::assert(ct_equal(a, b), "ct_equal identical");
+    testing::assert(!ct_equal(a, c), "ct_equal last byte differs");
+    testing::assert(!ct_equal(a, short_s), "ct_equal length differs");
+    testing::assert(ct_equal(Slice$[u8]::empty(), Slice$[u8]::empty()), "ct_equal empty");
+
+    let zeros = @var([8u]u8{ 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8 });
+    testing::assert(ct_is_zero(Slice$[u8]::of_array$[8u](zeros)), "ct_is_zero all zeros");
+    testing::assert(ct_is_zero(Slice$[u8]::empty()), "ct_is_zero empty");
+    set zeros[7u] = 1_u8;
+    testing::assert(!ct_is_zero(Slice$[u8]::of_array$[8u](zeros)), "ct_is_zero non-zero tail");
+}
+
+@test
+func test_ct_select_copy_lookup() {
+    testing::assert_u64_eq(@itoi(u64, ct_select_u8(true, 0xAB_u8, 0xCD_u8)), 0xAB_u64, "ct_select_u8 true");
+    testing::assert_u64_eq(@itoi(u64, ct_select_u8(false, 0xAB_u8, 0xCD_u8)), 0xCD_u64, "ct_select_u8 false");
+    testing::assert_u64_eq(@itoi(u64, ct_select_u32(true, 0x1234_5678_u32, 0xDEAD_BEEF_u32)), 0x1234_5678_u64, "ct_select_u32 true");
+    testing::assert_u64_eq(@itoi(u64, ct_select_u32(false, 0x1234_5678_u32, 0xDEAD_BEEF_u32)), 0xDEAD_BEEF_u64, "ct_select_u32 false");
+    testing::assert_u64_eq(ct_select_u64(true, 0x1111_2222_3333_4444_u64, 0x5555_6666_7777_8888_u64), 0x1111_2222_3333_4444_u64, "ct_select_u64 true");
+    testing::assert_u64_eq(ct_select_u64(false, 0x1111_2222_3333_4444_u64, 0x5555_6666_7777_8888_u64), 0x5555_6666_7777_8888_u64, "ct_select_u64 false");
+
+    let dst = @var([4u]u8{ 1_u8, 2_u8, 3_u8, 4_u8 });
+    let src = @var([4u]u8{ 9_u8, 8_u8, 7_u8, 6_u8 });
+    ct_copy_if(false, MutSlice$[u8]::of_array$[4u](dst), Slice$[u8]::of_array$[4u](src));
+    assert_hex_eq(Slice$[u8]::of_array$[4u](dst), "01020304", "ct_copy_if false");
+    ct_copy_if(true, MutSlice$[u8]::of_array$[4u](dst), Slice$[u8]::of_array$[4u](src));
+    assert_hex_eq(Slice$[u8]::of_array$[4u](dst), "09080706", "ct_copy_if true");
+
+    let tbl = @var([5u]u8{ 0x10_u8, 0x20_u8, 0x30_u8, 0x40_u8, 0x50_u8 });
+    let tbl_s = Slice$[u8]::of_array$[5u](tbl);
+    testing::assert_u64_eq(@itoi(u64, ct_lookup_u8(tbl_s, 0u)), 0x10_u64, "ct_lookup 0");
+    testing::assert_u64_eq(@itoi(u64, ct_lookup_u8(tbl_s, 3u)), 0x40_u64, "ct_lookup 3");
+    testing::assert_u64_eq(@itoi(u64, ct_lookup_u8(tbl_s, 4u)), 0x50_u64, "ct_lookup 4");
+    testing::assert_u64_eq(@itoi(u64, ct_lookup_u8(tbl_s, 5u)), 0x00_u64, "ct_lookup oob");
+}
+
+@test
+func test_secure_zero_and_error_domain() {
+    let key = @var([8u]u8{ 0xFF_u8, 0xEE_u8, 0xDD_u8, 0xCC_u8, 0xBB_u8, 0xAA_u8, 0x99_u8, 0x88_u8 });
+    secure_zero_bytes(MutSlice$[u8]::of_array$[8u](key));
+    testing::assert(ct_is_zero(Slice$[u8]::of_array$[8u](key)), "secure_zero_bytes");
+
+    let val = @var(0xDEAD_BEEF_CAFE_BABE_u64);
+    secure_zero$[u64](val);
+    testing::assert_u64_eq(Memory::volatile_load$[u64](val), 0_u64, "secure_zero$[u64]");
+
+    let err = Error::of_domain(ERROR_DOMAIN, ERR_AUTH_FAILED, ErrorKind::InvalidInput);
+    testing::assert(Error::is_domain(err, ERROR_DOMAIN), "error domain");
+    testing::assert_str_eq(Error::domain_name(err), "crypto", "error domain name");
+    testing::assert_str_eq(Error::message(err), "authentication failed", "error message");
+}

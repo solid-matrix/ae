@@ -1,0 +1,15 @@
+[project]
+name = "crypto"
+version = "0.1.3"
+
+[build]
+output = "ae_crypto"
+
+[dependency]
+select = [
+    { key = "math", repo = "ae/math" },
+    { key = "testing", repo = "ae/testing", when = { test = true } },
+]
+
+[source]
+dir = "src"

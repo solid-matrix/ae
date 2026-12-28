@@ -1,0 +1,830 @@
+// Constant-time multi-precision unsigned integer and Montgomery modular arithmetic engine
+// for RSA up to 4096 bits (64 x 64-bit limbs, zero heap allocation, powered by u64::mul_hi).
+
+@internal
+let RSA_MAX_LIMBS: usize = 64u;
+
+@internal
+struct BigUint {
+    l: [64u]u64,
+    n: usize,
+}
+
+@internal
+struct MontCtx {
+    m: BigUint,
+    r1: BigUint,
+    r2: BigUint,
+    m0_inv: u64,
+}
+
+@internal
+func bn_zero(n: usize): BigUint {
+    return BigUint{ l = @zeroed([64u]u64), n = n };
+}
+
+@internal
+func bn_from_u64(v: u64, n: usize): BigUint {
+    let r = @var(bn_zero(n));
+    set r.l[0u] = v;
+    return *r;
+}
+
+@internal
+func bn_is_zero(a: &readonly BigUint): bool {
+    let acc = @var(0_u64);
+    let i = @var(0u);
+    while (*i < *(a.n)) {
+        set acc = *acc | *(a.l[*i]);
+        set i = *i + 1u;
+    }
+    return ct_barrier_u64(*acc) == 0_u64;
+}
+
+@internal
+func bn_equal(a: &readonly BigUint, b: &readonly BigUint): bool {
+    if (*(a.n) != *(b.n)) {
+        return false;
+    }
+    let diff = @var(0_u64);
+    let i = @var(0u);
+    while (*i < *(a.n)) {
+        set diff = *diff | (*(a.l[*i]) ^ *(b.l[*i]));
+        set i = *i + 1u;
+    }
+    return ct_barrier_u64(*diff) == 0_u64;
+}
+
+@internal
+func bn_ct_select_into(cond: bool, when_true: &readonly BigUint, when_false: &readonly BigUint, out: &BigUint) {
+    let n = *(when_true.n);
+    set out.n = n;
+    let i = @var(0u);
+    while (*i < n) {
+        set out.l[*i] = ct_select_u64(cond, *(when_true.l[*i]), *(when_false.l[*i]));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func bn_gte(a: &readonly BigUint, b: &readonly BigUint): bool {
+    let n = *(a.n);
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < n) {
+        let ai = *(a.l[*i]);
+        let bi = *(b.l[*i]);
+        let d1 = ai - bi;
+        let b1 = u64_lt_bit(ai, bi);
+        let b2 = u64_lt_bit(d1, *brw);
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+    return ct_barrier_u64(*brw) == 0_u64;
+}
+
+@internal
+func bn_bit_len(a: &readonly BigUint): usize {
+    let i = @var(*(a.n));
+    while (*i > 0u) {
+        set i = *i - 1u;
+        let w = *(a.l[*i]);
+        if (w != 0_u64) {
+            return *i * 64u + (64u - @itoi(usize, u64::leading_zeros(w)));
+        }
+    }
+    return 0u;
+}
+
+@internal
+func bn_from_be_bytes(src: Slice$[u8], n: usize, out: &BigUint): bool {
+    // Strip leading zeros to verify value fits in n limbs
+    let start = @var(0u);
+    while (*start < src.len && *@offset(src.data, @itoi(isize, *start)) == 0_u8) {
+        set start = *start + 1u;
+    }
+    let eff_len = src.len - *start;
+    if (eff_len > n * 8u) {
+        return false;
+    }
+    set out.l = @zeroed([64u]u64);
+    set out.n = n;
+    let idx = @var(0u);
+    while (*idx < eff_len) {
+        let byte_val = *@offset(src.data, @itoi(isize, src.len - 1u - *idx));
+        let limb = *idx >> 3u;
+        let shift = (*idx & 7u) << 3u;
+        set out.l[limb] = *(out.l[limb]) | (@itoi(u64, byte_val) << shift);
+        set idx = *idx + 1u;
+    }
+    return true;
+}
+
+@internal
+func bn_to_be_bytes(a: &readonly BigUint, dst: MutSlice$[u8]) {
+    let i = @var(0u);
+    while (*i < dst.len) {
+        let idx = dst.len - 1u - *i;
+        let limb = idx >> 3u;
+        let shift = (idx & 7u) << 3u;
+        let b = if_limb_byte(a, limb, shift);
+        set @offset(dst.data, @itoi(isize, *i)) = b;
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func if_limb_byte(a: &readonly BigUint, limb: usize, shift: usize): u8 {
+    if (limb < *(a.n)) {
+        return @itoi(u8, (*(a.l[limb]) >> shift) & 0xFF_u64);
+    }
+    return 0_u8;
+}
+
+@internal
+func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
+    let n = *(m.n);
+    let s = @var_uninit([64u]u64);
+    let c = @var(0_u64);
+    let i = @var(0u);
+    while (*i < n) {
+        let ai = *(a.l[*i]);
+        let bi = *(b.l[*i]);
+        let t1 = ai + bi;
+        let c1 = u64_lt_bit(t1, ai);
+        let t2 = t1 + *c;
+        let c2 = u64_lt_bit(t2, t1);
+        set s[*i] = t2;
+        set c = c1 + c2;
+        set i = *i + 1u;
+    }
+
+    let d = @var_uninit([64u]u64);
+    let brw = @var(0_u64);
+    set i = 0u;
+    while (*i < n) {
+        let si = *(s[*i]);
+        let mi = *(m.l[*i]);
+        let t1 = si - mi;
+        let b1 = u64_lt_bit(si, mi);
+        let t2 = t1 - *brw;
+        let b2 = u64_lt_bit(t1, *brw);
+        set d[*i] = t2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let use_sub = (*brw <= *c);
+    set out.n = n;
+    set i = 0u;
+    while (*i < n) {
+        set out.l[*i] = ct_select_u64(use_sub, *(d[*i]), *(s[*i]));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func bn_sub_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
+    let n = *(m.n);
+    let d = @var_uninit([64u]u64);
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < n) {
+        let ai = *(a.l[*i]);
+        let bi = *(b.l[*i]);
+        let t1 = ai - bi;
+        let b1 = u64_lt_bit(ai, bi);
+        let t2 = t1 - *brw;
+        let b2 = u64_lt_bit(t1, *brw);
+        set d[*i] = t2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let adj = @var_uninit([64u]u64);
+    let c = @var(0_u64);
+    set i = 0u;
+    while (*i < n) {
+        let di = *(d[*i]);
+        let mi = *(m.l[*i]);
+        let t1 = di + mi;
+        let c1 = u64_lt_bit(t1, di);
+        let t2 = t1 + *c;
+        let c2 = u64_lt_bit(t2, t1);
+        set adj[*i] = t2;
+        set c = c1 + c2;
+        set i = *i + 1u;
+    }
+
+    let underflow = ct_barrier_u64(*brw) != 0_u64;
+    set out.n = n;
+    set i = 0u;
+    while (*i < n) {
+        set out.l[*i] = ct_select_u64(underflow, *(adj[*i]), *(d[*i]));
+        set i = *i + 1u;
+    }
+}
+
+// Compute -m0^-1 mod 2^64 for odd m0 (6 Newton-Raphson rounds).
+@internal
+func bn_mont_inv64(m0: u64): u64 {
+    let inv = @var(1_u64);
+    let k = @var(0u);
+    while (*k < 6u) {
+        set inv = *inv * (2_u64 - m0 * (*inv));
+        set k = *k + 1u;
+    }
+    return 0_u64 - *inv;
+}
+
+@internal
+func bn_mont_ctx_init(m: &readonly BigUint, ctx: &MontCtx) {
+    let n = *(m.n);
+    set ctx.m = *m;
+    set ctx.m0_inv = bn_mont_inv64(*(m.l[0u]));
+
+    // Compute R1 = 2^(64*n) mod m and R2 = 2^(128*n) mod m via modular doubling.
+    let acc = @var(bn_from_u64(1_u64, n));
+    let total_bits = n * 64u;
+    let i = @var(0u);
+    while (*i < total_bits) {
+        bn_add_mod(acc, acc, m, acc);
+        set i = *i + 1u;
+    }
+    set ctx.r1 = *acc;
+
+    set i = 0u;
+    while (*i < total_bits) {
+        bn_add_mod(acc, acc, m, acc);
+        set i = *i + 1u;
+    }
+    set ctx.r2 = *acc;
+}
+
+// Constant-time CIOS Montgomery multiplication: out = (a * b * R^-1) mod m.
+// Requires b < m; a may be any n-limb integer (< 2^(64*n)). Safe when out aliases a or b.
+@internal
+func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
+    let n = *(ctx.m.n);
+    let m0_inv = *(ctx.m0_inv);
+    let t = @var(@zeroed([65u]u64));
+
+    let i = @var(0u);
+    while (*i < n) {
+        let ai = *(a.l[*i]);
+        let c = @var(0_u64);
+        let j = @var(0u);
+        while (*j < n) {
+            let bj = *(b.l[*j]);
+            let p_lo = ai * bj;
+            let p_hi = u64::mul_hi(ai, bj);
+            let s1 = p_lo + *(t[*j]);
+            let c1 = u64_lt_bit(s1, p_lo);
+            let s2 = s1 + *c;
+            let c2 = u64_lt_bit(s2, s1);
+            set t[*j] = s2;
+            set c = p_hi + c1 + c2;
+            set j = *j + 1u;
+        }
+        let sn = *(t[n]) + *c;
+        let t_top = u64_lt_bit(sn, *(t[n]));
+        set t[n] = sn;
+
+        let u = *(t[0u]) * m0_inv;
+        let m0 = *(ctx.m.l[0u]);
+        let p0_lo = u * m0;
+        let p0_hi = u64::mul_hi(u, m0);
+        let z0 = p0_lo + *(t[0u]);
+        let cz0 = u64_lt_bit(z0, p0_lo);
+        set c = p0_hi + cz0;
+
+        set j = 1u;
+        while (*j < n) {
+            let mj = *(ctx.m.l[*j]);
+            let pm_lo = u * mj;
+            let pm_hi = u64::mul_hi(u, mj);
+            let r1 = pm_lo + *(t[*j]);
+            let cr1 = u64_lt_bit(r1, pm_lo);
+            let r2 = r1 + *c;
+            let cr2 = u64_lt_bit(r2, r1);
+            set t[*j - 1u] = r2;
+            set c = pm_hi + cr1 + cr2;
+            set j = *j + 1u;
+        }
+        let rn = *(t[n]) + *c;
+        let crn = u64_lt_bit(rn, *(t[n]));
+        set t[n - 1u] = rn;
+        set t[n] = t_top + crn;
+
+        set i = *i + 1u;
+    }
+
+    let d = @var_uninit([64u]u64);
+    let brw = @var(0_u64);
+    set i = 0u;
+    while (*i < n) {
+        let ti = *(t[*i]);
+        let mi = *(ctx.m.l[*i]);
+        let x1 = ti - mi;
+        let b1 = u64_lt_bit(ti, mi);
+        let x2 = x1 - *brw;
+        let b2 = u64_lt_bit(x1, *brw);
+        set d[*i] = x2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let use_sub = (*brw <= *(t[n]));
+    set out.n = n;
+    set i = 0u;
+    while (*i < n) {
+        set out.l[*i] = ct_select_u64(use_sub, *(d[*i]), *(t[*i]));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func bn_to_mont(a: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
+    bn_mont_mul(a, ctx.r2, ctx, out);
+}
+
+@internal
+func bn_from_mont(a_mont: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
+    let one = @var(bn_from_u64(1_u64, *(ctx.m.n)));
+    bn_mont_mul(a_mont, one, ctx, out);
+}
+
+// Constant-time 4-bit fixed-window modular exponentiation: out = base^exp mod m.
+// Secret-independent control flow and constant-time table lookup over all 16 precomputed powers.
+@internal
+func bn_mod_pow_ct(base: &readonly BigUint, exp: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
+    let n = *(ctx.m.n);
+    let tbl = @var_uninit([16u]BigUint);
+    set tbl[0u] = *(ctx.r1);
+    bn_to_mont(base, ctx, tbl[1u]);
+    let i = @var(2u);
+    while (*i < 16u) {
+        bn_mont_mul(tbl[*i - 1u], tbl[1u], ctx, tbl[*i]);
+        set i = *i + 1u;
+    }
+
+    let acc = @var(*(ctx.r1));
+    let picked = @var(bn_zero(n));
+    let win = @var(*(exp.n) * 16u);
+    while (*win > 0u) {
+        set win = *win - 1u;
+        bn_mont_mul(acc, acc, ctx, acc);
+        bn_mont_mul(acc, acc, ctx, acc);
+        bn_mont_mul(acc, acc, ctx, acc);
+        bn_mont_mul(acc, acc, ctx, acc);
+
+        let limb_idx = *win >> 4u;
+        let shift = (*win & 15u) << 2u;
+        let nibble = @itoi(usize, (*(exp.l[limb_idx]) >> shift) & 15_u64);
+
+        set picked = *(tbl[0u]);
+        let j = @var(1u);
+        while (*j < 16u) {
+            bn_ct_select_into(*j == nibble, tbl[*j], picked, picked);
+            set j = *j + 1u;
+        }
+        bn_mont_mul(acc, picked, ctx, acc);
+    }
+
+    bn_from_mont(acc, ctx, out);
+    secure_zero$[[16u]BigUint](tbl);
+    secure_zero$[BigUint](acc);
+    secure_zero$[BigUint](picked);
+}
+
+// Fast public-exponent modular exponentiation: out = base^e mod m (for public e, e.g. 65537).
+@internal
+func bn_mod_pow_u64(base: &readonly BigUint, e: u64, ctx: &readonly MontCtx, out: &BigUint) {
+    let base_m = @var(bn_zero(*(ctx.m.n)));
+    bn_to_mont(base, ctx, base_m);
+    let acc = @var(*(ctx.r1));
+    let bits = 64u - @itoi(usize, u64::leading_zeros(e));
+    let bit = @var(bits);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+        bn_mont_mul(acc, acc, ctx, acc);
+        if (((e >> *bit) & 1_u64) != 0_u64) {
+            bn_mont_mul(acc, base_m, ctx, acc);
+        }
+    }
+    bn_from_mont(acc, ctx, out);
+}
+
+// Constant-time reduction of a 2*k-limb integer c modulo a k-limb odd modulus p using Montgomery ctx for p.
+@internal
+func bn_mod_wide(c: &readonly BigUint, p_ctx: &readonly MontCtx, out: &BigUint) {
+    let k = *(p_ctx.m.n);
+    let c_lo = @var(bn_zero(k));
+    let c_hi = @var(bn_zero(k));
+    let i = @var(0u);
+    while (*i < k) {
+        if (*i < *(c.n)) {
+            set c_lo.l[*i] = *(c.l[*i]);
+        }
+        if (*i + k < *(c.n)) {
+            set c_hi.l[*i] = *(c.l[*i + k]);
+        }
+        set i = *i + 1u;
+    }
+    let lo_red = @var(bn_zero(k));
+    let hi_red = @var(bn_zero(k));
+    bn_mont_mul(c_lo, p_ctx.r1, p_ctx, lo_red);
+    bn_mont_mul(c_hi, p_ctx.r2, p_ctx, hi_red);
+    bn_add_mod(lo_red, hi_red, p_ctx.m, out);
+}
+
+// Schoolbook multiplication of two k-limb integers into a 2*k-limb integer (k <= 32).
+@internal
+func bn_mul_full(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
+    let na = *(a.n);
+    let nb = *(b.n);
+    set out.l = @zeroed([64u]u64);
+    set out.n = na + nb;
+    let i = @var(0u);
+    while (*i < na) {
+        let ai = *(a.l[*i]);
+        let c = @var(0_u64);
+        let j = @var(0u);
+        while (*j < nb) {
+            let bj = *(b.l[*j]);
+            let p_lo = ai * bj;
+            let p_hi = u64::mul_hi(ai, bj);
+            let s1 = p_lo + *(out.l[*i + *j]);
+            let c1 = u64_lt_bit(s1, p_lo);
+            let s2 = s1 + *c;
+            let c2 = u64_lt_bit(s2, s1);
+            set out.l[*i + *j] = s2;
+            set c = p_hi + c1 + c2;
+            set j = *j + 1u;
+        }
+        set out.l[*i + nb] = *c;
+        set i = *i + 1u;
+    }
+}
+
+// Add a smaller (k-limb) integer into a larger (2*k-limb) integer in place.
+@internal
+func bn_add_inplace(dst: &BigUint, addend: &readonly BigUint) {
+    let c = @var(0_u64);
+    let i = @var(0u);
+    while (*i < *(dst.n)) {
+        let bi = if_limb_val(addend, *i);
+        let di = *(dst.l[*i]);
+        let s1 = di + bi;
+        let c1 = u64_lt_bit(s1, di);
+        let s2 = s1 + *c;
+        let c2 = u64_lt_bit(s2, s1);
+        set dst.l[*i] = s2;
+        set c = c1 + c2;
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func if_limb_val(a: &readonly BigUint, idx: usize): u64 {
+    if (idx < *(a.n)) {
+        return *(a.l[idx]);
+    }
+    return 0_u64;
+}
+
+@internal
+func bn_sub_u64(a: &readonly BigUint, v: u64, out: &BigUint) {
+    set out.n = *(a.n);
+    let brw = @var(v);
+    let i = @var(0u);
+    while (*i < *(a.n)) {
+        let ai = *(a.l[*i]);
+        let diff = ai - *brw;
+        set brw = u64_lt_bit(ai, *brw);
+        set out.l[*i] = diff;
+        set i = *i + 1u;
+    }
+}
+
+// =========================================================================
+// Exact 128-by-64 division, mod u64, GCD, and d = e^-1 mod m for u64 e
+// =========================================================================
+
+@internal
+struct DivRemU64 {
+    quo: u64,
+    rem: u64,
+}
+
+// Exact division of (hi * 2^64 + lo) by d, requiring hi < d and d >= 1.
+@internal
+func u128_div_rem_u64(hi: u64, lo: u64, d: u64): DivRemU64 {
+    let rem = @var(hi);
+    let quo = @var(0_u64);
+    let bit = @var(64u);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+        let carry_out = (*rem >> 63u) != 0_u64;
+        let next_bit = (lo >> *bit) & 1_u64;
+        set rem = (*rem << 1u) | next_bit;
+        if (carry_out || *rem >= d) {
+            set rem = *rem - d;
+            set quo = *quo | (1_u64 << *bit);
+        }
+    }
+    return DivRemU64{ quo = *quo, rem = *rem };
+}
+
+@internal
+func bn_mod_u64(a: &readonly BigUint, d: u64): u64 {
+    let rem = @var(0_u64);
+    let i = @var(*(a.n));
+    while (*i > 0u) {
+        set i = *i - 1u;
+        let qr = u128_div_rem_u64(*rem, *(a.l[*i]), d);
+        set rem = qr.rem;
+    }
+    return *rem;
+}
+
+@internal
+func u64_gcd(a: u64, b: u64): u64 {
+    let x = @var(a);
+    let y = @var(b);
+    while (*y != 0_u64) {
+        let t = *x % *y;
+        set x = *y;
+        set y = t;
+    }
+    return *x;
+}
+
+// Modular inverse r^-1 mod m for 0 < r < m (returns 0 if gcd(r, m) != 1).
+@internal
+func u64_mod_inv(r: u64, m: u64): u64 {
+    if (r == 0_u64 || u64_gcd(r, m) != 1_u64) {
+        return 0_u64;
+    }
+    // Unsigned extended Euclidean algorithm tracking parity of sign (t_neg).
+    let old_r = @var(m);
+    let cur_r = @var(r);
+    let old_t = @var(0_u64);
+    let cur_t = @var(1_u64);
+    let cur_neg = @var(false);
+
+    while (*cur_r != 0_u64) {
+        let q = *old_r / *cur_r;
+        let next_r = *old_r - q * (*cur_r);
+        set old_r = *cur_r;
+        set cur_r = next_r;
+
+        // next_t = old_t + q * cur_t (since signs alternate!)
+        let next_t = *old_t + q * (*cur_t);
+        set old_t = *cur_t;
+        set cur_t = next_t;
+        set cur_neg = !(*cur_neg);
+    }
+    // When cur_r == 0, old_r == 1 and old_t has sign !cur_neg
+    if (!(*cur_neg)) {
+        return m - *old_t;
+    }
+    return *old_t;
+}
+
+// Compute d = e^-1 mod m where 3 <= e < 2^64 (odd) and gcd(e, m) == 1.
+// Uses identity: find k in [1, e-1] with k*m == -1 (mod e), then d = (k*m + 1) / e.
+@internal
+func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
+    let r = bn_mod_u64(m, e);
+    if (r == 0_u64 || u64_gcd(r, e) != 1_u64) {
+        return false;
+    }
+    let r_inv = u64_mod_inv(r, e);
+    if (r_inv == 0_u64) {
+        return false;
+    }
+    let k = e - r_inv;
+    let n = *(m.n);
+
+    // tmp = k * m + 1 in n + 1 limbs
+    let tmp = @var(@zeroed([65u]u64));
+    let c = @var(1_u64);
+    let i = @var(0u);
+    while (*i < n) {
+        let mi = *(m.l[*i]);
+        let p_lo = k * mi;
+        let p_hi = u64::mul_hi(k, mi);
+        let s1 = p_lo + *c;
+        let c1 = u64_lt_bit(s1, p_lo);
+        set tmp[*i] = s1;
+        set c = p_hi + c1;
+        set i = *i + 1u;
+    }
+    set tmp[n] = *c;
+
+    // Divide tmp[0..=n] by e -> exact quotient fits in n limbs
+    set out.l = @zeroed([64u]u64);
+    set out.n = n;
+    let rem = @var(*(tmp[n]));
+    set i = n;
+    while (*i > 0u) {
+        set i = *i - 1u;
+        let qr = u128_div_rem_u64(*rem, *(tmp[*i]), e);
+        set out.l[*i] = qr.quo;
+        set rem = qr.rem;
+    }
+    secure_zero$[[65u]u64](tmp);
+    return *rem == 0_u64;
+}
+
+// =========================================================================
+// Small-prime sieve + Miller-Rabin primality test for RSA key generation
+// =========================================================================
+
+@internal
+let RSA_SMALL_PRIMES: [64u]u64 = [64u]u64{
+    3_u64,
+    5_u64,
+    7_u64,
+    11_u64,
+    13_u64,
+    17_u64,
+    19_u64,
+    23_u64,
+    29_u64,
+    31_u64,
+    37_u64,
+    41_u64,
+    43_u64,
+    47_u64,
+    53_u64,
+    59_u64,
+    61_u64,
+    67_u64,
+    71_u64,
+    73_u64,
+    79_u64,
+    83_u64,
+    89_u64,
+    97_u64,
+    101_u64,
+    103_u64,
+    107_u64,
+    109_u64,
+    113_u64,
+    127_u64,
+    131_u64,
+    137_u64,
+    139_u64,
+    149_u64,
+    151_u64,
+    157_u64,
+    163_u64,
+    167_u64,
+    173_u64,
+    179_u64,
+    181_u64,
+    191_u64,
+    193_u64,
+    197_u64,
+    199_u64,
+    211_u64,
+    223_u64,
+    227_u64,
+    229_u64,
+    233_u64,
+    239_u64,
+    241_u64,
+    251_u64,
+    257_u64,
+    263_u64,
+    269_u64,
+    271_u64,
+    277_u64,
+    281_u64,
+    283_u64,
+    293_u64,
+    307_u64,
+    311_u64,
+    313_u64,
+};
+
+@internal
+func bn_shr1_inplace(a: &BigUint) {
+    let carry = @var(0_u64);
+    let i = @var(*(a.n));
+    while (*i > 0u) {
+        set i = *i - 1u;
+        let w = *(a.l[*i]);
+        set a.l[*i] = (w >> 1u) | (*carry << 63u);
+        set carry = w & 1_u64;
+    }
+}
+
+@internal
+func bn_miller_rabin_round(ctx: &readonly MontCtx, d: &readonly BigUint, s: usize, base: &readonly BigUint): bool {
+    let n = *(ctx.m.n);
+    let neg_one = @var(bn_zero(n));
+    bn_sub_mod(ctx.m, ctx.r1, ctx.m, neg_one);
+
+    // x = base^d mod m (kept in Montgomery domain)
+    let base_m = @var(bn_zero(n));
+    bn_to_mont(base, ctx, base_m);
+    let x = @var(*(ctx.r1));
+    let d_bits = bn_bit_len(d);
+    let bit = @var(d_bits);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+        bn_mont_mul(x, x, ctx, x);
+        if (((*(d.l[*bit >> 6u]) >> (*bit & 63u)) & 1_u64) != 0_u64) {
+            bn_mont_mul(x, base_m, ctx, x);
+        }
+    }
+
+    if (bn_equal(x, ctx.r1) || bn_equal(x, neg_one)) {
+        return true;
+    }
+    let r = @var(1u);
+    while (*r < s) {
+        bn_mont_mul(x, x, ctx, x);
+        if (bn_equal(x, neg_one)) {
+            return true;
+        }
+        set r = *r + 1u;
+    }
+    return false;
+}
+
+@internal
+func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize): bool {
+    // Small prime trial division
+    let i = @var(0u);
+    while (*i < 64u) {
+        if (bn_mod_u64(cand, RSA_SMALL_PRIMES[*i]) == 0_u64) {
+            return false;
+        }
+        set i = *i + 1u;
+    }
+
+    let n = *(cand.n);
+    let d = @var(bn_zero(n));
+    bn_sub_u64(cand, 1_u64, d);
+    let s = @var(0u);
+    while ((*(d.l[0u]) & 1_u64) == 0_u64) {
+        bn_shr1_inplace(d);
+        set s = *s + 1u;
+    }
+
+    let ctx = @var_uninit(MontCtx);
+    bn_mont_ctx_init(cand, ctx);
+
+    // Base 2 fast filter first
+    let base = @var(bn_from_u64(2_u64, n));
+    if (!bn_miller_rabin_round(ctx, d, *s, base)) {
+        return false;
+    }
+
+    // Additional random bases
+    let r = @var(1u);
+    while (*r < rounds) {
+        let a_val = Random::range_u64(rng, 3_u64, 0xFFFF_FFFF_FFFF_FFFF_u64);
+        set base = bn_from_u64(a_val, n);
+        if (!bn_miller_rabin_round(ctx, d, *s, base)) {
+            return false;
+        }
+        set r = *r + 1u;
+    }
+    return true;
+}
+
+@internal
+func bn_generate_prime(rng: &Random, prime_bits: usize, e: u64, out: &BigUint) {
+    let k = (prime_bits + 63u) >> 6u;
+    let byte_len = prime_bits >> 3u;
+    let buf = @var_uninit([256u]u8);
+    let cand = @var(bn_zero(k));
+
+    while (true) {
+        Random::fill(rng, MutSlice$[u8]{ data = buf[0u], len = byte_len });
+        // Set top 2 bits (so p*q has exact bit length 2*prime_bits) and LSB (odd).
+        set buf[0u] = *(buf[0u]) | 0xC0_u8;
+        set buf[byte_len - 1u] = *(buf[byte_len - 1u]) | 0x01_u8;
+        let _ok = bn_from_be_bytes(Slice$[u8]{ data = buf[0u], len = byte_len }, k, cand);
+
+        // Quick check gcd(e, p - 1) == 1 before primality testing
+        let pm1 = @var(bn_zero(k));
+        bn_sub_u64(cand, 1_u64, pm1);
+        if (u64_gcd(bn_mod_u64(pm1, e), e) != 1_u64) {
+            continue;
+        }
+
+        if (bn_is_probable_prime(cand, rng, 16u)) {
+            set out.l = *(cand.l);
+            set out.n = *(cand.n);
+            secure_zero$[[256u]u8](buf);
+            secure_zero$[BigUint](cand);
+            return;
+        }
+    }
+}

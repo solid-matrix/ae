@@ -1,0 +1,353 @@
+// AES-GCM Authenticated Encryption (NIST SP 800-38D):
+// Aes128Gcm, Aes192Gcm, and Aes256Gcm with constant-time GHASH.
+
+@internal
+struct Gf128 {
+    hi: u64,
+    lo: u64,
+}
+
+@internal
+func ghash_mul(x: Gf128, y: Gf128): Gf128 {
+    let z_hi = @var(0_u64);
+    let z_lo = @var(0_u64);
+    let v_hi = @var(y.hi);
+    let v_lo = @var(y.lo);
+
+    let i = @var(0u);
+    while (*i < 128u) {
+        let bit = @var(0_u64);
+        if (*i < 64u) {
+            set bit = (x.hi >> (63u - *i)) & 1_u64;
+        } else {
+            set bit = (x.lo >> (127u - *i)) & 1_u64;
+        }
+        let m = 0_u64 - *bit;
+        set z_hi = *z_hi ^ (*v_hi & m);
+        set z_lo = *z_lo ^ (*v_lo & m);
+
+        let r_mask = 0_u64 - (*v_lo & 1_u64);
+        set v_lo = (*v_lo >> 1u) | (*v_hi << 63u);
+        set v_hi = (*v_hi >> 1u) ^ (0xE100_0000_0000_0000_u64 & r_mask);
+        set i = *i + 1u;
+    }
+    return Gf128{ hi = *z_hi, lo = *z_lo };
+}
+
+@internal
+func ghash_update_padded(acc: &Gf128, h: Gf128, data: Slice$[u8]) {
+    let offset = @var(0u);
+    while (data.len - *offset >= 16u) {
+        let p = @offset(data.data, @itoi(isize, *offset));
+        let next = Gf128{
+            hi = *(acc.hi) ^ load_be_u64(p),
+            lo = *(acc.lo) ^ load_be_u64(@offset(p, 8i)),
+        };
+        set acc = ghash_mul(next, h);
+        set offset = *offset + 16u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        let blk = @var(@zeroed([16u]u8));
+        Memory::copy_bytes(blk[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        let next = Gf128{
+            hi = *(acc.hi) ^ load_be_u64(blk[0u]),
+            lo = *(acc.lo) ^ load_be_u64(blk[8u]),
+        };
+        set acc = ghash_mul(next, h);
+    }
+}
+
+@internal
+struct AesGcmCore {
+    rk: [60u]u32,
+    nr: usize,
+    h: Gf128,
+}
+
+@internal
+func aes_gcm_core_make(rk: [60u]u32, nr: usize): AesGcmCore {
+    let rkv = @var(rk);
+    let h_blk = @var(aes_encrypt_block_core(rkv, nr, @zeroed([16u]u8)));
+    let h = Gf128{
+        hi = load_be_u64(h_blk[0u]),
+        lo = load_be_u64(h_blk[8u]),
+    };
+    secure_zero$[[16u]u8](h_blk);
+    return AesGcmCore{ rk = *rkv, nr = nr, h = h };
+}
+
+@internal
+func aes_gcm_inc32(ctr: &[16u]u8) {
+    let v = load_be_u32(ctr[12u]) + 1_u32;
+    store_be_u32(ctr[12u], v);
+}
+
+@internal
+func aes_gcm_gctr(rk: &readonly [60u]u32, nr: usize, j0: [16u]u8, buffer: MutSlice$[u8]) {
+    let ctr = @var(j0);
+    aes_gcm_inc32(ctr);
+    let offset = @var(0u);
+    while (*offset < buffer.len) {
+        let ks = @var(aes_encrypt_block_core(rk, nr, *ctr));
+        aes_gcm_inc32(ctr);
+        let take = usize::min(16u, buffer.len - *offset);
+        let i = @var(0u);
+        while (*i < take) {
+            let p = @offset(buffer.data, @itoi(isize, *offset + *i));
+            set p = *p ^ *(ks[*i]);
+            set i = *i + 1u;
+        }
+        secure_zero$[[16u]u8](ks);
+        set offset = *offset + take;
+    }
+}
+
+@internal
+func aes_gcm_compute_tag(c: &readonly AesGcmCore, j0: [16u]u8, ad: Slice$[u8], ct: Slice$[u8]): [16u]u8 {
+    let acc = @var(Gf128{ hi = 0_u64, lo = 0_u64 });
+    let h = *(c.h);
+    ghash_update_padded(acc, h, ad);
+    ghash_update_padded(acc, h, ct);
+
+    let len_x = Gf128{
+        hi = *(acc.hi) ^ (@itoi(u64, ad.len) << 3u),
+        lo = *(acc.lo) ^ (@itoi(u64, ct.len) << 3u),
+    };
+    let s = ghash_mul(len_x, h);
+
+    let s_bytes = @var_uninit([16u]u8);
+    store_be_u64(s_bytes[0u], s.hi);
+    store_be_u64(s_bytes[8u], s.lo);
+    let mask = @var(aes_encrypt_block_core(c.rk, *(c.nr), j0));
+    let tag = @var_uninit([16u]u8);
+    let i = @var(0u);
+    while (*i < 16u) {
+        set tag[*i] = *(s_bytes[*i]) ^ *(mask[*i]);
+        set i = *i + 1u;
+    }
+    secure_zero$[[16u]u8](mask);
+    return *tag;
+}
+
+@internal
+func aes_gcm_j0(nonce: [12u]u8): [16u]u8 {
+    let nb = @var(nonce);
+    let j0 = @var(@zeroed([16u]u8));
+    Memory::copy_bytes(j0[0u], nb[0u], 12u);
+    set j0[15u] = 1_u8;
+    return *j0;
+}
+
+@internal
+func aes_gcm_seal_in_place_core(c: &readonly AesGcmCore, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8 {
+    let j0 = aes_gcm_j0(nonce);
+    aes_gcm_gctr(c.rk, *(c.nr), j0, buffer);
+    return aes_gcm_compute_tag(c, j0, ad, MutSlice$[u8]::as_readonly(buffer));
+}
+
+@internal
+func aes_gcm_open_in_place_core(c: &readonly AesGcmCore, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8], tag: [16u]u8): Status$[Error] {
+    let j0 = aes_gcm_j0(nonce);
+    let expected = @var(aes_gcm_compute_tag(c, j0, ad, MutSlice$[u8]::as_readonly(buffer)));
+    let given = @var(tag);
+    let ok = ct_equal(Slice$[u8]::of_array$[16u](expected), Slice$[u8]::of_array$[16u](given));
+    secure_zero$[[16u]u8](expected);
+    if (!ok) {
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+    }
+    aes_gcm_gctr(c.rk, *(c.nr), j0, buffer);
+    return Status$[Error]::Ok;
+}
+
+@internal
+func aes_gcm_seal_core(c: &readonly AesGcmCore, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    if (dst.len != plaintext.len + 16u) {
+        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    let ct_slice = MutSlice$[u8]::subslice(dst, 0u, plaintext.len);
+    if (plaintext.len > 0u) {
+        MutSlice$[u8]::copy(ct_slice, plaintext);
+    }
+    let tag = @var(aes_gcm_seal_in_place_core(c, nonce, ad, ct_slice));
+    Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
+    return Status$[Error]::Ok;
+}
+
+@internal
+func aes_gcm_open_core(c: &readonly AesGcmCore, nonce: [12u]u8, ad: Slice$[u8], ct_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    if (ct_and_tag.len < 16u) {
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+    }
+    let ct_len = ct_and_tag.len - 16u;
+    if (dst.len != ct_len) {
+        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    let j0 = aes_gcm_j0(nonce);
+    let ct_in = Slice$[u8]::subslice(ct_and_tag, 0u, ct_len);
+    let tag = @var_uninit([16u]u8);
+    Memory::copy_bytes(tag[0u], @offset(ct_and_tag.data, @itoi(isize, ct_len)), 16u);
+    let expected = @var(aes_gcm_compute_tag(c, j0, ad, ct_in));
+    let ok = ct_equal(Slice$[u8]::of_array$[16u](expected), Slice$[u8]::of_array$[16u](tag));
+    secure_zero$[[16u]u8](expected);
+    if (!ok) {
+        secure_zero_bytes(dst);
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+    }
+    if (ct_len > 0u) {
+        MutSlice$[u8]::copy(dst, ct_in);
+        aes_gcm_gctr(c.rk, *(c.nr), j0, dst);
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Public Aes128Gcm, Aes192Gcm, Aes256Gcm
+// =========================================================================
+
+/// AES-128-GCM 认证加密器（NIST SP 800-38D，16 字节密钥，12 字节 Nonce，16 字节标签）。
+@public
+struct Aes128Gcm {
+    @internal core: AesGcmCore,
+}
+
+/// AES-128-GCM 密钥长度（16 字节）。
+@public
+let Aes128Gcm::KEY_SIZE: usize = 16u;
+
+/// AES-128-GCM Nonce 长度（12 字节）。
+@public
+let Aes128Gcm::NONCE_SIZE: usize = 12u;
+
+/// AES-128-GCM 标签长度（16 字节）。
+@public
+let Aes128Gcm::TAG_SIZE: usize = 16u;
+
+/// 使用 16 字节密钥构造 AES-128-GCM 认证加密器。
+@public
+func Aes128Gcm::make(key: [16u]u8): Aes128Gcm {
+    let c = Aes128::make(key);
+    return Aes128Gcm{ core = aes_gcm_core_make(c.rk, 10u) };
+}
+
+/// 原地加密 `buffer` 并返回 16 字节认证标签。
+@public
+func Aes128Gcm::seal_in_place(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8 {
+    return aes_gcm_seal_in_place_core(aead.core, nonce, ad, buffer);
+}
+
+/// 先校验认证标签再原地解密 `buffer`；校验失败返回 `ERR_AUTH_FAILED` 且不修改 `buffer`。
+@public
+func Aes128Gcm::open_in_place(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8], tag: [16u]u8): Status$[Error] {
+    return aes_gcm_open_in_place_core(aead.core, nonce, ad, buffer, tag);
+}
+
+/// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
+@public
+func Aes128Gcm::seal(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    return aes_gcm_seal_core(aead.core, nonce, ad, plaintext, dst);
+}
+
+/// 校验并解密 `ciphertext_and_tag` 到 `dst`。
+@public
+func Aes128Gcm::open(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    return aes_gcm_open_core(aead.core, nonce, ad, ciphertext_and_tag, dst);
+}
+
+/// AES-192-GCM 认证加密器（NIST SP 800-38D，24 字节密钥，12 字节 Nonce，16 字节标签）。
+@public
+struct Aes192Gcm {
+    @internal core: AesGcmCore,
+}
+
+/// AES-192-GCM 密钥长度（24 字节）。
+@public
+let Aes192Gcm::KEY_SIZE: usize = 24u;
+
+/// AES-192-GCM Nonce 长度（12 字节）。
+@public
+let Aes192Gcm::NONCE_SIZE: usize = 12u;
+
+/// AES-192-GCM 标签长度（16 字节）。
+@public
+let Aes192Gcm::TAG_SIZE: usize = 16u;
+
+/// 使用 24 字节密钥构造 AES-192-GCM 认证加密器。
+@public
+func Aes192Gcm::make(key: [24u]u8): Aes192Gcm {
+    let c = Aes192::make(key);
+    return Aes192Gcm{ core = aes_gcm_core_make(c.rk, 12u) };
+}
+
+/// 原地加密 `buffer` 并返回 16 字节认证标签。
+@public
+func Aes192Gcm::seal_in_place(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8 {
+    return aes_gcm_seal_in_place_core(aead.core, nonce, ad, buffer);
+}
+
+/// 先校验认证标签再原地解密 `buffer`。
+@public
+func Aes192Gcm::open_in_place(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8], tag: [16u]u8): Status$[Error] {
+    return aes_gcm_open_in_place_core(aead.core, nonce, ad, buffer, tag);
+}
+
+/// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
+@public
+func Aes192Gcm::seal(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    return aes_gcm_seal_core(aead.core, nonce, ad, plaintext, dst);
+}
+
+/// 校验并解密 `ciphertext_and_tag` 到 `dst`。
+@public
+func Aes192Gcm::open(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    return aes_gcm_open_core(aead.core, nonce, ad, ciphertext_and_tag, dst);
+}
+
+/// AES-256-GCM 认证加密器（NIST SP 800-38D，32 字节密钥，12 字节 Nonce，16 字节标签）。
+@public
+struct Aes256Gcm {
+    @internal core: AesGcmCore,
+}
+
+/// AES-256-GCM 密钥长度（32 字节）。
+@public
+let Aes256Gcm::KEY_SIZE: usize = 32u;
+
+/// AES-256-GCM Nonce 长度（12 字节）。
+@public
+let Aes256Gcm::NONCE_SIZE: usize = 12u;
+
+/// AES-256-GCM 标签长度（16 字节）。
+@public
+let Aes256Gcm::TAG_SIZE: usize = 16u;
+
+/// 使用 32 字节密钥构造 AES-256-GCM 认证加密器。
+@public
+func Aes256Gcm::make(key: [32u]u8): Aes256Gcm {
+    let c = Aes256::make(key);
+    return Aes256Gcm{ core = aes_gcm_core_make(c.rk, 14u) };
+}
+
+/// 原地加密 `buffer` 并返回 16 字节认证标签。
+@public
+func Aes256Gcm::seal_in_place(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8]): [16u]u8 {
+    return aes_gcm_seal_in_place_core(aead.core, nonce, ad, buffer);
+}
+
+/// 先校验认证标签再原地解密 `buffer`。
+@public
+func Aes256Gcm::open_in_place(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], buffer: MutSlice$[u8], tag: [16u]u8): Status$[Error] {
+    return aes_gcm_open_in_place_core(aead.core, nonce, ad, buffer, tag);
+}
+
+/// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
+@public
+func Aes256Gcm::seal(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    return aes_gcm_seal_core(aead.core, nonce, ad, plaintext, dst);
+}
+
+/// 校验并解密 `ciphertext_and_tag` 到 `dst`。
+@public
+func Aes256Gcm::open(aead: &readonly Aes256Gcm, nonce: [12u]u8, ad: Slice$[u8], ciphertext_and_tag: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    return aes_gcm_open_core(aead.core, nonce, ad, ciphertext_and_tag, dst);
+}

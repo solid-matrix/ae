@@ -1,0 +1,109 @@
+// Error domain and domain-specific error codes for ae/crypto.
+
+/// 认证标签或 MAC 校验失败。
+@public
+let ERR_AUTH_FAILED: u32 = 1_u32;
+
+/// 密钥长度不符合算法要求。
+@public
+let ERR_INVALID_KEY_LEN: u32 = 2_u32;
+
+/// Nonce 长度不符合算法要求。
+@public
+let ERR_INVALID_NONCE_LEN: u32 = 3_u32;
+
+/// IV 长度不符合算法要求。
+@public
+let ERR_INVALID_IV_LEN: u32 = 4_u32;
+
+/// 填充格式非法（如 PKCS#7 解填充失败）。
+@public
+let ERR_INVALID_PADDING: u32 = 5_u32;
+
+/// 输入数据长度不符合分组或协议要求。
+@public
+let ERR_INVALID_INPUT_LEN: u32 = 6_u32;
+
+/// 算法参数超出合法范围。
+@public
+let ERR_INVALID_PARAM: u32 = 7_u32;
+
+/// 数字签名校验失败或签名编码非法。
+@public
+let ERR_INVALID_SIGNATURE: u32 = 8_u32;
+
+/// 公钥编码非法或不在合法群内。
+@public
+let ERR_INVALID_PUBLIC_KEY: u32 = 9_u32;
+
+/// 椭圆曲线密钥交换结果退化为低阶点（全零共享密钥）。
+@public
+let ERR_LOW_ORDER_POINT: u32 = 10_u32;
+
+/// 目标输出缓冲区容量不足。
+@public
+let ERR_BUFFER_TOO_SMALL: u32 = 11_u32;
+
+/// 请求的派生或输出长度超出算法规范上限。
+@public
+let ERR_OUTPUT_TOO_LONG: u32 = 12_u32;
+
+/// 动态内存分配失败。
+@public
+let ERR_OUT_OF_MEMORY: u32 = 13_u32;
+
+@internal
+func crypto_error_message(code: u32): String {
+    if (code == ERR_AUTH_FAILED) {
+        return "authentication failed";
+    }
+    if (code == ERR_INVALID_KEY_LEN) {
+        return "invalid key length";
+    }
+    if (code == ERR_INVALID_NONCE_LEN) {
+        return "invalid nonce length";
+    }
+    if (code == ERR_INVALID_IV_LEN) {
+        return "invalid IV length";
+    }
+    if (code == ERR_INVALID_PADDING) {
+        return "invalid padding";
+    }
+    if (code == ERR_INVALID_INPUT_LEN) {
+        return "invalid input length";
+    }
+    if (code == ERR_INVALID_PARAM) {
+        return "invalid parameter";
+    }
+    if (code == ERR_INVALID_SIGNATURE) {
+        return "invalid signature";
+    }
+    if (code == ERR_INVALID_PUBLIC_KEY) {
+        return "invalid public key";
+    }
+    if (code == ERR_LOW_ORDER_POINT) {
+        return "low-order curve point";
+    }
+    if (code == ERR_BUFFER_TOO_SMALL) {
+        return "output buffer too small";
+    }
+    if (code == ERR_OUTPUT_TOO_LONG) {
+        return "requested output length exceeds algorithm limit";
+    }
+    if (code == ERR_OUT_OF_MEMORY) {
+        return "out of memory";
+    }
+    return "unknown crypto error";
+}
+
+/// `ae/crypto` 专属错误域。
+@public
+let ERROR_DOMAIN: &readonly ErrorDomain = @const(ErrorDomain{
+    name = "crypto",
+    message = crypto_error_message,
+});
+
+@internal
+func crypto_err(code: u32, kind: ErrorKind): Error {
+    return Error::of_domain(ERROR_DOMAIN, code, kind);
+}

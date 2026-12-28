@@ -1,0 +1,866 @@
+// secp256k1 (SEC 2) ECDH, ECDSA (RFC 6979 + BIP-62 low-S), and BIP-340 Schnorr signatures.
+// Constant-time 4-limb Montgomery arithmetic + Renes-Costello-Batina 2015 complete projective formulas (a = 0).
+
+// =========================================================================
+// secp256k1 Curve & Montgomery Constants
+// =========================================================================
+
+@internal
+let SECP256K1_P0_INV: u64 = 0xD838_091D_D225_3531_u64;
+
+@internal
+let SECP256K1_N0_INV: u64 = 0x4B0D_FF66_5588_B13F_u64;
+
+@internal
+let SECP256K1_P: U256 = U256{
+    l = [4u]u64{
+        0xFFFF_FFFE_FFFF_FC2F_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let SECP256K1_P_R1: U256 = U256{
+    l = [4u]u64{
+        0x0000_0001_0000_03D1_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let SECP256K1_P_R2: U256 = U256{
+    l = [4u]u64{
+        0x0000_07A2_000E_90A1_u64,
+        0x0000_0000_0000_0001_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let SECP256K1_B_MONT: U256 = U256{
+    l = [4u]u64{
+        0x0000_0007_0000_1AB7_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let SECP256K1_B3_MONT: U256 = U256{
+    l = [4u]u64{
+        0x0000_0015_0000_5025_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let SECP256K1_GX_MONT: U256 = U256{
+    l = [4u]u64{
+        0xD736_2E5A_487E_2097_u64,
+        0x231E_2953_29BC_66DB_u64,
+        0x979F_48C0_33FD_129C_u64,
+        0x9981_E643_E908_9F48_u64,
+    },
+};
+
+@internal
+let SECP256K1_GY_MONT: U256 = U256{
+    l = [4u]u64{
+        0xB15E_A6D2_D3DB_ABE2_u64,
+        0x8DFC_5D5D_1F1D_C64D_u64,
+        0x70B6_B59A_AC19_C136_u64,
+        0xCF3F_851F_D4A5_82D6_u64,
+    },
+};
+
+@internal
+let SECP256K1_P_MINUS_2: U256 = U256{
+    l = [4u]u64{
+        0xFFFF_FFFE_FFFF_FC2D_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let SECP256K1_P_PLUS_1_DIV_4: U256 = U256{
+    l = [4u]u64{
+        0xFFFF_FFFF_BFFF_FF0C_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0x3FFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let SECP256K1_N: U256 = U256{
+    l = [4u]u64{
+        0xBFD2_5E8C_D036_4141_u64,
+        0xBAAE_DCE6_AF48_A03B_u64,
+        0xFFFF_FFFF_FFFF_FFFE_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let SECP256K1_N_HALF: U256 = U256{
+    l = [4u]u64{
+        0xDFE9_2F46_681B_20A0_u64,
+        0x5D57_6E73_57A4_501D_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0x7FFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let SECP256K1_N_R1: U256 = U256{
+    l = [4u]u64{
+        0x402D_A173_2FC9_BEBF_u64,
+        0x4551_2319_50B7_5FC4_u64,
+        0x0000_0000_0000_0001_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let SECP256K1_N_R2: U256 = U256{
+    l = [4u]u64{
+        0x896C_F214_67D7_D140_u64,
+        0x7414_96C2_0E7C_F878_u64,
+        0xE697_F5E4_5BCD_07C6_u64,
+        0x9D67_1CD5_81C6_9BC5_u64,
+    },
+};
+
+@internal
+let SECP256K1_N_MINUS_2: U256 = U256{
+    l = [4u]u64{
+        0xBFD2_5E8C_D036_413F_u64,
+        0xBAAE_DCE6_AF48_A03B_u64,
+        0xFFFF_FFFF_FFFF_FFFE_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+// =========================================================================
+// Internal Field, Scalar & Complete Projective Point Arithmetic (a = 0)
+// =========================================================================
+
+@internal
+func k1_fe_add(a: U256, b: U256): U256 {
+    return u256_add_mod(a, b, SECP256K1_P);
+}
+
+@internal
+func k1_fe_sub(a: U256, b: U256): U256 {
+    return u256_sub_mod(a, b, SECP256K1_P);
+}
+
+@internal
+func k1_fe_mul(a: U256, b: U256): U256 {
+    return u256_mont_mul(a, b, SECP256K1_P, SECP256K1_P0_INV);
+}
+
+@internal
+func k1_fe_sq(a: U256): U256 {
+    return u256_mont_sq(a, SECP256K1_P, SECP256K1_P0_INV);
+}
+
+@internal
+func k1_fe_to_mont(a: U256): U256 {
+    return k1_fe_mul(a, SECP256K1_P_R2);
+}
+
+@internal
+func k1_fe_from_mont(a: U256): U256 {
+    return k1_fe_mul(a, U256{ l = [4u]u64{ 1_u64, 0_u64, 0_u64, 0_u64 } });
+}
+
+@internal
+func k1_fe_inv(a: U256): U256 {
+    return u256_mont_pow(a, SECP256K1_P_MINUS_2, SECP256K1_P_R1, SECP256K1_P, SECP256K1_P0_INV);
+}
+
+@internal
+func k1_sc_add(a: U256, b: U256): U256 {
+    return u256_add_mod(a, b, SECP256K1_N);
+}
+
+@internal
+func k1_sc_mul(a: U256, b: U256): U256 {
+    return u256_mont_mul(a, b, SECP256K1_N, SECP256K1_N0_INV);
+}
+
+@internal
+func k1_sc_to_mont(a: U256): U256 {
+    return k1_sc_mul(a, SECP256K1_N_R2);
+}
+
+@internal
+func k1_sc_from_mont(a: U256): U256 {
+    return k1_sc_mul(a, U256{ l = [4u]u64{ 1_u64, 0_u64, 0_u64, 0_u64 } });
+}
+
+@internal
+func k1_sc_inv(a_mont: U256): U256 {
+    return u256_mont_pow(a_mont, SECP256K1_N_MINUS_2, SECP256K1_N_R1, SECP256K1_N, SECP256K1_N0_INV);
+}
+
+@internal
+struct K1Point {
+    x: U256,
+    y: U256,
+    z: U256,
+}
+
+@internal
+func k1_point_identity(): K1Point {
+    return K1Point{ x = u256_zero(), y = SECP256K1_P_R1, z = u256_zero() };
+}
+
+@internal
+func k1_point_generator(): K1Point {
+    return K1Point{ x = SECP256K1_GX_MONT, y = SECP256K1_GY_MONT, z = SECP256K1_P_R1 };
+}
+
+@internal
+func k1_point_ct_select(cond: bool, a: K1Point, b: K1Point): K1Point {
+    return K1Point{
+        x = u256_ct_select(cond, a.x, b.x),
+        y = u256_ct_select(cond, a.y, b.y),
+        z = u256_ct_select(cond, a.z, b.z),
+    };
+}
+
+// Renes-Costello-Batina 2015 Algorithm 7: complete projective addition for a = 0 (y^2 = x^3 + b).
+@internal
+func k1_point_add(p1: K1Point, p2: K1Point): K1Point {
+    let t0 = @var(k1_fe_mul(p1.x, p2.x));
+    let t1 = @var(k1_fe_mul(p1.y, p2.y));
+    let t2 = @var(k1_fe_mul(p1.z, p2.z));
+    let t3 = @var(k1_fe_add(p1.x, p1.y));
+    let t4 = @var(k1_fe_add(p2.x, p2.y));
+    set t3 = k1_fe_mul(*t3, *t4);
+    set t4 = k1_fe_add(*t0, *t1);
+    set t3 = k1_fe_sub(*t3, *t4);
+    set t4 = k1_fe_add(p1.y, p1.z);
+    let x3 = @var(k1_fe_add(p2.y, p2.z));
+    set t4 = k1_fe_mul(*t4, *x3);
+    set x3 = k1_fe_add(*t1, *t2);
+    set t4 = k1_fe_sub(*t4, *x3);
+    set x3 = k1_fe_add(p1.x, p1.z);
+    let y3 = @var(k1_fe_add(p2.x, p2.z));
+    set x3 = k1_fe_mul(*x3, *y3);
+    set y3 = k1_fe_add(*t0, *t2);
+    set y3 = k1_fe_sub(*x3, *y3);
+    set x3 = k1_fe_add(*t0, *t0);
+    set t0 = k1_fe_add(*x3, *t0);
+    set t2 = k1_fe_mul(SECP256K1_B3_MONT, *t2);
+    let z3 = @var(k1_fe_add(*t1, *t2));
+    set t1 = k1_fe_sub(*t1, *t2);
+    set y3 = k1_fe_mul(SECP256K1_B3_MONT, *y3);
+    set x3 = k1_fe_mul(*t4, *y3);
+    set t2 = k1_fe_mul(*t3, *t1);
+    set x3 = k1_fe_sub(*t2, *x3);
+    set y3 = k1_fe_mul(*y3, *t0);
+    set t1 = k1_fe_mul(*t1, *z3);
+    set y3 = k1_fe_add(*t1, *y3);
+    set t0 = k1_fe_mul(*t0, *t3);
+    set z3 = k1_fe_mul(*z3, *t4);
+    set z3 = k1_fe_add(*z3, *t0);
+    return K1Point{ x = *x3, y = *y3, z = *z3 };
+}
+
+// Renes-Costello-Batina 2015 Algorithm 9: complete projective doubling for a = 0.
+@internal
+func k1_point_double(p: K1Point): K1Point {
+    let t0 = @var(k1_fe_sq(p.y));
+    let z3 = @var(k1_fe_add(*t0, *t0));
+    set z3 = k1_fe_add(*z3, *z3);
+    set z3 = k1_fe_add(*z3, *z3);
+    let t1 = @var(k1_fe_mul(p.y, p.z));
+    let t2 = @var(k1_fe_sq(p.z));
+    set t2 = k1_fe_mul(SECP256K1_B3_MONT, *t2);
+    let x3 = @var(k1_fe_mul(*t2, *z3));
+    let y3 = @var(k1_fe_add(*t0, *t2));
+    set z3 = k1_fe_mul(*t1, *z3);
+    set t1 = k1_fe_add(*t2, *t2);
+    set t2 = k1_fe_add(*t1, *t2);
+    set t0 = k1_fe_sub(*t0, *t2);
+    set y3 = k1_fe_mul(*t0, *y3);
+    set y3 = k1_fe_add(*x3, *y3);
+    set t1 = k1_fe_mul(p.x, p.y);
+    set x3 = k1_fe_mul(*t0, *t1);
+    set x3 = k1_fe_add(*x3, *x3);
+    return K1Point{ x = *x3, y = *y3, z = *z3 };
+}
+
+// Constant-time 4-bit fixed-window scalar multiplication: returns k * P.
+@internal
+func k1_point_mul(p: K1Point, k: U256): K1Point {
+    let tbl = @var_uninit([16u]K1Point);
+    set tbl[0u] = k1_point_identity();
+    set tbl[1u] = p;
+    let i = @var(2u);
+    while (*i < 16u) {
+        set tbl[*i] = k1_point_add(*(tbl[*i - 1u]), p);
+        set i = *i + 1u;
+    }
+
+    let acc = @var(k1_point_identity());
+    let win = @var(64u);
+    while (*win > 0u) {
+        set win = *win - 1u;
+        set acc = k1_point_double(*acc);
+        set acc = k1_point_double(*acc);
+        set acc = k1_point_double(*acc);
+        set acc = k1_point_double(*acc);
+
+        let limb_idx = *win >> 4u;
+        let shift = (*win & 15u) << 2u;
+        let nibble = @itoi(usize, (k.l[limb_idx] >> shift) & 15_u64);
+
+        let picked = @var(*(tbl[0u]));
+        let j = @var(1u);
+        while (*j < 16u) {
+            set picked = k1_point_ct_select(*j == nibble, *(tbl[*j]), *picked);
+            set j = *j + 1u;
+        }
+        set acc = k1_point_add(*acc, *picked);
+    }
+    return *acc;
+}
+
+@internal
+func k1_point_to_affine_bytes(p: K1Point, x_out: &[32u]u8, y_out: &[32u]u8): bool {
+    if (u256_is_zero(p.z)) {
+        return false;
+    }
+    let zi = k1_fe_inv(p.z);
+    let ax = k1_fe_from_mont(k1_fe_mul(p.x, zi));
+    let ay = k1_fe_from_mont(k1_fe_mul(p.y, zi));
+    u256_to_be_bytes(ax, x_out);
+    u256_to_be_bytes(ay, y_out);
+    return true;
+}
+
+@internal
+func k1_point_to_uncompressed(p: K1Point): [65u]u8 {
+    let out = @var_uninit([65u]u8);
+    let xb = @var_uninit([32u]u8);
+    let yb = @var_uninit([32u]u8);
+    let _ok = k1_point_to_affine_bytes(p, xb, yb);
+    set out[0u] = 0x04_u8;
+    Memory::copy_bytes(out[1u], xb[0u], 32u);
+    Memory::copy_bytes(out[33u], yb[0u], 32u);
+    return *out;
+}
+
+@internal
+func k1_point_to_compressed(p: K1Point): [33u]u8 {
+    let out = @var_uninit([33u]u8);
+    let xb = @var_uninit([32u]u8);
+    let yb = @var_uninit([32u]u8);
+    let _ok = k1_point_to_affine_bytes(p, xb, yb);
+    set out[0u] = 0x02_u8 | (*(yb[31u]) & 1_u8);
+    Memory::copy_bytes(out[1u], xb[0u], 32u);
+    return *out;
+}
+
+@internal
+func k1_lift_x(xb: &readonly [32u]u8, want_odd: bool): Result$[K1Point, Error] {
+    let x = u256_from_be_bytes(xb);
+    if (u256_gte(x, SECP256K1_P)) {
+        return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+    }
+    let xm = k1_fe_to_mont(x);
+    let x3 = k1_fe_mul(k1_fe_sq(xm), xm);
+    let rhs = k1_fe_add(x3, SECP256K1_B_MONT);
+    let ym_cand = u256_mont_pow(rhs, SECP256K1_P_PLUS_1_DIV_4, SECP256K1_P_R1, SECP256K1_P, SECP256K1_P0_INV);
+    if (!u256_equal(k1_fe_sq(ym_cand), rhs)) {
+        return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+    }
+    let y_std = k1_fe_from_mont(ym_cand);
+    let is_odd = (y_std.l[0u] & 1_u64) != 0_u64;
+    let ym = u256_ct_select(want_odd != is_odd, u256_neg_mod(ym_cand, SECP256K1_P), ym_cand);
+    return Result$[K1Point, Error]::Ok{ K1Point{ x = xm, y = ym, z = SECP256K1_P_R1 } };
+}
+
+@internal
+func k1_parse_public_point(pub_bytes: Slice$[u8]): Result$[K1Point, Error] {
+    if (pub_bytes.len == 65u) {
+        let prefix = *@offset(pub_bytes.data, 0i);
+        if (prefix != 0x04_u8) {
+            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let xb = @var_uninit([32u]u8);
+        let yb = @var_uninit([32u]u8);
+        Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
+        Memory::copy_bytes(yb[0u], @offset(pub_bytes.data, 33i), 32u);
+        let x = u256_from_be_bytes(xb);
+        let y = u256_from_be_bytes(yb);
+        if (u256_gte(x, SECP256K1_P) || u256_gte(y, SECP256K1_P)) {
+            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let xm = k1_fe_to_mont(x);
+        let ym = k1_fe_to_mont(y);
+        let lhs = k1_fe_sq(ym);
+        let rhs = k1_fe_add(k1_fe_mul(k1_fe_sq(xm), xm), SECP256K1_B_MONT);
+        if (!u256_equal(lhs, rhs)) {
+            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        return Result$[K1Point, Error]::Ok{ K1Point{ x = xm, y = ym, z = SECP256K1_P_R1 } };
+    }
+    if (pub_bytes.len == 33u) {
+        let prefix = *@offset(pub_bytes.data, 0i);
+        if (prefix != 0x02_u8 && prefix != 0x03_u8) {
+            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let xb = @var_uninit([32u]u8);
+        Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
+        return k1_lift_x(xb, (prefix & 1_u8) != 0_u8);
+    }
+    return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+}
+
+@internal
+func k1_sign_ecdsa_core(secret: [32u]u8, digest: [32u]u8, extra: Slice$[u8]): Result$[[64u]u8, Error] {
+    let sb = @var(secret);
+    let d = u256_from_be_bytes(sb);
+    if (!u256_is_valid_scalar(d, SECP256K1_N)) {
+        secure_zero$[[32u]u8](sb);
+        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let db = @var(digest);
+    let z = u256_reduce_once(u256_from_be_bytes(db), SECP256K1_N);
+    let drbg = @var(rfc6979_sha256_init(*sb, digest, SECP256K1_N, extra));
+    let dm = k1_sc_to_mont(d);
+    let zm = k1_sc_to_mont(z);
+
+    while (true) {
+        let k = rfc6979_sha256_next_k(drbg, SECP256K1_N);
+        let pt = k1_point_mul(k1_point_generator(), k);
+        let rx_b = @var_uninit([32u]u8);
+        let ry_b = @var_uninit([32u]u8);
+        if (!k1_point_to_affine_bytes(pt, rx_b, ry_b)) {
+            continue;
+        }
+        let r = u256_reduce_once(u256_from_be_bytes(rx_b), SECP256K1_N);
+        if (u256_is_zero(r)) {
+            continue;
+        }
+        let km = k1_sc_to_mont(k);
+        let rm = k1_sc_to_mont(r);
+        let k_inv = k1_sc_inv(km);
+        let sm = k1_sc_mul(k_inv, k1_sc_add(zm, k1_sc_mul(rm, dm)));
+        let s_raw = k1_sc_from_mont(sm);
+        if (u256_is_zero(s_raw)) {
+            continue;
+        }
+        // BIP-62 low-S normalization: if s > n / 2, replace with n - s.
+        let is_high = !u256_gte(SECP256K1_N_HALF, s_raw);
+        let s = u256_ct_select(is_high, u256_neg_mod(s_raw, SECP256K1_N), s_raw);
+
+        let sig = @var_uninit([64u]u8);
+        let rb = @var_uninit([32u]u8);
+        let sb_out = @var_uninit([32u]u8);
+        u256_to_be_bytes(r, rb);
+        u256_to_be_bytes(s, sb_out);
+        Memory::copy_bytes(sig[0u], rb[0u], 32u);
+        Memory::copy_bytes(sig[32u], sb_out[0u], 32u);
+        secure_zero$[[32u]u8](sb);
+        secure_zero$[Rfc6979Sha256](drbg);
+        return Result$[[64u]u8, Error]::Ok{ *sig };
+    }
+    return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+}
+
+@internal
+func bip340_tagged_hash_init(tag: String): Sha256 {
+    let tag_hash = @var(Sha256::hash(String::as_bytes(tag)));
+    let h = @var(Sha256::make());
+    Sha256::update(h, Slice$[u8]::of_array$[32u](tag_hash));
+    Sha256::update(h, Slice$[u8]::of_array$[32u](tag_hash));
+    return *h;
+}
+
+// =========================================================================
+// Public Secp256k1 API
+// =========================================================================
+
+/// `secp256k1` 密钥对（32 字节私钥与 65 字节未压缩 SEC 1 公钥）。
+///
+/// ## Fields
+/// - `secret`: 32 字节大端私钥标量（满足 `1 <= d < n`，销毁前请调用 `secure_zero`）。
+/// - `public`: 65 字节未压缩 SEC 1 公钥（`0x04 || x || y`）。
+@public
+struct Secp256k1Keypair {
+    secret: [32u]u8,
+    public: [65u]u8,
+}
+
+/// `secp256k1` 椭圆曲线 ECDH、ECDSA（RFC 6979 + BIP-62 低 S 规范化）与 BIP-340 Schnorr 签名算法。
+@public
+struct Secp256k1;
+
+/// `secp256k1` 私钥标量长度（32 字节）。
+@public
+let Secp256k1::SECRET_SIZE: usize = 32u;
+
+/// `secp256k1` 压缩 SEC 1 公钥长度（33 字节）。
+@public
+let Secp256k1::PUBLIC_COMPRESSED_SIZE: usize = 33u;
+
+/// `secp256k1` 未压缩 SEC 1 公钥长度（65 字节）。
+@public
+let Secp256k1::PUBLIC_UNCOMPRESSED_SIZE: usize = 65u;
+
+/// `secp256k1` BIP-340 x-only 公钥长度（32 字节）。
+@public
+let Secp256k1::XONLY_PUBLIC_SIZE: usize = 32u;
+
+/// `secp256k1` ECDH 共享密钥长度（32 字节）。
+@public
+let Secp256k1::SHARED_SIZE: usize = 32u;
+
+/// `secp256k1` ECDSA / BIP-340 Schnorr 签名长度（64 字节）。
+@public
+let Secp256k1::SIGNATURE_SIZE: usize = 64u;
+
+/// 使用 `rng` 拒绝采样生成一对合法的 `secp256k1` 密钥对。
+@public
+func Secp256k1::generate_keypair(rng: &Random): Secp256k1Keypair {
+    let secret = @var(u256_sample_scalar(rng, SECP256K1_N));
+    let d = u256_from_be_bytes(secret);
+    let pt = k1_point_mul(k1_point_generator(), d);
+    return Secp256k1Keypair{
+        secret = *secret,
+        public = k1_point_to_uncompressed(pt),
+    };
+}
+
+/// 从 32 字节私钥派生 65 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
+@public
+func Secp256k1::public_of_secret(secret: [32u]u8): Result$[[65u]u8, Error] {
+    let sb = @var(secret);
+    let d = u256_from_be_bytes(sb);
+    secure_zero$[[32u]u8](sb);
+    if (!u256_is_valid_scalar(d, SECP256K1_N)) {
+        return Result$[[65u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pt = k1_point_mul(k1_point_generator(), d);
+    return Result$[[65u]u8, Error]::Ok{ k1_point_to_uncompressed(pt) };
+}
+
+/// 从 32 字节私钥派生 33 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
+@public
+func Secp256k1::public_compressed_of_secret(secret: [32u]u8): Result$[[33u]u8, Error] {
+    let sb = @var(secret);
+    let d = u256_from_be_bytes(sb);
+    secure_zero$[[32u]u8](sb);
+    if (!u256_is_valid_scalar(d, SECP256K1_N)) {
+        return Result$[[33u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pt = k1_point_mul(k1_point_generator(), d);
+    return Result$[[33u]u8, Error]::Ok{ k1_point_to_compressed(pt) };
+}
+
+/// 从 32 字节私钥派生 32 字节 BIP-340 x-only 公钥（仅含 `x` 坐标）；私钥非法时返回 `ERR_INVALID_PARAM`。
+@public
+func Secp256k1::xonly_public_of_secret(secret: [32u]u8): Result$[[32u]u8, Error] {
+    let sb = @var(secret);
+    let d = u256_from_be_bytes(sb);
+    secure_zero$[[32u]u8](sb);
+    if (!u256_is_valid_scalar(d, SECP256K1_N)) {
+        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pt = k1_point_mul(k1_point_generator(), d);
+    let xb = @var_uninit([32u]u8);
+    let yb = @var_uninit([32u]u8);
+    let _ok = k1_point_to_affine_bytes(pt, xb, yb);
+    return Result$[[32u]u8, Error]::Ok{ *xb };
+}
+
+/// 从 32 字节私钥构造 `secp256k1` 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
+@public
+func Secp256k1::keypair_of_secret(secret: [32u]u8): Result$[Secp256k1Keypair, Error] {
+    let pub_res = Secp256k1::public_of_secret(secret);
+    if (Result$[[65u]u8, Error]::is_err(pub_res)) {
+        return Result$[Secp256k1Keypair, Error]::Err{ Result$[[65u]u8, Error]::unwrap_err(pub_res) };
+    }
+    return Result$[Secp256k1Keypair, Error]::Ok{
+        Secp256k1Keypair{
+            secret = secret,
+            public = Result$[[65u]u8, Error]::unwrap(pub_res),
+        },
+    };
+}
+
+/// 校验并转换 `secp256k1` 公钥（兼容 33/65 字节 SEC 1 格式）为 33 字节压缩编码。
+@public
+func Secp256k1::compress_public(public_key: Slice$[u8]): Result$[[33u]u8, Error] {
+    let pt_res = k1_parse_public_point(public_key);
+    if (Result$[K1Point, Error]::is_err(pt_res)) {
+        return Result$[[33u]u8, Error]::Err{ Result$[K1Point, Error]::unwrap_err(pt_res) };
+    }
+    return Result$[[33u]u8, Error]::Ok{ k1_point_to_compressed(Result$[K1Point, Error]::unwrap(pt_res)) };
+}
+
+/// 校验并转换 `secp256k1` 公钥（兼容 33/65 字节 SEC 1 格式）为 65 字节未压缩编码。
+@public
+func Secp256k1::decompress_public(public_key: Slice$[u8]): Result$[[65u]u8, Error] {
+    let pt_res = k1_parse_public_point(public_key);
+    if (Result$[K1Point, Error]::is_err(pt_res)) {
+        return Result$[[65u]u8, Error]::Err{ Result$[K1Point, Error]::unwrap_err(pt_res) };
+    }
+    return Result$[[65u]u8, Error]::Ok{ k1_point_to_uncompressed(Result$[K1Point, Error]::unwrap(pt_res)) };
+}
+
+/// 执行 `secp256k1` ECDH 密钥交换，返回 32 字节共享点 `x` 坐标。
+@public
+func Secp256k1::diffie_hellman(secret: [32u]u8, peer_public: Slice$[u8]): Result$[[32u]u8, Error] {
+    let sb = @var(secret);
+    let d = u256_from_be_bytes(sb);
+    secure_zero$[[32u]u8](sb);
+    if (!u256_is_valid_scalar(d, SECP256K1_N)) {
+        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pt_res = k1_parse_public_point(peer_public);
+    if (Result$[K1Point, Error]::is_err(pt_res)) {
+        return Result$[[32u]u8, Error]::Err{ Result$[K1Point, Error]::unwrap_err(pt_res) };
+    }
+    let shared_pt = k1_point_mul(Result$[K1Point, Error]::unwrap(pt_res), d);
+    let x_out = @var_uninit([32u]u8);
+    let y_out = @var_uninit([32u]u8);
+    if (!k1_point_to_affine_bytes(shared_pt, x_out, y_out)) {
+        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidInput) };
+    }
+    return Result$[[32u]u8, Error]::Ok{ *x_out };
+}
+
+/// 使用 SHA-256 与 RFC 6979 确定性 Nonce 对 `message` 生成 64 字节低 S 规范化 ECDSA 签名（`r || s`）。
+@public
+func Secp256k1::sign(secret: [32u]u8, message: Slice$[u8]): Result$[[64u]u8, Error] {
+    let digest = Sha256::hash(message);
+    return k1_sign_ecdsa_core(secret, digest, Slice$[u8]::empty());
+}
+
+/// 使用 RFC 6979 确定性 Nonce 对预哈希 32 字节摘要生成 64 字节低 S 规范化 ECDSA 签名（`r || s`）。
+@public
+func Secp256k1::sign_prehashed(secret: [32u]u8, digest: [32u]u8): Result$[[64u]u8, Error] {
+    return k1_sign_ecdsa_core(secret, digest, Slice$[u8]::empty());
+}
+
+/// 使用 SHA-256 与 RFC 6979 §3.6 混合随机熵对 `message` 生成低 S 规范化 ECDSA 签名。
+@public
+func Secp256k1::sign_with_random(secret: [32u]u8, message: Slice$[u8], rng: &Random): Result$[[64u]u8, Error] {
+    let extra = @var_uninit([32u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[32u](extra));
+    let digest = Sha256::hash(message);
+    let res = k1_sign_ecdsa_core(secret, digest, Slice$[u8]::of_array$[32u](extra));
+    secure_zero$[[32u]u8](extra);
+    return res;
+}
+
+/// 校验预哈希 32 字节摘要的 `secp256k1` ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
+@public
+func Secp256k1::verify_prehashed(public_key: Slice$[u8], digest: [32u]u8, signature: [64u]u8): Status$[Error] {
+    let pt_res = k1_parse_public_point(public_key);
+    if (Result$[K1Point, Error]::is_err(pt_res)) {
+        return Status$[Error]::Err{ Result$[K1Point, Error]::unwrap_err(pt_res) };
+    }
+    let q_pt = Result$[K1Point, Error]::unwrap(pt_res);
+
+    let sig_buf = @var(signature);
+    let rb = @var_uninit([32u]u8);
+    let sb = @var_uninit([32u]u8);
+    Memory::copy_bytes(rb[0u], sig_buf[0u], 32u);
+    Memory::copy_bytes(sb[0u], sig_buf[32u], 32u);
+    let r = u256_from_be_bytes(rb);
+    let s = u256_from_be_bytes(sb);
+    if (!u256_is_valid_scalar(r, SECP256K1_N) || !u256_is_valid_scalar(s, SECP256K1_N)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+
+    let db = @var(digest);
+    let z = u256_reduce_once(u256_from_be_bytes(db), SECP256K1_N);
+    let w = k1_sc_inv(k1_sc_to_mont(s));
+    let u1 = k1_sc_from_mont(k1_sc_mul(k1_sc_to_mont(z), w));
+    let u2 = k1_sc_from_mont(k1_sc_mul(k1_sc_to_mont(r), w));
+
+    let sum_pt = k1_point_add(k1_point_mul(k1_point_generator(), u1), k1_point_mul(q_pt, u2));
+    let x_out = @var_uninit([32u]u8);
+    let y_out = @var_uninit([32u]u8);
+    if (!k1_point_to_affine_bytes(sum_pt, x_out, y_out)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let v = u256_reduce_once(u256_from_be_bytes(x_out), SECP256K1_N);
+    if (!u256_equal(v, r)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    return Status$[Error]::Ok;
+}
+
+/// 使用 SHA-256 校验 `message` 的 `secp256k1` ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
+@public
+func Secp256k1::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [64u]u8): Status$[Error] {
+    let digest = Sha256::hash(message);
+    return Secp256k1::verify_prehashed(public_key, digest, signature);
+}
+
+// =========================================================================
+// BIP-340 Schnorr Signatures
+// =========================================================================
+
+/// 使用显式 32 字节辅助随机熵 `aux_rand` 生成 64 字节 BIP-340 Schnorr 签名（`R.x || s`）。
+@public
+func Secp256k1::schnorr_sign_with_aux(
+    secret: [32u]u8,
+    message: Slice$[u8],
+    aux_rand: [32u]u8
+): Result$[[64u]u8, Error] {
+    let sb = @var(secret);
+    let d0 = u256_from_be_bytes(sb);
+    secure_zero$[[32u]u8](sb);
+    if (!u256_is_valid_scalar(d0, SECP256K1_N)) {
+        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let p_pt = k1_point_mul(k1_point_generator(), d0);
+    let px = @var_uninit([32u]u8);
+    let py = @var_uninit([32u]u8);
+    let _ok1 = k1_point_to_affine_bytes(p_pt, px, py);
+    let d_odd = (*(py[31u]) & 1_u8) != 0_u8;
+    let d = u256_ct_select(d_odd, u256_neg_mod(d0, SECP256K1_N), d0);
+
+    let d_bytes = @var_uninit([32u]u8);
+    u256_to_be_bytes(d, d_bytes);
+
+    let aux_buf = @var(aux_rand);
+    let h_aux = @var(bip340_tagged_hash_init("BIP0340/aux"));
+    Sha256::update(h_aux, Slice$[u8]::of_array$[32u](aux_buf));
+    let aux_hash = @var(Sha256::finish(h_aux));
+
+    let t = @var_uninit([32u]u8);
+    let i = @var(0u);
+    while (*i < 32u) {
+        set t[*i] = *(d_bytes[*i]) ^ *(aux_hash[*i]);
+        set i = *i + 1u;
+    }
+
+    let h_nonce = @var(bip340_tagged_hash_init("BIP0340/nonce"));
+    Sha256::update(h_nonce, Slice$[u8]::of_array$[32u](t));
+    Sha256::update(h_nonce, Slice$[u8]::of_array$[32u](px));
+    Sha256::update(h_nonce, message);
+    let rand_bytes = @var(Sha256::finish(h_nonce));
+    secure_zero$[[32u]u8](d_bytes);
+    secure_zero$[[32u]u8](t);
+
+    let k0 = u256_reduce_once(u256_from_be_bytes(rand_bytes), SECP256K1_N);
+    secure_zero$[[32u]u8](rand_bytes);
+    if (u256_is_zero(k0)) {
+        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let r_pt = k1_point_mul(k1_point_generator(), k0);
+    let rx = @var_uninit([32u]u8);
+    let ry = @var_uninit([32u]u8);
+    let _ok2 = k1_point_to_affine_bytes(r_pt, rx, ry);
+    let r_odd = (*(ry[31u]) & 1_u8) != 0_u8;
+    let k = u256_ct_select(r_odd, u256_neg_mod(k0, SECP256K1_N), k0);
+
+    let h_chal = @var(bip340_tagged_hash_init("BIP0340/challenge"));
+    Sha256::update(h_chal, Slice$[u8]::of_array$[32u](rx));
+    Sha256::update(h_chal, Slice$[u8]::of_array$[32u](px));
+    Sha256::update(h_chal, message);
+    let e_bytes = @var(Sha256::finish(h_chal));
+    let e = u256_reduce_once(u256_from_be_bytes(e_bytes), SECP256K1_N);
+
+    let ed = k1_sc_from_mont(k1_sc_mul(k1_sc_to_mont(e), k1_sc_to_mont(d)));
+    let s = k1_sc_add(k, ed);
+    let s_bytes = @var_uninit([32u]u8);
+    u256_to_be_bytes(s, s_bytes);
+
+    let sig = @var_uninit([64u]u8);
+    Memory::copy_bytes(sig[0u], rx[0u], 32u);
+    Memory::copy_bytes(sig[32u], s_bytes[0u], 32u);
+    return Result$[[64u]u8, Error]::Ok{ *sig };
+}
+
+/// 生成确定性 BIP-340 Schnorr 签名（`aux_rand` 固定为全零 32 字节）。
+@public
+func Secp256k1::schnorr_sign(secret: [32u]u8, message: Slice$[u8]): Result$[[64u]u8, Error] {
+    return Secp256k1::schnorr_sign_with_aux(secret, message, @zeroed([32u]u8));
+}
+
+/// 使用 `rng` 提供的 32 字节辅助熵生成 BIP-340 Schnorr 签名（按 BIP-340 推荐防故障注入攻击）。
+@public
+func Secp256k1::schnorr_sign_with_random(
+    secret: [32u]u8,
+    message: Slice$[u8],
+    rng: &Random
+): Result$[[64u]u8, Error] {
+    let aux = @var_uninit([32u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[32u](aux));
+    let res = Secp256k1::schnorr_sign_with_aux(secret, message, *aux);
+    secure_zero$[[32u]u8](aux);
+    return res;
+}
+
+/// 校验 32 字节 x-only 公钥与 64 字节 BIP-340 Schnorr 签名。
+@public
+func Secp256k1::schnorr_verify(
+    xonly_public: [32u]u8,
+    message: Slice$[u8],
+    signature: [64u]u8
+): Status$[Error] {
+    let pk_buf = @var(xonly_public);
+    let p_res = k1_lift_x(pk_buf, false);
+    if (Result$[K1Point, Error]::is_err(p_res)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+    }
+    let p_pt = Result$[K1Point, Error]::unwrap(p_res);
+
+    let sig_buf = @var(signature);
+    let rb = @var_uninit([32u]u8);
+    let sb = @var_uninit([32u]u8);
+    Memory::copy_bytes(rb[0u], sig_buf[0u], 32u);
+    Memory::copy_bytes(sb[0u], sig_buf[32u], 32u);
+    let r = u256_from_be_bytes(rb);
+    let s = u256_from_be_bytes(sb);
+    if (u256_gte(r, SECP256K1_P) || u256_gte(s, SECP256K1_N)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+
+    let h_chal = @var(bip340_tagged_hash_init("BIP0340/challenge"));
+    Sha256::update(h_chal, Slice$[u8]::of_array$[32u](rb));
+    Sha256::update(h_chal, Slice$[u8]::of_array$[32u](pk_buf));
+    Sha256::update(h_chal, message);
+    let e_bytes = @var(Sha256::finish(h_chal));
+    let e = u256_reduce_once(u256_from_be_bytes(e_bytes), SECP256K1_N);
+    let neg_e = u256_neg_mod(e, SECP256K1_N);
+
+    let r_pt = k1_point_add(k1_point_mul(k1_point_generator(), s), k1_point_mul(p_pt, neg_e));
+    let rx = @var_uninit([32u]u8);
+    let ry = @var_uninit([32u]u8);
+    if (!k1_point_to_affine_bytes(r_pt, rx, ry)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    // BIP-340 requires R.y to be even and R.x == r
+    if ((*(ry[31u]) & 1_u8) != 0_u8) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    if (!ct_equal(Slice$[u8]::of_array$[32u](rx), Slice$[u8]::of_array$[32u](rb))) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    return Status$[Error]::Ok;
+}

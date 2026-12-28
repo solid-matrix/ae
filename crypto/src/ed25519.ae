@@ -1,0 +1,522 @@
+// Ed25519 digital signature scheme (RFC 8032), constant-time signing & strict canonical verification.
+
+/// Ed25519 密钥对（32 字节种子与 32 字节公钥）。
+///
+/// ## Fields
+/// - `seed`: 32 字节私钥种子（RFC 8032 私有密钥；释放前请调用 `secure_zero`）。
+/// - `public`: 对应的 32 字节 Ed25519 压缩公钥。
+@public
+struct Ed25519Keypair {
+    seed: [32u]u8,
+    public: [32u]u8,
+}
+
+/// Ed25519 椭圆曲线数字签名算法（RFC 8032）。
+@public
+struct Ed25519;
+
+/// Ed25519 私钥种子长度（32 字节）。
+@public
+let Ed25519::SEED_SIZE: usize = 32u;
+
+/// Ed25519 公钥长度（32 字节）。
+@public
+let Ed25519::PUBLIC_KEY_SIZE: usize = 32u;
+
+/// Ed25519 签名长度（64 字节）。
+@public
+let Ed25519::SIGNATURE_SIZE: usize = 64u;
+
+@internal
+struct EdPoint {
+    x: Fe25519,
+    y: Fe25519,
+    z: Fe25519,
+    t: Fe25519,
+}
+
+@internal
+func ed_d(): Fe25519 {
+    return Fe25519{
+        v = [5u]u64{
+            0x0003_4DCA_1359_78A3_u64,
+            0x0001_A828_3B15_6EBD_u64,
+            0x0005_E7A2_6001_C029_u64,
+            0x0007_39C6_63A0_3CBB_u64,
+            0x0005_2036_CEE2_B6FF_u64,
+        },
+    };
+}
+
+@internal
+func ed_2d(): Fe25519 {
+    return Fe25519{
+        v = [5u]u64{
+            0x0006_9B94_26B2_F159_u64,
+            0x0003_5050_762A_DD7A_u64,
+            0x0003_CF44_C003_8052_u64,
+            0x0006_738C_C740_7977_u64,
+            0x0002_406D_9DC5_6DFF_u64,
+        },
+    };
+}
+
+@internal
+func ed_sqrt_m1(): Fe25519 {
+    return Fe25519{
+        v = [5u]u64{
+            0x0006_1B27_4A0E_A0B0_u64,
+            0x0000_D5A5_FC8F_189D_u64,
+            0x0007_EF5E_9CBD_0C60_u64,
+            0x0007_8595_A680_4C9E_u64,
+            0x0002_B832_4804_FC1D_u64,
+        },
+    };
+}
+
+@internal
+func ed_identity(): EdPoint {
+    return EdPoint{
+        x = fe_zero(),
+        y = fe_one(),
+        z = fe_one(),
+        t = fe_zero(),
+    };
+}
+
+@internal
+func ed_basepoint(): EdPoint {
+    return EdPoint{
+        x = Fe25519{
+            v = [5u]u64{
+                0x0006_2D60_8F25_D51A_u64,
+                0x0004_12A4_B4F6_592A_u64,
+                0x0007_5B71_71A4_B31D_u64,
+                0x0001_FF60_5271_18FE_u64,
+                0x0002_1693_6D3C_D6E5_u64,
+            },
+        },
+        y = Fe25519{
+            v = [5u]u64{
+                0x0006_6666_6666_6658_u64,
+                0x0004_CCCC_CCCC_CCCC_u64,
+                0x0001_9999_9999_9999_u64,
+                0x0003_3333_3333_3333_u64,
+                0x0006_6666_6666_6666_u64,
+            },
+        },
+        z = fe_one(),
+        t = Fe25519{
+            v = [5u]u64{
+                0x0006_8AB3_A5B7_DDA3_u64,
+                0x0000_0EEA_2A5E_ADBB_u64,
+                0x0002_AF8D_F483_C27E_u64,
+                0x0003_32B3_7527_4732_u64,
+                0x0006_7875_F0FD_78B7_u64,
+            },
+        },
+    };
+}
+
+@internal
+func ed_point_add(p: EdPoint, q: EdPoint): EdPoint {
+    // Complete unified addition (Hisil-Wong-Carter-Dawson 2008)
+    let a = fe_mul(fe_sub(p.y, p.x), fe_sub(q.y, q.x));
+    let b = fe_mul(fe_add(p.y, p.x), fe_add(q.y, q.x));
+    let c = fe_mul(fe_mul(p.t, q.t), ed_2d());
+    let z1z2 = fe_mul(p.z, q.z);
+    let d = fe_add(z1z2, z1z2);
+    let e = fe_sub(b, a);
+    let f = fe_sub(d, c);
+    let g = fe_add(d, c);
+    let h = fe_add(b, a);
+    return EdPoint{
+        x = fe_mul(e, f),
+        y = fe_mul(g, h),
+        z = fe_mul(f, g),
+        t = fe_mul(e, h),
+    };
+}
+
+@internal
+func ed_point_double(p: EdPoint): EdPoint {
+    let a = fe_sq(p.x);
+    let b = fe_sq(p.y);
+    let zz = fe_sq(p.z);
+    let c = fe_add(zz, zz);
+    let h = fe_add(a, b);
+    let xpy = fe_add(p.x, p.y);
+    let e = fe_sub(h, fe_sq(xpy));
+    let g = fe_sub(a, b);
+    let f = fe_add(c, g);
+    return EdPoint{
+        x = fe_mul(e, f),
+        y = fe_mul(g, h),
+        z = fe_mul(f, g),
+        t = fe_mul(e, h),
+    };
+}
+
+@internal
+func ed_point_cmov(dst: &EdPoint, src: EdPoint, cond: bool) {
+    fe_cmov(dst.x, src.x, cond);
+    fe_cmov(dst.y, src.y, cond);
+    fe_cmov(dst.z, src.z, cond);
+    fe_cmov(dst.t, src.t, cond);
+}
+
+@internal
+func ed_point_scalarmult(scalar: &readonly [32u]u8, base: EdPoint): EdPoint {
+    let acc = @var(ed_identity());
+    let i = @var(256u);
+    while (*i > 0u) {
+        set i = *i - 1u;
+        set acc = ed_point_double(*acc);
+        let added = ed_point_add(*acc, base);
+        let bit = ((*(scalar[*i >> 3u]) >> (*i & 7u)) & 1_u8) != 0_u8;
+        ed_point_cmov(acc, added, bit);
+    }
+    return *acc;
+}
+
+@internal
+func ed_point_to_bytes(p: EdPoint): [32u]u8 {
+    let zinv = fe_inv(p.z);
+    let x = fe_mul(p.x, zinv);
+    let y = fe_mul(p.y, zinv);
+    let out = @var(fe_to_bytes(y));
+    if (fe_is_negative(x)) {
+        set out[31u] = *(out[31u]) | 0x80_u8;
+    }
+    return *out;
+}
+
+@internal
+func ed_y_is_canonical(bytes: &readonly [32u]u8): bool {
+    // Check 255-bit LE integer < 2^255 - 19
+    let w0 = load_le_u64(bytes[0u]);
+    let w1 = load_le_u64(bytes[8u]);
+    let w2 = load_le_u64(bytes[16u]);
+    let w3 = load_le_u64(bytes[24u]) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (w3 < 0x7FFF_FFFF_FFFF_FFFF_u64) {
+        return true;
+    }
+    if (w2 < 0xFFFF_FFFF_FFFF_FFFF_u64) {
+        return true;
+    }
+    if (w1 < 0xFFFF_FFFF_FFFF_FFFF_u64) {
+        return true;
+    }
+    return w0 < 0xFFFF_FFFF_FFFF_FFED_u64;
+}
+
+@internal
+func ed_point_from_bytes(bytes: &readonly [32u]u8): Option$[EdPoint] {
+    if (!ed_y_is_canonical(bytes)) {
+        return Option$[EdPoint]::None;
+    }
+    let sign_bit = (*(bytes[31u]) >> 7u) != 0_u8;
+    let y = fe_from_bytes(bytes);
+    let y2 = fe_sq(y);
+    let u = fe_sub(y2, fe_one());
+    let v = fe_add(fe_mul(ed_d(), y2), fe_one());
+
+    let v3 = fe_mul(fe_sq(v), v);
+    let v7 = fe_mul(fe_sq(v3), v);
+    let uv3 = fe_mul(u, v3);
+    let uv7 = fe_mul(u, v7);
+    let x = @var(fe_mul(uv3, fe_pow22523(uv7)));
+
+    let vx2 = fe_mul(v, fe_sq(*x));
+    if (!fe_equal(vx2, u)) {
+        if (fe_equal(vx2, fe_neg(u))) {
+            set x = fe_mul(*x, ed_sqrt_m1());
+        } else {
+            return Option$[EdPoint]::None;
+        }
+    }
+    // Reject non-canonical x == 0 with sign_bit == 1 (RFC 8032 Section 5.1.3)
+    if (fe_equal(*x, fe_zero()) && sign_bit) {
+        return Option$[EdPoint]::None;
+    }
+    if (fe_is_negative(*x) != sign_bit) {
+        set x = fe_neg(*x);
+    }
+    return Option$[EdPoint]::Some{
+        EdPoint{
+            x = *x,
+            y = y,
+            z = fe_one(),
+            t = fe_mul(*x, y),
+        },
+    };
+}
+
+// =========================================================================
+// Scalar arithmetic mod L = 2^252 + 27742317777372353535851937790883648493
+// =========================================================================
+
+@internal
+let ED25519_L0: u64 = 0x5812_631A_5CF5_D3ED_u64;
+@internal
+let ED25519_L1: u64 = 0x14DE_F9DE_A2F7_9CD6_u64;
+@internal
+let ED25519_L2: u64 = 0x0000_0000_0000_0000_u64;
+@internal
+let ED25519_L3: u64 = 0x1000_0000_0000_0000_u64;
+
+@internal
+func ed_scalar_is_canonical(s: &readonly [32u]u8): bool {
+    let w0 = load_le_u64(s[0u]);
+    let w1 = load_le_u64(s[8u]);
+    let w2 = load_le_u64(s[16u]);
+    let w3 = load_le_u64(s[24u]);
+    if (w3 != ED25519_L3) {
+        return w3 < ED25519_L3;
+    }
+    if (w2 != ED25519_L2) {
+        return w2 < ED25519_L2;
+    }
+    if (w1 != ED25519_L1) {
+        return w1 < ED25519_L1;
+    }
+    return w0 < ED25519_L0;
+}
+
+@internal
+func ed_scalar_reduce_u64x8(n: &readonly [8u]u64): [32u]u8 {
+    // Constant-time binary long division remainder: rem = n mod L
+    let r = @var([5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 });
+    let bit = @var(512u);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+        let in_bit = (*(n[*bit >> 6u]) >> (*bit & 63u)) & 1_u64;
+        // r = (r << 1) | in_bit
+        set r[4u] = (*(r[4u]) << 1u) | (*(r[3u]) >> 63u);
+        set r[3u] = (*(r[3u]) << 1u) | (*(r[2u]) >> 63u);
+        set r[2u] = (*(r[2u]) << 1u) | (*(r[1u]) >> 63u);
+        set r[1u] = (*(r[1u]) << 1u) | (*(r[0u]) >> 63u);
+        set r[0u] = (*(r[0u]) << 1u) | in_bit;
+
+        // d = r - L with borrow tracking
+        let d0 = *(r[0u]) - ED25519_L0;
+        let b0 = @itoi(u64, @bitcast(u8, *(r[0u]) < ED25519_L0));
+
+        let t1 = ED25519_L1 + b0;
+        let b1a = @itoi(u64, @bitcast(u8, t1 < ED25519_L1));
+        let d1 = *(r[1u]) - t1;
+        let b1 = b1a + @itoi(u64, @bitcast(u8, *(r[1u]) < t1));
+
+        let d2 = *(r[2u]) - b1;
+        let b2 = @itoi(u64, @bitcast(u8, *(r[2u]) < b1));
+
+        let t3 = ED25519_L3 + b2;
+        let b3a = @itoi(u64, @bitcast(u8, t3 < ED25519_L3));
+        let d3 = *(r[3u]) - t3;
+        let b3 = b3a + @itoi(u64, @bitcast(u8, *(r[3u]) < t3));
+
+        let d4 = *(r[4u]) - b3;
+        let underflow = *(r[4u]) < b3;
+        let ge = !underflow;
+
+        set r[0u] = ct_select_u64(ge, d0, *(r[0u]));
+        set r[1u] = ct_select_u64(ge, d1, *(r[1u]));
+        set r[2u] = ct_select_u64(ge, d2, *(r[2u]));
+        set r[3u] = ct_select_u64(ge, d3, *(r[3u]));
+        set r[4u] = ct_select_u64(ge, d4, *(r[4u]));
+    }
+
+    let out = @var_uninit([32u]u8);
+    store_le_u64(out[0u], *(r[0u]));
+    store_le_u64(out[8u], *(r[1u]));
+    store_le_u64(out[16u], *(r[2u]));
+    store_le_u64(out[24u], *(r[3u]));
+    secure_zero$[[5u]u64](r);
+    return *out;
+}
+
+@internal
+func ed_scalar_reduce64(in64: &readonly [64u]u8): [32u]u8 {
+    let words = @var_uninit([8u]u64);
+    let i = @var(0u);
+    while (*i < 8u) {
+        set words[*i] = load_le_u64(@offset(in64[0u], @itoi(isize, *i * 8u)));
+        set i = *i + 1u;
+    }
+    let res = ed_scalar_reduce_u64x8(words);
+    secure_zero$[[8u]u64](words);
+    return res;
+}
+
+@internal
+func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [32u]u8): [32u]u8 {
+    // Compute exact 512-bit integer (a * b + c) using u64::mul_hi, then reduce mod L
+    let aw = @var([4u]u64{ load_le_u64(a[0u]), load_le_u64(a[8u]), load_le_u64(a[16u]), load_le_u64(a[24u]) });
+    let bw = @var([4u]u64{ load_le_u64(b[0u]), load_le_u64(b[8u]), load_le_u64(b[16u]), load_le_u64(b[24u]) });
+    let prod = @var([8u]u64{
+        load_le_u64(c[0u]),
+        load_le_u64(c[8u]),
+        load_le_u64(c[16u]),
+        load_le_u64(c[24u]),
+        0_u64,
+        0_u64,
+        0_u64,
+        0_u64,
+    });
+
+    let i = @var(0u);
+    while (*i < 4u) {
+        let carry = @var(0_u64);
+        let j = @var(0u);
+        while (*j < 4u) {
+            let p_lo = *(aw[*i]) * *(bw[*j]);
+            let p_hi = u64::mul_hi(*(aw[*i]), *(bw[*j]));
+            let s1 = *(prod[*i + *j]) + p_lo;
+            let c1 = @itoi(u64, @bitcast(u8, s1 < p_lo));
+            let s2 = s1 + *carry;
+            let c2 = @itoi(u64, @bitcast(u8, s2 < *carry));
+            set prod[*i + *j] = s2;
+            set carry = p_hi + c1 + c2;
+            set j = *j + 1u;
+        }
+        let k = @var(*i + 4u);
+        while (*carry != 0_u64 && *k < 8u) {
+            let s = *(prod[*k]) + *carry;
+            set carry = @itoi(u64, @bitcast(u8, s < *carry));
+            set prod[*k] = s;
+            set k = *k + 1u;
+        }
+        set i = *i + 1u;
+    }
+
+    let res = ed_scalar_reduce_u64x8(prod);
+    secure_zero$[[4u]u64](aw);
+    secure_zero$[[4u]u64](bw);
+    secure_zero$[[8u]u64](prod);
+    return res;
+}
+
+@internal
+func ed_expand_seed(seed: [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
+    let sb = @var(seed);
+    let h = @var(Sha512::hash(Slice$[u8]::of_array$[32u](sb)));
+    Memory::copy_bytes(out_scalar[0u], h[0u], 32u);
+    Memory::copy_bytes(out_prefix[0u], h[32u], 32u);
+    set out_scalar[0u] = *(out_scalar[0u]) & 248_u8;
+    set out_scalar[31u] = (*(out_scalar[31u]) & 127_u8) | 64_u8;
+    secure_zero$[[32u]u8](sb);
+    secure_zero$[[64u]u8](h);
+}
+
+// =========================================================================
+// Public Ed25519 API
+// =========================================================================
+
+/// 从 32 字节私钥种子派生对应的 Ed25519 压缩公钥。
+@public
+func Ed25519::public_of_seed(seed: [32u]u8): [32u]u8 {
+    let s = @var_uninit([32u]u8);
+    let prefix = @var_uninit([32u]u8);
+    ed_expand_seed(seed, s, prefix);
+    let a_pt = ed_point_scalarmult(s, ed_basepoint());
+    let pub_bytes = ed_point_to_bytes(a_pt);
+    secure_zero$[[32u]u8](s);
+    secure_zero$[[32u]u8](prefix);
+    return pub_bytes;
+}
+
+/// 从 32 字节高熵种子构造 Ed25519 密钥对。
+@public
+func Ed25519::keypair_of_seed(seed: [32u]u8): Ed25519Keypair {
+    return Ed25519Keypair{
+        seed = seed,
+        public = Ed25519::public_of_seed(seed),
+    };
+}
+
+/// 使用 Ed25519 密钥对为消息 `message` 生成确定性 64 字节签名（RFC 8032 §5.1.6，常量时间）。
+@public
+func Ed25519::sign(kp: &readonly Ed25519Keypair, message: Slice$[u8]): [64u]u8 {
+    let s = @var_uninit([32u]u8);
+    let prefix = @var_uninit([32u]u8);
+    ed_expand_seed(*(kp.seed), s, prefix);
+
+    // r = SHA-512(prefix || message) mod L
+    let rh = @var(Sha512::make());
+    Sha512::update(rh, Slice$[u8]::of_array$[32u](prefix));
+    Sha512::update(rh, message);
+    let r_hash = @var(Sha512::finish(rh));
+    let r = @var(ed_scalar_reduce64(r_hash));
+
+    // R = r * B
+    let r_pt = ed_point_scalarmult(r, ed_basepoint());
+    let r_bytes = @var(ed_point_to_bytes(r_pt));
+
+    // k = SHA-512(R || A || message) mod L
+    let kh = @var(Sha512::make());
+    Sha512::update(kh, Slice$[u8]::of_array$[32u](r_bytes));
+    Sha512::update(kh, Slice$[u8]::of_array$[32u](kp.public));
+    Sha512::update(kh, message);
+    let k_hash = @var(Sha512::finish(kh));
+    let k = @var(ed_scalar_reduce64(k_hash));
+
+    // S = (r + k * s) mod L
+    let sig_s = @var(ed_scalar_muladd(k, s, r));
+
+    let sig = @var_uninit([64u]u8);
+    Memory::copy_bytes(sig[0u], r_bytes[0u], 32u);
+    Memory::copy_bytes(sig[32u], sig_s[0u], 32u);
+
+    secure_zero$[[32u]u8](s);
+    secure_zero$[[32u]u8](prefix);
+    secure_zero$[[64u]u8](r_hash);
+    secure_zero$[[32u]u8](r);
+    secure_zero$[Sha512](rh);
+    return *sig;
+}
+
+/// 严格按 RFC 8032 校验 Ed25519 签名（拒绝非规范 `S >= L`、非规范公钥与非法点编码）。
+/// 校验通过返回 `Ok`，签名无效返回 `ERR_INVALID_SIGNATURE`，公钥非法返回 `ERR_INVALID_PUBLIC_KEY`。
+@public
+func Ed25519::verify(public_key: [32u]u8, message: Slice$[u8], signature: [64u]u8): Status$[Error] {
+    let pub_buf = @var(public_key);
+    let a_opt = ed_point_from_bytes(pub_buf);
+    if (a_opt is Option$[EdPoint]::None) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+    }
+    let a_pt = a_opt as Option$[EdPoint]::Some;
+
+    let sig_buf = @var(signature);
+    let r_bytes = @var_uninit([32u]u8);
+    let s_bytes = @var_uninit([32u]u8);
+    Memory::copy_bytes(r_bytes[0u], sig_buf[0u], 32u);
+    Memory::copy_bytes(s_bytes[0u], sig_buf[32u], 32u);
+
+    if (!ed_scalar_is_canonical(s_bytes)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let r_opt = ed_point_from_bytes(r_bytes);
+    if (r_opt is Option$[EdPoint]::None) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let r_pt = r_opt as Option$[EdPoint]::Some;
+
+    let kh = @var(Sha512::make());
+    Sha512::update(kh, Slice$[u8]::of_array$[32u](r_bytes));
+    Sha512::update(kh, Slice$[u8]::of_array$[32u](pub_buf));
+    Sha512::update(kh, message);
+    let k_hash = @var(Sha512::finish(kh));
+    let k = @var(ed_scalar_reduce64(k_hash));
+
+    // Verify S * B == R + k * A
+    let lhs = ed_point_scalarmult(s_bytes, ed_basepoint());
+    let ka = ed_point_scalarmult(k, a_pt);
+    let rhs = ed_point_add(r_pt, ka);
+
+    let lhs_bytes = @var(ed_point_to_bytes(lhs));
+    let rhs_bytes = @var(ed_point_to_bytes(rhs));
+    if (!ct_equal(Slice$[u8]::of_array$[32u](lhs_bytes), Slice$[u8]::of_array$[32u](rhs_bytes))) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    return Status$[Error]::Ok;
+}

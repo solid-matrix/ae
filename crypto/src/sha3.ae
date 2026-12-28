@@ -1,0 +1,642 @@
+// SHA-3 family (FIPS 202) and original Keccak-256:
+// Sha3_224, Sha3_256, Sha3_384, Sha3_512, Keccak256, Shake128, Shake256.
+
+@internal
+let KECCAK_RC: &readonly [24u]u64 = @const([24u]u64{
+    0x0000_0000_0000_0001_u64,
+    0x0000_0000_0000_8082_u64,
+    0x8000_0000_0000_808A_u64,
+    0x8000_0000_8000_8000_u64,
+    0x0000_0000_0000_808B_u64,
+    0x0000_0000_8000_0001_u64,
+    0x8000_0000_8000_8081_u64,
+    0x8000_0000_0000_8009_u64,
+    0x0000_0000_0000_008A_u64,
+    0x0000_0000_0000_0088_u64,
+    0x0000_0000_8000_8009_u64,
+    0x0000_0000_8000_000A_u64,
+    0x0000_0000_8000_808B_u64,
+    0x8000_0000_0000_008B_u64,
+    0x8000_0000_0000_8089_u64,
+    0x8000_0000_0000_8003_u64,
+    0x8000_0000_0000_8002_u64,
+    0x8000_0000_0000_0080_u64,
+    0x0000_0000_0000_800A_u64,
+    0x8000_0000_8000_000A_u64,
+    0x8000_0000_8000_8081_u64,
+    0x8000_0000_0000_8080_u64,
+    0x0000_0000_8000_0001_u64,
+    0x8000_0000_8000_8008_u64,
+});
+
+@internal
+let KECCAK_ROT: &readonly [24u]u8 = @const([24u]u8{
+    1_u8,
+    3_u8,
+    6_u8,
+    10_u8,
+    15_u8,
+    21_u8,
+    28_u8,
+    36_u8,
+    45_u8,
+    55_u8,
+    2_u8,
+    14_u8,
+    27_u8,
+    41_u8,
+    56_u8,
+    8_u8,
+    25_u8,
+    43_u8,
+    62_u8,
+    18_u8,
+    39_u8,
+    61_u8,
+    20_u8,
+    44_u8,
+});
+
+@internal
+let KECCAK_PILN: &readonly [24u]u8 = @const([24u]u8{
+    10_u8,
+    7_u8,
+    11_u8,
+    17_u8,
+    18_u8,
+    3_u8,
+    5_u8,
+    16_u8,
+    8_u8,
+    21_u8,
+    24_u8,
+    4_u8,
+    15_u8,
+    23_u8,
+    19_u8,
+    13_u8,
+    12_u8,
+    2_u8,
+    20_u8,
+    14_u8,
+    22_u8,
+    9_u8,
+    6_u8,
+    1_u8,
+});
+
+@internal
+func keccak_f1600(st: &[25u]u64) {
+    let bc = @var_uninit([5u]u64);
+    let r = @var(0u);
+    while (*r < 24u) {
+        // Theta
+        let i = @var(0u);
+        while (*i < 5u) {
+            set bc[*i] = *(st[*i]) ^ *(st[*i + 5u]) ^ *(st[*i + 10u]) ^ *(st[*i + 15u]) ^ *(st[*i + 20u]);
+            set i = *i + 1u;
+        }
+        set i = 0u;
+        while (*i < 5u) {
+            let t = *(bc[(*i + 4u) % 5u]) ^ u64::rotate_left(*(bc[(*i + 1u) % 5u]), 1u);
+            let j = @var(0u);
+            while (*j < 25u) {
+                set st[*j + *i] = *(st[*j + *i]) ^ t;
+                set j = *j + 5u;
+            }
+            set i = *i + 1u;
+        }
+
+        // Rho and Pi
+        let t = @var(*(st[1u]));
+        set i = 0u;
+        while (*i < 24u) {
+            let j = @itoi(usize, *(KECCAK_PILN[*i]));
+            let tmp = *(st[j]);
+            set st[j] = u64::rotate_left(*t, @itoi(usize, *(KECCAK_ROT[*i])));
+            set t = tmp;
+            set i = *i + 1u;
+        }
+
+        // Chi
+        let j = @var(0u);
+        while (*j < 25u) {
+            set bc[0u] = *(st[*j]);
+            set bc[1u] = *(st[*j + 1u]);
+            set bc[2u] = *(st[*j + 2u]);
+            set bc[3u] = *(st[*j + 3u]);
+            set bc[4u] = *(st[*j + 4u]);
+            set i = 0u;
+            while (*i < 5u) {
+                set st[*j + *i] = *(bc[*i]) ^ ((~(*(bc[(*i + 1u) % 5u]))) & *(bc[(*i + 2u) % 5u]));
+                set i = *i + 1u;
+            }
+            set j = *j + 5u;
+        }
+
+        // Iota
+        set st[0u] = *(st[0u]) ^ *(KECCAK_RC[*r]);
+        set r = *r + 1u;
+    }
+}
+
+@internal
+struct KeccakSponge {
+    state: [25u]u64,
+    buf: [168u]u8,
+    pos: usize,
+    rate: usize,
+    pad: u8,
+    squeezed: bool,
+}
+
+@internal
+func keccak_sponge_make(rate: usize, pad: u8): KeccakSponge {
+    return KeccakSponge{
+        state = @zeroed([25u]u64),
+        buf = @zeroed([168u]u8),
+        pos = 0u,
+        rate = rate,
+        pad = pad,
+        squeezed = false,
+    };
+}
+
+@internal
+func keccak_xor_block(state: &[25u]u64, block: &readonly u8, rate: usize) {
+    let words = rate >> 3u;
+    let i = @var(0u);
+    while (*i < words) {
+        set state[*i] = *(state[*i]) ^ load_le_u64(@offset(block, @itoi(isize, *i * 8u)));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func keccak_extract_block(state: &readonly [25u]u64, dst: &writeonly u8, rate: usize) {
+    let words = rate >> 3u;
+    let i = @var(0u);
+    while (*i < words) {
+        store_le_u64(@offset(dst, @itoi(isize, *i * 8u)), *(state[*i]));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func keccak_sponge_absorb(sp: &KeccakSponge, data: Slice$[u8]) {
+    if (*(sp.squeezed)) {
+        trap(@location("Keccak sponge absorb called after squeeze"));
+    }
+    if (data.len == 0u) {
+        return;
+    }
+    let rate = *(sp.rate);
+    let offset = @var(0u);
+    let cur = *(sp.pos);
+    if (cur > 0u) {
+        let take = usize::min(rate - cur, data.len);
+        Memory::copy_bytes(@offset(sp.buf[0u], @itoi(isize, cur)), data.data, take);
+        set sp.pos = cur + take;
+        set offset = take;
+        if (*(sp.pos) == rate) {
+            keccak_xor_block(sp.state, sp.buf[0u], rate);
+            keccak_f1600(sp.state);
+            set sp.pos = 0u;
+        }
+    }
+    while (data.len - *offset >= rate) {
+        keccak_xor_block(sp.state, @offset(data.data, @itoi(isize, *offset)), rate);
+        keccak_f1600(sp.state);
+        set offset = *offset + rate;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(sp.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set sp.pos = rem;
+    }
+}
+
+@internal
+func keccak_sponge_finalize_pad(sp: &KeccakSponge) {
+    let rate = *(sp.rate);
+    let pos = *(sp.pos);
+    Memory::set_bytes(@offset(sp.buf[0u], @itoi(isize, pos)), 0_u8, rate - pos);
+    set sp.buf[pos] = *(sp.buf[pos]) ^ *(sp.pad);
+    set sp.buf[rate - 1u] = *(sp.buf[rate - 1u]) ^ 0x80_u8;
+    keccak_xor_block(sp.state, sp.buf[0u], rate);
+    keccak_f1600(sp.state);
+    keccak_extract_block(sp.state, sp.buf[0u], rate);
+    set sp.pos = 0u;
+    set sp.squeezed = true;
+}
+
+@internal
+func keccak_sponge_squeeze(sp: &KeccakSponge, dst: MutSlice$[u8]) {
+    if (!(*(sp.squeezed))) {
+        keccak_sponge_finalize_pad(sp);
+    }
+    let rate = *(sp.rate);
+    let offset = @var(0u);
+    while (*offset < dst.len) {
+        if (*(sp.pos) == rate) {
+            keccak_f1600(sp.state);
+            keccak_extract_block(sp.state, sp.buf[0u], rate);
+            set sp.pos = 0u;
+        }
+        let avail = rate - *(sp.pos);
+        let take = usize::min(avail, dst.len - *offset);
+        Memory::copy_bytes(
+            @offset(dst.data, @itoi(isize, *offset)),
+            @offset(sp.buf[0u], @itoi(isize, *(sp.pos))),
+            take
+        );
+        set sp.pos = *(sp.pos) + take;
+        set offset = *offset + take;
+    }
+}
+
+// =========================================================================
+// Public SHA3-224, SHA3-256, SHA3-384, SHA3-512, Keccak256
+// =========================================================================
+
+/// SHA3-224 流式哈希状态（FIPS 202）。
+@public
+struct Sha3_224 {
+    @internal sponge: KeccakSponge,
+}
+
+/// SHA3-224 摘要长度（28 字节）。
+@public
+let Sha3_224::DIGEST_SIZE: usize = 28u;
+
+/// SHA3-224 速率分组长度（144 字节）。
+@public
+let Sha3_224::BLOCK_SIZE: usize = 144u;
+
+/// 构造初始 SHA3-224 流式哈希器。
+@public
+func Sha3_224::make(): Sha3_224 {
+    return Sha3_224{ sponge = keccak_sponge_make(144u, 0x06_u8) };
+}
+
+/// 重置 SHA3-224 状态。
+@public
+func Sha3_224::reset(h: &Sha3_224) {
+    set h = Sha3_224::make();
+}
+
+/// 向 SHA3-224 状态追加输入字节。
+@public
+func Sha3_224::update(h: &Sha3_224, data: Slice$[u8]) {
+    keccak_sponge_absorb(h.sponge, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-224 哈希状态。
+@public
+func Sha3_224::write(h: &Sha3_224, data: Slice$[u8]): Result$[usize, Error] {
+    keccak_sponge_absorb(h.sponge, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA3-224 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha3_224::finish(h: &readonly Sha3_224): [28u]u8 {
+    let copy = @var(*(h.sponge));
+    let out = @var_uninit([28u]u8);
+    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[28u](out));
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA3-224 摘要。
+@public
+func Sha3_224::hash(data: Slice$[u8]): [28u]u8 {
+    let h = @var(Sha3_224::make());
+    Sha3_224::update(h, data);
+    return Sha3_224::finish(h);
+}
+
+/// SHA3-256 流式哈希状态（FIPS 202）。
+@public
+struct Sha3_256 {
+    @internal sponge: KeccakSponge,
+}
+
+/// SHA3-256 摘要长度（32 字节）。
+@public
+let Sha3_256::DIGEST_SIZE: usize = 32u;
+
+/// SHA3-256 速率分组长度（136 字节）。
+@public
+let Sha3_256::BLOCK_SIZE: usize = 136u;
+
+/// 构造初始 SHA3-256 流式哈希器。
+@public
+func Sha3_256::make(): Sha3_256 {
+    return Sha3_256{ sponge = keccak_sponge_make(136u, 0x06_u8) };
+}
+
+/// 重置 SHA3-256 状态。
+@public
+func Sha3_256::reset(h: &Sha3_256) {
+    set h = Sha3_256::make();
+}
+
+/// 向 SHA3-256 状态追加输入字节。
+@public
+func Sha3_256::update(h: &Sha3_256, data: Slice$[u8]) {
+    keccak_sponge_absorb(h.sponge, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-256 哈希状态。
+@public
+func Sha3_256::write(h: &Sha3_256, data: Slice$[u8]): Result$[usize, Error] {
+    keccak_sponge_absorb(h.sponge, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA3-256 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha3_256::finish(h: &readonly Sha3_256): [32u]u8 {
+    let copy = @var(*(h.sponge));
+    let out = @var_uninit([32u]u8);
+    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[32u](out));
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA3-256 摘要。
+@public
+func Sha3_256::hash(data: Slice$[u8]): [32u]u8 {
+    let h = @var(Sha3_256::make());
+    Sha3_256::update(h, data);
+    return Sha3_256::finish(h);
+}
+
+/// SHA3-384 流式哈希状态（FIPS 202）。
+@public
+struct Sha3_384 {
+    @internal sponge: KeccakSponge,
+}
+
+/// SHA3-384 摘要长度（48 字节）。
+@public
+let Sha3_384::DIGEST_SIZE: usize = 48u;
+
+/// SHA3-384 速率分组长度（104 字节）。
+@public
+let Sha3_384::BLOCK_SIZE: usize = 104u;
+
+/// 构造初始 SHA3-384 流式哈希器。
+@public
+func Sha3_384::make(): Sha3_384 {
+    return Sha3_384{ sponge = keccak_sponge_make(104u, 0x06_u8) };
+}
+
+/// 重置 SHA3-384 状态。
+@public
+func Sha3_384::reset(h: &Sha3_384) {
+    set h = Sha3_384::make();
+}
+
+/// 向 SHA3-384 状态追加输入字节。
+@public
+func Sha3_384::update(h: &Sha3_384, data: Slice$[u8]) {
+    keccak_sponge_absorb(h.sponge, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-384 哈希状态。
+@public
+func Sha3_384::write(h: &Sha3_384, data: Slice$[u8]): Result$[usize, Error] {
+    keccak_sponge_absorb(h.sponge, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA3-384 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha3_384::finish(h: &readonly Sha3_384): [48u]u8 {
+    let copy = @var(*(h.sponge));
+    let out = @var_uninit([48u]u8);
+    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[48u](out));
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA3-384 摘要。
+@public
+func Sha3_384::hash(data: Slice$[u8]): [48u]u8 {
+    let h = @var(Sha3_384::make());
+    Sha3_384::update(h, data);
+    return Sha3_384::finish(h);
+}
+
+/// SHA3-512 流式哈希状态（FIPS 202）。
+@public
+struct Sha3_512 {
+    @internal sponge: KeccakSponge,
+}
+
+/// SHA3-512 摘要长度（64 字节）。
+@public
+let Sha3_512::DIGEST_SIZE: usize = 64u;
+
+/// SHA3-512 速率分组长度（72 字节）。
+@public
+let Sha3_512::BLOCK_SIZE: usize = 72u;
+
+/// 构造初始 SHA3-512 流式哈希器。
+@public
+func Sha3_512::make(): Sha3_512 {
+    return Sha3_512{ sponge = keccak_sponge_make(72u, 0x06_u8) };
+}
+
+/// 重置 SHA3-512 状态。
+@public
+func Sha3_512::reset(h: &Sha3_512) {
+    set h = Sha3_512::make();
+}
+
+/// 向 SHA3-512 状态追加输入字节。
+@public
+func Sha3_512::update(h: &Sha3_512, data: Slice$[u8]) {
+    keccak_sponge_absorb(h.sponge, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA3-512 哈希状态。
+@public
+func Sha3_512::write(h: &Sha3_512, data: Slice$[u8]): Result$[usize, Error] {
+    keccak_sponge_absorb(h.sponge, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA3-512 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha3_512::finish(h: &readonly Sha3_512): [64u]u8 {
+    let copy = @var(*(h.sponge));
+    let out = @var_uninit([64u]u8);
+    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[64u](out));
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA3-512 摘要。
+@public
+func Sha3_512::hash(data: Slice$[u8]): [64u]u8 {
+    let h = @var(Sha3_512::make());
+    Sha3_512::update(h, data);
+    return Sha3_512::finish(h);
+}
+
+/// 原始 Keccak-256 流式哈希状态（使用填充字节 `0x01`，兼容以太坊等协议）。
+@public
+struct Keccak256 {
+    @internal sponge: KeccakSponge,
+}
+
+/// Keccak-256 摘要长度（32 字节）。
+@public
+let Keccak256::DIGEST_SIZE: usize = 32u;
+
+/// Keccak-256 速率分组长度（136 字节）。
+@public
+let Keccak256::BLOCK_SIZE: usize = 136u;
+
+/// 构造初始 Keccak-256 流式哈希器。
+@public
+func Keccak256::make(): Keccak256 {
+    return Keccak256{ sponge = keccak_sponge_make(136u, 0x01_u8) };
+}
+
+/// 重置 Keccak-256 状态。
+@public
+func Keccak256::reset(h: &Keccak256) {
+    set h = Keccak256::make();
+}
+
+/// 向 Keccak-256 状态追加输入字节。
+@public
+func Keccak256::update(h: &Keccak256, data: Slice$[u8]) {
+    keccak_sponge_absorb(h.sponge, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 Keccak-256 哈希状态。
+@public
+func Keccak256::write(h: &Keccak256, data: Slice$[u8]): Result$[usize, Error] {
+    keccak_sponge_absorb(h.sponge, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 Keccak-256 摘要（不修改 `h` 的内部状态）。
+@public
+func Keccak256::finish(h: &readonly Keccak256): [32u]u8 {
+    let copy = @var(*(h.sponge));
+    let out = @var_uninit([32u]u8);
+    keccak_sponge_squeeze(copy, MutSlice$[u8]::of_array$[32u](out));
+    return *out;
+}
+
+/// 一次性计算输入切片的 Keccak-256 摘要。
+@public
+func Keccak256::hash(data: Slice$[u8]): [32u]u8 {
+    let h = @var(Keccak256::make());
+    Keccak256::update(h, data);
+    return Keccak256::finish(h);
+}
+
+// =========================================================================
+// Public SHAKE128 & SHAKE256 (Extendable-Output Functions, FIPS 202)
+// =========================================================================
+
+/// SHAKE128 可扩展输出函数（XOF，FIPS 202）。
+@public
+struct Shake128 {
+    @internal sponge: KeccakSponge,
+}
+
+/// SHAKE128 速率分组长度（168 字节）。
+@public
+let Shake128::BLOCK_SIZE: usize = 168u;
+
+/// 构造初始 SHAKE128 状态。
+@public
+func Shake128::make(): Shake128 {
+    return Shake128{ sponge = keccak_sponge_make(168u, 0x1F_u8) };
+}
+
+/// 重置 SHAKE128 状态（可重新吸收输入）。
+@public
+func Shake128::reset(h: &Shake128) {
+    set h = Shake128::make();
+}
+
+/// 向 SHAKE128 吸收输入字节；若已开始 `squeeze` 则触发 `trap`。
+@public
+func Shake128::update(h: &Shake128, data: Slice$[u8]) {
+    keccak_sponge_absorb(h.sponge, data);
+}
+
+/// 实现 `core::Writer` 汇契约：向 SHAKE128 吸收输入字节。
+@public
+func Shake128::write(h: &Shake128, data: Slice$[u8]): Result$[usize, Error] {
+    keccak_sponge_absorb(h.sponge, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 从 SHAKE128 挤出任意长度输出到 `dst`（可连续多次调用以流式读取）。
+@public
+func Shake128::squeeze(h: &Shake128, dst: MutSlice$[u8]) {
+    keccak_sponge_squeeze(h.sponge, dst);
+}
+
+/// 一次性计算输入切片的 SHAKE128 输出并写入 `dst`。
+@public
+func Shake128::hash(data: Slice$[u8], dst: MutSlice$[u8]) {
+    let h = @var(Shake128::make());
+    Shake128::update(h, data);
+    Shake128::squeeze(h, dst);
+}
+
+/// SHAKE256 可扩展输出函数（XOF，FIPS 202）。
+@public
+struct Shake256 {
+    @internal sponge: KeccakSponge,
+}
+
+/// SHAKE256 速率分组长度（136 字节）。
+@public
+let Shake256::BLOCK_SIZE: usize = 136u;
+
+/// 构造初始 SHAKE256 状态。
+@public
+func Shake256::make(): Shake256 {
+    return Shake256{ sponge = keccak_sponge_make(136u, 0x1F_u8) };
+}
+
+/// 重置 SHAKE256 状态（可重新吸收输入）。
+@public
+func Shake256::reset(h: &Shake256) {
+    set h = Shake256::make();
+}
+
+/// 向 SHAKE256 吸收输入字节；若已开始 `squeeze` 则触发 `trap`。
+@public
+func Shake256::update(h: &Shake256, data: Slice$[u8]) {
+    keccak_sponge_absorb(h.sponge, data);
+}
+
+/// 实现 `core::Writer` 汇契约：向 SHAKE256 吸收输入字节。
+@public
+func Shake256::write(h: &Shake256, data: Slice$[u8]): Result$[usize, Error] {
+    keccak_sponge_absorb(h.sponge, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 从 SHAKE256 挤出任意长度输出到 `dst`（可连续多次调用以流式读取）。
+@public
+func Shake256::squeeze(h: &Shake256, dst: MutSlice$[u8]) {
+    keccak_sponge_squeeze(h.sponge, dst);
+}
+
+/// 一次性计算输入切片的 SHAKE256 输出并写入 `dst`。
+@public
+func Shake256::hash(data: Slice$[u8], dst: MutSlice$[u8]) {
+    let h = @var(Shake256::make());
+    Shake256::update(h, data);
+    Shake256::squeeze(h, dst);
+}

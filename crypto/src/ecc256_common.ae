@@ -1,0 +1,379 @@
+// Shared constant-time 256-bit Montgomery arithmetic (4x64-bit limbs, powered by u64::mul_hi)
+// and RFC 6979 HMAC-SHA256 deterministic nonce DRBG for P-256 and secp256k1.
+
+@internal
+struct U256 {
+    l: [4u]u64,
+}
+
+@internal
+func u64_lt_bit(a: u64, b: u64): u64 {
+    return @itoi(u64, @bitcast(u8, a < b));
+}
+
+@internal
+func u256_zero(): U256 {
+    return U256{ l = [4u]u64{ 0_u64, 0_u64, 0_u64, 0_u64 } };
+}
+
+@internal
+func u256_is_zero(a: U256): bool {
+    let x = a.l[0u] | a.l[1u] | a.l[2u] | a.l[3u];
+    return ct_barrier_u64(x) == 0_u64;
+}
+
+@internal
+func u256_equal(a: U256, b: U256): bool {
+    let diff = (a.l[0u] ^ b.l[0u]) | (a.l[1u] ^ b.l[1u]) | (a.l[2u] ^ b.l[2u]) | (a.l[3u] ^ b.l[3u]);
+    return ct_barrier_u64(diff) == 0_u64;
+}
+
+@internal
+func u256_ct_select(cond: bool, when_true: U256, when_false: U256): U256 {
+    return U256{
+        l = [4u]u64{
+            ct_select_u64(cond, when_true.l[0u], when_false.l[0u]),
+            ct_select_u64(cond, when_true.l[1u], when_false.l[1u]),
+            ct_select_u64(cond, when_true.l[2u], when_false.l[2u]),
+            ct_select_u64(cond, when_true.l[3u], when_false.l[3u]),
+        },
+    };
+}
+
+@internal
+func u256_from_be_bytes(src: &readonly [32u]u8): U256 {
+    return U256{
+        l = [4u]u64{
+            load_be_u64(src[24u]),
+            load_be_u64(src[16u]),
+            load_be_u64(src[8u]),
+            load_be_u64(src[0u]),
+        },
+    };
+}
+
+@internal
+func u256_to_be_bytes(a: U256, dst: &[32u]u8) {
+    store_be_u64(dst[0u], a.l[3u]);
+    store_be_u64(dst[8u], a.l[2u]);
+    store_be_u64(dst[16u], a.l[1u]);
+    store_be_u64(dst[24u], a.l[0u]);
+}
+
+@internal
+func u256_gte(a: U256, b: U256): bool {
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 4u) {
+        let ai = a.l[*i];
+        let bi = b.l[*i];
+        let d1 = ai - bi;
+        let b1 = u64_lt_bit(ai, bi);
+        let b2 = u64_lt_bit(d1, *brw);
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+    return ct_barrier_u64(*brw) == 0_u64;
+}
+
+@internal
+func u256_add_mod(a: U256, b: U256, m: U256): U256 {
+    let s = @var_uninit([4u]u64);
+    let c = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 4u) {
+        let ai = a.l[*i];
+        let bi = b.l[*i];
+        let t1 = ai + bi;
+        let c1 = u64_lt_bit(t1, ai);
+        let t2 = t1 + *c;
+        let c2 = u64_lt_bit(t2, t1);
+        set s[*i] = t2;
+        set c = c1 + c2;
+        set i = *i + 1u;
+    }
+
+    let d = @var_uninit([4u]u64);
+    let brw = @var(0_u64);
+    set i = 0u;
+    while (*i < 4u) {
+        let si = *(s[*i]);
+        let mi = m.l[*i];
+        let t1 = si - mi;
+        let b1 = u64_lt_bit(si, mi);
+        let t2 = t1 - *brw;
+        let b2 = u64_lt_bit(t1, *brw);
+        set d[*i] = t2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let use_sub = (*brw <= *c);
+    return u256_ct_select(use_sub, U256{ l = *d }, U256{ l = *s });
+}
+
+@internal
+func u256_sub_mod(a: U256, b: U256, m: U256): U256 {
+    let d = @var_uninit([4u]u64);
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 4u) {
+        let ai = a.l[*i];
+        let bi = b.l[*i];
+        let t1 = ai - bi;
+        let b1 = u64_lt_bit(ai, bi);
+        let t2 = t1 - *brw;
+        let b2 = u64_lt_bit(t1, *brw);
+        set d[*i] = t2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let adj = @var_uninit([4u]u64);
+    let c = @var(0_u64);
+    set i = 0u;
+    while (*i < 4u) {
+        let di = *(d[*i]);
+        let mi = m.l[*i];
+        let t1 = di + mi;
+        let c1 = u64_lt_bit(t1, di);
+        let t2 = t1 + *c;
+        let c2 = u64_lt_bit(t2, t1);
+        set adj[*i] = t2;
+        set c = c1 + c2;
+        set i = *i + 1u;
+    }
+
+    return u256_ct_select(ct_barrier_u64(*brw) != 0_u64, U256{ l = *adj }, U256{ l = *d });
+}
+
+@internal
+func u256_neg_mod(a: U256, m: U256): U256 {
+    return u256_sub_mod(u256_zero(), a, m);
+}
+
+// Constant-time CIOS Montgomery multiplication: returns (a * b * R^-1) mod m, where R = 2^256.
+@internal
+func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
+    let t = @var([5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 });
+    let i = @var(0u);
+    while (*i < 4u) {
+        let ai = a.l[*i];
+        let c = @var(0_u64);
+        let j = @var(0u);
+        while (*j < 4u) {
+            let p_lo = ai * b.l[*j];
+            let p_hi = u64::mul_hi(ai, b.l[*j]);
+            let s1 = p_lo + *(t[*j]);
+            let c1 = u64_lt_bit(s1, p_lo);
+            let s2 = s1 + *c;
+            let c2 = u64_lt_bit(s2, s1);
+            set t[*j] = s2;
+            set c = p_hi + c1 + c2;
+            set j = *j + 1u;
+        }
+        let s4 = *(t[4u]) + *c;
+        let t5 = u64_lt_bit(s4, *(t[4u]));
+        set t[4u] = s4;
+
+        let u = *(t[0u]) * m0_inv;
+        let p0_lo = u * m.l[0u];
+        let p0_hi = u64::mul_hi(u, m.l[0u]);
+        let z0 = p0_lo + *(t[0u]);
+        let cz0 = u64_lt_bit(z0, p0_lo);
+        set c = p0_hi + cz0;
+
+        set j = 1u;
+        while (*j < 4u) {
+            let pm_lo = u * m.l[*j];
+            let pm_hi = u64::mul_hi(u, m.l[*j]);
+            let r1 = pm_lo + *(t[*j]);
+            let cr1 = u64_lt_bit(r1, pm_lo);
+            let r2 = r1 + *c;
+            let cr2 = u64_lt_bit(r2, r1);
+            set t[*j - 1u] = r2;
+            set c = pm_hi + cr1 + cr2;
+            set j = *j + 1u;
+        }
+        let r3 = *(t[4u]) + *c;
+        let cr3 = u64_lt_bit(r3, *(t[4u]));
+        set t[3u] = r3;
+        set t[4u] = t5 + cr3;
+
+        set i = *i + 1u;
+    }
+
+    let d = @var_uninit([4u]u64);
+    let brw = @var(0_u64);
+    set i = 0u;
+    while (*i < 4u) {
+        let ti = *(t[*i]);
+        let mi = m.l[*i];
+        let x1 = ti - mi;
+        let b1 = u64_lt_bit(ti, mi);
+        let x2 = x1 - *brw;
+        let b2 = u64_lt_bit(x1, *brw);
+        set d[*i] = x2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let use_sub = (*brw <= *(t[4u]));
+    let raw = U256{ l = [4u]u64{ *(t[0u]), *(t[1u]), *(t[2u]), *(t[3u]) } };
+    return u256_ct_select(use_sub, U256{ l = *d }, raw);
+}
+
+@internal
+func u256_mont_sq(a: U256, m: U256, m0_inv: u64): U256 {
+    return u256_mont_mul(a, a, m, m0_inv);
+}
+
+// Constant-time modular exponentiation in Montgomery domain: base_mont^exp mod m.
+@internal
+func u256_mont_pow(base_mont: U256, exp: U256, r1: U256, m: U256, m0_inv: u64): U256 {
+    let acc = @var(r1);
+    let bit = @var(256u);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+        set acc = u256_mont_sq(*acc, m, m0_inv);
+        let prod = u256_mont_mul(*acc, base_mont, m, m0_inv);
+        let b = ((exp.l[*bit >> 6u] >> (*bit & 63u)) & 1_u64) != 0_u64;
+        set acc = u256_ct_select(b, prod, *acc);
+    }
+    return *acc;
+}
+
+@internal
+func u256_reduce_once(a: U256, m: U256): U256 {
+    let d = @var_uninit([4u]u64);
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 4u) {
+        let ai = a.l[*i];
+        let mi = m.l[*i];
+        let x1 = ai - mi;
+        let b1 = u64_lt_bit(ai, mi);
+        let x2 = x1 - *brw;
+        let b2 = u64_lt_bit(x1, *brw);
+        set d[*i] = x2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+    return u256_ct_select(ct_barrier_u64(*brw) == 0_u64, U256{ l = *d }, a);
+}
+
+@internal
+func u256_is_valid_scalar(a: U256, n: U256): bool {
+    return !u256_is_zero(a) && !u256_gte(a, n);
+}
+
+@internal
+func u256_sample_scalar(rng: &Random, n: U256): [32u]u8 {
+    let buf = @var_uninit([32u]u8);
+    while (true) {
+        Random::fill(rng, MutSlice$[u8]::of_array$[32u](buf));
+        let s = u256_from_be_bytes(buf);
+        if (u256_is_valid_scalar(s, n)) {
+            return *buf;
+        }
+    }
+    return @zeroed([32u]u8);
+}
+
+// =========================================================================
+// RFC 6979 HMAC-SHA256 deterministic (or §3.6 hedged) nonce DRBG for 256-bit curves
+// =========================================================================
+
+@internal
+struct Rfc6979Sha256 {
+    k: [32u]u8,
+    v: [32u]u8,
+}
+
+@internal
+func rfc6979_sha256_init(
+    secret: [32u]u8,
+    digest: [32u]u8,
+    order_n: U256,
+    extra: Slice$[u8]
+): Rfc6979Sha256 {
+    let d_buf = @var(digest);
+    let h_red = u256_reduce_once(u256_from_be_bytes(d_buf), order_n);
+    let bh = @var_uninit([32u]u8);
+    u256_to_be_bytes(h_red, bh);
+
+    let bx = @var(secret);
+    let k = @var(@zeroed([32u]u8));
+    let v = @var(@zeroed([32u]u8));
+    let i = @var(0u);
+    while (*i < 32u) {
+        set v[*i] = 0x01_u8;
+        set i = *i + 1u;
+    }
+    let sep0 = @var([1u]u8{ 0x00_u8 });
+    let sep1 = @var([1u]u8{ 0x01_u8 });
+
+    // K = HMAC(K, V || 0x00 || bx || bh [|| extra])
+    let hm = @var(HmacSha256::make(Slice$[u8]::of_array$[32u](k)));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](v));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep0));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bx));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bh));
+    if (extra.len > 0u) {
+        HmacSha256::update(hm, extra);
+    }
+    set k = HmacSha256::finish(hm);
+
+    // V = HMAC(K, V)
+    set v = HmacSha256::mac(Slice$[u8]::of_array$[32u](k), Slice$[u8]::of_array$[32u](v));
+
+    // K = HMAC(K, V || 0x01 || bx || bh [|| extra])
+    set hm = HmacSha256::make(Slice$[u8]::of_array$[32u](k));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](v));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep1));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bx));
+    HmacSha256::update(hm, Slice$[u8]::of_array$[32u](bh));
+    if (extra.len > 0u) {
+        HmacSha256::update(hm, extra);
+    }
+    set k = HmacSha256::finish(hm);
+
+    // V = HMAC(K, V)
+    set v = HmacSha256::mac(Slice$[u8]::of_array$[32u](k), Slice$[u8]::of_array$[32u](v));
+
+    secure_zero$[[32u]u8](bx);
+    return Rfc6979Sha256{ k = *k, v = *v };
+}
+
+@internal
+func rfc6979_sha256_next_k(drbg: &Rfc6979Sha256, order_n: U256): U256 {
+    let sep0 = @var([1u]u8{ 0x00_u8 });
+    while (true) {
+        set drbg.v = HmacSha256::mac(
+            Slice$[u8]::of_array$[32u](drbg.k),
+            Slice$[u8]::of_array$[32u](drbg.v)
+        );
+        let cand = u256_from_be_bytes(drbg.v);
+        if (u256_is_valid_scalar(cand, order_n)) {
+            // Pre-advance K, V in case caller needs to retry (r == 0 or s == 0)
+            let hm = @var(HmacSha256::make(Slice$[u8]::of_array$[32u](drbg.k)));
+            HmacSha256::update(hm, Slice$[u8]::of_array$[32u](drbg.v));
+            HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep0));
+            set drbg.k = HmacSha256::finish(hm);
+            set drbg.v = HmacSha256::mac(
+                Slice$[u8]::of_array$[32u](drbg.k),
+                Slice$[u8]::of_array$[32u](drbg.v)
+            );
+            return cand;
+        }
+        let hm = @var(HmacSha256::make(Slice$[u8]::of_array$[32u](drbg.k)));
+        HmacSha256::update(hm, Slice$[u8]::of_array$[32u](drbg.v));
+        HmacSha256::update(hm, Slice$[u8]::of_array$[1u](sep0));
+        set drbg.k = HmacSha256::finish(hm);
+        set drbg.v = HmacSha256::mac(
+            Slice$[u8]::of_array$[32u](drbg.k),
+            Slice$[u8]::of_array$[32u](drbg.v)
+        );
+    }
+    return u256_zero();
+}

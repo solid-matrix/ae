@@ -1,0 +1,479 @@
+// BLAKE2b and BLAKE2s cryptographic hash and keyed MAC functions (RFC 7693).
+
+@internal
+let BLAKE2B_IV: &readonly [8u]u64 = @const([8u]u64{
+    0x6A09_E667_F3BC_C908_u64,
+    0xBB67_AE85_84CA_A73B_u64,
+    0x3C6E_F372_FE94_F82B_u64,
+    0xA54F_F53A_5F1D_36F1_u64,
+    0x510E_527F_ADE6_82D1_u64,
+    0x9B05_688C_2B3E_6C1F_u64,
+    0x1F83_D9AB_FB41_BD6B_u64,
+    0x5BE0_CD19_137E_2179_u64,
+});
+
+@internal
+let BLAKE2S_IV: &readonly [8u]u32 = @const([8u]u32{
+    0x6A09_E667_u32,
+    0xBB67_AE85_u32,
+    0x3C6E_F372_u32,
+    0xA54F_F53A_u32,
+    0x510E_527F_u32,
+    0x9B05_688C_u32,
+    0x1F83_D9AB_u32,
+    0x5BE0_CD19_u32,
+});
+
+@internal
+let BLAKE2_SIGMA: &readonly [12u][16u]u8 = @const([12u][16u]u8{
+    [16u]u8{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
+    [16u]u8{ 14_u8, 10_u8, 4_u8, 8_u8, 9_u8, 15_u8, 13_u8, 6_u8, 1_u8, 12_u8, 0_u8, 2_u8, 11_u8, 7_u8, 5_u8, 3_u8 },
+    [16u]u8{ 11_u8, 8_u8, 12_u8, 0_u8, 5_u8, 2_u8, 15_u8, 13_u8, 10_u8, 14_u8, 3_u8, 6_u8, 7_u8, 1_u8, 9_u8, 4_u8 },
+    [16u]u8{ 7_u8, 9_u8, 3_u8, 1_u8, 13_u8, 12_u8, 11_u8, 14_u8, 2_u8, 6_u8, 5_u8, 10_u8, 4_u8, 0_u8, 15_u8, 8_u8 },
+    [16u]u8{ 9_u8, 0_u8, 5_u8, 7_u8, 2_u8, 4_u8, 10_u8, 15_u8, 14_u8, 1_u8, 11_u8, 12_u8, 6_u8, 8_u8, 3_u8, 13_u8 },
+    [16u]u8{ 2_u8, 12_u8, 6_u8, 10_u8, 0_u8, 11_u8, 8_u8, 3_u8, 4_u8, 13_u8, 7_u8, 5_u8, 15_u8, 14_u8, 1_u8, 9_u8 },
+    [16u]u8{ 12_u8, 5_u8, 1_u8, 15_u8, 14_u8, 13_u8, 4_u8, 10_u8, 0_u8, 7_u8, 6_u8, 3_u8, 9_u8, 2_u8, 8_u8, 11_u8 },
+    [16u]u8{ 13_u8, 11_u8, 7_u8, 14_u8, 12_u8, 1_u8, 3_u8, 9_u8, 5_u8, 0_u8, 15_u8, 4_u8, 8_u8, 6_u8, 2_u8, 10_u8 },
+    [16u]u8{ 6_u8, 15_u8, 14_u8, 9_u8, 11_u8, 3_u8, 0_u8, 8_u8, 12_u8, 2_u8, 13_u8, 7_u8, 1_u8, 4_u8, 10_u8, 5_u8 },
+    [16u]u8{ 10_u8, 2_u8, 8_u8, 4_u8, 7_u8, 6_u8, 1_u8, 5_u8, 15_u8, 11_u8, 9_u8, 14_u8, 3_u8, 12_u8, 13_u8, 0_u8 },
+    [16u]u8{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
+    [16u]u8{ 14_u8, 10_u8, 4_u8, 8_u8, 9_u8, 15_u8, 13_u8, 6_u8, 1_u8, 12_u8, 0_u8, 2_u8, 11_u8, 7_u8, 5_u8, 3_u8 },
+});
+
+// =========================================================================
+// BLAKE2b (64-bit words, 1..64 byte output, 0..64 byte key)
+// =========================================================================
+
+/// BLAKE2b 流式哈希与密钥 MAC 状态（RFC 7693）。
+@public
+struct Blake2b {
+    @internal h: [8u]u64,
+    @internal t0: u64,
+    @internal t1: u64,
+    @internal buf: [128u]u8,
+    @internal buf_len: usize,
+    @internal out_len: usize,
+}
+
+/// BLAKE2b 默认与最大摘要长度（64 字节）。
+@public
+let Blake2b::DIGEST_SIZE: usize = 64u;
+
+/// BLAKE2b 分组长度（128 字节）。
+@public
+let Blake2b::BLOCK_SIZE: usize = 128u;
+
+/// BLAKE2b 最大密钥长度（64 字节）。
+@public
+let Blake2b::MAX_KEY_SIZE: usize = 64u;
+
+@internal
+func blake2b_g(v: &[16u]u64, a: usize, b: usize, c: usize, d: usize, x: u64, y: u64) {
+    set v[a] = *(v[a]) + *(v[b]) + x;
+    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 32u);
+    set v[c] = *(v[c]) + *(v[d]);
+    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 24u);
+    set v[a] = *(v[a]) + *(v[b]) + y;
+    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 16u);
+    set v[c] = *(v[c]) + *(v[d]);
+    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 63u);
+}
+
+@internal
+func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
+    let m = @var_uninit([16u]u64);
+    let i = @var(0u);
+    while (*i < 16u) {
+        set m[*i] = load_le_u64(@offset(block, @itoi(isize, *i * 8u)));
+        set i = *i + 1u;
+    }
+
+    let v = @var_uninit([16u]u64);
+    set i = 0u;
+    while (*i < 8u) {
+        set v[*i] = *(s.h[*i]);
+        set v[*i + 8u] = *(BLAKE2B_IV[*i]);
+        set i = *i + 1u;
+    }
+    set v[12u] = *(v[12u]) ^ *(s.t0);
+    set v[13u] = *(v[13u]) ^ *(s.t1);
+    if (is_last) {
+        set v[14u] = ~(*(v[14u]));
+    }
+
+    let r = @var(0u);
+    while (*r < 12u) {
+        let sig = BLAKE2_SIGMA[*r];
+        blake2b_g(v, 0u, 4u, 8u, 12u, *(m[@itoi(usize, *(sig[0u]))]), *(m[@itoi(usize, *(sig[1u]))]));
+        blake2b_g(v, 1u, 5u, 9u, 13u, *(m[@itoi(usize, *(sig[2u]))]), *(m[@itoi(usize, *(sig[3u]))]));
+        blake2b_g(v, 2u, 6u, 10u, 14u, *(m[@itoi(usize, *(sig[4u]))]), *(m[@itoi(usize, *(sig[5u]))]));
+        blake2b_g(v, 3u, 7u, 11u, 15u, *(m[@itoi(usize, *(sig[6u]))]), *(m[@itoi(usize, *(sig[7u]))]));
+        blake2b_g(v, 0u, 5u, 10u, 15u, *(m[@itoi(usize, *(sig[8u]))]), *(m[@itoi(usize, *(sig[9u]))]));
+        blake2b_g(v, 1u, 6u, 11u, 12u, *(m[@itoi(usize, *(sig[10u]))]), *(m[@itoi(usize, *(sig[11u]))]));
+        blake2b_g(v, 2u, 7u, 8u, 13u, *(m[@itoi(usize, *(sig[12u]))]), *(m[@itoi(usize, *(sig[13u]))]));
+        blake2b_g(v, 3u, 4u, 9u, 14u, *(m[@itoi(usize, *(sig[14u]))]), *(m[@itoi(usize, *(sig[15u]))]));
+        set r = *r + 1u;
+    }
+
+    set i = 0u;
+    while (*i < 8u) {
+        set s.h[*i] = *(s.h[*i]) ^ *(v[*i]) ^ *(v[*i + 8u]);
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func blake2b_inc_counter(s: &Blake2b, inc: u64) {
+    let next = *(s.t0) + inc;
+    if (next < *(s.t0)) {
+        set s.t1 = *(s.t1) + 1_u64;
+    }
+    set s.t0 = next;
+}
+
+/// 构造自定义输出长度（`1..=64` 字节）和可选密钥（`0..=64` 字节）的 BLAKE2b 状态。
+@public
+func Blake2b::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2b, Error] {
+    if (out_len == 0u || out_len > 64u) {
+        return Result$[Blake2b, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    if (key.len > 64u) {
+        return Result$[Blake2b, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let st = @var(Blake2b{
+        h = *BLAKE2B_IV,
+        t0 = 0_u64,
+        t1 = 0_u64,
+        buf = @zeroed([128u]u8),
+        buf_len = 0u,
+        out_len = out_len,
+    });
+    let param0 = 0x0101_0000_u64 | (@itoi(u64, key.len) << 8u) | @itoi(u64, out_len);
+    set st.h[0u] = *(st.h[0u]) ^ param0;
+    if (key.len > 0u) {
+        Memory::copy_bytes(st.buf[0u], key.data, key.len);
+        set st.buf_len = 128u;
+    }
+    return Result$[Blake2b, Error]::Ok{ *st };
+}
+
+/// 构造默认 64 字节无密钥 BLAKE2b 流式哈希器。
+@public
+func Blake2b::make(): Blake2b {
+    let r = Blake2b::make_with_len(64u, Slice$[u8]::empty());
+    return r as Result$[Blake2b, Error]::Ok;
+}
+
+/// 构造带密钥的 64 字节 BLAKE2b MAC 状态（密钥长度 `0..=64` 字节）。
+@public
+func Blake2b::make_keyed(key: Slice$[u8]): Result$[Blake2b, Error] {
+    return Blake2b::make_with_len(64u, key);
+}
+
+/// 向 BLAKE2b 状态追加输入字节。
+@public
+func Blake2b::update(s: &Blake2b, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    let offset = @var(0u);
+    while (*offset < data.len) {
+        if (*(s.buf_len) == 128u) {
+            blake2b_inc_counter(s, 128_u64);
+            blake2b_compress(s, s.buf[0u], false);
+            set s.buf_len = 0u;
+        }
+        let avail = 128u - *(s.buf_len);
+        let take = usize::min(avail, data.len - *offset);
+        Memory::copy_bytes(
+            @offset(s.buf[0u], @itoi(isize, *(s.buf_len))),
+            @offset(data.data, @itoi(isize, *offset)),
+            take
+        );
+        set s.buf_len = *(s.buf_len) + take;
+        set offset = *offset + take;
+    }
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE2b 状态。
+@public
+func Blake2b::write(s: &Blake2b, data: Slice$[u8]): Result$[usize, Error] {
+    Blake2b::update(s, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 将 BLAKE2b 摘要写入 `dst`（不修改 `s`；要求 `dst.len == out_len`）。
+@public
+func Blake2b::finish_into(s: &readonly Blake2b, dst: MutSlice$[u8]): Status$[Error] {
+    if (dst.len != *(s.out_len)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let copy = @var(*s);
+    blake2b_inc_counter(copy, @itoi(u64, *(copy.buf_len)));
+    if (*(copy.buf_len) < 128u) {
+        Memory::set_bytes(@offset(copy.buf[0u], @itoi(isize, *(copy.buf_len))), 0_u8, 128u - *(copy.buf_len));
+    }
+    blake2b_compress(copy, copy.buf[0u], true);
+
+    let full = @var_uninit([64u]u8);
+    let i = @var(0u);
+    while (*i < 8u) {
+        store_le_u64(@offset(full[0u], @itoi(isize, *i * 8u)), *(copy.h[*i]));
+        set i = *i + 1u;
+    }
+    Memory::copy_bytes(dst.data, full[0u], dst.len);
+    secure_zero$[Blake2b](copy);
+    return Status$[Error]::Ok;
+}
+
+/// 计算 64 字节 BLAKE2b 摘要（不修改 `s`；仅适用于 `out_len == 64`）。
+@public
+func Blake2b::finish(s: &readonly Blake2b): [64u]u8 {
+    if (*(s.out_len) != 64u) {
+        trap(@location("Blake2b::finish requires out_len == 64; use finish_into for custom lengths"));
+    }
+    let out = @var_uninit([64u]u8);
+    let _ = Blake2b::finish_into(s, MutSlice$[u8]::of_array$[64u](out));
+    return *out;
+}
+
+/// 一次性计算输入切片的 64 字节 BLAKE2b 摘要。
+@public
+func Blake2b::hash(data: Slice$[u8]): [64u]u8 {
+    let s = @var(Blake2b::make());
+    Blake2b::update(s, data);
+    return Blake2b::finish(s);
+}
+
+/// 一次性计算自定义长度（`dst.len` 在 `1..=64` 之间）及可选密钥的 BLAKE2b 摘要。
+@public
+func Blake2b::hash_into(data: Slice$[u8], key: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    let res = Blake2b::make_with_len(dst.len, key);
+    if (res is Result$[Blake2b, Error]::Err) {
+        return Status$[Error]::Err{ res as Result$[Blake2b, Error]::Err };
+    }
+    let s = @var(res as Result$[Blake2b, Error]::Ok);
+    Blake2b::update(s, data);
+    let st = Blake2b::finish_into(s, dst);
+    secure_zero$[Blake2b](s);
+    return st;
+}
+
+// =========================================================================
+// BLAKE2s (32-bit words, 1..32 byte output, 0..32 byte key)
+// =========================================================================
+
+/// BLAKE2s 流式哈希与密钥 MAC 状态（RFC 7693）。
+@public
+struct Blake2s {
+    @internal h: [8u]u32,
+    @internal t0: u32,
+    @internal t1: u32,
+    @internal buf: [64u]u8,
+    @internal buf_len: usize,
+    @internal out_len: usize,
+}
+
+/// BLAKE2s 默认与最大摘要长度（32 字节）。
+@public
+let Blake2s::DIGEST_SIZE: usize = 32u;
+
+/// BLAKE2s 分组长度（64 字节）。
+@public
+let Blake2s::BLOCK_SIZE: usize = 64u;
+
+/// BLAKE2s 最大密钥长度（32 字节）。
+@public
+let Blake2s::MAX_KEY_SIZE: usize = 32u;
+
+@internal
+func blake2s_g(v: &[16u]u32, a: usize, b: usize, c: usize, d: usize, x: u32, y: u32) {
+    set v[a] = *(v[a]) + *(v[b]) + x;
+    set v[d] = u32::rotate_right(*(v[d]) ^ *(v[a]), 16u);
+    set v[c] = *(v[c]) + *(v[d]);
+    set v[b] = u32::rotate_right(*(v[b]) ^ *(v[c]), 12u);
+    set v[a] = *(v[a]) + *(v[b]) + y;
+    set v[d] = u32::rotate_right(*(v[d]) ^ *(v[a]), 8u);
+    set v[c] = *(v[c]) + *(v[d]);
+    set v[b] = u32::rotate_right(*(v[b]) ^ *(v[c]), 7u);
+}
+
+@internal
+func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
+    let m = @var_uninit([16u]u32);
+    let i = @var(0u);
+    while (*i < 16u) {
+        set m[*i] = load_le_u32(@offset(block, @itoi(isize, *i * 4u)));
+        set i = *i + 1u;
+    }
+
+    let v = @var_uninit([16u]u32);
+    set i = 0u;
+    while (*i < 8u) {
+        set v[*i] = *(s.h[*i]);
+        set v[*i + 8u] = *(BLAKE2S_IV[*i]);
+        set i = *i + 1u;
+    }
+    set v[12u] = *(v[12u]) ^ *(s.t0);
+    set v[13u] = *(v[13u]) ^ *(s.t1);
+    if (is_last) {
+        set v[14u] = ~(*(v[14u]));
+    }
+
+    let r = @var(0u);
+    while (*r < 10u) {
+        let sig = BLAKE2_SIGMA[*r];
+        blake2s_g(v, 0u, 4u, 8u, 12u, *(m[@itoi(usize, *(sig[0u]))]), *(m[@itoi(usize, *(sig[1u]))]));
+        blake2s_g(v, 1u, 5u, 9u, 13u, *(m[@itoi(usize, *(sig[2u]))]), *(m[@itoi(usize, *(sig[3u]))]));
+        blake2s_g(v, 2u, 6u, 10u, 14u, *(m[@itoi(usize, *(sig[4u]))]), *(m[@itoi(usize, *(sig[5u]))]));
+        blake2s_g(v, 3u, 7u, 11u, 15u, *(m[@itoi(usize, *(sig[6u]))]), *(m[@itoi(usize, *(sig[7u]))]));
+        blake2s_g(v, 0u, 5u, 10u, 15u, *(m[@itoi(usize, *(sig[8u]))]), *(m[@itoi(usize, *(sig[9u]))]));
+        blake2s_g(v, 1u, 6u, 11u, 12u, *(m[@itoi(usize, *(sig[10u]))]), *(m[@itoi(usize, *(sig[11u]))]));
+        blake2s_g(v, 2u, 7u, 8u, 13u, *(m[@itoi(usize, *(sig[12u]))]), *(m[@itoi(usize, *(sig[13u]))]));
+        blake2s_g(v, 3u, 4u, 9u, 14u, *(m[@itoi(usize, *(sig[14u]))]), *(m[@itoi(usize, *(sig[15u]))]));
+        set r = *r + 1u;
+    }
+
+    set i = 0u;
+    while (*i < 8u) {
+        set s.h[*i] = *(s.h[*i]) ^ *(v[*i]) ^ *(v[*i + 8u]);
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func blake2s_inc_counter(s: &Blake2s, inc: u32) {
+    let next = *(s.t0) + inc;
+    if (next < *(s.t0)) {
+        set s.t1 = *(s.t1) + 1_u32;
+    }
+    set s.t0 = next;
+}
+
+/// 构造自定义输出长度（`1..=32` 字节）和可选密钥（`0..=32` 字节）的 BLAKE2s 状态。
+@public
+func Blake2s::make_with_len(out_len: usize, key: Slice$[u8]): Result$[Blake2s, Error] {
+    if (out_len == 0u || out_len > 32u) {
+        return Result$[Blake2s, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    if (key.len > 32u) {
+        return Result$[Blake2s, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let st = @var(Blake2s{
+        h = *BLAKE2S_IV,
+        t0 = 0_u32,
+        t1 = 0_u32,
+        buf = @zeroed([64u]u8),
+        buf_len = 0u,
+        out_len = out_len,
+    });
+    let param0 = 0x0101_0000_u32 | (@itoi(u32, key.len) << 8u) | @itoi(u32, out_len);
+    set st.h[0u] = *(st.h[0u]) ^ param0;
+    if (key.len > 0u) {
+        Memory::copy_bytes(st.buf[0u], key.data, key.len);
+        set st.buf_len = 64u;
+    }
+    return Result$[Blake2s, Error]::Ok{ *st };
+}
+
+/// 构造默认 32 字节无密钥 BLAKE2s 流式哈希器。
+@public
+func Blake2s::make(): Blake2s {
+    let r = Blake2s::make_with_len(32u, Slice$[u8]::empty());
+    return r as Result$[Blake2s, Error]::Ok;
+}
+
+/// 构造带密钥的 32 字节 BLAKE2s MAC 状态（密钥长度 `0..=32` 字节）。
+@public
+func Blake2s::make_keyed(key: Slice$[u8]): Result$[Blake2s, Error] {
+    return Blake2s::make_with_len(32u, key);
+}
+
+/// 向 BLAKE2s 状态追加输入字节。
+@public
+func Blake2s::update(s: &Blake2s, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    let offset = @var(0u);
+    while (*offset < data.len) {
+        if (*(s.buf_len) == 64u) {
+            blake2s_inc_counter(s, 64_u32);
+            blake2s_compress(s, s.buf[0u], false);
+            set s.buf_len = 0u;
+        }
+        let avail = 64u - *(s.buf_len);
+        let take = usize::min(avail, data.len - *offset);
+        Memory::copy_bytes(
+            @offset(s.buf[0u], @itoi(isize, *(s.buf_len))),
+            @offset(data.data, @itoi(isize, *offset)),
+            take
+        );
+        set s.buf_len = *(s.buf_len) + take;
+        set offset = *offset + take;
+    }
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 BLAKE2s 状态。
+@public
+func Blake2s::write(s: &Blake2s, data: Slice$[u8]): Result$[usize, Error] {
+    Blake2s::update(s, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 将 BLAKE2s 摘要写入 `dst`（不修改 `s`；要求 `dst.len == out_len`）。
+@public
+func Blake2s::finish_into(s: &readonly Blake2s, dst: MutSlice$[u8]): Status$[Error] {
+    if (dst.len != *(s.out_len)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let copy = @var(*s);
+    blake2s_inc_counter(copy, @itoi(u32, *(copy.buf_len)));
+    if (*(copy.buf_len) < 64u) {
+        Memory::set_bytes(@offset(copy.buf[0u], @itoi(isize, *(copy.buf_len))), 0_u8, 64u - *(copy.buf_len));
+    }
+    blake2s_compress(copy, copy.buf[0u], true);
+
+    let full = @var_uninit([32u]u8);
+    let i = @var(0u);
+    while (*i < 8u) {
+        store_le_u32(@offset(full[0u], @itoi(isize, *i * 4u)), *(copy.h[*i]));
+        set i = *i + 1u;
+    }
+    Memory::copy_bytes(dst.data, full[0u], dst.len);
+    secure_zero$[Blake2s](copy);
+    return Status$[Error]::Ok;
+}
+
+/// 计算 32 字节 BLAKE2s 摘要（不修改 `s`；仅适用于 `out_len == 32`）。
+@public
+func Blake2s::finish(s: &readonly Blake2s): [32u]u8 {
+    if (*(s.out_len) != 32u) {
+        trap(@location("Blake2s::finish requires out_len == 32; use finish_into for custom lengths"));
+    }
+    let out = @var_uninit([32u]u8);
+    let _ = Blake2s::finish_into(s, MutSlice$[u8]::of_array$[32u](out));
+    return *out;
+}
+
+/// 一次性计算输入切片的 32 字节 BLAKE2s 摘要。
+@public
+func Blake2s::hash(data: Slice$[u8]): [32u]u8 {
+    let s = @var(Blake2s::make());
+    Blake2s::update(s, data);
+    return Blake2s::finish(s);
+}
+
+/// 一次性计算自定义长度（`dst.len` 在 `1..=32` 之间）及可选密钥的 BLAKE2s 摘要。
+@public
+func Blake2s::hash_into(data: Slice$[u8], key: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    let res = Blake2s::make_with_len(dst.len, key);
+    if (res is Result$[Blake2s, Error]::Err) {
+        return Status$[Error]::Err{ res as Result$[Blake2s, Error]::Err };
+    }
+    let s = @var(res as Result$[Blake2s, Error]::Ok);
+    Blake2s::update(s, data);
+    let st = Blake2s::finish_into(s, dst);
+    secure_zero$[Blake2s](s);
+    return st;
+}

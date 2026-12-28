@@ -1,0 +1,1407 @@
+// Bcrypt password hashing (2b / OpenBSD Eksblowfish, zero heap allocation).
+
+@internal
+let BCRYPT_INIT_P: &readonly [18u]u32 = @const([18u]u32{
+    0x243F_6A88_u32,
+    0x85A3_08D3_u32,
+    0x1319_8A2E_u32,
+    0x0370_7344_u32,
+    0xA409_3822_u32,
+    0x299F_31D0_u32,
+    0x082E_FA98_u32,
+    0xEC4E_6C89_u32,
+    0x4528_21E6_u32,
+    0x38D0_1377_u32,
+    0xBE54_66CF_u32,
+    0x34E9_0C6C_u32,
+    0xC0AC_29B7_u32,
+    0xC97C_50DD_u32,
+    0x3F84_D5B5_u32,
+    0xB547_0917_u32,
+    0x9216_D5D9_u32,
+    0x8979_FB1B_u32,
+});
+
+@internal
+let BCRYPT_INIT_S: &readonly [1024u]u32 = @const([1024u]u32{
+    0xD131_0BA6_u32,
+    0x98DF_B5AC_u32,
+    0x2FFD_72DB_u32,
+    0xD01A_DFB7_u32,
+    0xB8E1_AFED_u32,
+    0x6A26_7E96_u32,
+    0xBA7C_9045_u32,
+    0xF12C_7F99_u32,
+    0x24A1_9947_u32,
+    0xB391_6CF7_u32,
+    0x0801_F2E2_u32,
+    0x858E_FC16_u32,
+    0x6369_20D8_u32,
+    0x7157_4E69_u32,
+    0xA458_FEA3_u32,
+    0xF493_3D7E_u32,
+    0x0D95_748F_u32,
+    0x728E_B658_u32,
+    0x718B_CD58_u32,
+    0x8215_4AEE_u32,
+    0x7B54_A41D_u32,
+    0xC25A_59B5_u32,
+    0x9C30_D539_u32,
+    0x2AF2_6013_u32,
+    0xC5D1_B023_u32,
+    0x2860_85F0_u32,
+    0xCA41_7918_u32,
+    0xB8DB_38EF_u32,
+    0x8E79_DCB0_u32,
+    0x603A_180E_u32,
+    0x6C9E_0E8B_u32,
+    0xB01E_8A3E_u32,
+    0xD715_77C1_u32,
+    0xBD31_4B27_u32,
+    0x78AF_2FDA_u32,
+    0x5560_5C60_u32,
+    0xE655_25F3_u32,
+    0xAA55_AB94_u32,
+    0x5748_9862_u32,
+    0x63E8_1440_u32,
+    0x55CA_396A_u32,
+    0x2AAB_10B6_u32,
+    0xB4CC_5C34_u32,
+    0x1141_E8CE_u32,
+    0xA154_86AF_u32,
+    0x7C72_E993_u32,
+    0xB3EE_1411_u32,
+    0x636F_BC2A_u32,
+    0x2BA9_C55D_u32,
+    0x7418_31F6_u32,
+    0xCE5C_3E16_u32,
+    0x9B87_931E_u32,
+    0xAFD6_BA33_u32,
+    0x6C24_CF5C_u32,
+    0x7A32_5381_u32,
+    0x2895_8677_u32,
+    0x3B8F_4898_u32,
+    0x6B4B_B9AF_u32,
+    0xC4BF_E81B_u32,
+    0x6628_2193_u32,
+    0x61D8_09CC_u32,
+    0xFB21_A991_u32,
+    0x487C_AC60_u32,
+    0x5DEC_8032_u32,
+    0xEF84_5D5D_u32,
+    0xE985_75B1_u32,
+    0xDC26_2302_u32,
+    0xEB65_1B88_u32,
+    0x2389_3E81_u32,
+    0xD396_ACC5_u32,
+    0x0F6D_6FF3_u32,
+    0x83F4_4239_u32,
+    0x2E0B_4482_u32,
+    0xA484_2004_u32,
+    0x69C8_F04A_u32,
+    0x9E1F_9B5E_u32,
+    0x21C6_6842_u32,
+    0xF6E9_6C9A_u32,
+    0x670C_9C61_u32,
+    0xABD3_88F0_u32,
+    0x6A51_A0D2_u32,
+    0xD854_2F68_u32,
+    0x960F_A728_u32,
+    0xAB51_33A3_u32,
+    0x6EEF_0B6C_u32,
+    0x137A_3BE4_u32,
+    0xBA3B_F050_u32,
+    0x7EFB_2A98_u32,
+    0xA1F1_651D_u32,
+    0x39AF_0176_u32,
+    0x66CA_593E_u32,
+    0x8243_0E88_u32,
+    0x8CEE_8619_u32,
+    0x456F_9FB4_u32,
+    0x7D84_A5C3_u32,
+    0x3B8B_5EBE_u32,
+    0xE06F_75D8_u32,
+    0x85C1_2073_u32,
+    0x401A_449F_u32,
+    0x56C1_6AA6_u32,
+    0x4ED3_AA62_u32,
+    0x363F_7706_u32,
+    0x1BFE_DF72_u32,
+    0x429B_023D_u32,
+    0x37D0_D724_u32,
+    0xD00A_1248_u32,
+    0xDB0F_EAD3_u32,
+    0x49F1_C09B_u32,
+    0x0753_72C9_u32,
+    0x8099_1B7B_u32,
+    0x25D4_79D8_u32,
+    0xF6E8_DEF7_u32,
+    0xE3FE_501A_u32,
+    0xB679_4C3B_u32,
+    0x976C_E0BD_u32,
+    0x04C0_06BA_u32,
+    0xC1A9_4FB6_u32,
+    0x409F_60C4_u32,
+    0x5E5C_9EC2_u32,
+    0x196A_2463_u32,
+    0x68FB_6FAF_u32,
+    0x3E6C_53B5_u32,
+    0x1339_B2EB_u32,
+    0x3B52_EC6F_u32,
+    0x6DFC_511F_u32,
+    0x9B30_952C_u32,
+    0xCC81_4544_u32,
+    0xAF5E_BD09_u32,
+    0xBEE3_D004_u32,
+    0xDE33_4AFD_u32,
+    0x660F_2807_u32,
+    0x192E_4BB3_u32,
+    0xC0CB_A857_u32,
+    0x45C8_740F_u32,
+    0xD20B_5F39_u32,
+    0xB9D3_FBDB_u32,
+    0x5579_C0BD_u32,
+    0x1A60_320A_u32,
+    0xD6A1_00C6_u32,
+    0x402C_7279_u32,
+    0x679F_25FE_u32,
+    0xFB1F_A3CC_u32,
+    0x8EA5_E9F8_u32,
+    0xDB32_22F8_u32,
+    0x3C75_16DF_u32,
+    0xFD61_6B15_u32,
+    0x2F50_1EC8_u32,
+    0xAD05_52AB_u32,
+    0x323D_B5FA_u32,
+    0xFD23_8760_u32,
+    0x5331_7B48_u32,
+    0x3E00_DF82_u32,
+    0x9E5C_57BB_u32,
+    0xCA6F_8CA0_u32,
+    0x1A87_562E_u32,
+    0xDF17_69DB_u32,
+    0xD542_A8F6_u32,
+    0x287E_FFC3_u32,
+    0xAC67_32C6_u32,
+    0x8C4F_5573_u32,
+    0x695B_27B0_u32,
+    0xBBCA_58C8_u32,
+    0xE1FF_A35D_u32,
+    0xB8F0_11A0_u32,
+    0x10FA_3D98_u32,
+    0xFD21_83B8_u32,
+    0x4AFC_B56C_u32,
+    0x2DD1_D35B_u32,
+    0x9A53_E479_u32,
+    0xB6F8_4565_u32,
+    0xD28E_49BC_u32,
+    0x4BFB_9790_u32,
+    0xE1DD_F2DA_u32,
+    0xA4CB_7E33_u32,
+    0x62FB_1341_u32,
+    0xCEE4_C6E8_u32,
+    0xEF20_CADA_u32,
+    0x3677_4C01_u32,
+    0xD07E_9EFE_u32,
+    0x2BF1_1FB4_u32,
+    0x95DB_DA4D_u32,
+    0xAE90_9198_u32,
+    0xEAAD_8E71_u32,
+    0x6B93_D5A0_u32,
+    0xD08E_D1D0_u32,
+    0xAFC7_25E0_u32,
+    0x8E3C_5B2F_u32,
+    0x8E75_94B7_u32,
+    0x8FF6_E2FB_u32,
+    0xF212_2B64_u32,
+    0x8888_B812_u32,
+    0x900D_F01C_u32,
+    0x4FAD_5EA0_u32,
+    0x688F_C31C_u32,
+    0xD1CF_F191_u32,
+    0xB3A8_C1AD_u32,
+    0x2F2F_2218_u32,
+    0xBE0E_1777_u32,
+    0xEA75_2DFE_u32,
+    0x8B02_1FA1_u32,
+    0xE5A0_CC0F_u32,
+    0xB56F_74E8_u32,
+    0x18AC_F3D6_u32,
+    0xCE89_E299_u32,
+    0xB4A8_4FE0_u32,
+    0xFD13_E0B7_u32,
+    0x7CC4_3B81_u32,
+    0xD2AD_A8D9_u32,
+    0x165F_A266_u32,
+    0x8095_7705_u32,
+    0x93CC_7314_u32,
+    0x211A_1477_u32,
+    0xE6AD_2065_u32,
+    0x77B5_FA86_u32,
+    0xC754_42F5_u32,
+    0xFB9D_35CF_u32,
+    0xEBCD_AF0C_u32,
+    0x7B3E_89A0_u32,
+    0xD641_1BD3_u32,
+    0xAE1E_7E49_u32,
+    0x0025_0E2D_u32,
+    0x2071_B35E_u32,
+    0x2268_00BB_u32,
+    0x57B8_E0AF_u32,
+    0x2464_369B_u32,
+    0xF009_B91E_u32,
+    0x5563_911D_u32,
+    0x59DF_A6AA_u32,
+    0x78C1_4389_u32,
+    0xD95A_537F_u32,
+    0x207D_5BA2_u32,
+    0x02E5_B9C5_u32,
+    0x8326_0376_u32,
+    0x6295_CFA9_u32,
+    0x11C8_1968_u32,
+    0x4E73_4A41_u32,
+    0xB347_2DCA_u32,
+    0x7B14_A94A_u32,
+    0x1B51_0052_u32,
+    0x9A53_2915_u32,
+    0xD60F_573F_u32,
+    0xBC9B_C6E4_u32,
+    0x2B60_A476_u32,
+    0x81E6_7400_u32,
+    0x08BA_6FB5_u32,
+    0x571B_E91F_u32,
+    0xF296_EC6B_u32,
+    0x2A0D_D915_u32,
+    0xB663_6521_u32,
+    0xE7B9_F9B6_u32,
+    0xFF34_052E_u32,
+    0xC585_5664_u32,
+    0x53B0_2D5D_u32,
+    0xA99F_8FA1_u32,
+    0x08BA_4799_u32,
+    0x6E85_076A_u32,
+    0x4B7A_70E9_u32,
+    0xB5B3_2944_u32,
+    0xDB75_092E_u32,
+    0xC419_2623_u32,
+    0xAD6E_A6B0_u32,
+    0x49A7_DF7D_u32,
+    0x9CEE_60B8_u32,
+    0x8FED_B266_u32,
+    0xECAA_8C71_u32,
+    0x699A_17FF_u32,
+    0x5664_526C_u32,
+    0xC2B1_9EE1_u32,
+    0x1936_02A5_u32,
+    0x7509_4C29_u32,
+    0xA059_1340_u32,
+    0xE418_3A3E_u32,
+    0x3F54_989A_u32,
+    0x5B42_9D65_u32,
+    0x6B8F_E4D6_u32,
+    0x99F7_3FD6_u32,
+    0xA1D2_9C07_u32,
+    0xEFE8_30F5_u32,
+    0x4D2D_38E6_u32,
+    0xF025_5DC1_u32,
+    0x4CDD_2086_u32,
+    0x8470_EB26_u32,
+    0x6382_E9C6_u32,
+    0x021E_CC5E_u32,
+    0x0968_6B3F_u32,
+    0x3EBA_EFC9_u32,
+    0x3C97_1814_u32,
+    0x6B6A_70A1_u32,
+    0x687F_3584_u32,
+    0x52A0_E286_u32,
+    0xB79C_5305_u32,
+    0xAA50_0737_u32,
+    0x3E07_841C_u32,
+    0x7FDE_AE5C_u32,
+    0x8E7D_44EC_u32,
+    0x5716_F2B8_u32,
+    0xB03A_DA37_u32,
+    0xF050_0C0D_u32,
+    0xF01C_1F04_u32,
+    0x0200_B3FF_u32,
+    0xAE0C_F51A_u32,
+    0x3CB5_74B2_u32,
+    0x2583_7A58_u32,
+    0xDC09_21BD_u32,
+    0xD191_13F9_u32,
+    0x7CA9_2FF6_u32,
+    0x9432_4773_u32,
+    0x22F5_4701_u32,
+    0x3AE5_E581_u32,
+    0x37C2_DADC_u32,
+    0xC8B5_7634_u32,
+    0x9AF3_DDA7_u32,
+    0xA944_6146_u32,
+    0x0FD0_030E_u32,
+    0xECC8_C73E_u32,
+    0xA475_1E41_u32,
+    0xE238_CD99_u32,
+    0x3BEA_0E2F_u32,
+    0x3280_BBA1_u32,
+    0x183E_B331_u32,
+    0x4E54_8B38_u32,
+    0x4F6D_B908_u32,
+    0x6F42_0D03_u32,
+    0xF60A_04BF_u32,
+    0x2CB8_1290_u32,
+    0x2497_7C79_u32,
+    0x5679_B072_u32,
+    0xBCAF_89AF_u32,
+    0xDE9A_771F_u32,
+    0xD993_0810_u32,
+    0xB38B_AE12_u32,
+    0xDCCF_3F2E_u32,
+    0x5512_721F_u32,
+    0x2E6B_7124_u32,
+    0x501A_DDE6_u32,
+    0x9F84_CD87_u32,
+    0x7A58_4718_u32,
+    0x7408_DA17_u32,
+    0xBC9F_9ABC_u32,
+    0xE94B_7D8C_u32,
+    0xEC7A_EC3A_u32,
+    0xDB85_1DFA_u32,
+    0x6309_4366_u32,
+    0xC464_C3D2_u32,
+    0xEF1C_1847_u32,
+    0x3215_D908_u32,
+    0xDD43_3B37_u32,
+    0x24C2_BA16_u32,
+    0x12A1_4D43_u32,
+    0x2A65_C451_u32,
+    0x5094_0002_u32,
+    0x133A_E4DD_u32,
+    0x71DF_F89E_u32,
+    0x1031_4E55_u32,
+    0x81AC_77D6_u32,
+    0x5F11_199B_u32,
+    0x0435_56F1_u32,
+    0xD7A3_C76B_u32,
+    0x3C11_183B_u32,
+    0x5924_A509_u32,
+    0xF28F_E6ED_u32,
+    0x97F1_FBFA_u32,
+    0x9EBA_BF2C_u32,
+    0x1E15_3C6E_u32,
+    0x86E3_4570_u32,
+    0xEAE9_6FB1_u32,
+    0x860E_5E0A_u32,
+    0x5A3E_2AB3_u32,
+    0x771F_E71C_u32,
+    0x4E3D_06FA_u32,
+    0x2965_DCB9_u32,
+    0x99E7_1D0F_u32,
+    0x803E_89D6_u32,
+    0x5266_C825_u32,
+    0x2E4C_C978_u32,
+    0x9C10_B36A_u32,
+    0xC615_0EBA_u32,
+    0x94E2_EA78_u32,
+    0xA5FC_3C53_u32,
+    0x1E0A_2DF4_u32,
+    0xF2F7_4EA7_u32,
+    0x361D_2B3D_u32,
+    0x1939_260F_u32,
+    0x19C2_7960_u32,
+    0x5223_A708_u32,
+    0xF713_12B6_u32,
+    0xEBAD_FE6E_u32,
+    0xEAC3_1F66_u32,
+    0xE3BC_4595_u32,
+    0xA67B_C883_u32,
+    0xB17F_37D1_u32,
+    0x018C_FF28_u32,
+    0xC332_DDEF_u32,
+    0xBE6C_5AA5_u32,
+    0x6558_2185_u32,
+    0x68AB_9802_u32,
+    0xEECE_A50F_u32,
+    0xDB2F_953B_u32,
+    0x2AEF_7DAD_u32,
+    0x5B6E_2F84_u32,
+    0x1521_B628_u32,
+    0x2907_6170_u32,
+    0xECDD_4775_u32,
+    0x619F_1510_u32,
+    0x13CC_A830_u32,
+    0xEB61_BD96_u32,
+    0x0334_FE1E_u32,
+    0xAA03_63CF_u32,
+    0xB573_5C90_u32,
+    0x4C70_A239_u32,
+    0xD59E_9E0B_u32,
+    0xCBAA_DE14_u32,
+    0xEECC_86BC_u32,
+    0x6062_2CA7_u32,
+    0x9CAB_5CAB_u32,
+    0xB2F3_846E_u32,
+    0x648B_1EAF_u32,
+    0x19BD_F0CA_u32,
+    0xA023_69B9_u32,
+    0x655A_BB50_u32,
+    0x4068_5A32_u32,
+    0x3C2A_B4B3_u32,
+    0x319E_E9D5_u32,
+    0xC021_B8F7_u32,
+    0x9B54_0B19_u32,
+    0x875F_A099_u32,
+    0x95F7_997E_u32,
+    0x623D_7DA8_u32,
+    0xF837_889A_u32,
+    0x97E3_2D77_u32,
+    0x11ED_935F_u32,
+    0x1668_1281_u32,
+    0x0E35_8829_u32,
+    0xC7E6_1FD6_u32,
+    0x96DE_DFA1_u32,
+    0x7858_BA99_u32,
+    0x57F5_84A5_u32,
+    0x1B22_7263_u32,
+    0x9B83_C3FF_u32,
+    0x1AC2_4696_u32,
+    0xCDB3_0AEB_u32,
+    0x532E_3054_u32,
+    0x8FD9_48E4_u32,
+    0x6DBC_3128_u32,
+    0x58EB_F2EF_u32,
+    0x34C6_FFEA_u32,
+    0xFE28_ED61_u32,
+    0xEE7C_3C73_u32,
+    0x5D4A_14D9_u32,
+    0xE864_B7E3_u32,
+    0x4210_5D14_u32,
+    0x203E_13E0_u32,
+    0x45EE_E2B6_u32,
+    0xA3AA_ABEA_u32,
+    0xDB6C_4F15_u32,
+    0xFACB_4FD0_u32,
+    0xC742_F442_u32,
+    0xEF6A_BBB5_u32,
+    0x654F_3B1D_u32,
+    0x41CD_2105_u32,
+    0xD81E_799E_u32,
+    0x8685_4DC7_u32,
+    0xE44B_476A_u32,
+    0x3D81_6250_u32,
+    0xCF62_A1F2_u32,
+    0x5B8D_2646_u32,
+    0xFC88_83A0_u32,
+    0xC1C7_B6A3_u32,
+    0x7F15_24C3_u32,
+    0x69CB_7492_u32,
+    0x4784_8A0B_u32,
+    0x5692_B285_u32,
+    0x095B_BF00_u32,
+    0xAD19_489D_u32,
+    0x1462_B174_u32,
+    0x2382_0E00_u32,
+    0x5842_8D2A_u32,
+    0x0C55_F5EA_u32,
+    0x1DAD_F43E_u32,
+    0x233F_7061_u32,
+    0x3372_F092_u32,
+    0x8D93_7E41_u32,
+    0xD65F_ECF1_u32,
+    0x6C22_3BDB_u32,
+    0x7CDE_3759_u32,
+    0xCBEE_7460_u32,
+    0x4085_F2A7_u32,
+    0xCE77_326E_u32,
+    0xA607_8084_u32,
+    0x19F8_509E_u32,
+    0xE8EF_D855_u32,
+    0x61D9_9735_u32,
+    0xA969_A7AA_u32,
+    0xC50C_06C2_u32,
+    0x5A04_ABFC_u32,
+    0x800B_CADC_u32,
+    0x9E44_7A2E_u32,
+    0xC345_3484_u32,
+    0xFDD5_6705_u32,
+    0x0E1E_9EC9_u32,
+    0xDB73_DBD3_u32,
+    0x1055_88CD_u32,
+    0x675F_DA79_u32,
+    0xE367_4340_u32,
+    0xC5C4_3465_u32,
+    0x713E_38D8_u32,
+    0x3D28_F89E_u32,
+    0xF16D_FF20_u32,
+    0x153E_21E7_u32,
+    0x8FB0_3D4A_u32,
+    0xE6E3_9F2B_u32,
+    0xDB83_ADF7_u32,
+    0xE93D_5A68_u32,
+    0x9481_40F7_u32,
+    0xF64C_261C_u32,
+    0x9469_2934_u32,
+    0x4115_20F7_u32,
+    0x7602_D4F7_u32,
+    0xBCF4_6B2E_u32,
+    0xD4A2_0068_u32,
+    0xD408_2471_u32,
+    0x3320_F46A_u32,
+    0x43B7_D4B7_u32,
+    0x5000_61AF_u32,
+    0x1E39_F62E_u32,
+    0x9724_4546_u32,
+    0x1421_4F74_u32,
+    0xBF8B_8840_u32,
+    0x4D95_FC1D_u32,
+    0x96B5_91AF_u32,
+    0x70F4_DDD3_u32,
+    0x66A0_2F45_u32,
+    0xBFBC_09EC_u32,
+    0x03BD_9785_u32,
+    0x7FAC_6DD0_u32,
+    0x31CB_8504_u32,
+    0x96EB_27B3_u32,
+    0x55FD_3941_u32,
+    0xDA25_47E6_u32,
+    0xABCA_0A9A_u32,
+    0x2850_7825_u32,
+    0x5304_29F4_u32,
+    0x0A2C_86DA_u32,
+    0xE9B6_6DFB_u32,
+    0x68DC_1462_u32,
+    0xD748_6900_u32,
+    0x680E_C0A4_u32,
+    0x27A1_8DEE_u32,
+    0x4F3F_FEA2_u32,
+    0xE887_AD8C_u32,
+    0xB58C_E006_u32,
+    0x7AF4_D6B6_u32,
+    0xAACE_1E7C_u32,
+    0xD337_5FEC_u32,
+    0xCE78_A399_u32,
+    0x406B_2A42_u32,
+    0x20FE_9E35_u32,
+    0xD9F3_85B9_u32,
+    0xEE39_D7AB_u32,
+    0x3B12_4E8B_u32,
+    0x1DC9_FAF7_u32,
+    0x4B6D_1856_u32,
+    0x26A3_6631_u32,
+    0xEAE3_97B2_u32,
+    0x3A6E_FA74_u32,
+    0xDD5B_4332_u32,
+    0x6841_E7F7_u32,
+    0xCA78_20FB_u32,
+    0xFB0A_F54E_u32,
+    0xD8FE_B397_u32,
+    0x4540_56AC_u32,
+    0xBA48_9527_u32,
+    0x5553_3A3A_u32,
+    0x2083_8D87_u32,
+    0xFE6B_A9B7_u32,
+    0xD096_954B_u32,
+    0x55A8_67BC_u32,
+    0xA115_9A58_u32,
+    0xCCA9_2963_u32,
+    0x99E1_DB33_u32,
+    0xA62A_4A56_u32,
+    0x3F31_25F9_u32,
+    0x5EF4_7E1C_u32,
+    0x9029_317C_u32,
+    0xFDF8_E802_u32,
+    0x0427_2F70_u32,
+    0x80BB_155C_u32,
+    0x0528_2CE3_u32,
+    0x95C1_1548_u32,
+    0xE4C6_6D22_u32,
+    0x48C1_133F_u32,
+    0xC70F_86DC_u32,
+    0x07F9_C9EE_u32,
+    0x4104_1F0F_u32,
+    0x4047_79A4_u32,
+    0x5D88_6E17_u32,
+    0x325F_51EB_u32,
+    0xD59B_C0D1_u32,
+    0xF2BC_C18F_u32,
+    0x4111_3564_u32,
+    0x257B_7834_u32,
+    0x602A_9C60_u32,
+    0xDFF8_E8A3_u32,
+    0x1F63_6C1B_u32,
+    0x0E12_B4C2_u32,
+    0x02E1_329E_u32,
+    0xAF66_4FD1_u32,
+    0xCAD1_8115_u32,
+    0x6B23_95E0_u32,
+    0x333E_92E1_u32,
+    0x3B24_0B62_u32,
+    0xEEBE_B922_u32,
+    0x85B2_A20E_u32,
+    0xE6BA_0D99_u32,
+    0xDE72_0C8C_u32,
+    0x2DA2_F728_u32,
+    0xD012_7845_u32,
+    0x95B7_94FD_u32,
+    0x647D_0862_u32,
+    0xE7CC_F5F0_u32,
+    0x5449_A36F_u32,
+    0x877D_48FA_u32,
+    0xC39D_FD27_u32,
+    0xF33E_8D1E_u32,
+    0x0A47_6341_u32,
+    0x992E_FF74_u32,
+    0x3A6F_6EAB_u32,
+    0xF4F8_FD37_u32,
+    0xA812_DC60_u32,
+    0xA1EB_DDF8_u32,
+    0x991B_E14C_u32,
+    0xDB6E_6B0D_u32,
+    0xC67B_5510_u32,
+    0x6D67_2C37_u32,
+    0x2765_D43B_u32,
+    0xDCD0_E804_u32,
+    0xF129_0DC7_u32,
+    0xCC00_FFA3_u32,
+    0xB539_0F92_u32,
+    0x690F_ED0B_u32,
+    0x667B_9FFB_u32,
+    0xCEDB_7D9C_u32,
+    0xA091_CF0B_u32,
+    0xD915_5EA3_u32,
+    0xBB13_2F88_u32,
+    0x515B_AD24_u32,
+    0x7B94_79BF_u32,
+    0x763B_D6EB_u32,
+    0x3739_2EB3_u32,
+    0xCC11_5979_u32,
+    0x8026_E297_u32,
+    0xF42E_312D_u32,
+    0x6842_ADA7_u32,
+    0xC66A_2B3B_u32,
+    0x1275_4CCC_u32,
+    0x782E_F11C_u32,
+    0x6A12_4237_u32,
+    0xB792_51E7_u32,
+    0x06A1_BBE6_u32,
+    0x4BFB_6350_u32,
+    0x1A6B_1018_u32,
+    0x11CA_EDFA_u32,
+    0x3D25_BDD8_u32,
+    0xE2E1_C3C9_u32,
+    0x4442_1659_u32,
+    0x0A12_1386_u32,
+    0xD90C_EC6E_u32,
+    0xD5AB_EA2A_u32,
+    0x64AF_674E_u32,
+    0xDA86_A85F_u32,
+    0xBEBF_E988_u32,
+    0x64E4_C3FE_u32,
+    0x9DBC_8057_u32,
+    0xF0F7_C086_u32,
+    0x6078_7BF8_u32,
+    0x6003_604D_u32,
+    0xD1FD_8346_u32,
+    0xF638_1FB0_u32,
+    0x7745_AE04_u32,
+    0xD736_FCCC_u32,
+    0x8342_6B33_u32,
+    0xF01E_AB71_u32,
+    0xB080_4187_u32,
+    0x3C00_5E5F_u32,
+    0x77A0_57BE_u32,
+    0xBDE8_AE24_u32,
+    0x5546_4299_u32,
+    0xBF58_2E61_u32,
+    0x4E58_F48F_u32,
+    0xF2DD_FDA2_u32,
+    0xF474_EF38_u32,
+    0x8789_BDC2_u32,
+    0x5366_F9C3_u32,
+    0xC8B3_8E74_u32,
+    0xB475_F255_u32,
+    0x46FC_D9B9_u32,
+    0x7AEB_2661_u32,
+    0x8B1D_DF84_u32,
+    0x846A_0E79_u32,
+    0x915F_95E2_u32,
+    0x466E_598E_u32,
+    0x20B4_5770_u32,
+    0x8CD5_5591_u32,
+    0xC902_DE4C_u32,
+    0xB90B_ACE1_u32,
+    0xBB82_05D0_u32,
+    0x11A8_6248_u32,
+    0x7574_A99E_u32,
+    0xB77F_19B6_u32,
+    0xE0A9_DC09_u32,
+    0x662D_09A1_u32,
+    0xC432_4633_u32,
+    0xE85A_1F02_u32,
+    0x09F0_BE8C_u32,
+    0x4A99_A025_u32,
+    0x1D6E_FE10_u32,
+    0x1AB9_3D1D_u32,
+    0x0BA5_A4DF_u32,
+    0xA186_F20F_u32,
+    0x2868_F169_u32,
+    0xDCB7_DA83_u32,
+    0x5739_06FE_u32,
+    0xA1E2_CE9B_u32,
+    0x4FCD_7F52_u32,
+    0x5011_5E01_u32,
+    0xA706_83FA_u32,
+    0xA002_B5C4_u32,
+    0x0DE6_D027_u32,
+    0x9AF8_8C27_u32,
+    0x773F_8641_u32,
+    0xC360_4C06_u32,
+    0x61A8_06B5_u32,
+    0xF017_7A28_u32,
+    0xC0F5_86E0_u32,
+    0x0060_58AA_u32,
+    0x30DC_7D62_u32,
+    0x11E6_9ED7_u32,
+    0x2338_EA63_u32,
+    0x53C2_DD94_u32,
+    0xC2C2_1634_u32,
+    0xBBCB_EE56_u32,
+    0x90BC_B6DE_u32,
+    0xEBFC_7DA1_u32,
+    0xCE59_1D76_u32,
+    0x6F05_E409_u32,
+    0x4B7C_0188_u32,
+    0x3972_0A3D_u32,
+    0x7C92_7C24_u32,
+    0x86E3_725F_u32,
+    0x724D_9DB9_u32,
+    0x1AC1_5BB4_u32,
+    0xD39E_B8FC_u32,
+    0xED54_5578_u32,
+    0x08FC_A5B5_u32,
+    0xD83D_7CD3_u32,
+    0x4DAD_0FC4_u32,
+    0x1E50_EF5E_u32,
+    0xB161_E6F8_u32,
+    0xA285_14D9_u32,
+    0x6C51_133C_u32,
+    0x6FD5_C7E7_u32,
+    0x56E1_4EC4_u32,
+    0x362A_BFCE_u32,
+    0xDDC6_C837_u32,
+    0xD79A_3234_u32,
+    0x9263_8212_u32,
+    0x670E_FA8E_u32,
+    0x4060_00E0_u32,
+    0x3A39_CE37_u32,
+    0xD3FA_F5CF_u32,
+    0xABC2_7737_u32,
+    0x5AC5_2D1B_u32,
+    0x5CB0_679E_u32,
+    0x4FA3_3742_u32,
+    0xD382_2740_u32,
+    0x99BC_9BBE_u32,
+    0xD511_8E9D_u32,
+    0xBF0F_7315_u32,
+    0xD62D_1C7E_u32,
+    0xC700_C47B_u32,
+    0xB78C_1B6B_u32,
+    0x21A1_9045_u32,
+    0xB26E_B1BE_u32,
+    0x6A36_6EB4_u32,
+    0x5748_AB2F_u32,
+    0xBC94_6E79_u32,
+    0xC6A3_76D2_u32,
+    0x6549_C2C8_u32,
+    0x530F_F8EE_u32,
+    0x468D_DE7D_u32,
+    0xD573_0A1D_u32,
+    0x4CD0_4DC6_u32,
+    0x2939_BBDB_u32,
+    0xA9BA_4650_u32,
+    0xAC95_26E8_u32,
+    0xBE5E_E304_u32,
+    0xA1FA_D5F0_u32,
+    0x6A2D_519A_u32,
+    0x63EF_8CE2_u32,
+    0x9A86_EE22_u32,
+    0xC089_C2B8_u32,
+    0x4324_2EF6_u32,
+    0xA51E_03AA_u32,
+    0x9CF2_D0A4_u32,
+    0x83C0_61BA_u32,
+    0x9BE9_6A4D_u32,
+    0x8FE5_1550_u32,
+    0xBA64_5BD6_u32,
+    0x2826_A2F9_u32,
+    0xA73A_3AE1_u32,
+    0x4BA9_9586_u32,
+    0xEF55_62E9_u32,
+    0xC72F_EFD3_u32,
+    0xF752_F7DA_u32,
+    0x3F04_6F69_u32,
+    0x77FA_0A59_u32,
+    0x80E4_A915_u32,
+    0x87B0_8601_u32,
+    0x9B09_E6AD_u32,
+    0x3B3E_E593_u32,
+    0xE990_FD5A_u32,
+    0x9E34_D797_u32,
+    0x2CF0_B7D9_u32,
+    0x022B_8B51_u32,
+    0x96D5_AC3A_u32,
+    0x017D_A67D_u32,
+    0xD1CF_3ED6_u32,
+    0x7C7D_2D28_u32,
+    0x1F9F_25CF_u32,
+    0xADF2_B89B_u32,
+    0x5AD6_B472_u32,
+    0x5A88_F54C_u32,
+    0xE029_AC71_u32,
+    0xE019_A5E6_u32,
+    0x47B0_ACFD_u32,
+    0xED93_FA9B_u32,
+    0xE8D3_C48D_u32,
+    0x283B_57CC_u32,
+    0xF8D5_6629_u32,
+    0x7913_2E28_u32,
+    0x785F_0191_u32,
+    0xED75_6055_u32,
+    0xF796_0E44_u32,
+    0xE3D3_5E8C_u32,
+    0x1505_6DD4_u32,
+    0x88F4_6DBA_u32,
+    0x03A1_6125_u32,
+    0x0564_F0BD_u32,
+    0xC3EB_9E15_u32,
+    0x3C90_57A2_u32,
+    0x9727_1AEC_u32,
+    0xA93A_072A_u32,
+    0x1B3F_6D9B_u32,
+    0x1E63_21F5_u32,
+    0xF59C_66FB_u32,
+    0x26DC_F319_u32,
+    0x7533_D928_u32,
+    0xB155_FDF5_u32,
+    0x0356_3482_u32,
+    0x8ABA_3CBB_u32,
+    0x2851_7711_u32,
+    0xC20A_D9F8_u32,
+    0xABCC_5167_u32,
+    0xCCAD_925F_u32,
+    0x4DE8_1751_u32,
+    0x3830_DC8E_u32,
+    0x379D_5862_u32,
+    0x9320_F991_u32,
+    0xEA7A_90C2_u32,
+    0xFB3E_7BCE_u32,
+    0x5121_CE64_u32,
+    0x774F_BE32_u32,
+    0xA8B6_E37E_u32,
+    0xC329_3D46_u32,
+    0x48DE_5369_u32,
+    0x6413_E680_u32,
+    0xA2AE_0810_u32,
+    0xDD6D_B224_u32,
+    0x6985_2DFD_u32,
+    0x0907_2166_u32,
+    0xB39A_460A_u32,
+    0x6445_C0DD_u32,
+    0x586C_DECF_u32,
+    0x1C20_C8AE_u32,
+    0x5BBE_F7DD_u32,
+    0x1B58_8D40_u32,
+    0xCCD2_017F_u32,
+    0x6BB4_E3BB_u32,
+    0xDDA2_6A7E_u32,
+    0x3A59_FF45_u32,
+    0x3E35_0A44_u32,
+    0xBCB4_CDD5_u32,
+    0x72EA_CEA8_u32,
+    0xFA64_84BB_u32,
+    0x8D66_12AE_u32,
+    0xBF3C_6F47_u32,
+    0xD29B_E463_u32,
+    0x542F_5D9E_u32,
+    0xAEC2_771B_u32,
+    0xF64E_6370_u32,
+    0x740E_0D8D_u32,
+    0xE75B_1357_u32,
+    0xF872_1671_u32,
+    0xAF53_7D5D_u32,
+    0x4040_CB08_u32,
+    0x4EB4_E2CC_u32,
+    0x34D2_466A_u32,
+    0x0115_AF84_u32,
+    0xE1B0_0428_u32,
+    0x9598_3A1D_u32,
+    0x06B8_9FB4_u32,
+    0xCE6E_A048_u32,
+    0x6F3F_3B82_u32,
+    0x3520_AB82_u32,
+    0x011A_1D4B_u32,
+    0x2772_27F8_u32,
+    0x6115_60B1_u32,
+    0xE793_3FDC_u32,
+    0xBB3A_792B_u32,
+    0x3445_25BD_u32,
+    0xA088_39E1_u32,
+    0x51CE_794B_u32,
+    0x2F32_C9B7_u32,
+    0xA01F_BAC9_u32,
+    0xE01C_C87E_u32,
+    0xBCC7_D1F6_u32,
+    0xCF01_11C3_u32,
+    0xA1E8_AAC7_u32,
+    0x1A90_8749_u32,
+    0xD44F_BD9A_u32,
+    0xD0DA_DECB_u32,
+    0xD50A_DA38_u32,
+    0x0339_C32A_u32,
+    0xC691_3667_u32,
+    0x8DF9_317C_u32,
+    0xE0B1_2B4F_u32,
+    0xF79E_59B7_u32,
+    0x43F5_BB3A_u32,
+    0xF2D5_19FF_u32,
+    0x27D9_459C_u32,
+    0xBF97_222C_u32,
+    0x15E6_FC2A_u32,
+    0x0F91_FC71_u32,
+    0x9B94_1525_u32,
+    0xFAE5_9361_u32,
+    0xCEB6_9CEB_u32,
+    0xC2A8_6459_u32,
+    0x12BA_A8D1_u32,
+    0xB6C1_075E_u32,
+    0xE305_6A0C_u32,
+    0x10D2_5065_u32,
+    0xCB03_A442_u32,
+    0xE0EC_6E0E_u32,
+    0x1698_DB3B_u32,
+    0x4C98_A0BE_u32,
+    0x3278_E964_u32,
+    0x9F1F_9532_u32,
+    0xE0D3_92DF_u32,
+    0xD3A0_342B_u32,
+    0x8971_F21E_u32,
+    0x1B0A_7441_u32,
+    0x4BA3_348C_u32,
+    0xC5BE_7120_u32,
+    0xC376_32D8_u32,
+    0xDF35_9F8D_u32,
+    0x9B99_2F2E_u32,
+    0xE60B_6F47_u32,
+    0x0FE3_F11D_u32,
+    0xE54C_DA54_u32,
+    0x1EDA_D891_u32,
+    0xCE62_79CF_u32,
+    0xCD3E_7E6F_u32,
+    0x1618_B166_u32,
+    0xFD2C_1D05_u32,
+    0x848F_D2C5_u32,
+    0xF6FB_2299_u32,
+    0xF523_F357_u32,
+    0xA632_7623_u32,
+    0x93A8_3531_u32,
+    0x56CC_CD02_u32,
+    0xACF0_8162_u32,
+    0x5A75_EBB5_u32,
+    0x6E16_3697_u32,
+    0x88D2_73CC_u32,
+    0xDE96_6292_u32,
+    0x81B9_49D0_u32,
+    0x4C50_901B_u32,
+    0x71C6_5614_u32,
+    0xE6C6_C7BD_u32,
+    0x327A_140A_u32,
+    0x45E1_D006_u32,
+    0xC3F2_7B9A_u32,
+    0xC9AA_53FD_u32,
+    0x62A8_0F00_u32,
+    0xBB25_BFE2_u32,
+    0x35BD_D2F6_u32,
+    0x7112_6905_u32,
+    0xB204_0222_u32,
+    0xB6CB_CF7C_u32,
+    0xCD76_9C2B_u32,
+    0x5311_3EC0_u32,
+    0x1640_E3D3_u32,
+    0x38AB_BD60_u32,
+    0x2547_ADF0_u32,
+    0xBA38_209C_u32,
+    0xF746_CE76_u32,
+    0x77AF_A1C5_u32,
+    0x2075_6060_u32,
+    0x85CB_FE4E_u32,
+    0x8AE8_8DD8_u32,
+    0x7AAA_F9B0_u32,
+    0x4CF9_AA7E_u32,
+    0x1948_C25C_u32,
+    0x02FB_8A8C_u32,
+    0x01C3_6AE4_u32,
+    0xD6EB_E1F9_u32,
+    0x90D4_F869_u32,
+    0xA65C_DEA0_u32,
+    0x3F09_252D_u32,
+    0xC208_E69F_u32,
+    0xB74E_6132_u32,
+    0xCE77_E25B_u32,
+    0x578F_DFE3_u32,
+    0x3AC3_72E6_u32,
+});
+
+@internal
+let BCRYPT_B64_ENC: String = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/// Bcrypt 口令哈希算法（OpenBSD `$2b$` / Eksblowfish，零堆分配）。
+@public
+struct Bcrypt;
+
+/// Bcrypt 盐值长度（16 字节）。
+@public
+let Bcrypt::SALT_SIZE: usize = 16u;
+
+/// Bcrypt 原始摘要长度（23 字节）。
+@public
+let Bcrypt::HASH_SIZE: usize = 23u;
+
+/// Bcrypt MCF 字符串长度（60 字节，格式 `$2b$CC$<22字节盐><31字节摘要>`）。
+@public
+let Bcrypt::MCF_SIZE: usize = 60u;
+
+/// Bcrypt 最小开销因子（`4`）。
+@public
+let Bcrypt::MIN_COST: u32 = 4_u32;
+
+/// Bcrypt 最大开销因子（`31`）。
+@public
+let Bcrypt::MAX_COST: u32 = 31_u32;
+
+@internal
+struct BlowfishState {
+    p: [18u]u32,
+    s: [1024u]u32,
+}
+
+@internal
+func bf_f(st: &readonly BlowfishState, x: u32): u32 {
+    let a = @itoi(usize, (x >> 24u) & 0xFF_u32);
+    let b = @itoi(usize, (x >> 16u) & 0xFF_u32);
+    let c = @itoi(usize, (x >> 8u) & 0xFF_u32);
+    let d = @itoi(usize, x & 0xFF_u32);
+    return ((*(st.s[a]) + *(st.s[256u + b])) ^ *(st.s[512u + c])) + *(st.s[768u + d]);
+}
+
+@internal
+func bf_encipher(st: &readonly BlowfishState, xl: &u32, xr: &u32) {
+    let l = @var(*xl);
+    let r = @var(*xr);
+    set l = *l ^ *(st.p[0u]);
+    let i = @var(1u);
+    while (*i < 17u) {
+        set r = *r ^ (bf_f(st, *l) ^ *(st.p[*i]));
+        set l = *l ^ (bf_f(st, *r) ^ *(st.p[*i + 1u]));
+        set i = *i + 2u;
+    }
+    set r = *r ^ *(st.p[17u]);
+    set xl = *r;
+    set xr = *l;
+}
+
+@internal
+func bf_next_key_word(key: Slice$[u8], pos: &usize): u32 {
+    let w = @var(0_u32);
+    let k = @var(0u);
+    while (*k < 4u) {
+        let b = *@offset(key.data, @itoi(isize, *pos));
+        set w = (*w << 8u) | @itoi(u32, b);
+        set pos = *pos + 1u;
+        if (*pos >= key.len) {
+            set pos = 0u;
+        }
+        set k = *k + 1u;
+    }
+    return *w;
+}
+
+@internal
+func bf_expand_key(st: &BlowfishState, salt: Slice$[u8], key: Slice$[u8]) {
+    let kpos = @var(0u);
+    let i = @var(0u);
+    while (*i < 18u) {
+        set st.p[*i] = *(st.p[*i]) ^ bf_next_key_word(key, kpos);
+        set i = *i + 1u;
+    }
+
+    let l = @var(0_u32);
+    let r = @var(0_u32);
+    let spos = @var(0u);
+    set i = 0u;
+    while (*i < 18u) {
+        set l = *l ^ bf_next_key_word(salt, spos);
+        set r = *r ^ bf_next_key_word(salt, spos);
+        bf_encipher(st, l, r);
+        set st.p[*i] = *l;
+        set st.p[*i + 1u] = *r;
+        set i = *i + 2u;
+    }
+
+    set i = 0u;
+    while (*i < 1024u) {
+        set l = *l ^ bf_next_key_word(salt, spos);
+        set r = *r ^ bf_next_key_word(salt, spos);
+        bf_encipher(st, l, r);
+        set st.s[*i] = *l;
+        set st.s[*i + 1u] = *r;
+        set i = *i + 2u;
+    }
+}
+
+@internal
+func bf_expand_key_no_salt(st: &BlowfishState, key: Slice$[u8]) {
+    let kpos = @var(0u);
+    let i = @var(0u);
+    while (*i < 18u) {
+        set st.p[*i] = *(st.p[*i]) ^ bf_next_key_word(key, kpos);
+        set i = *i + 1u;
+    }
+
+    let l = @var(0_u32);
+    let r = @var(0_u32);
+    set i = 0u;
+    while (*i < 18u) {
+        bf_encipher(st, l, r);
+        set st.p[*i] = *l;
+        set st.p[*i + 1u] = *r;
+        set i = *i + 2u;
+    }
+    set i = 0u;
+    while (*i < 1024u) {
+        bf_encipher(st, l, r);
+        set st.s[*i] = *l;
+        set st.s[*i + 1u] = *r;
+        set i = *i + 2u;
+    }
+}
+
+@internal
+func bcrypt_b64_char(v: u8): u8 {
+    return *@offset(BCRYPT_B64_ENC.data, @itoi(isize, @itoi(usize, v & 63_u8)));
+}
+
+@internal
+func bcrypt_b64_val(ch: u8): Option$[u8] {
+    if (ch == 46_u8) {
+        return Option$[u8]::Some{ 0_u8 };
+    }
+    if (ch == 47_u8) {
+        return Option$[u8]::Some{ 1_u8 };
+    }
+    if (ch >= 65_u8 && ch <= 90_u8) {
+        return Option$[u8]::Some{ ch - 65_u8 + 2_u8 };
+    }
+    if (ch >= 97_u8 && ch <= 122_u8) {
+        return Option$[u8]::Some{ ch - 97_u8 + 28_u8 };
+    }
+    if (ch >= 48_u8 && ch <= 57_u8) {
+        return Option$[u8]::Some{ ch - 48_u8 + 54_u8 };
+    }
+    return Option$[u8]::None;
+}
+
+@internal
+func bcrypt_b64_encode(src: Slice$[u8], dst: &writeonly u8) {
+    let si = @var(0u);
+    let di = @var(0u);
+    while (*si < src.len) {
+        let b0 = *@offset(src.data, @itoi(isize, *si));
+        set si = *si + 1u;
+        set @offset(dst, @itoi(isize, *di)) = bcrypt_b64_char(b0 >> 2u);
+        set di = *di + 1u;
+
+        let c1 = (b0 & 3_u8) << 4u;
+        if (*si >= src.len) {
+            set @offset(dst, @itoi(isize, *di)) = bcrypt_b64_char(c1);
+            set di = *di + 1u;
+            break;
+        }
+        let b1 = *@offset(src.data, @itoi(isize, *si));
+        set si = *si + 1u;
+        set @offset(dst, @itoi(isize, *di)) = bcrypt_b64_char(c1 | (b1 >> 4u));
+        set di = *di + 1u;
+
+        let c2 = (b1 & 15_u8) << 2u;
+        if (*si >= src.len) {
+            set @offset(dst, @itoi(isize, *di)) = bcrypt_b64_char(c2);
+            set di = *di + 1u;
+            break;
+        }
+        let b2 = *@offset(src.data, @itoi(isize, *si));
+        set si = *si + 1u;
+        set @offset(dst, @itoi(isize, *di)) = bcrypt_b64_char(c2 | (b2 >> 6u));
+        set di = *di + 1u;
+        set @offset(dst, @itoi(isize, *di)) = bcrypt_b64_char(b2 & 63_u8);
+        set di = *di + 1u;
+    }
+}
+
+@internal
+func bcrypt_b64_decode_16(src: &readonly u8, dst: &[16u]u8): bool {
+    let vals = @var_uninit([22u]u8);
+    let i = @var(0u);
+    while (*i < 22u) {
+        let v_opt = bcrypt_b64_val(*@offset(src, @itoi(isize, *i)));
+        if (v_opt is Option$[u8]::None) {
+            return false;
+        }
+        set vals[*i] = v_opt as Option$[u8]::Some;
+        set i = *i + 1u;
+    }
+    let si = @var(0u);
+    let di = @var(0u);
+    while (*di < 15u) {
+        let c0 = *(vals[*si]);
+        let c1 = *(vals[*si + 1u]);
+        let c2 = *(vals[*si + 2u]);
+        let c3 = *(vals[*si + 3u]);
+        set dst[*di] = (c0 << 2u) | (c1 >> 4u);
+        set dst[*di + 1u] = ((c1 & 15_u8) << 4u) | (c2 >> 2u);
+        set dst[*di + 2u] = ((c2 & 3_u8) << 6u) | c3;
+        set si = *si + 4u;
+        set di = *di + 3u;
+    }
+    set dst[15u] = (*(vals[20u]) << 2u) | (*(vals[21u]) >> 4u);
+    return true;
+}
+
+/// 计算 Bcrypt 23 字节原始摘要（按 `$2b$` 规范截断至前 72 字节并附加 `\0`；`cost` 须在 `4..=31`）。
+@public
+func Bcrypt::hash_raw(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[23u]u8, Error] {
+    if (cost < Bcrypt::MIN_COST || cost > Bcrypt::MAX_COST) {
+        return Result$[[23u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let key_buf = @var(@zeroed([73u]u8));
+    let copy_len = usize::min(password.len, 72u);
+    if (copy_len > 0u) {
+        Memory::copy_bytes(key_buf[0u], password.data, copy_len);
+    }
+    let key_slice = Slice$[u8]{ data = key_buf[0u], len = copy_len + 1u };
+    let salt_buf = @var(salt);
+    let salt_slice = Slice$[u8]::of_array$[16u](salt_buf);
+
+    let st = @var(BlowfishState{
+        p = *BCRYPT_INIT_P,
+        s = *BCRYPT_INIT_S,
+    });
+    bf_expand_key(st, salt_slice, key_slice);
+
+    let rounds = 1_u64 << @itoi(usize, cost);
+    let r = @var(0_u64);
+    while (*r < rounds) {
+        bf_expand_key_no_salt(st, key_slice);
+        bf_expand_key_no_salt(st, salt_slice);
+        set r = *r + 1_u64;
+    }
+
+    // Encrypt "OrpheanBeholderScryDoubt" (24 bytes = 6 x u32 BE) 64 times in ECB mode
+    let cdata = @var([6u]u32{
+        0x4F72_7068_u32,
+        0x6561_6E42_u32,
+        0x6568_6F6C_u32,
+        0x6465_7253_u32,
+        0x6372_7944_u32,
+        0x6F75_6274_u32,
+    });
+    let i = @var(0u);
+    while (*i < 64u) {
+        bf_encipher(st, cdata[0u], cdata[1u]);
+        bf_encipher(st, cdata[2u], cdata[3u]);
+        bf_encipher(st, cdata[4u], cdata[5u]);
+        set i = *i + 1u;
+    }
+
+    let raw24 = @var_uninit([24u]u8);
+    set i = 0u;
+    while (*i < 6u) {
+        store_be_u32(@offset(raw24[0u], @itoi(isize, *i * 4u)), *(cdata[*i]));
+        set i = *i + 1u;
+    }
+    let out = @var_uninit([23u]u8);
+    Memory::copy_bytes(out[0u], raw24[0u], 23u);
+
+    secure_zero$[BlowfishState](st);
+    secure_zero$[[73u]u8](key_buf);
+    secure_zero$[[24u]u8](raw24);
+    return Result$[[23u]u8, Error]::Ok{ *out };
+}
+
+/// 生成标准 60 字节 `$2b$` MCF 编码 Bcrypt 口令哈希。
+@public
+func Bcrypt::hash_mcf(password: Slice$[u8], salt: [16u]u8, cost: u32): Result$[[60u]u8, Error] {
+    let raw_res = Bcrypt::hash_raw(password, salt, cost);
+    if (raw_res is Result$[[23u]u8, Error]::Err) {
+        return Result$[[60u]u8, Error]::Err{ raw_res as Result$[[23u]u8, Error]::Err };
+    }
+    let raw = @var(raw_res as Result$[[23u]u8, Error]::Ok);
+    let salt_buf = @var(salt);
+    let out = @var_uninit([60u]u8);
+    set out[0u] = 36_u8; // '$'
+    set out[1u] = 50_u8; // '2'
+    set out[2u] = 98_u8; // 'b'
+    set out[3u] = 36_u8; // '$'
+    set out[4u] = 48_u8 + @itoi(u8, cost / 10_u32);
+    set out[5u] = 48_u8 + @itoi(u8, cost % 10_u32);
+    set out[6u] = 36_u8; // '$'
+    bcrypt_b64_encode(Slice$[u8]::of_array$[16u](salt_buf), out[7u]);
+    bcrypt_b64_encode(Slice$[u8]::of_array$[23u](raw), out[29u]);
+    secure_zero$[[23u]u8](raw);
+    return Result$[[60u]u8, Error]::Ok{ *out };
+}
+
+/// 常量时间校验口令与 60 字节 Bcrypt MCF 哈希（兼容 `$2a$` / `$2b$` / `$2y$` 前缀）。
+/// 若 `mcf` 格式非法返回 `Err`，校验通过返回 `Ok{ true }`，口令不匹配返回 `Ok{ false }`。
+@public
+func Bcrypt::verify_mcf(password: Slice$[u8], mcf: String): Result$[bool, Error] {
+    if (mcf.len != 60u) {
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
+    }
+    let b = String::as_bytes(mcf);
+    let p0 = *@offset(b.data, 0i);
+    let p1 = *@offset(b.data, 1i);
+    let p2 = *@offset(b.data, 2i);
+    let p3 = *@offset(b.data, 3i);
+    let p6 = *@offset(b.data, 6i);
+    if (p0 != 36_u8 || p1 != 50_u8 || p3 != 36_u8 || p6 != 36_u8) {
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
+    }
+    // Accept 'a' (97), 'b' (98), 'y' (121)
+    if (p2 != 97_u8 && p2 != 98_u8 && p2 != 121_u8) {
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
+    }
+    let d0 = *@offset(b.data, 4i);
+    let d1 = *@offset(b.data, 5i);
+    if (d0 < 48_u8 || d0 > 57_u8 || d1 < 48_u8 || d1 > 57_u8) {
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
+    }
+    let cost = @itoi(u32, d0 - 48_u8) * 10_u32 + @itoi(u32, d1 - 48_u8);
+    if (cost < Bcrypt::MIN_COST || cost > Bcrypt::MAX_COST) {
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
+    }
+
+    let salt = @var_uninit([16u]u8);
+    if (!bcrypt_b64_decode_16(@offset(b.data, 7i), salt)) {
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
+    }
+
+    let recomputed_res = Bcrypt::hash_mcf(password, *salt, cost);
+    if (recomputed_res is Result$[[60u]u8, Error]::Err) {
+        return Result$[bool, Error]::Err{ recomputed_res as Result$[[60u]u8, Error]::Err };
+    }
+    let recomputed = @var(recomputed_res as Result$[[60u]u8, Error]::Ok);
+    // Compare the 53-byte salt+hash suffix (or full 60 bytes after matching prefix version)
+    set recomputed[2u] = p2;
+    let ok = ct_equal(Slice$[u8]::of_array$[60u](recomputed), b);
+    secure_zero$[[60u]u8](recomputed);
+    return Result$[bool, Error]::Ok{ ok };
+}

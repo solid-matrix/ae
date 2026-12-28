@@ -1,0 +1,464 @@
+// Argon2 password hashing and key derivation (RFC 9106): Argon2d, Argon2i, and Argon2id.
+// Explicit core::Allocator, zero OS dependency, volatile wipe before free.
+
+/// Argon2 算法变体模式（RFC 9106）。
+///
+/// ## Members
+/// - `Argon2d`: 数据相关寻址（抗 GPU 最强，存在缓存侧信道风险，适合离线加密）。
+/// - `Argon2i`: 数据无关寻址（无缓存侧信道，抗权衡攻击略弱）。
+/// - `Argon2id`: 混合模式（前两片采用数据无关，后续采用数据相关，RFC 9106 默认推荐）。
+@public
+enum Argon2Mode: u32 {
+    Argon2d = 0_u32,
+    Argon2i = 1_u32,
+    Argon2id = 2_u32,
+}
+
+/// Argon2 参数配置（RFC 9106，版本 `0x13`）。
+///
+/// ## Fields
+/// - `mode`: 算法变体（推荐 `Argon2Mode::Argon2id`）。
+/// - `memory_kib`: 内存开销（KiB），须 `>= 8 * lanes`。
+/// - `iterations`: 迭代次数 `t`，须 `>= 1`。
+/// - `lanes`: 并行度（通道数）`p`，须满足 `1 <= lanes <= 0x00FF_FFFF`。
+/// - `secret`: 可选密钥（Pepper），不用时传 `Slice$[u8]::empty()`。
+/// - `ad`: 可选关联数据，不用时传 `Slice$[u8]::empty()`。
+@public
+struct Argon2Params {
+    mode: Argon2Mode,
+    memory_kib: u32,
+    iterations: u32,
+    lanes: u32,
+    secret: Slice$[u8],
+    ad: Slice$[u8],
+}
+
+/// Argon2 内存困难口令密钥派生算法（RFC 9106 v1.3）。
+@public
+struct Argon2;
+
+/// Argon2id 便捷入口（RFC 9106 默认推荐变体）。
+@public
+struct Argon2id;
+
+@internal
+func argon2_f_mul(a: u64, b: u64): u64 {
+    let lo_a = a & 0xFFFF_FFFF_u64;
+    let lo_b = b & 0xFFFF_FFFF_u64;
+    return a + b + 2_u64 * (lo_a * lo_b);
+}
+
+@internal
+func argon2_gb(v: &[16u]u64, a: usize, b: usize, c: usize, d: usize) {
+    set v[a] = argon2_f_mul(*(v[a]), *(v[b]));
+    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 32u);
+    set v[c] = argon2_f_mul(*(v[c]), *(v[d]));
+    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 24u);
+    set v[a] = argon2_f_mul(*(v[a]), *(v[b]));
+    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 16u);
+    set v[c] = argon2_f_mul(*(v[c]), *(v[d]));
+    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 63u);
+}
+
+@internal
+func argon2_perm_p(v: &[16u]u64) {
+    argon2_gb(v, 0u, 4u, 8u, 12u);
+    argon2_gb(v, 1u, 5u, 9u, 13u);
+    argon2_gb(v, 2u, 6u, 10u, 14u);
+    argon2_gb(v, 3u, 7u, 11u, 15u);
+    argon2_gb(v, 0u, 5u, 10u, 15u);
+    argon2_gb(v, 1u, 6u, 11u, 12u);
+    argon2_gb(v, 2u, 7u, 8u, 13u);
+    argon2_gb(v, 3u, 4u, 9u, 14u);
+}
+
+@internal
+func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_xor: bool) {
+    let r = @var_uninit([128u]u64);
+    let q = @var_uninit([128u]u64);
+    let i = @var(0u);
+    while (*i < 128u) {
+        let rv = *@offset(x, @itoi(isize, *i)) ^ *@offset(y, @itoi(isize, *i));
+        set r[*i] = rv;
+        set q[*i] = rv;
+        set i = *i + 1u;
+    }
+
+    // Apply P row-wise (8 rows of 16 u64s)
+    let tmp = @var_uninit([16u]u64);
+    let row = @var(0u);
+    while (*row < 8u) {
+        let base = *row * 16u;
+        let k = @var(0u);
+        while (*k < 16u) {
+            set tmp[*k] = *(q[base + *k]);
+            set k = *k + 1u;
+        }
+        argon2_perm_p(tmp);
+        set k = 0u;
+        while (*k < 16u) {
+            set q[base + *k] = *(tmp[*k]);
+            set k = *k + 1u;
+        }
+        set row = *row + 1u;
+    }
+
+    // Apply P column-wise (8 columns of 8 pairs of u64s)
+    let col = @var(0u);
+    while (*col < 8u) {
+        let k = @var(0u);
+        while (*k < 8u) {
+            let idx = *k * 16u + *col * 2u;
+            set tmp[*k * 2u] = *(q[idx]);
+            set tmp[*k * 2u + 1u] = *(q[idx + 1u]);
+            set k = *k + 1u;
+        }
+        argon2_perm_p(tmp);
+        set k = 0u;
+        while (*k < 8u) {
+            let idx = *k * 16u + *col * 2u;
+            set q[idx] = *(tmp[*k * 2u]);
+            set q[idx + 1u] = *(tmp[*k * 2u + 1u]);
+            set k = *k + 1u;
+        }
+        set col = *col + 1u;
+    }
+
+    set i = 0u;
+    if (with_xor) {
+        while (*i < 128u) {
+            let dp = @offset(dst, @itoi(isize, *i));
+            set dp = *dp ^ *(r[*i]) ^ *(q[*i]);
+            set i = *i + 1u;
+        }
+    } else {
+        while (*i < 128u) {
+            set @offset(dst, @itoi(isize, *i)) = *(r[*i]) ^ *(q[*i]);
+            set i = *i + 1u;
+        }
+    }
+    secure_zero$[[128u]u64](r);
+    secure_zero$[[128u]u64](q);
+    secure_zero$[[16u]u64](tmp);
+}
+
+@internal
+func argon2_h_prime(input: Slice$[u8], dst: MutSlice$[u8]) {
+    let le_len = @var_uninit([4u]u8);
+    store_le_u32(le_len[0u], @itoi(u32, dst.len));
+
+    if (dst.len <= 64u) {
+        let res = Blake2b::make_with_len(dst.len, Slice$[u8]::empty());
+        let h = @var(res as Result$[Blake2b, Error]::Ok);
+        Blake2b::update(h, Slice$[u8]::of_array$[4u](le_len));
+        Blake2b::update(h, input);
+        let _ = Blake2b::finish_into(h, dst);
+        secure_zero$[Blake2b](h);
+        return;
+    }
+
+    let v = @var_uninit([64u]u8);
+    let h0 = @var(Blake2b::make());
+    Blake2b::update(h0, Slice$[u8]::of_array$[4u](le_len));
+    Blake2b::update(h0, input);
+    set v = Blake2b::finish(h0);
+    secure_zero$[Blake2b](h0);
+
+    Memory::copy_bytes(dst.data, v[0u], 32u);
+    let offset = @var(32u);
+    while (dst.len - *offset > 64u) {
+        set v = Blake2b::hash(Slice$[u8]::of_array$[64u](v));
+        Memory::copy_bytes(@offset(dst.data, @itoi(isize, *offset)), v[0u], 32u);
+        set offset = *offset + 32u;
+    }
+    let rem = dst.len - *offset;
+    let _ = Blake2b::hash_into(
+        Slice$[u8]::of_array$[64u](v),
+        Slice$[u8]::empty(),
+        MutSlice$[u8]::subslice(dst, *offset, rem)
+    );
+    secure_zero$[[64u]u8](v);
+}
+
+@internal
+func argon2_blake2b_update_u32(h: &Blake2b, v: u32) {
+    let tmp = @var_uninit([4u]u8);
+    store_le_u32(tmp[0u], v);
+    Blake2b::update(h, Slice$[u8]::of_array$[4u](tmp));
+}
+
+@internal
+func argon2_gen_addr_block(
+    out: &[128u]u64,
+    pass: u32,
+    lane: u32,
+    slice: u32,
+    total_blocks: u32,
+    iterations: u32,
+    mode_val: u32,
+    counter: u64
+) {
+    let zero_blk = @var(@zeroed([128u]u64));
+    let in_blk = @var(@zeroed([128u]u64));
+    let mid_blk = @var(@zeroed([128u]u64));
+    set in_blk[0u] = @itoi(u64, pass);
+    set in_blk[1u] = @itoi(u64, lane);
+    set in_blk[2u] = @itoi(u64, slice);
+    set in_blk[3u] = @itoi(u64, total_blocks);
+    set in_blk[4u] = @itoi(u64, iterations);
+    set in_blk[5u] = @itoi(u64, mode_val);
+    set in_blk[6u] = counter;
+    argon2_compress_block(mid_blk[0u], zero_blk[0u], in_blk[0u], false);
+    argon2_compress_block(out[0u], zero_blk[0u], mid_blk[0u], false);
+}
+
+@internal
+func argon2_index_alpha(
+    pass: u32,
+    slice: u32,
+    index: u32,
+    lane_len: u32,
+    seg_len: u32,
+    same_lane: bool,
+    j1: u32
+): u32 {
+    let ref_area = @var(0_u32);
+    if (pass == 0_u32) {
+        if (slice == 0_u32) {
+            set ref_area = index - 1_u32;
+        } else if (same_lane) {
+            set ref_area = slice * seg_len + index - 1_u32;
+        } else {
+            let adj = @var(0_u32);
+            if (index == 0_u32) {
+                set adj = 1_u32;
+            }
+            set ref_area = slice * seg_len - *adj;
+        }
+    } else if (same_lane) {
+        set ref_area = lane_len - seg_len + index - 1_u32;
+    } else {
+        let adj = @var(0_u32);
+        if (index == 0_u32) {
+            set adj = 1_u32;
+        }
+        set ref_area = lane_len - seg_len - *adj;
+    }
+
+    let j1_64 = @itoi(u64, j1);
+    let x = (j1_64 * j1_64) >> 32u;
+    let y = (@itoi(u64, *ref_area) * x) >> 32u;
+    let rel_pos = *ref_area - 1_u32 - @itoi(u32, y);
+
+    let start_pos = @var(0_u32);
+    if (pass != 0_u32 && slice != 3_u32) {
+        set start_pos = (slice + 1_u32) * seg_len;
+    }
+    return (*start_pos + rel_pos) % lane_len;
+}
+
+/// 使用 Argon2（RFC 9106 v1.3，支持 Argon2d/Argon2i/Argon2id）派生密钥写入 `dst`（长度须 `>= 4` 字节）。
+/// 通过 `alloc` 申请工作内存，并在返回前自动安全清零并释放。
+@public
+func Argon2::derive(
+    alloc: Allocator,
+    password: Slice$[u8],
+    salt: Slice$[u8],
+    params: Argon2Params,
+    dst: MutSlice$[u8]
+): Status$[Error] {
+    if (params.iterations == 0_u32
+        || params.lanes == 0_u32
+        || params.lanes > 0x00FF_FFFF_u32
+        || salt.len < 8u
+        || dst.len < 4u
+        || @itoi(u64, dst.len) > 0xFFFF_FFFF_u64
+        || @itoi(u64, password.len) > 0xFFFF_FFFF_u64
+        || @itoi(u64, salt.len) > 0xFFFF_FFFF_u64
+        || @itoi(u64, params.secret.len) > 0xFFFF_FFFF_u64
+        || @itoi(u64, params.ad.len) > 0xFFFF_FFFF_u64) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let min_mem = @itoi(u64, params.lanes) * 8_u64;
+    if (@itoi(u64, params.memory_kib) < min_mem) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let p = params.lanes;
+    let seg_len = params.memory_kib / (4_u32 * p);
+    let lane_len = seg_len * 4_u32;
+    let total_blocks = lane_len * p;
+
+    let mem_bytes_opt = usize::checked_mul(@itoi(usize, total_blocks), 1024u);
+    if (mem_bytes_opt is Option$[usize]::None) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let mem_bytes = mem_bytes_opt as Option$[usize]::Some;
+
+    let mem_res = Allocator::raw_alloc(alloc, mem_bytes, 8u);
+    if (mem_res is Result$[MutSlice$[u8], Error]::Err) {
+        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    }
+    let mem_buf = mem_res as Result$[MutSlice$[u8], Error]::Ok;
+    defer {
+        secure_zero_bytes(mem_buf);
+        Allocator::raw_free(alloc, mem_buf, 8u);
+    }
+    let blocks = @bitcast(&u64, mem_buf.data);
+
+    // Step 1: Compute H_0 (64 bytes)
+    let mode_val = @etoi(params.mode);
+    let h0_ctx = @var(Blake2b::make());
+    argon2_blake2b_update_u32(h0_ctx, p);
+    argon2_blake2b_update_u32(h0_ctx, @itoi(u32, dst.len));
+    argon2_blake2b_update_u32(h0_ctx, params.memory_kib);
+    argon2_blake2b_update_u32(h0_ctx, params.iterations);
+    argon2_blake2b_update_u32(h0_ctx, 0x13_u32);
+    argon2_blake2b_update_u32(h0_ctx, mode_val);
+    argon2_blake2b_update_u32(h0_ctx, @itoi(u32, password.len));
+    Blake2b::update(h0_ctx, password);
+    argon2_blake2b_update_u32(h0_ctx, @itoi(u32, salt.len));
+    Blake2b::update(h0_ctx, salt);
+    argon2_blake2b_update_u32(h0_ctx, @itoi(u32, params.secret.len));
+    Blake2b::update(h0_ctx, params.secret);
+    argon2_blake2b_update_u32(h0_ctx, @itoi(u32, params.ad.len));
+    Blake2b::update(h0_ctx, params.ad);
+    let h0 = @var(Blake2b::finish(h0_ctx));
+    secure_zero$[Blake2b](h0_ctx);
+
+    // Step 2: Initialize B[i][0] and B[i][1] for each lane
+    let seed_in = @var_uninit([72u]u8);
+    Memory::copy_bytes(seed_in[0u], h0[0u], 64u);
+    let blk_bytes = @var_uninit([1024u]u8);
+
+    let lane = @var(0_u32);
+    while (*lane < p) {
+        let init_j = @var(0_u32);
+        while (*init_j < 2_u32) {
+            store_le_u32(seed_in[64u], *init_j);
+            store_le_u32(seed_in[68u], *lane);
+            argon2_h_prime(Slice$[u8]::of_array$[72u](seed_in), MutSlice$[u8]::of_array$[1024u](blk_bytes));
+            let blk_off = (@itoi(usize, *lane) * @itoi(usize, lane_len) + @itoi(usize, *init_j)) * 128u;
+            let k = @var(0u);
+            while (*k < 128u) {
+                set @offset(blocks, @itoi(isize, blk_off + *k)) = load_le_u64(@offset(blk_bytes[0u], @itoi(isize, *k * 8u)));
+                set k = *k + 1u;
+            }
+            set init_j = *init_j + 1_u32;
+        }
+        set lane = *lane + 1_u32;
+    }
+    secure_zero$[[64u]u8](h0);
+    secure_zero$[[72u]u8](seed_in);
+
+    // Step 3: Fill segments across passes and slices
+    let addr_blk = @var(@zeroed([128u]u64));
+    let pass = @var(0_u32);
+    while (*pass < params.iterations) {
+        let slice = @var(0_u32);
+        while (*slice < 4_u32) {
+            let data_indep = (params.mode == Argon2Mode::Argon2i)
+                || (params.mode == Argon2Mode::Argon2id && *pass == 0_u32 && *slice < 2_u32);
+
+            set lane = 0_u32;
+            while (*lane < p) {
+                let start_idx = @var(0_u32);
+                if (*pass == 0_u32 && *slice == 0_u32) {
+                    set start_idx = 2_u32;
+                }
+                let addr_counter = @var(0_u64);
+                let addr_pos = @var(128u);
+                if (data_indep) {
+                    set addr_counter = 1_u64;
+                    argon2_gen_addr_block(addr_blk, *pass, *lane, *slice, total_blocks, params.iterations, mode_val, *addr_counter);
+                    set addr_pos = @itoi(usize, *start_idx);
+                }
+
+                let idx = @var(*start_idx);
+                while (*idx < seg_len) {
+                    let cur_col = *slice * seg_len + *idx;
+                    let prev_col = @var(cur_col - 1_u32);
+                    if (cur_col == 0_u32) {
+                        set prev_col = lane_len - 1_u32;
+                    }
+                    let lane_base = @itoi(usize, *lane) * @itoi(usize, lane_len);
+                    let prev_ptr = @offset(blocks, @itoi(isize, (lane_base + @itoi(usize, *prev_col)) * 128u));
+                    let cur_ptr = @offset(blocks, @itoi(isize, (lane_base + @itoi(usize, cur_col)) * 128u));
+
+                    let pseudo = @var(0_u64);
+                    if (data_indep) {
+                        if (*addr_pos == 128u) {
+                            set addr_counter = *addr_counter + 1_u64;
+                            argon2_gen_addr_block(addr_blk, *pass, *lane, *slice, total_blocks, params.iterations, mode_val, *addr_counter);
+                            set addr_pos = 0u;
+                        }
+                        set pseudo = *(addr_blk[*addr_pos]);
+                        set addr_pos = *addr_pos + 1u;
+                    } else {
+                        set pseudo = *prev_ptr;
+                    }
+
+                    let j1 = @itoi(u32, *pseudo);
+                    let j2 = @itoi(u32, *pseudo >> 32u);
+                    let ref_lane = @var(j2 % p);
+                    if (*pass == 0_u32 && *slice == 0_u32) {
+                        set ref_lane = *lane;
+                    }
+                    let ref_col = argon2_index_alpha(*pass, *slice, *idx, lane_len, seg_len, *ref_lane == *lane, j1);
+                    let ref_ptr = @offset(blocks, @itoi(isize, (@itoi(usize, *ref_lane) * @itoi(usize, lane_len) + @itoi(usize, ref_col)) * 128u));
+
+                    argon2_compress_block(cur_ptr, prev_ptr, ref_ptr, *pass > 0_u32);
+                    set idx = *idx + 1_u32;
+                }
+                set lane = *lane + 1_u32;
+            }
+            set slice = *slice + 1_u32;
+        }
+        set pass = *pass + 1_u32;
+    }
+    secure_zero$[[128u]u64](addr_blk);
+
+    // Step 4: Final XOR of last block of each lane -> H'_T
+    let final_blk = @var(@zeroed([128u]u64));
+    set lane = 0_u32;
+    while (*lane < p) {
+        let last_ptr = @offset(blocks, @itoi(isize, (@itoi(usize, *lane) * @itoi(usize, lane_len) + @itoi(usize, lane_len - 1_u32)) * 128u));
+        let k = @var(0u);
+        while (*k < 128u) {
+            set final_blk[*k] = *(final_blk[*k]) ^ *@offset(last_ptr, @itoi(isize, *k));
+            set k = *k + 1u;
+        }
+        set lane = *lane + 1_u32;
+    }
+    let k = @var(0u);
+    while (*k < 128u) {
+        store_le_u64(@offset(blk_bytes[0u], @itoi(isize, *k * 8u)), *(final_blk[*k]));
+        set k = *k + 1u;
+    }
+    argon2_h_prime(Slice$[u8]::of_array$[1024u](blk_bytes), dst);
+    secure_zero$[[128u]u64](final_blk);
+    secure_zero$[[1024u]u8](blk_bytes);
+    return Status$[Error]::Ok;
+}
+
+/// 便捷调用 Argon2id（RFC 9106 默认推荐模式，无额外密钥与关联数据）。
+@public
+func Argon2id::derive(
+    alloc: Allocator,
+    password: Slice$[u8],
+    salt: Slice$[u8],
+    memory_kib: u32,
+    iterations: u32,
+    lanes: u32,
+    dst: MutSlice$[u8]
+): Status$[Error] {
+    let params = Argon2Params{
+        mode = Argon2Mode::Argon2id,
+        memory_kib = memory_kib,
+        iterations = iterations,
+        lanes = lanes,
+        secret = Slice$[u8]::empty(),
+        ad = Slice$[u8]::empty(),
+    };
+    return Argon2::derive(alloc, password, salt, params, dst);
+}

@@ -1,0 +1,95 @@
+// Official RFC 6979 Appendix A.2.6 and OpenSSL-verified ECDH/ECDSA tests for NIST P-384.
+
+@test
+func test_p384_rfc6979_ecdsa_and_ecdh() {
+    let d1 = @var_uninit([48u]u8);
+    hex_decode_into(
+        "6b9d3dad2e1b8c1c05b19875b6659f4de23c3b667bf297ba9aa47740787137d896d5724e4c70a825f872c9ea60d2edf5",
+        MutSlice$[u8]::of_array$[48u](d1)
+    );
+
+    let kp1 = @var(Result$[P384Keypair, Error]::unwrap(P384::keypair_of_secret(*d1)));
+    assert_hex_eq(
+        Slice$[u8]::of_array$[97u](kp1.public),
+        "04ec3a4e415b4e19a4568618029f427fa5da9a8bc4ae92e02e06aae5286b300c64def8f0ea9055866064a254515480bc138015d9b72d7d57244ea8ef9ac0c621896708a59367f9dfb9f54ca84b3f1c9db1288b231c3ae0d4fe7344fd2533264720",
+        "p384 uncompressed public key"
+    );
+
+    let comp1 = @var(Result$[[49u]u8, Error]::unwrap(P384::public_compressed_of_secret(*d1)));
+    assert_hex_eq(
+        Slice$[u8]::of_array$[49u](comp1),
+        "02ec3a4e415b4e19a4568618029f427fa5da9a8bc4ae92e02e06aae5286b300c64def8f0ea9055866064a254515480bc13",
+        "p384 compressed public key"
+    );
+
+    let decomp1 = @var(Result$[[97u]u8, Error]::unwrap(P384::decompress_public(Slice$[u8]::of_array$[49u](comp1))));
+    testing::assert(ct_equal(Slice$[u8]::of_array$[97u](decomp1), Slice$[u8]::of_array$[97u](kp1.public)), "p384 decompress roundtrip");
+
+    // RFC 6979 A.2.6 deterministic signature on "sample"
+    let sig_sample = @var(Result$[[96u]u8, Error]::unwrap(P384::sign(*d1, String::as_bytes("sample"))));
+    assert_hex_eq(
+        Slice$[u8]::of_array$[96u](sig_sample),
+        "94edbb92a5ecb8aad4736e56c691916b3f88140666ce9fa73d64c4ea95ad133c81a648152e44acf96e36dd1e80fabe4699ef4aeb15f178cea1fe40db2603138f130e740a19624526203b6351d0a3a94fa329c145786e679e7b82c71a38628ac8",
+        "p384 rfc6979 sample sig"
+    );
+    testing::assert_status_ok$[Error](
+        P384::verify(Slice$[u8]::of_array$[97u](kp1.public), String::as_bytes("sample"), *sig_sample),
+        "p384 verify sample uncompressed"
+    );
+    testing::assert_status_ok$[Error](
+        P384::verify(Slice$[u8]::of_array$[49u](comp1), String::as_bytes("sample"), *sig_sample),
+        "p384 verify sample compressed"
+    );
+
+    // RFC 6979 A.2.6 deterministic signature on "test"
+    let sig_test = @var(Result$[[96u]u8, Error]::unwrap(P384::sign(*d1, String::as_bytes("test"))));
+    assert_hex_eq(
+        Slice$[u8]::of_array$[96u](sig_test),
+        "8203b63d3c853e8d77227fb377bcf7b7b772e97892a80f36ab775d509d7a5feb0542a7f0812998da8f1dd3ca3cf023dbddd0760448d42d8a43af45af836fce4de8be06b485e9b61b827c2f13173923e06a739f040649a667bf3b828246baa5a5",
+        "p384 rfc6979 test sig"
+    );
+    testing::assert_status_ok$[Error](
+        P384::verify(Slice$[u8]::of_array$[49u](comp1), String::as_bytes("test"), *sig_test),
+        "p384 verify test"
+    );
+
+    // Tampered signature must fail
+    let bad_sig = @var(*sig_sample);
+    set bad_sig[95u] = *(bad_sig[95u]) ^ 1_u8;
+    testing::assert(
+        Status$[Error]::is_err(P384::verify(Slice$[u8]::of_array$[97u](kp1.public), String::as_bytes("sample"), *bad_sig)),
+        "p384 tampered sig rejected"
+    );
+
+    // ECDH cross-checked with OpenSSL / cryptography
+    let d2 = @var_uninit([48u]u8);
+    hex_decode_into(
+        "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        MutSlice$[u8]::of_array$[48u](d2)
+    );
+    let comp2 = @var(Result$[[49u]u8, Error]::unwrap(P384::public_compressed_of_secret(*d2)));
+    assert_hex_eq(
+        Slice$[u8]::of_array$[49u](comp2),
+        "03c76f2283dda95cd49b0ed9e733d2904474e37216f124e13d2c9ab4cf01021c49ad9cabb3d0b97499aef2f0ab313fa028",
+        "p384 d2 compressed pub"
+    );
+    let sh1 = @var(Result$[[48u]u8, Error]::unwrap(P384::diffie_hellman(*d1, Slice$[u8]::of_array$[49u](comp2))));
+    let sh2 = @var(Result$[[48u]u8, Error]::unwrap(P384::diffie_hellman(*d2, Slice$[u8]::of_array$[97u](kp1.public))));
+    assert_hex_eq(
+        Slice$[u8]::of_array$[48u](sh1),
+        "742f5f3f59859c087997e89caa7dca6bc7294688e11f1424059c5a9083cd4f20b9bdd9c68e6ff7b709004be95806155f",
+        "p384 ecdh shared secret"
+    );
+    testing::assert(ct_equal(Slice$[u8]::of_array$[48u](sh1), Slice$[u8]::of_array$[48u](sh2)), "p384 ecdh symmetric");
+
+    // Keygen + hedged signing
+    let seed = @var([32u]u8{ 3_u8, 8_u8, 4_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 1_u8 });
+    let csprng = @var(ChaCha20Rng::make(*seed));
+    let rng = @var(ChaCha20Rng::as_random(csprng));
+    let gen_kp = @var(P384::generate_keypair(rng));
+    let hsig = @var(Result$[[96u]u8, Error]::unwrap(P384::sign_with_random(*(gen_kp.secret), String::as_bytes("p384-hedged"), rng)));
+    testing::assert_status_ok$[Error](
+        P384::verify(Slice$[u8]::of_array$[97u](gen_kp.public), String::as_bytes("p384-hedged"), *hsig),
+        "p384 keygen + hedged verify"
+    );
+}

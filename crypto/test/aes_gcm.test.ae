@@ -1,0 +1,71 @@
+// NIST SP 800-38D official test vectors for AES-128-GCM, AES-192-GCM, and AES-256-GCM.
+
+@test
+func test_aes_gcm_nist_vectors() {
+    let nonce = @var_uninit([12u]u8);
+    let ad = @var_uninit([20u]u8);
+    let pt = @var_uninit([60u]u8);
+    hex_decode_into("cafebabefacedbaddecaf888", MutSlice$[u8]::of_array$[12u](nonce));
+    hex_decode_into("feedfacedeadbeeffeedfacedeadbeefabaddad2", MutSlice$[u8]::of_array$[20u](ad));
+    hex_decode_into(
+        "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39",
+        MutSlice$[u8]::of_array$[60u](pt)
+    );
+    let ad_s = Slice$[u8]::of_array$[20u](ad);
+    let pt_s = Slice$[u8]::of_array$[60u](pt);
+
+    // AES-128-GCM zero test case (empty pt, empty ad)
+    let g128_z = @var(Aes128Gcm::make(@zeroed([16u]u8)));
+    let ztag = @var(Aes128Gcm::seal_in_place(g128_z, @zeroed([12u]u8), Slice$[u8]::empty(), MutSlice$[u8]::empty()));
+    assert_hex_eq(Slice$[u8]::of_array$[16u](ztag), "58e2fccefa7e3061367f1d57a4e7455a", "gcm128 zero tag");
+
+    // AES-128-GCM full vector
+    let k128 = @var_uninit([16u]u8);
+    hex_decode_into("feffe9928665731c6d6a8f9467308308", MutSlice$[u8]::of_array$[16u](k128));
+    let g128 = @var(Aes128Gcm::make(*k128));
+    let sealed = @var_uninit([76u]u8);
+    testing::assert_status_ok$[Error](Aes128Gcm::seal(g128, *nonce, ad_s, pt_s, MutSlice$[u8]::of_array$[76u](sealed)), "gcm128 seal");
+    assert_hex_eq(
+        Slice$[u8]::subslice(Slice$[u8]::of_array$[76u](sealed), 0u, 60u),
+        "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091",
+        "gcm128 ct"
+    );
+    assert_hex_eq(Slice$[u8]::subslice(Slice$[u8]::of_array$[76u](sealed), 60u, 16u), "5bc94fbc3221a5db94fae95ae7121a47", "gcm128 tag");
+
+    let opened = @var_uninit([60u]u8);
+    testing::assert_status_ok$[Error](Aes128Gcm::open(g128, *nonce, ad_s, Slice$[u8]::of_array$[76u](sealed), MutSlice$[u8]::of_array$[60u](opened)), "gcm128 open");
+    testing::assert(ct_equal(Slice$[u8]::of_array$[60u](opened), pt_s), "gcm128 roundtrip");
+
+    // Tampered AD rejected
+    let bad_ad = @var(*ad);
+    set bad_ad[0u] = *(bad_ad[0u]) ^ 1_u8;
+    let err = testing::assert_status_err$[Error](
+        Aes128Gcm::open(g128, *nonce, Slice$[u8]::of_array$[20u](bad_ad), Slice$[u8]::of_array$[76u](sealed), MutSlice$[u8]::of_array$[60u](opened)),
+        "gcm128 bad ad"
+    );
+    testing::assert_u64_eq(@itoi(u64, err.code), @itoi(u64, ERR_AUTH_FAILED), "gcm128 bad ad code");
+
+    // AES-192-GCM
+    let k192 = @var_uninit([24u]u8);
+    hex_decode_into("feffe9928665731c6d6a8f9467308308feffe9928665731c", MutSlice$[u8]::of_array$[24u](k192));
+    let g192 = @var(Aes192Gcm::make(*k192));
+    testing::assert_status_ok$[Error](Aes192Gcm::seal(g192, *nonce, ad_s, pt_s, MutSlice$[u8]::of_array$[76u](sealed)), "gcm192 seal");
+    assert_hex_eq(
+        Slice$[u8]::subslice(Slice$[u8]::of_array$[76u](sealed), 0u, 60u),
+        "3980ca0b3c00e841eb06fac4872a2757859e1ceaa6efd984628593b40ca1e19c7d773d00c144c525ac619d18c84a3f4718e2448b2fe324d9ccda2710",
+        "gcm192 ct"
+    );
+    assert_hex_eq(Slice$[u8]::subslice(Slice$[u8]::of_array$[76u](sealed), 60u, 16u), "2519498e80f1478f37ba55bd6d27618c", "gcm192 tag");
+
+    // AES-256-GCM
+    let k256 = @var_uninit([32u]u8);
+    hex_decode_into("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308", MutSlice$[u8]::of_array$[32u](k256));
+    let g256 = @var(Aes256Gcm::make(*k256));
+    testing::assert_status_ok$[Error](Aes256Gcm::seal(g256, *nonce, ad_s, pt_s, MutSlice$[u8]::of_array$[76u](sealed)), "gcm256 seal");
+    assert_hex_eq(
+        Slice$[u8]::subslice(Slice$[u8]::of_array$[76u](sealed), 0u, 60u),
+        "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662",
+        "gcm256 ct"
+    );
+    assert_hex_eq(Slice$[u8]::subslice(Slice$[u8]::of_array$[76u](sealed), 60u, 16u), "76fc6ece0f4e1768cddf8853bb2d551b", "gcm256 tag");
+}

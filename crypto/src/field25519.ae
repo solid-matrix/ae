@@ -1,0 +1,350 @@
+// Constant-time GF(2^255 - 19) field arithmetic in 5x51-bit radix powered by u64::mul_hi.
+// Shared internal engine for X25519 (RFC 7748) and Ed25519 (RFC 8032).
+
+@internal
+let FE_MASK51: u64 = 0x0007_FFFF_FFFF_FFFF_u64;
+
+@internal
+struct Fe25519 {
+    v: [5u]u64,
+}
+
+@internal
+struct FeU128 {
+    lo: u64,
+    hi: u64,
+}
+
+@internal
+func fe_madd(acc: FeU128, a: u64, b: u64): FeU128 {
+    let p_lo = a * b;
+    let p_hi = u64::mul_hi(a, b);
+    let lo = acc.lo + p_lo;
+    let carry = @itoi(u64, @bitcast(u8, lo < acc.lo));
+    return FeU128{ lo = lo, hi = acc.hi + p_hi + carry };
+}
+
+@internal
+func fe_add_u64(acc: FeU128, v: u64): FeU128 {
+    let lo = acc.lo + v;
+    let carry = @itoi(u64, @bitcast(u8, lo < acc.lo));
+    return FeU128{ lo = lo, hi = acc.hi + carry };
+}
+
+@internal
+func fe_zero(): Fe25519 {
+    return Fe25519{ v = [5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 } };
+}
+
+@internal
+func fe_one(): Fe25519 {
+    return Fe25519{ v = [5u]u64{ 1_u64, 0_u64, 0_u64, 0_u64, 0_u64 } };
+}
+
+@internal
+func fe_carry_weak(a: Fe25519): Fe25519 {
+    let v0 = @var(a.v[0u]);
+    let v1 = @var(a.v[1u]);
+    let v2 = @var(a.v[2u]);
+    let v3 = @var(a.v[3u]);
+    let v4 = @var(a.v[4u]);
+
+    let c0 = *v0 >> 51u;
+    set v0 = *v0 & FE_MASK51;
+    set v1 = *v1 + c0;
+    let c1 = *v1 >> 51u;
+    set v1 = *v1 & FE_MASK51;
+    set v2 = *v2 + c1;
+    let c2 = *v2 >> 51u;
+    set v2 = *v2 & FE_MASK51;
+    set v3 = *v3 + c2;
+    let c3 = *v3 >> 51u;
+    set v3 = *v3 & FE_MASK51;
+    set v4 = *v4 + c3;
+    let c4 = *v4 >> 51u;
+    set v4 = *v4 & FE_MASK51;
+    set v0 = *v0 + c4 * 19_u64;
+    let c5 = *v0 >> 51u;
+    set v0 = *v0 & FE_MASK51;
+    set v1 = *v1 + c5;
+
+    return Fe25519{ v = [5u]u64{ *v0, *v1, *v2, *v3, *v4 } };
+}
+
+@internal
+func fe_from_bytes(bytes: &readonly [32u]u8): Fe25519 {
+    let w0 = load_le_u64(bytes[0u]);
+    let w1 = load_le_u64(bytes[8u]);
+    let w2 = load_le_u64(bytes[16u]);
+    let w3 = load_le_u64(bytes[24u]);
+    // Mask bit 255 to 0 per RFC 7748 / RFC 8032 decoding
+    return Fe25519{
+        v = [5u]u64{
+            w0 & FE_MASK51,
+            ((w0 >> 51u) | (w1 << 13u)) & FE_MASK51,
+            ((w1 >> 38u) | (w2 << 26u)) & FE_MASK51,
+            ((w2 >> 25u) | (w3 << 39u)) & FE_MASK51,
+            (w3 >> 12u) & FE_MASK51,
+        },
+    };
+}
+
+@internal
+func fe_to_bytes(a: Fe25519): [32u]u8 {
+    let h = fe_carry_weak(fe_carry_weak(a));
+    let h0 = h.v[0u];
+    let h1 = h.v[1u];
+    let h2 = h.v[2u];
+    let h3 = h.v[3u];
+    let h4 = h.v[4u];
+
+    // Constant-time conditional subtraction of p = 2^255 - 19
+    let g0 = @var(h0 + 19_u64);
+    let c = @var(*g0 >> 51u);
+    set g0 = *g0 & FE_MASK51;
+    let g1 = @var(h1 + *c);
+    set c = *g1 >> 51u;
+    set g1 = *g1 & FE_MASK51;
+    let g2 = @var(h2 + *c);
+    set c = *g2 >> 51u;
+    set g2 = *g2 & FE_MASK51;
+    let g3 = @var(h3 + *c);
+    set c = *g3 >> 51u;
+    set g3 = *g3 & FE_MASK51;
+    let g4 = @var(h4 + *c);
+    let carry_out = *g4 >> 51u;
+    set g4 = *g4 & FE_MASK51;
+
+    let use_g = ct_barrier_u64(carry_out) != 0_u64;
+    let r0 = ct_select_u64(use_g, *g0, h0);
+    let r1 = ct_select_u64(use_g, *g1, h1);
+    let r2 = ct_select_u64(use_g, *g2, h2);
+    let r3 = ct_select_u64(use_g, *g3, h3);
+    let r4 = ct_select_u64(use_g, *g4, h4);
+
+    let out = @var_uninit([32u]u8);
+    store_le_u64(out[0u], r0 | (r1 << 51u));
+    store_le_u64(out[8u], (r1 >> 13u) | (r2 << 38u));
+    store_le_u64(out[16u], (r2 >> 26u) | (r3 << 25u));
+    store_le_u64(out[24u], (r3 >> 39u) | (r4 << 12u));
+    return *out;
+}
+
+@internal
+func fe_add(a: Fe25519, b: Fe25519): Fe25519 {
+    return fe_carry_weak(Fe25519{
+        v = [5u]u64{
+            a.v[0u] + b.v[0u],
+            a.v[1u] + b.v[1u],
+            a.v[2u] + b.v[2u],
+            a.v[3u] + b.v[3u],
+            a.v[4u] + b.v[4u],
+        },
+    });
+}
+
+@internal
+func fe_sub(a: Fe25519, b: Fe25519): Fe25519 {
+    // Add 2*p so subtraction never underflows for limbs < 2^52
+    return fe_carry_weak(Fe25519{
+        v = [5u]u64{
+            (a.v[0u] + 0x000F_FFFF_FFFF_FFDA_u64) - b.v[0u],
+            (a.v[1u] + 0x000F_FFFF_FFFF_FFFE_u64) - b.v[1u],
+            (a.v[2u] + 0x000F_FFFF_FFFF_FFFE_u64) - b.v[2u],
+            (a.v[3u] + 0x000F_FFFF_FFFF_FFFE_u64) - b.v[3u],
+            (a.v[4u] + 0x000F_FFFF_FFFF_FFFE_u64) - b.v[4u],
+        },
+    });
+}
+
+@internal
+func fe_neg(a: Fe25519): Fe25519 {
+    return fe_sub(fe_zero(), a);
+}
+
+@internal
+func fe_mul(a: Fe25519, b: Fe25519): Fe25519 {
+    let a0 = a.v[0u];
+    let a1 = a.v[1u];
+    let a2 = a.v[2u];
+    let a3 = a.v[3u];
+    let a4 = a.v[4u];
+
+    let b0 = b.v[0u];
+    let b1 = b.v[1u];
+    let b2 = b.v[2u];
+    let b3 = b.v[3u];
+    let b4 = b.v[4u];
+
+    let b1_19 = b1 * 19_u64;
+    let b2_19 = b2 * 19_u64;
+    let b3_19 = b3 * 19_u64;
+    let b4_19 = b4 * 19_u64;
+
+    let z = FeU128{ lo = 0_u64, hi = 0_u64 };
+    let t0 = fe_madd(fe_madd(fe_madd(fe_madd(fe_madd(z, a0, b0), a1, b4_19), a2, b3_19), a3, b2_19), a4, b1_19);
+    let t1 = fe_madd(fe_madd(fe_madd(fe_madd(fe_madd(z, a0, b1), a1, b0), a2, b4_19), a3, b3_19), a4, b2_19);
+    let t2 = fe_madd(fe_madd(fe_madd(fe_madd(fe_madd(z, a0, b2), a1, b1), a2, b0), a3, b4_19), a4, b3_19);
+    let t3 = fe_madd(fe_madd(fe_madd(fe_madd(fe_madd(z, a0, b3), a1, b2), a2, b1), a3, b0), a4, b4_19);
+    let t4 = fe_madd(fe_madd(fe_madd(fe_madd(fe_madd(z, a0, b4), a1, b3), a2, b2), a3, b1), a4, b0);
+
+    let r0 = @var(t0.lo & FE_MASK51);
+    let c0 = (t0.lo >> 51u) | (t0.hi << 13u);
+
+    let s1 = fe_add_u64(t1, c0);
+    let r1 = @var(s1.lo & FE_MASK51);
+    let c1 = (s1.lo >> 51u) | (s1.hi << 13u);
+
+    let s2 = fe_add_u64(t2, c1);
+    let r2 = s2.lo & FE_MASK51;
+    let c2 = (s2.lo >> 51u) | (s2.hi << 13u);
+
+    let s3 = fe_add_u64(t3, c2);
+    let r3 = s3.lo & FE_MASK51;
+    let c3 = (s3.lo >> 51u) | (s3.hi << 13u);
+
+    let s4 = fe_add_u64(t4, c3);
+    let r4 = s4.lo & FE_MASK51;
+    let c4 = (s4.lo >> 51u) | (s4.hi << 13u);
+
+    set r0 = *r0 + c4 * 19_u64;
+    let c5 = *r0 >> 51u;
+    set r0 = *r0 & FE_MASK51;
+    set r1 = *r1 + c5;
+
+    return Fe25519{ v = [5u]u64{ *r0, *r1, r2, r3, r4 } };
+}
+
+@internal
+func fe_sq(a: Fe25519): Fe25519 {
+    return fe_mul(a, a);
+}
+
+@internal
+func fe_sq_n(a: Fe25519, count: usize): Fe25519 {
+    let r = @var(a);
+    let i = @var(0u);
+    while (*i < count) {
+        set r = fe_sq(*r);
+        set i = *i + 1u;
+    }
+    return *r;
+}
+
+@internal
+func fe_mul_121665(a: Fe25519): Fe25519 {
+    let t0 = fe_madd(FeU128{ lo = 0_u64, hi = 0_u64 }, a.v[0u], 121665_u64);
+    let t1 = fe_madd(FeU128{ lo = 0_u64, hi = 0_u64 }, a.v[1u], 121665_u64);
+    let t2 = fe_madd(FeU128{ lo = 0_u64, hi = 0_u64 }, a.v[2u], 121665_u64);
+    let t3 = fe_madd(FeU128{ lo = 0_u64, hi = 0_u64 }, a.v[3u], 121665_u64);
+    let t4 = fe_madd(FeU128{ lo = 0_u64, hi = 0_u64 }, a.v[4u], 121665_u64);
+
+    let r0 = @var(t0.lo & FE_MASK51);
+    let c0 = (t0.lo >> 51u) | (t0.hi << 13u);
+    let s1 = fe_add_u64(t1, c0);
+    let r1 = @var(s1.lo & FE_MASK51);
+    let c1 = (s1.lo >> 51u) | (s1.hi << 13u);
+    let s2 = fe_add_u64(t2, c1);
+    let r2 = s2.lo & FE_MASK51;
+    let c2 = (s2.lo >> 51u) | (s2.hi << 13u);
+    let s3 = fe_add_u64(t3, c2);
+    let r3 = s3.lo & FE_MASK51;
+    let c3 = (s3.lo >> 51u) | (s3.hi << 13u);
+    let s4 = fe_add_u64(t4, c3);
+    let r4 = s4.lo & FE_MASK51;
+    let c4 = (s4.lo >> 51u) | (s4.hi << 13u);
+
+    set r0 = *r0 + c4 * 19_u64;
+    let c5 = *r0 >> 51u;
+    set r0 = *r0 & FE_MASK51;
+    set r1 = *r1 + c5;
+    return Fe25519{ v = [5u]u64{ *r0, *r1, r2, r3, r4 } };
+}
+
+@internal
+func fe_cswap(a: &Fe25519, b: &Fe25519, swap: bool) {
+    let m = ct_mask_u64(swap);
+    let i = @var(0u);
+    while (*i < 5u) {
+        let x = (*(a.v[*i]) ^ *(b.v[*i])) & m;
+        set a.v[*i] = *(a.v[*i]) ^ x;
+        set b.v[*i] = *(b.v[*i]) ^ x;
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func fe_cmov(dst: &Fe25519, src: Fe25519, cond: bool) {
+    let i = @var(0u);
+    while (*i < 5u) {
+        set dst.v[*i] = ct_select_u64(cond, src.v[*i], *(dst.v[*i]));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func fe_inv(z: Fe25519): Fe25519 {
+    // z^(2^255 - 21) via standard addition chain
+    let t0 = fe_sq(z);
+    let t1 = fe_sq_n(t0, 2u);
+    let t1b = fe_mul(z, t1);
+    let t0b = fe_mul(t0, t1b);
+    let t2 = fe_sq(t0b);
+    let t1c = fe_mul(t1b, t2);
+    let t2b = fe_sq_n(t1c, 5u);
+    let t1d = fe_mul(t2b, t1c);
+    let t2c = fe_sq_n(t1d, 10u);
+    let t2d = fe_mul(t2c, t1d);
+    let t3 = fe_sq_n(t2d, 20u);
+    let t2e = fe_mul(t3, t2d);
+    let t2f = fe_sq_n(t2e, 10u);
+    let t1e = fe_mul(t2f, t1d);
+    let t2g = fe_sq_n(t1e, 50u);
+    let t2h = fe_mul(t2g, t1e);
+    let t3b = fe_sq_n(t2h, 100u);
+    let t2i = fe_mul(t3b, t2h);
+    let t2j = fe_sq_n(t2i, 50u);
+    let t1f = fe_mul(t2j, t1e);
+    let t1g = fe_sq_n(t1f, 5u);
+    return fe_mul(t1g, t0b);
+}
+
+@internal
+func fe_pow22523(z: Fe25519): Fe25519 {
+    // z^(2^252 - 3)
+    let t0 = fe_sq(z);
+    let t1 = fe_sq_n(t0, 2u);
+    let t1b = fe_mul(z, t1);
+    let t0b = fe_mul(t0, t1b);
+    let t0c = fe_sq(t0b);
+    let t0d = fe_mul(t1b, t0c);
+    let t1c = fe_sq_n(t0d, 5u);
+    let t0e = fe_mul(t1c, t0d);
+    let t1d = fe_sq_n(t0e, 10u);
+    let t1e = fe_mul(t1d, t0e);
+    let t2 = fe_sq_n(t1e, 20u);
+    let t1f = fe_mul(t2, t1e);
+    let t1g = fe_sq_n(t1f, 10u);
+    let t0f = fe_mul(t1g, t0e);
+    let t1h = fe_sq_n(t0f, 50u);
+    let t1i = fe_mul(t1h, t0f);
+    let t2b = fe_sq_n(t1i, 100u);
+    let t1j = fe_mul(t2b, t1i);
+    let t1k = fe_sq_n(t1j, 50u);
+    let t0g = fe_mul(t1k, t0f);
+    let t0h = fe_sq_n(t0g, 2u);
+    return fe_mul(t0h, z);
+}
+
+@internal
+func fe_is_negative(a: Fe25519): bool {
+    let b = @var(fe_to_bytes(a));
+    return (*(b[0u]) & 1_u8) != 0_u8;
+}
+
+@internal
+func fe_equal(a: Fe25519, b: Fe25519): bool {
+    let ba = @var(fe_to_bytes(a));
+    let bb = @var(fe_to_bytes(b));
+    return ct_equal(Slice$[u8]::of_array$[32u](ba), Slice$[u8]::of_array$[32u](bb));
+}

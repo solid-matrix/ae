@@ -1,0 +1,81 @@
+// RFC 8439 and draft-irtf-cfrg-xchacha AEAD test vectors for ChaCha20Poly1305 and XChaCha20Poly1305.
+
+@test
+func test_chacha20_poly1305_rfc8439_vectors() {
+    // RFC 8439 Section 2.8.2
+    let key = @var_uninit([32u]u8);
+    let nonce = @var_uninit([12u]u8);
+    let ad = @var_uninit([12u]u8);
+    hex_decode_into("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", MutSlice$[u8]::of_array$[32u](key));
+    hex_decode_into("070000004041424344454647", MutSlice$[u8]::of_array$[12u](nonce));
+    hex_decode_into("50515253c0c1c2c3c4c5c6c7", MutSlice$[u8]::of_array$[12u](ad));
+
+    let plain = String::as_bytes("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
+    let ad_s = Slice$[u8]::of_array$[12u](ad);
+
+    let aead = @var(ChaCha20Poly1305::make(*key));
+    let buf = @var_uninit([114u]u8);
+    MutSlice$[u8]::copy(MutSlice$[u8]::of_array$[114u](buf), plain);
+
+    let tag = @var(ChaCha20Poly1305::seal_in_place(aead, *nonce, ad_s, MutSlice$[u8]::of_array$[114u](buf)));
+    assert_hex_eq(
+        Slice$[u8]::of_array$[114u](buf),
+        "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116",
+        "chacha20-poly1305 ct"
+    );
+    assert_hex_eq(Slice$[u8]::of_array$[16u](tag), "1ae10b594f09e26a7e902ecbd0600691", "chacha20-poly1305 tag");
+
+    // Tampered tag rejected without mutating buffer
+    let bad_tag = @var(*tag);
+    set bad_tag[15u] = *(bad_tag[15u]) ^ 1_u8;
+    let err = testing::assert_status_err$[Error](
+        ChaCha20Poly1305::open_in_place(aead, *nonce, ad_s, MutSlice$[u8]::of_array$[114u](buf), *bad_tag),
+        "bad tag"
+    );
+    testing::assert_u64_eq(@itoi(u64, err.code), @itoi(u64, ERR_AUTH_FAILED), "bad tag err code");
+
+    // Valid open recovers exact plaintext
+    testing::assert_status_ok$[Error](
+        ChaCha20Poly1305::open_in_place(aead, *nonce, ad_s, MutSlice$[u8]::of_array$[114u](buf), *tag),
+        "open_in_place ok"
+    );
+    testing::assert(ct_equal(Slice$[u8]::of_array$[114u](buf), plain), "open plaintext matches");
+}
+
+@test
+func test_xchacha20_poly1305_draft_vectors() {
+    // draft-irtf-cfrg-xchacha Appendix A.3.1
+    let key = @var_uninit([32u]u8);
+    let nonce = @var_uninit([24u]u8);
+    let ad = @var_uninit([12u]u8);
+    hex_decode_into("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", MutSlice$[u8]::of_array$[32u](key));
+    hex_decode_into("404142434445464748494a4b4c4d4e4f5051525354555657", MutSlice$[u8]::of_array$[24u](nonce));
+    hex_decode_into("50515253c0c1c2c3c4c5c6c7", MutSlice$[u8]::of_array$[12u](ad));
+
+    let plain = String::as_bytes("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
+    let ad_s = Slice$[u8]::of_array$[12u](ad);
+
+    let aead = @var(XChaCha20Poly1305::make(*key));
+    let sealed = @var_uninit([130u]u8);
+    testing::assert_status_ok$[Error](
+        XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, MutSlice$[u8]::of_array$[130u](sealed)),
+        "xchacha seal"
+    );
+    assert_hex_eq(
+        Slice$[u8]::subslice(Slice$[u8]::of_array$[130u](sealed), 0u, 114u),
+        "bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb731c7f1b0b4aa6440bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b4522f8c9ba40db5d945b11b69b982c1bb9e3f3fac2bc369488f76b2383565d3fff921f9664c97637da9768812f615c68b13b52e",
+        "xchacha20-poly1305 ct"
+    );
+    assert_hex_eq(
+        Slice$[u8]::subslice(Slice$[u8]::of_array$[130u](sealed), 114u, 16u),
+        "c0875924c1c7987947deafd8780acf49",
+        "xchacha20-poly1305 tag"
+    );
+
+    let opened = @var_uninit([114u]u8);
+    testing::assert_status_ok$[Error](
+        XChaCha20Poly1305::open(aead, *nonce, ad_s, Slice$[u8]::of_array$[130u](sealed), MutSlice$[u8]::of_array$[114u](opened)),
+        "xchacha open"
+    );
+    testing::assert(ct_equal(Slice$[u8]::of_array$[114u](opened), plain), "xchacha open matches");
+}

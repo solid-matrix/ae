@@ -1,0 +1,472 @@
+// Non-cryptographic checksums and fast hashes:
+// Crc32 (IEEE), Crc32c (Castagnoli), Crc64 (ECMA-182/XZ), Crc64Iso (ISO-3309),
+// Adler32 (RFC 1950), Fnv1a32, and Fnv1a64.
+
+@internal
+let CRC32_IEEE_NIB: &readonly [16u]u32 = @const([16u]u32{
+    0x0000_0000_u32,
+    0x1DB7_1064_u32,
+    0x3B6E_20C8_u32,
+    0x26D9_30AC_u32,
+    0x76DC_4190_u32,
+    0x6B6B_51F4_u32,
+    0x4DB2_6158_u32,
+    0x5005_713C_u32,
+    0xEDB8_8320_u32,
+    0xF00F_9344_u32,
+    0xD6D6_A3E8_u32,
+    0xCB61_B38C_u32,
+    0x9B64_C2B0_u32,
+    0x86D3_D2D4_u32,
+    0xA00A_E278_u32,
+    0xBDBDF21C_u32,
+});
+
+@internal
+let CRC32_CAST_NIB: &readonly [16u]u32 = @const([16u]u32{
+    0x0000_0000_u32,
+    0x105E_C76F_u32,
+    0x20BD_8EDE_u32,
+    0x30E3_49B1_u32,
+    0x417B_1DBC_u32,
+    0x5125_DAD3_u32,
+    0x61C6_9362_u32,
+    0x7198_540D_u32,
+    0x82F6_3B78_u32,
+    0x92A8_FC17_u32,
+    0xA24B_B5A6_u32,
+    0xB215_72C9_u32,
+    0xC38D_26C4_u32,
+    0xD3D3_E1AB_u32,
+    0xE330_A81A_u32,
+    0xF36E_6F75_u32,
+});
+
+@internal
+let CRC64_ECMA_NIB: &readonly [16u]u64 = @const([16u]u64{
+    0x0000_0000_0000_0000_u64,
+    0x7D9B_A138_5133_6649_u64,
+    0xFB37_4270_A266_CC92_u64,
+    0x86AC_E348_F355_AADB_u64,
+    0x64B6_2BCA_EBC3_87A1_u64,
+    0x192D_8AF2_BAF0_E1E8_u64,
+    0x9F81_69BA_49A5_4B33_u64,
+    0xE21A_C882_1896_2D7A_u64,
+    0xC96C_5795_D787_0F42_u64,
+    0xB4F7_F6AD_86B4_690B_u64,
+    0x325B_15E5_75E1_C3D0_u64,
+    0x4FC0_B4DD_24D2_A599_u64,
+    0xADDA_7C5F_3C44_88E3_u64,
+    0xD041_DD67_6D77_EEAA_u64,
+    0x56ED_3E2F_9E22_4471_u64,
+    0x2B76_9F17_CF11_2238_u64,
+});
+
+@internal
+let CRC64_ISO_NIB: &readonly [16u]u64 = @const([16u]u64{
+    0x0000_0000_0000_0000_u64,
+    0x1B00_0000_0000_0000_u64,
+    0x3600_0000_0000_0000_u64,
+    0x2D00_0000_0000_0000_u64,
+    0x6C00_0000_0000_0000_u64,
+    0x7700_0000_0000_0000_u64,
+    0x5A00_0000_0000_0000_u64,
+    0x4100_0000_0000_0000_u64,
+    0xD800_0000_0000_0000_u64,
+    0xC300_0000_0000_0000_u64,
+    0xEE00_0000_0000_0000_u64,
+    0xF500_0000_0000_0000_u64,
+    0xB400_0000_0000_0000_u64,
+    0xAF00_0000_0000_0000_u64,
+    0x8200_0000_0000_0000_u64,
+    0x9900_0000_0000_0000_u64,
+});
+
+@internal
+func crc32_update_table(crc: u32, data: Slice$[u8], tbl: &readonly [16u]u32): u32 {
+    let c = @var(crc);
+    let i = @var(0u);
+    while (*i < data.len) {
+        let b = @itoi(u32, *@offset(data.data, @itoi(isize, *i)));
+        set c = *c ^ b;
+        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u32)]);
+        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u32)]);
+        set i = *i + 1u;
+    }
+    return *c;
+}
+
+@internal
+func crc64_update_table(crc: u64, data: Slice$[u8], tbl: &readonly [16u]u64): u64 {
+    let c = @var(crc);
+    let i = @var(0u);
+    while (*i < data.len) {
+        let b = @itoi(u64, *@offset(data.data, @itoi(isize, *i)));
+        set c = *c ^ b;
+        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u64)]);
+        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u64)]);
+        set i = *i + 1u;
+    }
+    return *c;
+}
+
+// =========================================================================
+// CRC-32 (IEEE 802.3) & CRC-32C (Castagnoli)
+// =========================================================================
+
+/// CRC-32（IEEE 802.3 / zlib / PNG / gzip）流式校验和状态（非密码学）。
+@public
+struct Crc32 {
+    @internal crc: u32,
+}
+
+/// 构造初始 CRC-32 校验器。
+@public
+func Crc32::make(): Crc32 {
+    return Crc32{ crc = 0xFFFF_FFFF_u32 };
+}
+
+/// 重置 CRC-32 状态。
+@public
+func Crc32::reset(h: &Crc32) {
+    set h.crc = 0xFFFF_FFFF_u32;
+}
+
+/// 向 CRC-32 追加字节数据。
+@public
+func Crc32::update(h: &Crc32, data: Slice$[u8]) {
+    set h.crc = crc32_update_table(*(h.crc), data, CRC32_IEEE_NIB);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-32 校验器。
+@public
+func Crc32::write(h: &Crc32, data: Slice$[u8]): Result$[usize, Error] {
+    Crc32::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 返回当前 CRC-32 校验值（不修改状态）。
+@public
+func Crc32::finish(h: &readonly Crc32): u32 {
+    return *(h.crc) ^ 0xFFFF_FFFF_u32;
+}
+
+/// 一次性计算输入切片的 CRC-32（IEEE）校验值。
+@public
+func Crc32::hash(data: Slice$[u8]): u32 {
+    let h = @var(Crc32::make());
+    Crc32::update(h, data);
+    return Crc32::finish(h);
+}
+
+/// CRC-32C（Castagnoli / iSCSI / HTTP3 / RocksDB / ext4）流式校验和状态（非密码学）。
+@public
+struct Crc32c {
+    @internal crc: u32,
+}
+
+/// 构造初始 CRC-32C 校验器。
+@public
+func Crc32c::make(): Crc32c {
+    return Crc32c{ crc = 0xFFFF_FFFF_u32 };
+}
+
+/// 重置 CRC-32C 状态。
+@public
+func Crc32c::reset(h: &Crc32c) {
+    set h.crc = 0xFFFF_FFFF_u32;
+}
+
+/// 向 CRC-32C 追加字节数据。
+@public
+func Crc32c::update(h: &Crc32c, data: Slice$[u8]) {
+    set h.crc = crc32_update_table(*(h.crc), data, CRC32_CAST_NIB);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-32C 校验器。
+@public
+func Crc32c::write(h: &Crc32c, data: Slice$[u8]): Result$[usize, Error] {
+    Crc32c::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 返回当前 CRC-32C 校验值（不修改状态）。
+@public
+func Crc32c::finish(h: &readonly Crc32c): u32 {
+    return *(h.crc) ^ 0xFFFF_FFFF_u32;
+}
+
+/// 一次性计算输入切片的 CRC-32C（Castagnoli）校验值。
+@public
+func Crc32c::hash(data: Slice$[u8]): u32 {
+    let h = @var(Crc32c::make());
+    Crc32c::update(h, data);
+    return Crc32c::finish(h);
+}
+
+// =========================================================================
+// CRC-64 (ECMA-182/XZ & ISO-3309)
+// =========================================================================
+
+/// CRC-64/XZ（ECMA-182 反射多项式 `0xC96C5795D7870F42`，与 Go `crc64.ECMA` / xz 一致）流式校验器（非密码学）。
+@public
+struct Crc64 {
+    @internal crc: u64,
+}
+
+/// 构造初始 CRC-64（ECMA/XZ）校验器。
+@public
+func Crc64::make(): Crc64 {
+    return Crc64{ crc = 0xFFFF_FFFF_FFFF_FFFF_u64 };
+}
+
+/// 重置 CRC-64 状态。
+@public
+func Crc64::reset(h: &Crc64) {
+    set h.crc = 0xFFFF_FFFF_FFFF_FFFF_u64;
+}
+
+/// 向 CRC-64 追加字节数据。
+@public
+func Crc64::update(h: &Crc64, data: Slice$[u8]) {
+    set h.crc = crc64_update_table(*(h.crc), data, CRC64_ECMA_NIB);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-64 校验器。
+@public
+func Crc64::write(h: &Crc64, data: Slice$[u8]): Result$[usize, Error] {
+    Crc64::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 返回当前 CRC-64 校验值（不修改状态）。
+@public
+func Crc64::finish(h: &readonly Crc64): u64 {
+    return *(h.crc) ^ 0xFFFF_FFFF_FFFF_FFFF_u64;
+}
+
+/// 一次性计算输入切片的 CRC-64（ECMA/XZ）校验值。
+@public
+func Crc64::hash(data: Slice$[u8]): u64 {
+    let h = @var(Crc64::make());
+    Crc64::update(h, data);
+    return Crc64::finish(h);
+}
+
+/// CRC-64/ISO（ISO-3309 反射多项式 `0xD800000000000000`，与 Go `crc64.ISO` 一致）流式校验器（非密码学）。
+@public
+struct Crc64Iso {
+    @internal crc: u64,
+}
+
+/// 构造初始 CRC-64/ISO 校验器。
+@public
+func Crc64Iso::make(): Crc64Iso {
+    return Crc64Iso{ crc = 0xFFFF_FFFF_FFFF_FFFF_u64 };
+}
+
+/// 重置 CRC-64/ISO 状态。
+@public
+func Crc64Iso::reset(h: &Crc64Iso) {
+    set h.crc = 0xFFFF_FFFF_FFFF_FFFF_u64;
+}
+
+/// 向 CRC-64/ISO 追加字节数据。
+@public
+func Crc64Iso::update(h: &Crc64Iso, data: Slice$[u8]) {
+    set h.crc = crc64_update_table(*(h.crc), data, CRC64_ISO_NIB);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 CRC-64/ISO 校验器。
+@public
+func Crc64Iso::write(h: &Crc64Iso, data: Slice$[u8]): Result$[usize, Error] {
+    Crc64Iso::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 返回当前 CRC-64/ISO 校验值（不修改状态）。
+@public
+func Crc64Iso::finish(h: &readonly Crc64Iso): u64 {
+    return *(h.crc) ^ 0xFFFF_FFFF_FFFF_FFFF_u64;
+}
+
+/// 一次性计算输入切片的 CRC-64/ISO 校验值。
+@public
+func Crc64Iso::hash(data: Slice$[u8]): u64 {
+    let h = @var(Crc64Iso::make());
+    Crc64Iso::update(h, data);
+    return Crc64Iso::finish(h);
+}
+
+// =========================================================================
+// Adler-32 (RFC 1950 / zlib)
+// =========================================================================
+
+/// Adler-32 流式校验和状态（RFC 1950 / zlib，非密码学）。
+@public
+struct Adler32 {
+    @internal a: u32,
+    @internal b: u32,
+}
+
+/// 构造初始 Adler-32 校验器（`a = 1, b = 0`）。
+@public
+func Adler32::make(): Adler32 {
+    return Adler32{ a = 1_u32, b = 0_u32 };
+}
+
+/// 重置 Adler-32 状态。
+@public
+func Adler32::reset(h: &Adler32) {
+    set h.a = 1_u32;
+    set h.b = 0_u32;
+}
+
+/// 向 Adler-32 追加字节数据。
+@public
+func Adler32::update(h: &Adler32, data: Slice$[u8]) {
+    let a = @var(*(h.a));
+    let b = @var(*(h.b));
+    let offset = @var(0u);
+    while (*offset < data.len) {
+        // NMAX = 5552 guarantees no u32 overflow before modulo 65521.
+        let chunk = usize::min(5552u, data.len - *offset);
+        let end = *offset + chunk;
+        while (*offset < end) {
+            set a = *a + @itoi(u32, *@offset(data.data, @itoi(isize, *offset)));
+            set b = *b + *a;
+            set offset = *offset + 1u;
+        }
+        set a = *a % 65521_u32;
+        set b = *b % 65521_u32;
+    }
+    set h.a = *a;
+    set h.b = *b;
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 Adler-32 校验器。
+@public
+func Adler32::write(h: &Adler32, data: Slice$[u8]): Result$[usize, Error] {
+    Adler32::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 返回当前 Adler-32 校验值（不修改状态）。
+@public
+func Adler32::finish(h: &readonly Adler32): u32 {
+    return (*(h.b) << 16u) | *(h.a);
+}
+
+/// 一次性计算输入切片的 Adler-32 校验值。
+@public
+func Adler32::hash(data: Slice$[u8]): u32 {
+    let h = @var(Adler32::make());
+    Adler32::update(h, data);
+    return Adler32::finish(h);
+}
+
+// =========================================================================
+// FNV-1a (32-bit & 64-bit)
+// =========================================================================
+
+/// FNV-1a 32 位流式非密码学哈希器。
+@public
+struct Fnv1a32 {
+    @internal state: u32,
+}
+
+/// 构造初始 FNV-1a 32 位哈希器。
+@public
+func Fnv1a32::make(): Fnv1a32 {
+    return Fnv1a32{ state = 0x811C_9DC5_u32 };
+}
+
+/// 重置 FNV-1a 32 位哈希器状态。
+@public
+func Fnv1a32::reset(h: &Fnv1a32) {
+    set h.state = 0x811C_9DC5_u32;
+}
+
+/// 向 FNV-1a 32 位哈希器追加字节数据。
+@public
+func Fnv1a32::update(h: &Fnv1a32, data: Slice$[u8]) {
+    let s = @var(*(h.state));
+    let i = @var(0u);
+    while (*i < data.len) {
+        set s = (*s ^ @itoi(u32, *@offset(data.data, @itoi(isize, *i)))) * 0x0100_0193_u32;
+        set i = *i + 1u;
+    }
+    set h.state = *s;
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 FNV-1a 32 位哈希器。
+@public
+func Fnv1a32::write(h: &Fnv1a32, data: Slice$[u8]): Result$[usize, Error] {
+    Fnv1a32::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 返回当前 FNV-1a 32 位哈希值（不修改状态）。
+@public
+func Fnv1a32::finish(h: &readonly Fnv1a32): u32 {
+    return *(h.state);
+}
+
+/// 一次性计算输入切片的 FNV-1a 32 位哈希值。
+@public
+func Fnv1a32::hash(data: Slice$[u8]): u32 {
+    let h = @var(Fnv1a32::make());
+    Fnv1a32::update(h, data);
+    return Fnv1a32::finish(h);
+}
+
+/// FNV-1a 64 位流式非密码学哈希器。
+@public
+struct Fnv1a64 {
+    @internal state: u64,
+}
+
+/// 构造初始 FNV-1a 64 位哈希器。
+@public
+func Fnv1a64::make(): Fnv1a64 {
+    return Fnv1a64{ state = 0xCBF2_9CE4_8422_2325_u64 };
+}
+
+/// 重置 FNV-1a 64 位哈希器状态。
+@public
+func Fnv1a64::reset(h: &Fnv1a64) {
+    set h.state = 0xCBF2_9CE4_8422_2325_u64;
+}
+
+/// 向 FNV-1a 64 位哈希器追加字节数据。
+@public
+func Fnv1a64::update(h: &Fnv1a64, data: Slice$[u8]) {
+    let s = @var(*(h.state));
+    let i = @var(0u);
+    while (*i < data.len) {
+        set s = (*s ^ @itoi(u64, *@offset(data.data, @itoi(isize, *i)))) * 0x0000_0100_0000_01B3_u64;
+        set i = *i + 1u;
+    }
+    set h.state = *s;
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 FNV-1a 64 位哈希器。
+@public
+func Fnv1a64::write(h: &Fnv1a64, data: Slice$[u8]): Result$[usize, Error] {
+    Fnv1a64::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 返回当前 FNV-1a 64 位哈希值（不修改状态）。
+@public
+func Fnv1a64::finish(h: &readonly Fnv1a64): u64 {
+    return *(h.state);
+}
+
+/// 一次性计算输入切片的 FNV-1a 64 位哈希值。
+@public
+func Fnv1a64::hash(data: Slice$[u8]): u64 {
+    let h = @var(Fnv1a64::make());
+    Fnv1a64::update(h, data);
+    return Fnv1a64::finish(h);
+}

@@ -1,0 +1,1213 @@
+// Post-quantum Module-Lattice-Based Key-Encapsulation Mechanism (NIST FIPS 203):
+// ML-KEM-512, ML-KEM-768, and ML-KEM-1024.
+// Pure stack value-type implementation, zero heap allocation, constant-time arithmetic and implicit rejection.
+
+@internal
+let MLKEM_Q: u32 = 3329_u32;
+
+@internal
+let MLKEM_ZETAS: [128u]u16 = [128u]u16{
+    1_u16,
+    1729_u16,
+    2580_u16,
+    3289_u16,
+    2642_u16,
+    630_u16,
+    1897_u16,
+    848_u16,
+    1062_u16,
+    1919_u16,
+    193_u16,
+    797_u16,
+    2786_u16,
+    3260_u16,
+    569_u16,
+    1746_u16,
+    296_u16,
+    2447_u16,
+    1339_u16,
+    1476_u16,
+    3046_u16,
+    56_u16,
+    2240_u16,
+    1333_u16,
+    1426_u16,
+    2094_u16,
+    535_u16,
+    2882_u16,
+    2393_u16,
+    2879_u16,
+    1974_u16,
+    821_u16,
+    289_u16,
+    331_u16,
+    3253_u16,
+    1756_u16,
+    1197_u16,
+    2304_u16,
+    2277_u16,
+    2055_u16,
+    650_u16,
+    1977_u16,
+    2513_u16,
+    632_u16,
+    2865_u16,
+    33_u16,
+    1320_u16,
+    1915_u16,
+    2319_u16,
+    1435_u16,
+    807_u16,
+    452_u16,
+    1438_u16,
+    2868_u16,
+    1534_u16,
+    2402_u16,
+    2647_u16,
+    2617_u16,
+    1481_u16,
+    648_u16,
+    2474_u16,
+    3110_u16,
+    1227_u16,
+    910_u16,
+    17_u16,
+    2761_u16,
+    583_u16,
+    2649_u16,
+    1637_u16,
+    723_u16,
+    2288_u16,
+    1100_u16,
+    1409_u16,
+    2662_u16,
+    3281_u16,
+    233_u16,
+    756_u16,
+    2156_u16,
+    3015_u16,
+    3050_u16,
+    1703_u16,
+    1651_u16,
+    2789_u16,
+    1789_u16,
+    1847_u16,
+    952_u16,
+    1461_u16,
+    2687_u16,
+    939_u16,
+    2308_u16,
+    2437_u16,
+    2388_u16,
+    733_u16,
+    2337_u16,
+    268_u16,
+    641_u16,
+    1584_u16,
+    2298_u16,
+    2037_u16,
+    3220_u16,
+    375_u16,
+    2549_u16,
+    2090_u16,
+    1645_u16,
+    1063_u16,
+    319_u16,
+    2773_u16,
+    757_u16,
+    2099_u16,
+    561_u16,
+    2466_u16,
+    2594_u16,
+    2804_u16,
+    1092_u16,
+    403_u16,
+    1026_u16,
+    1143_u16,
+    2150_u16,
+    2775_u16,
+    886_u16,
+    1722_u16,
+    1212_u16,
+    1874_u16,
+    1029_u16,
+    2110_u16,
+    2935_u16,
+    885_u16,
+    2154_u16,
+};
+
+@internal
+let MLKEM_GAMMAS: [128u]u16 = [128u]u16{
+    17_u16,
+    3312_u16,
+    2761_u16,
+    568_u16,
+    583_u16,
+    2746_u16,
+    2649_u16,
+    680_u16,
+    1637_u16,
+    1692_u16,
+    723_u16,
+    2606_u16,
+    2288_u16,
+    1041_u16,
+    1100_u16,
+    2229_u16,
+    1409_u16,
+    1920_u16,
+    2662_u16,
+    667_u16,
+    3281_u16,
+    48_u16,
+    233_u16,
+    3096_u16,
+    756_u16,
+    2573_u16,
+    2156_u16,
+    1173_u16,
+    3015_u16,
+    314_u16,
+    3050_u16,
+    279_u16,
+    1703_u16,
+    1626_u16,
+    1651_u16,
+    1678_u16,
+    2789_u16,
+    540_u16,
+    1789_u16,
+    1540_u16,
+    1847_u16,
+    1482_u16,
+    952_u16,
+    2377_u16,
+    1461_u16,
+    1868_u16,
+    2687_u16,
+    642_u16,
+    939_u16,
+    2390_u16,
+    2308_u16,
+    1021_u16,
+    2437_u16,
+    892_u16,
+    2388_u16,
+    941_u16,
+    733_u16,
+    2596_u16,
+    2337_u16,
+    992_u16,
+    268_u16,
+    3061_u16,
+    641_u16,
+    2688_u16,
+    1584_u16,
+    1745_u16,
+    2298_u16,
+    1031_u16,
+    2037_u16,
+    1292_u16,
+    3220_u16,
+    109_u16,
+    375_u16,
+    2954_u16,
+    2549_u16,
+    780_u16,
+    2090_u16,
+    1239_u16,
+    1645_u16,
+    1684_u16,
+    1063_u16,
+    2266_u16,
+    319_u16,
+    3010_u16,
+    2773_u16,
+    556_u16,
+    757_u16,
+    2572_u16,
+    2099_u16,
+    1230_u16,
+    561_u16,
+    2768_u16,
+    2466_u16,
+    863_u16,
+    2594_u16,
+    735_u16,
+    2804_u16,
+    525_u16,
+    1092_u16,
+    2237_u16,
+    403_u16,
+    2926_u16,
+    1026_u16,
+    2303_u16,
+    1143_u16,
+    2186_u16,
+    2150_u16,
+    1179_u16,
+    2775_u16,
+    554_u16,
+    886_u16,
+    2443_u16,
+    1722_u16,
+    1607_u16,
+    1212_u16,
+    2117_u16,
+    1874_u16,
+    1455_u16,
+    1029_u16,
+    2300_u16,
+    2110_u16,
+    1219_u16,
+    2935_u16,
+    394_u16,
+    885_u16,
+    2444_u16,
+    2154_u16,
+    1175_u16,
+};
+
+@internal
+struct MlKemPoly {
+    c: [256u]u16,
+}
+
+@internal
+struct MlKemParams {
+    k: usize,
+    eta1: usize,
+    eta2: usize,
+    du: usize,
+    dv: usize,
+}
+
+@internal
+let MLKEM_512_PARAMS: MlKemParams = MlKemParams{ k = 2u, eta1 = 3u, eta2 = 2u, du = 10u, dv = 4u };
+
+@internal
+let MLKEM_768_PARAMS: MlKemParams = MlKemParams{ k = 3u, eta1 = 2u, eta2 = 2u, du = 10u, dv = 4u };
+
+@internal
+let MLKEM_1024_PARAMS: MlKemParams = MlKemParams{ k = 4u, eta1 = 2u, eta2 = 2u, du = 11u, dv = 5u };
+
+// =========================================================================
+// Constant-time Z_3329 field arithmetic & Compress/Decompress
+// =========================================================================
+
+@internal
+func mlkem_add(a: u16, b: u16): u16 {
+    let s = @itoi(u32, a) + @itoi(u32, b);
+    let d = s - MLKEM_Q;
+    let mask = 0_u32 - (d >> 31u);
+    return @itoi(u16, d + (MLKEM_Q & mask));
+}
+
+@internal
+func mlkem_sub(a: u16, b: u16): u16 {
+    let d = @itoi(u32, a) - @itoi(u32, b);
+    let mask = 0_u32 - (d >> 31u);
+    return @itoi(u16, d + (MLKEM_Q & mask));
+}
+
+@internal
+func mlkem_mul(a: u16, b: u16): u16 {
+    let p = @itoi(u64, a) * @itoi(u64, b);
+    let quot = (p * 5039_u64) >> 24u;
+    let r = @itoi(u32, p - quot * 3329_u64);
+    let d = r - MLKEM_Q;
+    let mask = 0_u32 - (d >> 31u);
+    return @itoi(u16, d + (MLKEM_Q & mask));
+}
+
+// Constant-time exact Compress_d(x) = round((2^d / 3329) * x) mod 2^d for d in {1, 4, 5, 10, 11}.
+@internal
+func mlkem_compress(x: u16, d: usize): u16 {
+    let num = (@itoi(u64, x) << d) + 1664_u64;
+    let q = (num * 20642679_u64) >> 36u;
+    let mask = (1_u64 << d) - 1_u64;
+    return @itoi(u16, q & mask);
+}
+
+// Exact Decompress_d(y) = round((3329 / 2^d) * y) for d in {1, 4, 5, 10, 11}.
+@internal
+func mlkem_decompress(y: u16, d: usize): u16 {
+    let num = @itoi(u32, y) * MLKEM_Q + (1_u32 << (d - 1u));
+    return @itoi(u16, num >> d);
+}
+
+// =========================================================================
+// NTT, Inverse NTT, and BaseCaseMultiply (FIPS 203 Algorithms 9, 10, 11, 12)
+// =========================================================================
+
+@internal
+func mlkem_poly_zero(): MlKemPoly {
+    return MlKemPoly{ c = @zeroed([256u]u16) };
+}
+
+@internal
+func mlkem_poly_add(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemPoly) {
+    let i = @var(0u);
+    while (*i < 256u) {
+        set out.c[*i] = mlkem_add(*(a.c[*i]), *(b.c[*i]));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func mlkem_poly_sub(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemPoly) {
+    let i = @var(0u);
+    while (*i < 256u) {
+        set out.c[*i] = mlkem_sub(*(a.c[*i]), *(b.c[*i]));
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func mlkem_ntt(f: &MlKemPoly) {
+    let idx = @var(1u);
+    let len = @var(128u);
+    while (*len >= 2u) {
+        let start = @var(0u);
+        while (*start < 256u) {
+            let zeta = MLKEM_ZETAS[*idx];
+            set idx = *idx + 1u;
+            let j = @var(*start);
+            let end = *start + *len;
+            while (*j < end) {
+                let t = mlkem_mul(zeta, *(f.c[*j + *len]));
+                let fj = *(f.c[*j]);
+                set f.c[*j + *len] = mlkem_sub(fj, t);
+                set f.c[*j] = mlkem_add(fj, t);
+                set j = *j + 1u;
+            }
+            set start = *start + (*len << 1u);
+        }
+        set len = *len >> 1u;
+    }
+}
+
+@internal
+func mlkem_inv_ntt(f: &MlKemPoly) {
+    let idx = @var(127u);
+    let len = @var(2u);
+    while (*len <= 128u) {
+        let start = @var(0u);
+        while (*start < 256u) {
+            let zeta = MLKEM_ZETAS[*idx];
+            set idx = *idx - 1u;
+            let j = @var(*start);
+            let end = *start + *len;
+            while (*j < end) {
+                let t = *(f.c[*j]);
+                let fj_len = *(f.c[*j + *len]);
+                set f.c[*j] = mlkem_add(t, fj_len);
+                set f.c[*j + *len] = mlkem_mul(zeta, mlkem_sub(fj_len, t));
+                set j = *j + 1u;
+            }
+            set start = *start + (*len << 1u);
+        }
+        set len = *len << 1u;
+    }
+    let j = @var(0u);
+    while (*j < 256u) {
+        set f.c[*j] = mlkem_mul(*(f.c[*j]), 3303_u16);
+        set j = *j + 1u;
+    }
+}
+
+@internal
+func mlkem_mul_ntt_acc(acc: &MlKemPoly, a: &readonly MlKemPoly, b: &readonly MlKemPoly) {
+    let i = @var(0u);
+    while (*i < 128u) {
+        let gamma = MLKEM_GAMMAS[*i];
+        let p = *i << 1u;
+        let a0 = *(a.c[p]);
+        let a1 = *(a.c[p + 1u]);
+        let b0 = *(b.c[p]);
+        let b1 = *(b.c[p + 1u]);
+        let c0 = mlkem_add(mlkem_mul(a0, b0), mlkem_mul(mlkem_mul(a1, b1), gamma));
+        let c1 = mlkem_add(mlkem_mul(a0, b1), mlkem_mul(a1, b0));
+        set acc.c[p] = mlkem_add(*(acc.c[p]), c0);
+        set acc.c[p + 1u] = mlkem_add(*(acc.c[p + 1u]), c1);
+        set i = *i + 1u;
+    }
+}
+
+// =========================================================================
+// Sampling & Byte Encoding / Decoding (FIPS 203 Algorithms 5, 6, 7, 8)
+// =========================================================================
+
+// Algorithm 7: SampleNTT(rho || j || i)
+@internal
+func mlkem_sample_ntt(rho: &readonly [32u]u8, b0: u8, b1: u8, out: &MlKemPoly) {
+    let xof = @var(Shake128::make());
+    let seed = @var_uninit([34u]u8);
+    Memory::copy_bytes(seed[0u], rho[0u], 32u);
+    set seed[32u] = b0;
+    set seed[33u] = b1;
+    Shake128::update(xof, Slice$[u8]::of_array$[34u](seed));
+
+    let buf = @var_uninit([168u]u8);
+    let j = @var(0u);
+    while (*j < 256u) {
+        Shake128::squeeze(xof, MutSlice$[u8]::of_array$[168u](buf));
+        let off = @var(0u);
+        while (*off < 168u && *j < 256u) {
+            let x0 = @itoi(u16, *(buf[*off]));
+            let x1 = @itoi(u16, *(buf[*off + 1u]));
+            let x2 = @itoi(u16, *(buf[*off + 2u]));
+            let d1 = x0 | ((x1 & 0x0F_u16) << 8u);
+            let d2 = (x1 >> 4u) | (x2 << 4u);
+            if (d1 < 3329_u16) {
+                set out.c[*j] = d1;
+                set j = *j + 1u;
+            }
+            if (d2 < 3329_u16 && *j < 256u) {
+                set out.c[*j] = d2;
+                set j = *j + 1u;
+            }
+            set off = *off + 3u;
+        }
+    }
+}
+
+// Algorithm 8: SamplePolyCBD_eta(PRF_eta(sigma, nonce)) for eta in {2, 3}.
+@internal
+func mlkem_sample_cbd(sigma: &readonly [32u]u8, nonce: u8, eta: usize, out: &MlKemPoly) {
+    let seed = @var_uninit([33u]u8);
+    Memory::copy_bytes(seed[0u], sigma[0u], 32u);
+    set seed[32u] = nonce;
+
+    let buf = @var_uninit([192u]u8);
+    let byte_len = 64u * eta;
+    Shake256::hash(
+        Slice$[u8]::of_array$[33u](seed),
+        MutSlice$[u8]{ data = buf[0u], len = byte_len }
+    );
+    secure_zero$[[33u]u8](seed);
+
+    let i = @var(0u);
+    if (eta == 2u) {
+        while (*i < 256u) {
+            let b = *(buf[*i >> 1u]);
+            let nibble = (b >> ((*i & 1u) << 2u)) & 0x0F_u8;
+            let x = @itoi(u16, (nibble & 1_u8) + ((nibble >> 1u) & 1_u8));
+            let y = @itoi(u16, ((nibble >> 2u) & 1_u8) + ((nibble >> 3u) & 1_u8));
+            set out.c[*i] = mlkem_sub(x, y);
+            set i = *i + 1u;
+        }
+    } else {
+        // eta == 3: 4 coefficients per 3 bytes (24 bits)
+        while (*i < 64u) {
+            let p = *i * 3u;
+            let t = @itoi(u32, *(buf[p])) | (@itoi(u32, *(buf[p + 1u])) << 8u) | (@itoi(u32, *(buf[p + 2u])) << 16u);
+            let k = @var(0u);
+            while (*k < 4u) {
+                let chunk = (t >> (*k * 6u)) & 0x3F_u32;
+                let x = @itoi(u16, (chunk & 1_u32) + ((chunk >> 1u) & 1_u32) + ((chunk >> 2u) & 1_u32));
+                let y = @itoi(u16, ((chunk >> 3u) & 1_u32) + ((chunk >> 4u) & 1_u32) + ((chunk >> 5u) & 1_u32));
+                set out.c[*i * 4u + *k] = mlkem_sub(x, y);
+                set k = *k + 1u;
+            }
+            set i = *i + 1u;
+        }
+    }
+    secure_zero$[[192u]u8](buf);
+}
+
+// Algorithm 5: ByteEncode_d (d in {1, 4, 5, 10, 11, 12}) -> writes 32 * d bytes into dst.
+@internal
+func mlkem_byte_encode(f: &readonly MlKemPoly, d: usize, dst: &u8) {
+    let out_len = 32u * d;
+    Memory::set_bytes(dst, 0_u8, out_len);
+    let bit_pos = @var(0u);
+    let i = @var(0u);
+    while (*i < 256u) {
+        let val = *(f.c[*i]);
+        let b = @var(0u);
+        while (*b < d) {
+            let bit = @itoi(u8, (val >> *b) & 1_u16);
+            let byte_idx = *bit_pos >> 3u;
+            let bit_idx = *bit_pos & 7u;
+            let ptr = @offset(dst, @itoi(isize, byte_idx));
+            set ptr = *ptr | (bit << bit_idx);
+            set bit_pos = *bit_pos + 1u;
+            set b = *b + 1u;
+        }
+        set i = *i + 1u;
+    }
+}
+
+// Algorithm 6: ByteDecode_d (d in {1, 4, 5, 10, 11, 12}).
+// When check_mod_q is true (d == 12), returns false if any coefficient >= 3329 (FIPS 203 §7.2).
+@internal
+func mlkem_byte_decode(src: &readonly u8, d: usize, check_mod_q: bool, out: &MlKemPoly): bool {
+    let bit_pos = @var(0u);
+    let i = @var(0u);
+    let valid = @var(true);
+    while (*i < 256u) {
+        let val = @var(0_u16);
+        let b = @var(0u);
+        while (*b < d) {
+            let byte_idx = *bit_pos >> 3u;
+            let bit_idx = *bit_pos & 7u;
+            let byte_v = *@offset(src, @itoi(isize, byte_idx));
+            let bit = @itoi(u16, (byte_v >> bit_idx) & 1_u8);
+            set val = *val | (bit << *b);
+            set bit_pos = *bit_pos + 1u;
+            set b = *b + 1u;
+        }
+        if (check_mod_q && *val >= 3329_u16) {
+            set valid = false;
+        }
+        set out.c[*i] = *val;
+        set i = *i + 1u;
+    }
+    return *valid;
+}
+
+@internal
+func mlkem_poly_compress_encode(f: &readonly MlKemPoly, d: usize, dst: &u8) {
+    let tmp = @var(mlkem_poly_zero());
+    let i = @var(0u);
+    while (*i < 256u) {
+        set tmp.c[*i] = mlkem_compress(*(f.c[*i]), d);
+        set i = *i + 1u;
+    }
+    mlkem_byte_encode(tmp, d, dst);
+}
+
+@internal
+func mlkem_poly_decode_decompress(src: &readonly u8, d: usize, out: &MlKemPoly) {
+    let _ok = mlkem_byte_decode(src, d, false, out);
+    let i = @var(0u);
+    while (*i < 256u) {
+        set out.c[*i] = mlkem_decompress(*(out.c[*i]), d);
+        set i = *i + 1u;
+    }
+}
+
+// =========================================================================
+// Core K-PKE & ML-KEM Algorithms (FIPS 203 Algorithms 13, 14, 15, 16, 17, 18)
+// =========================================================================
+
+@internal
+func mlkem_kpke_keygen(params: MlKemParams, d: &readonly [32u]u8, ek_pke: &u8, dk_pke: &u8) {
+    let k = params.k;
+    // (rho, sigma) = G(d || k)  [FIPS 203 Final domain separation]
+    let g_in = @var_uninit([33u]u8);
+    Memory::copy_bytes(g_in[0u], d[0u], 32u);
+    set g_in[32u] = @itoi(u8, k);
+    let g_out = @var(Sha3_512::hash(Slice$[u8]::of_array$[33u](g_in)));
+    secure_zero$[[33u]u8](g_in);
+
+    let rho = @var_uninit([32u]u8);
+    let sigma = @var_uninit([32u]u8);
+    Memory::copy_bytes(rho[0u], g_out[0u], 32u);
+    Memory::copy_bytes(sigma[0u], g_out[32u], 32u);
+    secure_zero$[[64u]u8](g_out);
+
+    let s_hat = @var_uninit([4u]MlKemPoly);
+    let e_hat = @var_uninit([4u]MlKemPoly);
+    let nonce = @var(0_u8);
+    let i = @var(0u);
+    while (*i < k) {
+        mlkem_sample_cbd(sigma, *nonce, params.eta1, s_hat[*i]);
+        mlkem_ntt(s_hat[*i]);
+        set nonce = *nonce + 1_u8;
+        set i = *i + 1u;
+    }
+    set i = 0u;
+    while (*i < k) {
+        mlkem_sample_cbd(sigma, *nonce, params.eta1, e_hat[*i]);
+        mlkem_ntt(e_hat[*i]);
+        set nonce = *nonce + 1_u8;
+        set i = *i + 1u;
+    }
+    secure_zero$[[32u]u8](sigma);
+
+    // t_hat[i] = sum_j A_hat[i][j] o s_hat[j] + e_hat[i], encode ek_pke and dk_pke
+    let a_ij = @var(mlkem_poly_zero());
+    let t_i = @var(mlkem_poly_zero());
+    set i = 0u;
+    while (*i < k) {
+        set t_i = mlkem_poly_zero();
+        let j = @var(0u);
+        while (*j < k) {
+            mlkem_sample_ntt(rho, @itoi(u8, *j), @itoi(u8, *i), a_ij);
+            mlkem_mul_ntt_acc(t_i, a_ij, s_hat[*j]);
+            set j = *j + 1u;
+        }
+        mlkem_poly_add(t_i, e_hat[*i], t_i);
+        mlkem_byte_encode(t_i, 12u, @offset(ek_pke, @itoi(isize, *i * 384u)));
+        mlkem_byte_encode(s_hat[*i], 12u, @offset(dk_pke, @itoi(isize, *i * 384u)));
+        set i = *i + 1u;
+    }
+    Memory::copy_bytes(@offset(ek_pke, @itoi(isize, k * 384u)), rho[0u], 32u);
+
+    secure_zero$[[4u]MlKemPoly](s_hat);
+    secure_zero$[[4u]MlKemPoly](e_hat);
+}
+
+@internal
+func mlkem_kpke_encrypt(
+    params: MlKemParams,
+    ek_pke: &readonly u8,
+    m: &readonly [32u]u8,
+    r: &readonly [32u]u8,
+    ct_out: &u8
+): bool {
+    let k = params.k;
+    let t_hat = @var_uninit([4u]MlKemPoly);
+    let i = @var(0u);
+    while (*i < k) {
+        if (!mlkem_byte_decode(@offset(ek_pke, @itoi(isize, *i * 384u)), 12u, true, t_hat[*i])) {
+            return false;
+        }
+        set i = *i + 1u;
+    }
+    let rho = @var_uninit([32u]u8);
+    Memory::copy_bytes(rho[0u], @offset(ek_pke, @itoi(isize, k * 384u)), 32u);
+
+    let y_hat = @var_uninit([4u]MlKemPoly);
+    let e1 = @var_uninit([4u]MlKemPoly);
+    let e2 = @var(mlkem_poly_zero());
+    let nonce = @var(0_u8);
+
+    set i = 0u;
+    while (*i < k) {
+        mlkem_sample_cbd(r, *nonce, params.eta1, y_hat[*i]);
+        mlkem_ntt(y_hat[*i]);
+        set nonce = *nonce + 1_u8;
+        set i = *i + 1u;
+    }
+    set i = 0u;
+    while (*i < k) {
+        mlkem_sample_cbd(r, *nonce, params.eta2, e1[*i]);
+        set nonce = *nonce + 1_u8;
+        set i = *i + 1u;
+    }
+    mlkem_sample_cbd(r, *nonce, params.eta2, e2);
+
+    // u[i] = NTT^-1(sum_j A_hat^T[i][j] o y_hat[j]) + e1[i]
+    let a_ji = @var(mlkem_poly_zero());
+    let u_i = @var(mlkem_poly_zero());
+    let c1_stride = 32u * params.du;
+    set i = 0u;
+    while (*i < k) {
+        set u_i = mlkem_poly_zero();
+        let j = @var(0u);
+        while (*j < k) {
+            // A_hat^T[i][j] = A_hat[j][i] = SampleNTT(rho || i || j)
+            mlkem_sample_ntt(rho, @itoi(u8, *i), @itoi(u8, *j), a_ji);
+            mlkem_mul_ntt_acc(u_i, a_ji, y_hat[*j]);
+            set j = *j + 1u;
+        }
+        mlkem_inv_ntt(u_i);
+        mlkem_poly_add(u_i, e1[*i], u_i);
+        mlkem_poly_compress_encode(u_i, params.du, @offset(ct_out, @itoi(isize, *i * c1_stride)));
+        set i = *i + 1u;
+    }
+
+    // v = NTT^-1(t_hat^T o y_hat) + e2 + Decompress_1(ByteDecode_1(m))
+    let v = @var(mlkem_poly_zero());
+    set i = 0u;
+    while (*i < k) {
+        mlkem_mul_ntt_acc(v, t_hat[*i], y_hat[*i]);
+        set i = *i + 1u;
+    }
+    mlkem_inv_ntt(v);
+    mlkem_poly_add(v, e2, v);
+
+    let mu = @var(mlkem_poly_zero());
+    mlkem_poly_decode_decompress(m[0u], 1u, mu);
+    mlkem_poly_add(v, mu, v);
+    mlkem_poly_compress_encode(v, params.dv, @offset(ct_out, @itoi(isize, k * c1_stride)));
+
+    secure_zero$[[4u]MlKemPoly](y_hat);
+    secure_zero$[[4u]MlKemPoly](e1);
+    secure_zero$[MlKemPoly](e2);
+    secure_zero$[MlKemPoly](mu);
+    return true;
+}
+
+@internal
+func mlkem_kpke_decrypt(
+    params: MlKemParams,
+    dk_pke: &readonly u8,
+    ct: &readonly u8,
+    m_out: &[32u]u8
+) {
+    let k = params.k;
+    let c1_stride = 32u * params.du;
+    let acc = @var(mlkem_poly_zero());
+    let u_i = @var(mlkem_poly_zero());
+    let s_i = @var(mlkem_poly_zero());
+
+    let i = @var(0u);
+    while (*i < k) {
+        mlkem_poly_decode_decompress(@offset(ct, @itoi(isize, *i * c1_stride)), params.du, u_i);
+        mlkem_ntt(u_i);
+        let _ok = mlkem_byte_decode(@offset(dk_pke, @itoi(isize, *i * 384u)), 12u, false, s_i);
+        mlkem_mul_ntt_acc(acc, s_i, u_i);
+        set i = *i + 1u;
+    }
+    mlkem_inv_ntt(acc);
+
+    let v = @var(mlkem_poly_zero());
+    mlkem_poly_decode_decompress(@offset(ct, @itoi(isize, k * c1_stride)), params.dv, v);
+    mlkem_poly_sub(v, acc, v);
+    mlkem_poly_compress_encode(v, 1u, m_out[0u]);
+
+    secure_zero$[MlKemPoly](s_i);
+    secure_zero$[MlKemPoly](acc);
+    secure_zero$[MlKemPoly](v);
+}
+
+@internal
+func mlkem_keygen_core(params: MlKemParams, seed: [64u]u8, ek_out: &u8, dk_out: &u8) {
+    let k = params.k;
+    let ek_len = 384u * k + 32u;
+    let d = @var_uninit([32u]u8);
+    let z = @var_uninit([32u]u8);
+    let sb = @var(seed);
+    Memory::copy_bytes(d[0u], sb[0u], 32u);
+    Memory::copy_bytes(z[0u], sb[32u], 32u);
+    secure_zero$[[64u]u8](sb);
+
+    // dk = dk_pke (384k) || ek_pke (384k + 32) || H(ek_pke) (32) || z (32)
+    mlkem_kpke_keygen(params, d, ek_out, dk_out);
+    Memory::copy_bytes(@offset(dk_out, @itoi(isize, 384u * k)), ek_out, ek_len);
+    let h_ek = @var(Sha3_256::hash(Slice$[u8]{ data = ek_out, len = ek_len }));
+    Memory::copy_bytes(@offset(dk_out, @itoi(isize, 384u * k + ek_len)), h_ek[0u], 32u);
+    Memory::copy_bytes(@offset(dk_out, @itoi(isize, 384u * k + ek_len + 32u)), z[0u], 32u);
+
+    secure_zero$[[32u]u8](d);
+    secure_zero$[[32u]u8](z);
+}
+
+@internal
+func mlkem_encaps_core(
+    params: MlKemParams,
+    ek: &readonly u8,
+    m: [32u]u8,
+    ct_out: &u8,
+    ss_out: &[32u]u8
+): Status$[Error] {
+    let k = params.k;
+    let ek_len = 384u * k + 32u;
+    let h_ek = @var(Sha3_256::hash(Slice$[u8]{ data = ek, len = ek_len }));
+
+    let g_in = @var_uninit([64u]u8);
+    let mb = @var(m);
+    Memory::copy_bytes(g_in[0u], mb[0u], 32u);
+    Memory::copy_bytes(g_in[32u], h_ek[0u], 32u);
+    let g_out = @var(Sha3_512::hash(Slice$[u8]::of_array$[64u](g_in)));
+    secure_zero$[[64u]u8](g_in);
+
+    let r = @var_uninit([32u]u8);
+    Memory::copy_bytes(r[0u], g_out[32u], 32u);
+    if (!mlkem_kpke_encrypt(params, ek, mb, r, ct_out)) {
+        secure_zero$[[32u]u8](mb);
+        secure_zero$[[64u]u8](g_out);
+        secure_zero$[[32u]u8](r);
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+    }
+    Memory::copy_bytes(ss_out[0u], g_out[0u], 32u);
+    secure_zero$[[32u]u8](mb);
+    secure_zero$[[64u]u8](g_out);
+    secure_zero$[[32u]u8](r);
+    return Status$[Error]::Ok;
+}
+
+@internal
+func mlkem_decaps_core(
+    params: MlKemParams,
+    dk: &readonly u8,
+    ct: &readonly u8,
+    ss_out: &[32u]u8
+): Status$[Error] {
+    let k = params.k;
+    let dk_pke_len = 384u * k;
+    let ek_len = 384u * k + 32u;
+    let ct_len = 32u * (params.du * k + params.dv);
+
+    let ek_pke = @offset(dk, @itoi(isize, dk_pke_len));
+    let h_stored = @offset(dk, @itoi(isize, dk_pke_len + ek_len));
+    let z_ptr = @offset(dk, @itoi(isize, dk_pke_len + ek_len + 32u));
+
+    // FIPS 203 §7.3 decapsulation key hash check: H(ek_pke) == h
+    let h_calc = @var(Sha3_256::hash(Slice$[u8]{ data = ek_pke, len = ek_len }));
+    if (!ct_equal(Slice$[u8]::of_array$[32u](h_calc), Slice$[u8]{ data = h_stored, len = 32u })) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let m_prime = @var_uninit([32u]u8);
+    mlkem_kpke_decrypt(params, dk, ct, m_prime);
+
+    let g_in = @var_uninit([64u]u8);
+    Memory::copy_bytes(g_in[0u], m_prime[0u], 32u);
+    Memory::copy_bytes(g_in[32u], h_stored, 32u);
+    let g_out = @var(Sha3_512::hash(Slice$[u8]::of_array$[64u](g_in)));
+    secure_zero$[[64u]u8](g_in);
+
+    let k_prime = @var_uninit([32u]u8);
+    let r_prime = @var_uninit([32u]u8);
+    Memory::copy_bytes(k_prime[0u], g_out[0u], 32u);
+    Memory::copy_bytes(r_prime[0u], g_out[32u], 32u);
+    secure_zero$[[64u]u8](g_out);
+
+    // K_bar = J(z || c) = SHAKE256(z || c, 32)
+    let j_xof = @var(Shake256::make());
+    Shake256::update(j_xof, Slice$[u8]{ data = z_ptr, len = 32u });
+    Shake256::update(j_xof, Slice$[u8]{ data = ct, len = ct_len });
+    let k_bar = @var_uninit([32u]u8);
+    Shake256::squeeze(j_xof, MutSlice$[u8]::of_array$[32u](k_bar));
+
+    // Re-encrypt and perform constant-time implicit rejection
+    let ct_prime = @var_uninit([1568u]u8);
+    if (!mlkem_kpke_encrypt(params, ek_pke, m_prime, r_prime, ct_prime[0u])) {
+        secure_zero$[[32u]u8](m_prime);
+        secure_zero$[[32u]u8](k_prime);
+        secure_zero$[[32u]u8](r_prime);
+        secure_zero$[[32u]u8](k_bar);
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let eq = ct_equal(Slice$[u8]{ data = ct, len = ct_len }, Slice$[u8]{ data = ct_prime[0u], len = ct_len });
+    let i = @var(0u);
+    while (*i < 32u) {
+        set ss_out[*i] = ct_select_u8(eq, *(k_prime[*i]), *(k_bar[*i]));
+        set i = *i + 1u;
+    }
+
+    secure_zero$[[32u]u8](m_prime);
+    secure_zero$[[32u]u8](k_prime);
+    secure_zero$[[32u]u8](r_prime);
+    secure_zero$[[32u]u8](k_bar);
+    secure_zero$[[1568u]u8](ct_prime);
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Public API: ML-KEM-512
+// =========================================================================
+
+/// ML-KEM-512 密钥对（NIST FIPS 203，安全等级 1）。
+///
+/// ## Fields
+/// - `ek`: 800 字节封装公钥（Encapsulation Key）。
+/// - `dk`: 1632 字节解封装私钥（Decapsulation Key，销毁前请调用 `secure_zero`）。
+@public
+struct MlKem512Keypair {
+    ek: [800u]u8,
+    dk: [1632u]u8,
+}
+
+/// ML-KEM-512 封装结果（密文与 32 字节共享密钥）。
+///
+/// ## Fields
+/// - `ciphertext`: 768 字节密文。
+/// - `shared_secret`: 32 字节共享密钥。
+@public
+struct MlKem512Encaps {
+    ciphertext: [768u]u8,
+    shared_secret: [32u]u8,
+}
+
+/// 后量子密钥封装算法 ML-KEM-512（NIST FIPS 203，原 Kyber-512）。
+@public
+struct MlKem512;
+
+/// ML-KEM-512 确定性密钥派生种子长度（64 字节，`d || z`）。
+@public
+let MlKem512::SEED_SIZE: usize = 64u;
+
+/// ML-KEM-512 封装公钥长度（800 字节）。
+@public
+let MlKem512::EK_SIZE: usize = 800u;
+
+/// ML-KEM-512 解封装私钥长度（1632 字节）。
+@public
+let MlKem512::DK_SIZE: usize = 1632u;
+
+/// ML-KEM-512 密文长度（768 字节）。
+@public
+let MlKem512::CT_SIZE: usize = 768u;
+
+/// ML-KEM-512 共享密钥长度（32 字节）。
+@public
+let MlKem512::SHARED_SIZE: usize = 32u;
+
+/// 从 64 字节种子 `d || z` 确定性派生 ML-KEM-512 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
+@public
+func MlKem512::keypair_of_seed(seed: [64u]u8): MlKem512Keypair {
+    let kp = @var_uninit(MlKem512Keypair);
+    mlkem_keygen_core(MLKEM_512_PARAMS, seed, kp.ek[0u], kp.dk[0u]);
+    return *kp;
+}
+
+/// 使用 `rng` 生成 ML-KEM-512 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
+@public
+func MlKem512::generate_keypair(rng: &Random): MlKem512Keypair {
+    let seed = @var_uninit([64u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[64u](seed));
+    let kp = MlKem512::keypair_of_seed(*seed);
+    secure_zero$[[64u]u8](seed);
+    return kp;
+}
+
+/// 使用显式 32 字节随机源 `randomness` 对封装公钥 `ek` 执行确定性封装（FIPS 203 `ML-KEM.Encaps_internal`）。
+///
+/// 若 `ek` 未通过 FIPS 203 §7.2 模数校验则返回 `ERR_INVALID_PUBLIC_KEY`。
+@public
+func MlKem512::encapsulate_deterministic(
+    ek: &readonly [800u]u8,
+    randomness: [32u]u8
+): Result$[MlKem512Encaps, Error] {
+    let out = @var_uninit(MlKem512Encaps);
+    let st = mlkem_encaps_core(MLKEM_512_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[MlKem512Encaps, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[MlKem512Encaps, Error]::Ok{ *out };
+}
+
+/// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
+@public
+func MlKem512::encapsulate(ek: &readonly [800u]u8, rng: &Random): Result$[MlKem512Encaps, Error] {
+    let m = @var_uninit([32u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[32u](m));
+    let res = MlKem512::encapsulate_deterministic(ek, *m);
+    secure_zero$[[32u]u8](m);
+    return res;
+}
+
+/// 使用解封装私钥 `dk` 解封装密文 `ciphertext`（FIPS 203 `ML-KEM.Decaps`，密文篡改时恒定时间隐式拒绝）。
+///
+/// 若 `dk` 未通过 FIPS 203 §7.3 完整性校验则返回 `ERR_INVALID_PARAM`。
+@public
+func MlKem512::decapsulate(
+    dk: &readonly [1632u]u8,
+    ciphertext: &readonly [768u]u8
+): Result$[[32u]u8, Error] {
+    let ss = @var_uninit([32u]u8);
+    let st = mlkem_decaps_core(MLKEM_512_PARAMS, dk[0u], ciphertext[0u], ss);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[[32u]u8, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[[32u]u8, Error]::Ok{ *ss };
+}
+
+// =========================================================================
+// Public API: ML-KEM-768
+// =========================================================================
+
+/// ML-KEM-768 密钥对（NIST FIPS 203，安全等级 3，现代 TLS 1.3 默认推荐）。
+///
+/// ## Fields
+/// - `ek`: 1184 字节封装公钥（Encapsulation Key）。
+/// - `dk`: 2400 字节解封装私钥（Decapsulation Key，销毁前请调用 `secure_zero`）。
+@public
+struct MlKem768Keypair {
+    ek: [1184u]u8,
+    dk: [2400u]u8,
+}
+
+/// ML-KEM-768 封装结果（密文与 32 字节共享密钥）。
+///
+/// ## Fields
+/// - `ciphertext`: 1088 字节密文。
+/// - `shared_secret`: 32 字节共享密钥。
+@public
+struct MlKem768Encaps {
+    ciphertext: [1088u]u8,
+    shared_secret: [32u]u8,
+}
+
+/// 后量子密钥封装算法 ML-KEM-768（NIST FIPS 203，原 Kyber-768）。
+@public
+struct MlKem768;
+
+/// ML-KEM-768 确定性密钥派生种子长度（64 字节，`d || z`）。
+@public
+let MlKem768::SEED_SIZE: usize = 64u;
+
+/// ML-KEM-768 封装公钥长度（1184 字节）。
+@public
+let MlKem768::EK_SIZE: usize = 1184u;
+
+/// ML-KEM-768 解封装私钥长度（2400 字节）。
+@public
+let MlKem768::DK_SIZE: usize = 2400u;
+
+/// ML-KEM-768 密文长度（1088 字节）。
+@public
+let MlKem768::CT_SIZE: usize = 1088u;
+
+/// ML-KEM-768 共享密钥长度（32 字节）。
+@public
+let MlKem768::SHARED_SIZE: usize = 32u;
+
+/// 从 64 字节种子 `d || z` 确定性派生 ML-KEM-768 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
+@public
+func MlKem768::keypair_of_seed(seed: [64u]u8): MlKem768Keypair {
+    let kp = @var_uninit(MlKem768Keypair);
+    mlkem_keygen_core(MLKEM_768_PARAMS, seed, kp.ek[0u], kp.dk[0u]);
+    return *kp;
+}
+
+/// 使用 `rng` 生成 ML-KEM-768 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
+@public
+func MlKem768::generate_keypair(rng: &Random): MlKem768Keypair {
+    let seed = @var_uninit([64u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[64u](seed));
+    let kp = MlKem768::keypair_of_seed(*seed);
+    secure_zero$[[64u]u8](seed);
+    return kp;
+}
+
+/// 使用显式 32 字节随机源 `randomness` 对封装公钥 `ek` 执行确定性封装（FIPS 203 `ML-KEM.Encaps_internal`）。
+@public
+func MlKem768::encapsulate_deterministic(
+    ek: &readonly [1184u]u8,
+    randomness: [32u]u8
+): Result$[MlKem768Encaps, Error] {
+    let out = @var_uninit(MlKem768Encaps);
+    let st = mlkem_encaps_core(MLKEM_768_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[MlKem768Encaps, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[MlKem768Encaps, Error]::Ok{ *out };
+}
+
+/// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
+@public
+func MlKem768::encapsulate(ek: &readonly [1184u]u8, rng: &Random): Result$[MlKem768Encaps, Error] {
+    let m = @var_uninit([32u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[32u](m));
+    let res = MlKem768::encapsulate_deterministic(ek, *m);
+    secure_zero$[[32u]u8](m);
+    return res;
+}
+
+/// 使用解封装私钥 `dk` 解封装密文 `ciphertext`（FIPS 203 `ML-KEM.Decaps`，密文篡改时恒定时间隐式拒绝）。
+@public
+func MlKem768::decapsulate(
+    dk: &readonly [2400u]u8,
+    ciphertext: &readonly [1088u]u8
+): Result$[[32u]u8, Error] {
+    let ss = @var_uninit([32u]u8);
+    let st = mlkem_decaps_core(MLKEM_768_PARAMS, dk[0u], ciphertext[0u], ss);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[[32u]u8, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[[32u]u8, Error]::Ok{ *ss };
+}
+
+// =========================================================================
+// Public API: ML-KEM-1024
+// =========================================================================
+
+/// ML-KEM-1024 密钥对（NIST FIPS 203，安全等级 5）。
+///
+/// ## Fields
+/// - `ek`: 1568 字节封装公钥（Encapsulation Key）。
+/// - `dk`: 3168 字节解封装私钥（Decapsulation Key，销毁前请调用 `secure_zero`）。
+@public
+struct MlKem1024Keypair {
+    ek: [1568u]u8,
+    dk: [3168u]u8,
+}
+
+/// ML-KEM-1024 封装结果（密文与 32 字节共享密钥）。
+///
+/// ## Fields
+/// - `ciphertext`: 1568 字节密文。
+/// - `shared_secret`: 32 字节共享密钥。
+@public
+struct MlKem1024Encaps {
+    ciphertext: [1568u]u8,
+    shared_secret: [32u]u8,
+}
+
+/// 后量子密钥封装算法 ML-KEM-1024（NIST FIPS 203，原 Kyber-1024）。
+@public
+struct MlKem1024;
+
+/// ML-KEM-1024 确定性密钥派生种子长度（64 字节，`d || z`）。
+@public
+let MlKem1024::SEED_SIZE: usize = 64u;
+
+/// ML-KEM-1024 封装公钥长度（1568 字节）。
+@public
+let MlKem1024::EK_SIZE: usize = 1568u;
+
+/// ML-KEM-1024 解封装私钥长度（3168 字节）。
+@public
+let MlKem1024::DK_SIZE: usize = 3168u;
+
+/// ML-KEM-1024 密文长度（1568 字节）。
+@public
+let MlKem1024::CT_SIZE: usize = 1568u;
+
+/// ML-KEM-1024 共享密钥长度（32 字节）。
+@public
+let MlKem1024::SHARED_SIZE: usize = 32u;
+
+/// 从 64 字节种子 `d || z` 确定性派生 ML-KEM-1024 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
+@public
+func MlKem1024::keypair_of_seed(seed: [64u]u8): MlKem1024Keypair {
+    let kp = @var_uninit(MlKem1024Keypair);
+    mlkem_keygen_core(MLKEM_1024_PARAMS, seed, kp.ek[0u], kp.dk[0u]);
+    return *kp;
+}
+
+/// 使用 `rng` 生成 ML-KEM-1024 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
+@public
+func MlKem1024::generate_keypair(rng: &Random): MlKem1024Keypair {
+    let seed = @var_uninit([64u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[64u](seed));
+    let kp = MlKem1024::keypair_of_seed(*seed);
+    secure_zero$[[64u]u8](seed);
+    return kp;
+}
+
+/// 使用显式 32 字节随机源 `randomness` 对封装公钥 `ek` 执行确定性封装（FIPS 203 `ML-KEM.Encaps_internal`）。
+@public
+func MlKem1024::encapsulate_deterministic(
+    ek: &readonly [1568u]u8,
+    randomness: [32u]u8
+): Result$[MlKem1024Encaps, Error] {
+    let out = @var_uninit(MlKem1024Encaps);
+    let st = mlkem_encaps_core(MLKEM_1024_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[MlKem1024Encaps, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[MlKem1024Encaps, Error]::Ok{ *out };
+}
+
+/// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
+@public
+func MlKem1024::encapsulate(ek: &readonly [1568u]u8, rng: &Random): Result$[MlKem1024Encaps, Error] {
+    let m = @var_uninit([32u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[32u](m));
+    let res = MlKem1024::encapsulate_deterministic(ek, *m);
+    secure_zero$[[32u]u8](m);
+    return res;
+}
+
+/// 使用解封装私钥 `dk` 解封装密文 `ciphertext`（FIPS 203 `ML-KEM.Decaps`，密文篡改时恒定时间隐式拒绝）。
+@public
+func MlKem1024::decapsulate(
+    dk: &readonly [3168u]u8,
+    ciphertext: &readonly [1568u]u8
+): Result$[[32u]u8, Error] {
+    let ss = @var_uninit([32u]u8);
+    let st = mlkem_decaps_core(MLKEM_1024_PARAMS, dk[0u], ciphertext[0u], ss);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[[32u]u8, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[[32u]u8, Error]::Ok{ *ss };
+}

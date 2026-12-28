@@ -1,0 +1,251 @@
+// Authenticated Encryption with Associated Data (AEAD):
+// ChaCha20Poly1305 (RFC 8439) and XChaCha20Poly1305 (draft-irtf-cfrg-xchacha).
+
+@internal
+func chacha_poly1305_tag(key: [32u]u8, nonce: [12u]u8, ad: Slice$[u8], ciphertext: Slice$[u8]): [16u]u8 {
+    let poly_key = @var(@zeroed([32u]u8));
+    let kgen = @var(ChaCha20::make(key, nonce, 0_u32));
+    ChaCha20::apply_keystream(kgen, MutSlice$[u8]::of_array$[32u](poly_key));
+
+    let mac = @var(Poly1305::make(*poly_key));
+    let zeros = @var(@zeroed([16u]u8));
+    Poly1305::update(mac, ad);
+    let ad_rem = ad.len & 15u;
+    if (ad_rem != 0u) {
+        Poly1305::update(mac, Slice$[u8]{ data = zeros[0u], len = 16u - ad_rem });
+    }
+    Poly1305::update(mac, ciphertext);
+    let ct_rem = ciphertext.len & 15u;
+    if (ct_rem != 0u) {
+        Poly1305::update(mac, Slice$[u8]{ data = zeros[0u], len = 16u - ct_rem });
+    }
+    let lens = @var_uninit([16u]u8);
+    store_le_u64(lens[0u], @itoi(u64, ad.len));
+    store_le_u64(lens[8u], @itoi(u64, ciphertext.len));
+    Poly1305::update(mac, Slice$[u8]::of_array$[16u](lens));
+
+    let tag = Poly1305::finish(mac);
+    secure_zero$[[32u]u8](poly_key);
+    secure_zero$[ChaCha20](kgen);
+    secure_zero$[Poly1305](mac);
+    return tag;
+}
+
+/// ChaCha20-Poly1305 认证加密器（RFC 8439，32 字节密钥，12 字节 Nonce，16 字节标签）。
+@public
+struct ChaCha20Poly1305 {
+    @internal key: [32u]u8,
+}
+
+/// ChaCha20-Poly1305 密钥长度（32 字节）。
+@public
+let ChaCha20Poly1305::KEY_SIZE: usize = 32u;
+
+/// ChaCha20-Poly1305 Nonce 长度（12 字节）。
+@public
+let ChaCha20Poly1305::NONCE_SIZE: usize = 12u;
+
+/// ChaCha20-Poly1305 认证标签长度（16 字节）。
+@public
+let ChaCha20Poly1305::TAG_SIZE: usize = 16u;
+
+/// 使用 32 字节密钥构造 ChaCha20-Poly1305 认证加密器。
+@public
+func ChaCha20Poly1305::make(key: [32u]u8): ChaCha20Poly1305 {
+    return ChaCha20Poly1305{ key = key };
+}
+
+/// 原地加密 `buffer` 并返回 16 字节认证标签（不消耗加密器状态）。
+@public
+func ChaCha20Poly1305::seal_in_place(
+    aead: &readonly ChaCha20Poly1305,
+    nonce: [12u]u8,
+    ad: Slice$[u8],
+    buffer: MutSlice$[u8]
+): [16u]u8 {
+    let stream = @var(ChaCha20::make(*(aead.key), nonce, 1_u32));
+    ChaCha20::apply_keystream(stream, buffer);
+    secure_zero$[ChaCha20](stream);
+    return chacha_poly1305_tag(*(aead.key), nonce, ad, MutSlice$[u8]::as_readonly(buffer));
+}
+
+/// 先以常量时间校验 16 字节认证标签，通过后再原地解密 `buffer`。
+/// 校验失败时返回 `ERR_AUTH_FAILED` 且不修改 `buffer`。
+@public
+func ChaCha20Poly1305::open_in_place(
+    aead: &readonly ChaCha20Poly1305,
+    nonce: [12u]u8,
+    ad: Slice$[u8],
+    buffer: MutSlice$[u8],
+    tag: [16u]u8
+): Status$[Error] {
+    let expected = @var(chacha_poly1305_tag(*(aead.key), nonce, ad, MutSlice$[u8]::as_readonly(buffer)));
+    let given = @var(tag);
+    let ok = ct_equal(Slice$[u8]::of_array$[16u](expected), Slice$[u8]::of_array$[16u](given));
+    secure_zero$[[16u]u8](expected);
+    if (!ok) {
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+    }
+    let stream = @var(ChaCha20::make(*(aead.key), nonce, 1_u32));
+    ChaCha20::apply_keystream(stream, buffer);
+    secure_zero$[ChaCha20](stream);
+    return Status$[Error]::Ok;
+}
+
+/// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`（要求 `dst.len == plaintext.len + 16`）。
+@public
+func ChaCha20Poly1305::seal(
+    aead: &readonly ChaCha20Poly1305,
+    nonce: [12u]u8,
+    ad: Slice$[u8],
+    plaintext: Slice$[u8],
+    dst: MutSlice$[u8]
+): Status$[Error] {
+    if (dst.len != plaintext.len + 16u) {
+        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    let ct_slice = MutSlice$[u8]::subslice(dst, 0u, plaintext.len);
+    if (plaintext.len > 0u) {
+        MutSlice$[u8]::copy(ct_slice, plaintext);
+    }
+    let tag = @var(ChaCha20Poly1305::seal_in_place(aead, nonce, ad, ct_slice));
+    Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
+    return Status$[Error]::Ok;
+}
+
+/// 校验并解密 `ciphertext_and_tag`（`密文 || 16字节标签`）到 `dst`（要求 `dst.len == ciphertext_and_tag.len - 16`）。
+@public
+func ChaCha20Poly1305::open(
+    aead: &readonly ChaCha20Poly1305,
+    nonce: [12u]u8,
+    ad: Slice$[u8],
+    ciphertext_and_tag: Slice$[u8],
+    dst: MutSlice$[u8]
+): Status$[Error] {
+    if (ciphertext_and_tag.len < 16u) {
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+    }
+    let ct_len = ciphertext_and_tag.len - 16u;
+    if (dst.len != ct_len) {
+        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    let ct_in = Slice$[u8]::subslice(ciphertext_and_tag, 0u, ct_len);
+    let tag = @var_uninit([16u]u8);
+    Memory::copy_bytes(tag[0u], @offset(ciphertext_and_tag.data, @itoi(isize, ct_len)), 16u);
+    let expected = @var(chacha_poly1305_tag(*(aead.key), nonce, ad, ct_in));
+    let ok = ct_equal(Slice$[u8]::of_array$[16u](expected), Slice$[u8]::of_array$[16u](tag));
+    secure_zero$[[16u]u8](expected);
+    if (!ok) {
+        secure_zero_bytes(dst);
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+    }
+    if (ct_len > 0u) {
+        MutSlice$[u8]::copy(dst, ct_in);
+        let stream = @var(ChaCha20::make(*(aead.key), nonce, 1_u32));
+        ChaCha20::apply_keystream(stream, dst);
+        secure_zero$[ChaCha20](stream);
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// XChaCha20Poly1305 (24-byte extended nonce)
+// =========================================================================
+
+/// XChaCha20-Poly1305 扩展 Nonce 认证加密器（32 字节密钥，24 字节 Nonce，16 字节标签，可安全使用随机 Nonce）。
+@public
+struct XChaCha20Poly1305 {
+    @internal key: [32u]u8,
+}
+
+/// XChaCha20-Poly1305 密钥长度（32 字节）。
+@public
+let XChaCha20Poly1305::KEY_SIZE: usize = 32u;
+
+/// XChaCha20-Poly1305 Nonce 长度（24 字节）。
+@public
+let XChaCha20Poly1305::NONCE_SIZE: usize = 24u;
+
+/// XChaCha20-Poly1305 认证标签长度（16 字节）。
+@public
+let XChaCha20Poly1305::TAG_SIZE: usize = 16u;
+
+/// 使用 32 字节密钥构造 XChaCha20-Poly1305 认证加密器。
+@public
+func XChaCha20Poly1305::make(key: [32u]u8): XChaCha20Poly1305 {
+    return XChaCha20Poly1305{ key = key };
+}
+
+@internal
+func xchacha_derive_sub_aead(key: [32u]u8, nonce: [24u]u8, out_n12: &[12u]u8): ChaCha20Poly1305 {
+    let nb = @var(nonce);
+    let subkey = @var(hchacha20_subkey(key, Slice$[u8]{ data = nb[0u], len = 16u }));
+    set out_n12 = @zeroed([12u]u8);
+    Memory::copy_bytes(out_n12[4u], nb[16u], 8u);
+    let inner = ChaCha20Poly1305::make(*subkey);
+    secure_zero$[[32u]u8](subkey);
+    return inner;
+}
+
+/// 原地加密 `buffer` 并返回 16 字节认证标签。
+@public
+func XChaCha20Poly1305::seal_in_place(
+    aead: &readonly XChaCha20Poly1305,
+    nonce: [24u]u8,
+    ad: Slice$[u8],
+    buffer: MutSlice$[u8]
+): [16u]u8 {
+    let n12 = @var(@zeroed([12u]u8));
+    let sub = @var(xchacha_derive_sub_aead(*(aead.key), nonce, n12));
+    let tag = ChaCha20Poly1305::seal_in_place(sub, *n12, ad, buffer);
+    secure_zero$[ChaCha20Poly1305](sub);
+    return tag;
+}
+
+/// 先以常量时间校验 16 字节认证标签，通过后再原地解密 `buffer`。
+@public
+func XChaCha20Poly1305::open_in_place(
+    aead: &readonly XChaCha20Poly1305,
+    nonce: [24u]u8,
+    ad: Slice$[u8],
+    buffer: MutSlice$[u8],
+    tag: [16u]u8
+): Status$[Error] {
+    let n12 = @var(@zeroed([12u]u8));
+    let sub = @var(xchacha_derive_sub_aead(*(aead.key), nonce, n12));
+    let st = ChaCha20Poly1305::open_in_place(sub, *n12, ad, buffer, tag);
+    secure_zero$[ChaCha20Poly1305](sub);
+    return st;
+}
+
+/// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`（要求 `dst.len == plaintext.len + 16`）。
+@public
+func XChaCha20Poly1305::seal(
+    aead: &readonly XChaCha20Poly1305,
+    nonce: [24u]u8,
+    ad: Slice$[u8],
+    plaintext: Slice$[u8],
+    dst: MutSlice$[u8]
+): Status$[Error] {
+    let n12 = @var(@zeroed([12u]u8));
+    let sub = @var(xchacha_derive_sub_aead(*(aead.key), nonce, n12));
+    let st = ChaCha20Poly1305::seal(sub, *n12, ad, plaintext, dst);
+    secure_zero$[ChaCha20Poly1305](sub);
+    return st;
+}
+
+/// 校验并解密 `ciphertext_and_tag`（`密文 || 16字节标签`）到 `dst`。
+@public
+func XChaCha20Poly1305::open(
+    aead: &readonly XChaCha20Poly1305,
+    nonce: [24u]u8,
+    ad: Slice$[u8],
+    ciphertext_and_tag: Slice$[u8],
+    dst: MutSlice$[u8]
+): Status$[Error] {
+    let n12 = @var(@zeroed([12u]u8));
+    let sub = @var(xchacha_derive_sub_aead(*(aead.key), nonce, n12));
+    let st = ChaCha20Poly1305::open(sub, *n12, ad, ciphertext_and_tag, dst);
+    secure_zero$[ChaCha20Poly1305](sub);
+    return st;
+}

@@ -1,0 +1,788 @@
+// SHA-2 family (FIPS 180-4): SHA-224, SHA-256, SHA-384, SHA-512, and SHA-512/256.
+
+@internal
+let SHA256_K: &readonly [64u]u32 = @const([64u]u32{
+    0x428A_2F98_u32,
+    0x7137_4491_u32,
+    0xB5C0_FBCF_u32,
+    0xE9B5_DBA5_u32,
+    0x3956_C25B_u32,
+    0x59F1_11F1_u32,
+    0x923F_82A4_u32,
+    0xAB1C_5ED5_u32,
+    0xD807_AA98_u32,
+    0x1283_5B01_u32,
+    0x2431_85BE_u32,
+    0x550C_7DC3_u32,
+    0x72BE_5D74_u32,
+    0x80DE_B1FE_u32,
+    0x9BDC_06A7_u32,
+    0xC19B_F174_u32,
+    0xE49B_69C1_u32,
+    0xEFBE_4786_u32,
+    0x0FC1_9DC6_u32,
+    0x240C_A1CC_u32,
+    0x2DE9_2C6F_u32,
+    0x4A74_84AA_u32,
+    0x5CB0_A9DC_u32,
+    0x76F9_88DA_u32,
+    0x983E_5152_u32,
+    0xA831_C66D_u32,
+    0xB003_27C8_u32,
+    0xBF59_7FC7_u32,
+    0xC6E0_0BF3_u32,
+    0xD5A7_9147_u32,
+    0x06CA_6351_u32,
+    0x1429_2967_u32,
+    0x27B7_0A85_u32,
+    0x2E1B_2138_u32,
+    0x4D2C_6DFC_u32,
+    0x5338_0D13_u32,
+    0x650A_7354_u32,
+    0x766A_0ABB_u32,
+    0x81C2_C92E_u32,
+    0x9272_2C85_u32,
+    0xA2BF_E8A1_u32,
+    0xA81A_664B_u32,
+    0xC24B_8B70_u32,
+    0xC76C_51A3_u32,
+    0xD192_E819_u32,
+    0xD699_0624_u32,
+    0xF40E_3585_u32,
+    0x106A_A070_u32,
+    0x19A4_C116_u32,
+    0x1E37_6C08_u32,
+    0x2748_774C_u32,
+    0x34B0_BCB5_u32,
+    0x391C_0CB3_u32,
+    0x4ED8_AA4A_u32,
+    0x5B9C_CA4F_u32,
+    0x682E_6FF3_u32,
+    0x748F_82EE_u32,
+    0x78A5_636F_u32,
+    0x84C8_7814_u32,
+    0x8CC7_0208_u32,
+    0x90BE_FFFA_u32,
+    0xA450_6CEB_u32,
+    0xBEF9_A3F7_u32,
+    0xC671_78F2_u32,
+});
+
+@internal
+let SHA512_K: &readonly [80u]u64 = @const([80u]u64{
+    0x428A_2F98_D728_AE22_u64,
+    0x7137_4491_23EF_65CD_u64,
+    0xB5C0_FBCF_EC4D_3B2F_u64,
+    0xE9B5_DBA5_8189_DBBC_u64,
+    0x3956_C25B_F348_B538_u64,
+    0x59F1_11F1_B605_D019_u64,
+    0x923F_82A4_AF19_4F9B_u64,
+    0xAB1C_5ED5_DA6D_8118_u64,
+    0xD807_AA98_A303_0242_u64,
+    0x1283_5B01_4570_6FBE_u64,
+    0x2431_85BE_4EE4_B28C_u64,
+    0x550C_7DC3_D5FF_B4E2_u64,
+    0x72BE_5D74_F27B_896F_u64,
+    0x80DE_B1FE_3B16_96B1_u64,
+    0x9BDC_06A7_25C7_1235_u64,
+    0xC19B_F174_CF69_2694_u64,
+    0xE49B_69C1_9EF1_4AD2_u64,
+    0xEFBE_4786_384F_25E3_u64,
+    0x0FC1_9DC6_8B8C_D5B5_u64,
+    0x240C_A1CC_77AC_9C65_u64,
+    0x2DE9_2C6F_592B_0275_u64,
+    0x4A74_84AA_6EA6_E483_u64,
+    0x5CB0_A9DC_BD41_FBD4_u64,
+    0x76F9_88DA_8311_53B5_u64,
+    0x983E_5152_EE66_DFAB_u64,
+    0xA831_C66D_2DB4_3210_u64,
+    0xB003_27C8_98FB_213F_u64,
+    0xBF59_7FC7_BEEF_0EE4_u64,
+    0xC6E0_0BF3_3DA8_8FC2_u64,
+    0xD5A7_9147_930A_A725_u64,
+    0x06CA_6351_E003_826F_u64,
+    0x1429_2967_0A0E_6E70_u64,
+    0x27B7_0A85_46D2_2FFC_u64,
+    0x2E1B_2138_5C26_C926_u64,
+    0x4D2C_6DFC_5AC4_2AED_u64,
+    0x5338_0D13_9D95_B3DF_u64,
+    0x650A_7354_8BAF_63DE_u64,
+    0x766A_0ABB_3C77_B2A8_u64,
+    0x81C2_C92E_47ED_AEE6_u64,
+    0x9272_2C85_1482_353B_u64,
+    0xA2BF_E8A1_4CF1_0364_u64,
+    0xA81A_664B_BC42_3001_u64,
+    0xC24B_8B70_D0F8_9791_u64,
+    0xC76C_51A3_0654_BE30_u64,
+    0xD192_E819_D6EF_5218_u64,
+    0xD699_0624_5565_A910_u64,
+    0xF40E_3585_5771_202A_u64,
+    0x106A_A070_32BB_D1B8_u64,
+    0x19A4_C116_B8D2_D0C8_u64,
+    0x1E37_6C08_5141_AB53_u64,
+    0x2748_774C_DF8E_EB99_u64,
+    0x34B0_BCB5_E19B_48A8_u64,
+    0x391C_0CB3_C5C9_5A63_u64,
+    0x4ED8_AA4A_E341_8ACB_u64,
+    0x5B9C_CA4F_7763_E373_u64,
+    0x682E_6FF3_D6B2_B8A3_u64,
+    0x748F_82EE_5DEF_B2FC_u64,
+    0x78A5_636F_4317_2F60_u64,
+    0x84C8_7814_A1F0_AB72_u64,
+    0x8CC7_0208_1A64_39EC_u64,
+    0x90BE_FFFA_2363_1E28_u64,
+    0xA450_6CEB_DE82_BDE9_u64,
+    0xBEF9_A3F7_B2C6_7915_u64,
+    0xC671_78F2_E372_532B_u64,
+    0xCA27_3ECE_EA26_619C_u64,
+    0xD186_B8C7_21C0_C207_u64,
+    0xEADA_7DD6_CDE0_EB1E_u64,
+    0xF57D_4F7F_EE6E_D178_u64,
+    0x06F0_67AA_7217_6FBA_u64,
+    0x0A63_7DC5_A2C8_98A6_u64,
+    0x113F_9804_BEF9_0DAE_u64,
+    0x1B71_0B35_131C_471B_u64,
+    0x28DB_77F5_2304_7D84_u64,
+    0x32CA_AB7B_40C7_2493_u64,
+    0x3C9E_BE0A_15C9_BEBC_u64,
+    0x431D_67C4_9C10_0D4C_u64,
+    0x4CC5_D4BE_CB3E_42B6_u64,
+    0x597F_299C_FC65_7E2A_u64,
+    0x5FCB_6FAB_3AD6_FAEC_u64,
+    0x6C44_198C_4A47_5817_u64,
+});
+
+// =========================================================================
+// Internal SHA-256 / SHA-224 shared core
+// =========================================================================
+
+@internal
+struct Sha256Core {
+    state: [8u]u32,
+    buf: [64u]u8,
+    buf_len: usize,
+    total_len: u64,
+}
+
+@internal
+func sha256_compress(state: &[8u]u32, block: &readonly u8) {
+    let w = @var_uninit([64u]u32);
+    let i = @var(0u);
+    while (*i < 16u) {
+        set w[*i] = load_be_u32(@offset(block, @itoi(isize, *i * 4u)));
+        set i = *i + 1u;
+    }
+    while (*i < 64u) {
+        let w15 = *(w[*i - 15u]);
+        let w2 = *(w[*i - 2u]);
+        let s0 = u32::rotate_right(w15, 7u) ^ u32::rotate_right(w15, 18u) ^ (w15 >> 3u);
+        let s1 = u32::rotate_right(w2, 17u) ^ u32::rotate_right(w2, 19u) ^ (w2 >> 10u);
+        set w[*i] = *(w[*i - 16u]) + s0 + *(w[*i - 7u]) + s1;
+        set i = *i + 1u;
+    }
+
+    let a = @var(*(state[0u]));
+    let b = @var(*(state[1u]));
+    let c = @var(*(state[2u]));
+    let d = @var(*(state[3u]));
+    let e = @var(*(state[4u]));
+    let f = @var(*(state[5u]));
+    let g = @var(*(state[6u]));
+    let h = @var(*(state[7u]));
+
+    let r = @var(0u);
+    while (*r < 64u) {
+        let big_s1 = u32::rotate_right(*e, 6u) ^ u32::rotate_right(*e, 11u) ^ u32::rotate_right(*e, 25u);
+        let ch = (*e & *f) ^ ((~(*e)) & *g);
+        let temp1 = *h + big_s1 + ch + *(SHA256_K[*r]) + *(w[*r]);
+        let big_s0 = u32::rotate_right(*a, 2u) ^ u32::rotate_right(*a, 13u) ^ u32::rotate_right(*a, 22u);
+        let maj = (*a & *b) ^ (*a & *c) ^ (*b & *c);
+        let temp2 = big_s0 + maj;
+
+        set h = *g;
+        set g = *f;
+        set f = *e;
+        set e = *d + temp1;
+        set d = *c;
+        set c = *b;
+        set b = *a;
+        set a = temp1 + temp2;
+        set r = *r + 1u;
+    }
+
+    set state[0u] = *(state[0u]) + *a;
+    set state[1u] = *(state[1u]) + *b;
+    set state[2u] = *(state[2u]) + *c;
+    set state[3u] = *(state[3u]) + *d;
+    set state[4u] = *(state[4u]) + *e;
+    set state[5u] = *(state[5u]) + *f;
+    set state[6u] = *(state[6u]) + *g;
+    set state[7u] = *(state[7u]) + *h;
+}
+
+@internal
+func sha256_core_update(c: &Sha256Core, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    set c.total_len = *(c.total_len) + @itoi(u64, data.len);
+    let offset = @var(0u);
+    let cur_len = *(c.buf_len);
+    if (cur_len > 0u) {
+        let take = usize::min(64u - cur_len, data.len);
+        Memory::copy_bytes(@offset(c.buf[0u], @itoi(isize, cur_len)), data.data, take);
+        set c.buf_len = cur_len + take;
+        set offset = take;
+        if (*(c.buf_len) == 64u) {
+            sha256_compress(c.state, c.buf[0u]);
+            set c.buf_len = 0u;
+        }
+    }
+    while (data.len - *offset >= 64u) {
+        sha256_compress(c.state, @offset(data.data, @itoi(isize, *offset)));
+        set offset = *offset + 64u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(c.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set c.buf_len = rem;
+    }
+}
+
+@internal
+func sha256_core_finalize_words(c: &readonly Sha256Core): [8u]u32 {
+    let copy = @var(*c);
+    let total_bits = *(copy.total_len) << 3u;
+    let first = @var([1u]u8{ 0x80_u8 });
+    sha256_core_update(copy, Slice$[u8]::of_array$[1u](first));
+    let zeros = @var(@zeroed([64u]u8));
+    if (*(copy.buf_len) > 56u) {
+        sha256_core_update(copy, Slice$[u8]{ data = zeros[0u], len = 64u - *(copy.buf_len) });
+    }
+    let pad2 = 56u - *(copy.buf_len);
+    if (pad2 > 0u) {
+        sha256_core_update(copy, Slice$[u8]{ data = zeros[0u], len = pad2 });
+    }
+    let len_bytes = @var_uninit([8u]u8);
+    store_be_u64(len_bytes[0u], total_bits);
+    sha256_core_update(copy, Slice$[u8]::of_array$[8u](len_bytes));
+    return *(copy.state);
+}
+
+// =========================================================================
+// Public Sha256 & Sha224
+// =========================================================================
+
+/// SHA-256 流式哈希状态（FIPS 180-4）。
+@public
+struct Sha256 {
+    @internal core: Sha256Core,
+}
+
+/// SHA-256 摘要长度（32 字节）。
+@public
+let Sha256::DIGEST_SIZE: usize = 32u;
+
+/// SHA-256 分组长度（64 字节）。
+@public
+let Sha256::BLOCK_SIZE: usize = 64u;
+
+/// 构造初始 SHA-256 流式哈希器。
+@public
+func Sha256::make(): Sha256 {
+    return Sha256{
+        core = Sha256Core{
+            state = [8u]u32{
+                0x6A09_E667_u32,
+                0xBB67_AE85_u32,
+                0x3C6E_F372_u32,
+                0xA54F_F53A_u32,
+                0x510E_527F_u32,
+                0x9B05_688C_u32,
+                0x1F83_D9AB_u32,
+                0x5BE0_CD19_u32,
+            },
+            buf = @zeroed([64u]u8),
+            buf_len = 0u,
+            total_len = 0_u64,
+        },
+    };
+}
+
+/// 重置 SHA-256 状态。
+@public
+func Sha256::reset(h: &Sha256) {
+    set h = Sha256::make();
+}
+
+/// 向 SHA-256 状态追加输入字节。
+@public
+func Sha256::update(h: &Sha256, data: Slice$[u8]) {
+    sha256_core_update(h.core, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-256 哈希状态。
+@public
+func Sha256::write(h: &Sha256, data: Slice$[u8]): Result$[usize, Error] {
+    sha256_core_update(h.core, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA-256 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha256::finish(h: &readonly Sha256): [32u]u8 {
+    let words = @var(sha256_core_finalize_words(h.core));
+    let out = @var_uninit([32u]u8);
+    let i = @var(0u);
+    while (*i < 8u) {
+        store_be_u32(@offset(out[0u], @itoi(isize, *i * 4u)), *(words[*i]));
+        set i = *i + 1u;
+    }
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA-256 摘要。
+@public
+func Sha256::hash(data: Slice$[u8]): [32u]u8 {
+    let h = @var(Sha256::make());
+    Sha256::update(h, data);
+    return Sha256::finish(h);
+}
+
+/// SHA-224 流式哈希状态（FIPS 180-4）。
+@public
+struct Sha224 {
+    @internal core: Sha256Core,
+}
+
+/// SHA-224 摘要长度（28 字节）。
+@public
+let Sha224::DIGEST_SIZE: usize = 28u;
+
+/// SHA-224 分组长度（64 字节）。
+@public
+let Sha224::BLOCK_SIZE: usize = 64u;
+
+/// 构造初始 SHA-224 流式哈希器。
+@public
+func Sha224::make(): Sha224 {
+    return Sha224{
+        core = Sha256Core{
+            state = [8u]u32{
+                0xC105_9ED8_u32,
+                0x367C_D507_u32,
+                0x3070_DD17_u32,
+                0xF70E_5939_u32,
+                0xFFC0_0B31_u32,
+                0x6858_1511_u32,
+                0x64F9_8FA7_u32,
+                0xBEFA_4FA4_u32,
+            },
+            buf = @zeroed([64u]u8),
+            buf_len = 0u,
+            total_len = 0_u64,
+        },
+    };
+}
+
+/// 重置 SHA-224 状态。
+@public
+func Sha224::reset(h: &Sha224) {
+    set h = Sha224::make();
+}
+
+/// 向 SHA-224 状态追加输入字节。
+@public
+func Sha224::update(h: &Sha224, data: Slice$[u8]) {
+    sha256_core_update(h.core, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-224 哈希状态。
+@public
+func Sha224::write(h: &Sha224, data: Slice$[u8]): Result$[usize, Error] {
+    sha256_core_update(h.core, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA-224 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha224::finish(h: &readonly Sha224): [28u]u8 {
+    let words = @var(sha256_core_finalize_words(h.core));
+    let out = @var_uninit([28u]u8);
+    let i = @var(0u);
+    while (*i < 7u) {
+        store_be_u32(@offset(out[0u], @itoi(isize, *i * 4u)), *(words[*i]));
+        set i = *i + 1u;
+    }
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA-224 摘要。
+@public
+func Sha224::hash(data: Slice$[u8]): [28u]u8 {
+    let h = @var(Sha224::make());
+    Sha224::update(h, data);
+    return Sha224::finish(h);
+}
+
+// =========================================================================
+// Internal SHA-512 / SHA-384 / SHA-512/256 shared core
+// =========================================================================
+
+@internal
+struct Sha512Core {
+    state: [8u]u64,
+    buf: [128u]u8,
+    buf_len: usize,
+    total_lo: u64,
+    total_hi: u64,
+}
+
+@internal
+func sha512_compress(state: &[8u]u64, block: &readonly u8) {
+    let w = @var_uninit([80u]u64);
+    let i = @var(0u);
+    while (*i < 16u) {
+        set w[*i] = load_be_u64(@offset(block, @itoi(isize, *i * 8u)));
+        set i = *i + 1u;
+    }
+    while (*i < 80u) {
+        let w15 = *(w[*i - 15u]);
+        let w2 = *(w[*i - 2u]);
+        let s0 = u64::rotate_right(w15, 1u) ^ u64::rotate_right(w15, 8u) ^ (w15 >> 7u);
+        let s1 = u64::rotate_right(w2, 19u) ^ u64::rotate_right(w2, 61u) ^ (w2 >> 6u);
+        set w[*i] = *(w[*i - 16u]) + s0 + *(w[*i - 7u]) + s1;
+        set i = *i + 1u;
+    }
+
+    let a = @var(*(state[0u]));
+    let b = @var(*(state[1u]));
+    let c = @var(*(state[2u]));
+    let d = @var(*(state[3u]));
+    let e = @var(*(state[4u]));
+    let f = @var(*(state[5u]));
+    let g = @var(*(state[6u]));
+    let h = @var(*(state[7u]));
+
+    let r = @var(0u);
+    while (*r < 80u) {
+        let big_s1 = u64::rotate_right(*e, 14u) ^ u64::rotate_right(*e, 18u) ^ u64::rotate_right(*e, 41u);
+        let ch = (*e & *f) ^ ((~(*e)) & *g);
+        let temp1 = *h + big_s1 + ch + *(SHA512_K[*r]) + *(w[*r]);
+        let big_s0 = u64::rotate_right(*a, 28u) ^ u64::rotate_right(*a, 34u) ^ u64::rotate_right(*a, 39u);
+        let maj = (*a & *b) ^ (*a & *c) ^ (*b & *c);
+        let temp2 = big_s0 + maj;
+
+        set h = *g;
+        set g = *f;
+        set f = *e;
+        set e = *d + temp1;
+        set d = *c;
+        set c = *b;
+        set b = *a;
+        set a = temp1 + temp2;
+        set r = *r + 1u;
+    }
+
+    set state[0u] = *(state[0u]) + *a;
+    set state[1u] = *(state[1u]) + *b;
+    set state[2u] = *(state[2u]) + *c;
+    set state[3u] = *(state[3u]) + *d;
+    set state[4u] = *(state[4u]) + *e;
+    set state[5u] = *(state[5u]) + *f;
+    set state[6u] = *(state[6u]) + *g;
+    set state[7u] = *(state[7u]) + *h;
+}
+
+@internal
+func sha512_core_update(c: &Sha512Core, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    let add = @itoi(u64, data.len);
+    let new_lo = *(c.total_lo) + add;
+    if (new_lo < *(c.total_lo)) {
+        set c.total_hi = *(c.total_hi) + 1_u64;
+    }
+    set c.total_lo = new_lo;
+
+    let offset = @var(0u);
+    let cur_len = *(c.buf_len);
+    if (cur_len > 0u) {
+        let take = usize::min(128u - cur_len, data.len);
+        Memory::copy_bytes(@offset(c.buf[0u], @itoi(isize, cur_len)), data.data, take);
+        set c.buf_len = cur_len + take;
+        set offset = take;
+        if (*(c.buf_len) == 128u) {
+            sha512_compress(c.state, c.buf[0u]);
+            set c.buf_len = 0u;
+        }
+    }
+    while (data.len - *offset >= 128u) {
+        sha512_compress(c.state, @offset(data.data, @itoi(isize, *offset)));
+        set offset = *offset + 128u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(c.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set c.buf_len = rem;
+    }
+}
+
+@internal
+func sha512_core_finalize_words(c: &readonly Sha512Core): [8u]u64 {
+    let copy = @var(*c);
+    let bits_hi = (*(copy.total_hi) << 3u) | (*(copy.total_lo) >> 61u);
+    let bits_lo = *(copy.total_lo) << 3u;
+
+    let first = @var([1u]u8{ 0x80_u8 });
+    sha512_core_update(copy, Slice$[u8]::of_array$[1u](first));
+    let zeros = @var(@zeroed([128u]u8));
+    if (*(copy.buf_len) > 112u) {
+        sha512_core_update(copy, Slice$[u8]{ data = zeros[0u], len = 128u - *(copy.buf_len) });
+    }
+    let pad2 = 112u - *(copy.buf_len);
+    if (pad2 > 0u) {
+        sha512_core_update(copy, Slice$[u8]{ data = zeros[0u], len = pad2 });
+    }
+    let len_bytes = @var_uninit([16u]u8);
+    store_be_u64(len_bytes[0u], bits_hi);
+    store_be_u64(len_bytes[8u], bits_lo);
+    sha512_core_update(copy, Slice$[u8]::of_array$[16u](len_bytes));
+    return *(copy.state);
+}
+
+// =========================================================================
+// Public Sha512, Sha384, Sha512_256
+// =========================================================================
+
+/// SHA-512 流式哈希状态（FIPS 180-4）。
+@public
+struct Sha512 {
+    @internal core: Sha512Core,
+}
+
+/// SHA-512 摘要长度（64 字节）。
+@public
+let Sha512::DIGEST_SIZE: usize = 64u;
+
+/// SHA-512 分组长度（128 字节）。
+@public
+let Sha512::BLOCK_SIZE: usize = 128u;
+
+/// 构造初始 SHA-512 流式哈希器。
+@public
+func Sha512::make(): Sha512 {
+    return Sha512{
+        core = Sha512Core{
+            state = [8u]u64{
+                0x6A09_E667_F3BC_C908_u64,
+                0xBB67_AE85_84CA_A73B_u64,
+                0x3C6E_F372_FE94_F82B_u64,
+                0xA54F_F53A_5F1D_36F1_u64,
+                0x510E_527F_ADE6_82D1_u64,
+                0x9B05_688C_2B3E_6C1F_u64,
+                0x1F83_D9AB_FB41_BD6B_u64,
+                0x5BE0_CD19_137E_2179_u64,
+            },
+            buf = @zeroed([128u]u8),
+            buf_len = 0u,
+            total_lo = 0_u64,
+            total_hi = 0_u64,
+        },
+    };
+}
+
+/// 重置 SHA-512 状态。
+@public
+func Sha512::reset(h: &Sha512) {
+    set h = Sha512::make();
+}
+
+/// 向 SHA-512 状态追加输入字节。
+@public
+func Sha512::update(h: &Sha512, data: Slice$[u8]) {
+    sha512_core_update(h.core, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-512 哈希状态。
+@public
+func Sha512::write(h: &Sha512, data: Slice$[u8]): Result$[usize, Error] {
+    sha512_core_update(h.core, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA-512 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha512::finish(h: &readonly Sha512): [64u]u8 {
+    let words = @var(sha512_core_finalize_words(h.core));
+    let out = @var_uninit([64u]u8);
+    let i = @var(0u);
+    while (*i < 8u) {
+        store_be_u64(@offset(out[0u], @itoi(isize, *i * 8u)), *(words[*i]));
+        set i = *i + 1u;
+    }
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA-512 摘要。
+@public
+func Sha512::hash(data: Slice$[u8]): [64u]u8 {
+    let h = @var(Sha512::make());
+    Sha512::update(h, data);
+    return Sha512::finish(h);
+}
+
+/// SHA-384 流式哈希状态（FIPS 180-4）。
+@public
+struct Sha384 {
+    @internal core: Sha512Core,
+}
+
+/// SHA-384 摘要长度（48 字节）。
+@public
+let Sha384::DIGEST_SIZE: usize = 48u;
+
+/// SHA-384 分组长度（128 字节）。
+@public
+let Sha384::BLOCK_SIZE: usize = 128u;
+
+/// 构造初始 SHA-384 流式哈希器。
+@public
+func Sha384::make(): Sha384 {
+    return Sha384{
+        core = Sha512Core{
+            state = [8u]u64{
+                0xCBBB_9D5D_C105_9ED8_u64,
+                0x629A_292A_367C_D507_u64,
+                0x9159_015A_3070_DD17_u64,
+                0x152F_ECD8_F70E_5939_u64,
+                0x6733_2667_FFC0_0B31_u64,
+                0x8EB4_4A87_6858_1511_u64,
+                0xDB0C_2E0D_64F9_8FA7_u64,
+                0x47B5_481D_BEFA_4FA4_u64,
+            },
+            buf = @zeroed([128u]u8),
+            buf_len = 0u,
+            total_lo = 0_u64,
+            total_hi = 0_u64,
+        },
+    };
+}
+
+/// 重置 SHA-384 状态。
+@public
+func Sha384::reset(h: &Sha384) {
+    set h = Sha384::make();
+}
+
+/// 向 SHA-384 状态追加输入字节。
+@public
+func Sha384::update(h: &Sha384, data: Slice$[u8]) {
+    sha512_core_update(h.core, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-384 哈希状态。
+@public
+func Sha384::write(h: &Sha384, data: Slice$[u8]): Result$[usize, Error] {
+    sha512_core_update(h.core, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA-384 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha384::finish(h: &readonly Sha384): [48u]u8 {
+    let words = @var(sha512_core_finalize_words(h.core));
+    let out = @var_uninit([48u]u8);
+    let i = @var(0u);
+    while (*i < 6u) {
+        store_be_u64(@offset(out[0u], @itoi(isize, *i * 8u)), *(words[*i]));
+        set i = *i + 1u;
+    }
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA-384 摘要。
+@public
+func Sha384::hash(data: Slice$[u8]): [48u]u8 {
+    let h = @var(Sha384::make());
+    Sha384::update(h, data);
+    return Sha384::finish(h);
+}
+
+/// SHA-512/256 流式哈希状态（FIPS 180-4，在 64 位平台上通常快于 SHA-256 且天然免疫长度扩展攻击）。
+@public
+struct Sha512_256 {
+    @internal core: Sha512Core,
+}
+
+/// SHA-512/256 摘要长度（32 字节）。
+@public
+let Sha512_256::DIGEST_SIZE: usize = 32u;
+
+/// SHA-512/256 分组长度（128 字节）。
+@public
+let Sha512_256::BLOCK_SIZE: usize = 128u;
+
+/// 构造初始 SHA-512/256 流式哈希器。
+@public
+func Sha512_256::make(): Sha512_256 {
+    return Sha512_256{
+        core = Sha512Core{
+            state = [8u]u64{
+                0x2231_2194_FC2B_F72C_u64,
+                0x9F55_5FA3_C84C_64C2_u64,
+                0x2393_B86B_6F53_B151_u64,
+                0x9638_7719_5940_EABD_u64,
+                0x9628_3EE2_A88E_FFE3_u64,
+                0xBE5E_1E25_5386_3992_u64,
+                0x2B01_99FC_2C85_B8AA_u64,
+                0x0EB7_2DDC_81C5_2CA2_u64,
+            },
+            buf = @zeroed([128u]u8),
+            buf_len = 0u,
+            total_lo = 0_u64,
+            total_hi = 0_u64,
+        },
+    };
+}
+
+/// 重置 SHA-512/256 状态。
+@public
+func Sha512_256::reset(h: &Sha512_256) {
+    set h = Sha512_256::make();
+}
+
+/// 向 SHA-512/256 状态追加输入字节。
+@public
+func Sha512_256::update(h: &Sha512_256, data: Slice$[u8]) {
+    sha512_core_update(h.core, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-512/256 哈希状态。
+@public
+func Sha512_256::write(h: &Sha512_256, data: Slice$[u8]): Result$[usize, Error] {
+    sha512_core_update(h.core, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA-512/256 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha512_256::finish(h: &readonly Sha512_256): [32u]u8 {
+    let words = @var(sha512_core_finalize_words(h.core));
+    let out = @var_uninit([32u]u8);
+    let i = @var(0u);
+    while (*i < 4u) {
+        store_be_u64(@offset(out[0u], @itoi(isize, *i * 8u)), *(words[*i]));
+        set i = *i + 1u;
+    }
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA-512/256 摘要。
+@public
+func Sha512_256::hash(data: Slice$[u8]): [32u]u8 {
+    let h = @var(Sha512_256::make());
+    Sha512_256::update(h, data);
+    return Sha512_256::finish(h);
+}

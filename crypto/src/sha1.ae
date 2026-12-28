@@ -1,0 +1,171 @@
+// SHA-1 message-digest algorithm (FIPS 180-4).
+// Legacy compatibility only — NOT collision-resistant; avoid for new security protocols.
+
+/// SHA-1 流式哈希状态（FIPS 180-4）。
+///
+/// > 警告：SHA-1 已不再抗碰撞，仅用于兼容旧协议（如 Git、TOTP/HMAC-SHA1 等），切勿用于新的数字签名或内容完整性保护。
+@public
+struct Sha1 {
+    @internal state: [5u]u32,
+    @internal buf: [64u]u8,
+    @internal buf_len: usize,
+    @internal total_len: u64,
+}
+
+/// SHA-1 摘要长度（20 字节）。
+@public
+let Sha1::DIGEST_SIZE: usize = 20u;
+
+/// SHA-1 分组长度（64 字节）。
+@public
+let Sha1::BLOCK_SIZE: usize = 64u;
+
+@internal
+func sha1_compress(state: &[5u]u32, block: &readonly u8) {
+    let w = @var_uninit([80u]u32);
+    let i = @var(0u);
+    while (*i < 16u) {
+        set w[*i] = load_be_u32(@offset(block, @itoi(isize, *i * 4u)));
+        set i = *i + 1u;
+    }
+    while (*i < 80u) {
+        let x = *(w[*i - 3u]) ^ *(w[*i - 8u]) ^ *(w[*i - 14u]) ^ *(w[*i - 16u]);
+        set w[*i] = u32::rotate_left(x, 1u);
+        set i = *i + 1u;
+    }
+
+    let a = @var(*(state[0u]));
+    let b = @var(*(state[1u]));
+    let c = @var(*(state[2u]));
+    let d = @var(*(state[3u]));
+    let e = @var(*(state[4u]));
+
+    let r = @var(0u);
+    while (*r < 80u) {
+        let f = @var(0_u32);
+        let k = @var(0_u32);
+        if (*r < 20u) {
+            set f = (*b & *c) | ((~(*b)) & *d);
+            set k = 0x5A82_7999_u32;
+        } else if (*r < 40u) {
+            set f = *b ^ *c ^ *d;
+            set k = 0x6ED9_EBA1_u32;
+        } else if (*r < 60u) {
+            set f = (*b & *c) | (*b & *d) | (*c & *d);
+            set k = 0x8F1B_BCDC_u32;
+        } else {
+            set f = *b ^ *c ^ *d;
+            set k = 0xCA62_C1D6_u32;
+        }
+        let temp = u32::rotate_left(*a, 5u) + *f + *e + *k + *(w[*r]);
+        set e = *d;
+        set d = *c;
+        set c = u32::rotate_left(*b, 30u);
+        set b = *a;
+        set a = temp;
+        set r = *r + 1u;
+    }
+
+    set state[0u] = *(state[0u]) + *a;
+    set state[1u] = *(state[1u]) + *b;
+    set state[2u] = *(state[2u]) + *c;
+    set state[3u] = *(state[3u]) + *d;
+    set state[4u] = *(state[4u]) + *e;
+}
+
+/// 构造初始 SHA-1 流式哈希器。
+@public
+func Sha1::make(): Sha1 {
+    return Sha1{
+        state = [5u]u32{
+            0x6745_2301_u32,
+            0xEFCD_AB89_u32,
+            0x98BA_DCFE_u32,
+            0x1032_5476_u32,
+            0xC3D2_E1F0_u32,
+        },
+        buf = @zeroed([64u]u8),
+        buf_len = 0u,
+        total_len = 0_u64,
+    };
+}
+
+/// 将 SHA-1 状态重置为初始值。
+@public
+func Sha1::reset(h: &Sha1) {
+    set h = Sha1::make();
+}
+
+/// 向 SHA-1 状态追加输入字节。
+@public
+func Sha1::update(h: &Sha1, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    set h.total_len = *(h.total_len) + @itoi(u64, data.len);
+    let offset = @var(0u);
+    let cur_len = *(h.buf_len);
+    if (cur_len > 0u) {
+        let take = usize::min(64u - cur_len, data.len);
+        Memory::copy_bytes(@offset(h.buf[0u], @itoi(isize, cur_len)), data.data, take);
+        set h.buf_len = cur_len + take;
+        set offset = take;
+        if (*(h.buf_len) == 64u) {
+            sha1_compress(h.state, h.buf[0u]);
+            set h.buf_len = 0u;
+        }
+    }
+    while (data.len - *offset >= 64u) {
+        sha1_compress(h.state, @offset(data.data, @itoi(isize, *offset)));
+        set offset = *offset + 64u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(h.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set h.buf_len = rem;
+    }
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 SHA-1 哈希状态并返回写入字节数。
+@public
+func Sha1::write(h: &Sha1, data: Slice$[u8]): Result$[usize, Error] {
+    Sha1::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 SHA-1 摘要（不修改 `h` 的内部状态）。
+@public
+func Sha1::finish(h: &readonly Sha1): [20u]u8 {
+    let copy = @var(*h);
+    let total_bits = *(copy.total_len) << 3u;
+    let first = @var([1u]u8{ 0x80_u8 });
+    Sha1::update(copy, Slice$[u8]::of_array$[1u](first));
+    let zeros = @var(@zeroed([64u]u8));
+    if (*(copy.buf_len) > 56u) {
+        let pad1 = 64u - *(copy.buf_len);
+        Sha1::update(copy, Slice$[u8]{ data = zeros[0u], len = pad1 });
+    }
+    let pad2 = 56u - *(copy.buf_len);
+    if (pad2 > 0u) {
+        Sha1::update(copy, Slice$[u8]{ data = zeros[0u], len = pad2 });
+    }
+    let len_bytes = @var_uninit([8u]u8);
+    store_be_u64(len_bytes[0u], total_bits);
+    Sha1::update(copy, Slice$[u8]::of_array$[8u](len_bytes));
+
+    let out = @var_uninit([20u]u8);
+    store_be_u32(out[0u], *(copy.state[0u]));
+    store_be_u32(out[4u], *(copy.state[1u]));
+    store_be_u32(out[8u], *(copy.state[2u]));
+    store_be_u32(out[12u], *(copy.state[3u]));
+    store_be_u32(out[16u], *(copy.state[4u]));
+    return *out;
+}
+
+/// 一次性计算输入切片的 SHA-1 摘要。
+@public
+func Sha1::hash(data: Slice$[u8]): [20u]u8 {
+    let h = @var(Sha1::make());
+    Sha1::update(h, data);
+    return Sha1::finish(h);
+}

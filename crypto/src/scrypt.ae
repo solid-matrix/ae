@@ -1,0 +1,248 @@
+// Scrypt password-based key derivation function (RFC 7914), explicit Allocator, zero OS dependency.
+
+/// Scrypt 参数配置（RFC 7914）。
+///
+/// ## Fields
+/// - `log_n`: CPU/内存开销指数，`N = 2^log_n`（须满足 `1 <= log_n <= 30`）。
+/// - `r`: 分组大小因子（通常为 `8`，须 `>= 1`）。
+/// - `p`: 并行度因子（通常为 `1`，须 `>= 1` 且 `r * p < 2^30`）。
+@public
+struct ScryptParams {
+    log_n: u8,
+    r: u32,
+    p: u32,
+}
+
+/// Scrypt 内存困难口令密钥派生算法（RFC 7914）。
+@public
+struct Scrypt;
+
+@internal
+func salsa20_8_core(b: &[16u]u32) {
+    let x = @var(*b);
+    let i = @var(0u);
+    while (*i < 4u) {
+        // Odd round (columns)
+        set x[4u] = *(x[4u]) ^ u32::rotate_left(*(x[0u]) + *(x[12u]), 7u);
+        set x[8u] = *(x[8u]) ^ u32::rotate_left(*(x[4u]) + *(x[0u]), 9u);
+        set x[12u] = *(x[12u]) ^ u32::rotate_left(*(x[8u]) + *(x[4u]), 13u);
+        set x[0u] = *(x[0u]) ^ u32::rotate_left(*(x[12u]) + *(x[8u]), 18u);
+
+        set x[9u] = *(x[9u]) ^ u32::rotate_left(*(x[5u]) + *(x[1u]), 7u);
+        set x[13u] = *(x[13u]) ^ u32::rotate_left(*(x[9u]) + *(x[5u]), 9u);
+        set x[1u] = *(x[1u]) ^ u32::rotate_left(*(x[13u]) + *(x[9u]), 13u);
+        set x[5u] = *(x[5u]) ^ u32::rotate_left(*(x[1u]) + *(x[13u]), 18u);
+
+        set x[14u] = *(x[14u]) ^ u32::rotate_left(*(x[10u]) + *(x[6u]), 7u);
+        set x[2u] = *(x[2u]) ^ u32::rotate_left(*(x[14u]) + *(x[10u]), 9u);
+        set x[6u] = *(x[6u]) ^ u32::rotate_left(*(x[2u]) + *(x[14u]), 13u);
+        set x[10u] = *(x[10u]) ^ u32::rotate_left(*(x[6u]) + *(x[2u]), 18u);
+
+        set x[3u] = *(x[3u]) ^ u32::rotate_left(*(x[15u]) + *(x[11u]), 7u);
+        set x[7u] = *(x[7u]) ^ u32::rotate_left(*(x[3u]) + *(x[15u]), 9u);
+        set x[11u] = *(x[11u]) ^ u32::rotate_left(*(x[7u]) + *(x[3u]), 13u);
+        set x[15u] = *(x[15u]) ^ u32::rotate_left(*(x[11u]) + *(x[7u]), 18u);
+
+        // Even round (rows)
+        set x[1u] = *(x[1u]) ^ u32::rotate_left(*(x[0u]) + *(x[3u]), 7u);
+        set x[2u] = *(x[2u]) ^ u32::rotate_left(*(x[1u]) + *(x[0u]), 9u);
+        set x[3u] = *(x[3u]) ^ u32::rotate_left(*(x[2u]) + *(x[1u]), 13u);
+        set x[0u] = *(x[0u]) ^ u32::rotate_left(*(x[3u]) + *(x[2u]), 18u);
+
+        set x[6u] = *(x[6u]) ^ u32::rotate_left(*(x[5u]) + *(x[4u]), 7u);
+        set x[7u] = *(x[7u]) ^ u32::rotate_left(*(x[6u]) + *(x[5u]), 9u);
+        set x[4u] = *(x[4u]) ^ u32::rotate_left(*(x[7u]) + *(x[6u]), 13u);
+        set x[5u] = *(x[5u]) ^ u32::rotate_left(*(x[4u]) + *(x[7u]), 18u);
+
+        set x[11u] = *(x[11u]) ^ u32::rotate_left(*(x[10u]) + *(x[9u]), 7u);
+        set x[8u] = *(x[8u]) ^ u32::rotate_left(*(x[11u]) + *(x[10u]), 9u);
+        set x[9u] = *(x[9u]) ^ u32::rotate_left(*(x[8u]) + *(x[11u]), 13u);
+        set x[10u] = *(x[10u]) ^ u32::rotate_left(*(x[9u]) + *(x[8u]), 18u);
+
+        set x[12u] = *(x[12u]) ^ u32::rotate_left(*(x[15u]) + *(x[14u]), 7u);
+        set x[13u] = *(x[13u]) ^ u32::rotate_left(*(x[12u]) + *(x[15u]), 9u);
+        set x[14u] = *(x[14u]) ^ u32::rotate_left(*(x[13u]) + *(x[12u]), 13u);
+        set x[15u] = *(x[15u]) ^ u32::rotate_left(*(x[14u]) + *(x[13u]), 18u);
+
+        set i = *i + 1u;
+    }
+
+    let j = @var(0u);
+    while (*j < 16u) {
+        set b[*j] = *(b[*j]) + *(x[*j]);
+        set j = *j + 1u;
+    }
+}
+
+@internal
+func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
+    let x = @var_uninit([16u]u32);
+    let last_off = (2u * r - 1u) * 16u;
+    let k = @var(0u);
+    while (*k < 16u) {
+        set x[*k] = *@offset(src, @itoi(isize, last_off + *k));
+        set k = *k + 1u;
+    }
+
+    let i = @var(0u);
+    while (*i < 2u * r) {
+        let in_off = *i * 16u;
+        set k = 0u;
+        while (*k < 16u) {
+            set x[*k] = *(x[*k]) ^ *@offset(src, @itoi(isize, in_off + *k));
+            set k = *k + 1u;
+        }
+        salsa20_8_core(x);
+        let out_idx = @var(*i >> 1u);
+        if ((*i & 1u) != 0u) {
+            set out_idx = r + (*i >> 1u);
+        }
+        let out_off = *out_idx * 16u;
+        set k = 0u;
+        while (*k < 16u) {
+            set @offset(dst, @itoi(isize, out_off + *k)) = *(x[*k]);
+            set k = *k + 1u;
+        }
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func scrypt_romix(b: &u8, r: usize, n: usize, v: &u32, xy: &u32) {
+    let block_words = 32u * r;
+    let x = xy;
+    let y = @offset(xy, @itoi(isize, block_words));
+
+    let k = @var(0u);
+    while (*k < block_words) {
+        set @offset(x, @itoi(isize, *k)) = load_le_u32(@offset(b, @itoi(isize, *k * 4u)));
+        set k = *k + 1u;
+    }
+
+    // Step 1: V[i] = X; X = BlockMix(X)
+    let i = @var(0u);
+    while (*i < n) {
+        let vi = @offset(v, @itoi(isize, *i * block_words));
+        Memory::copy$[u32](vi, x, block_words);
+        scrypt_block_mix(x, y, r);
+        Memory::copy$[u32](x, y, block_words);
+        set i = *i + 1u;
+    }
+
+    // Step 2: Integerify(X) mod N, X = BlockMix(X ^ V[j])
+    let mask = @itoi(u64, n - 1u);
+    let idx_word = (2u * r - 1u) * 16u;
+    set i = 0u;
+    while (*i < n) {
+        let j_lo = @itoi(u64, *@offset(x, @itoi(isize, idx_word)));
+        let j_hi = @itoi(u64, *@offset(x, @itoi(isize, idx_word + 1u)));
+        let j = @itoi(usize, (j_lo | (j_hi << 32u)) & mask);
+        let vj = @offset(v, @itoi(isize, j * block_words));
+        set k = 0u;
+        while (*k < block_words) {
+            let xp = @offset(x, @itoi(isize, *k));
+            set xp = *xp ^ *@offset(vj, @itoi(isize, *k));
+            set k = *k + 1u;
+        }
+        scrypt_block_mix(x, y, r);
+        Memory::copy$[u32](x, y, block_words);
+        set i = *i + 1u;
+    }
+
+    set k = 0u;
+    while (*k < block_words) {
+        store_le_u32(@offset(b, @itoi(isize, *k * 4u)), *@offset(x, @itoi(isize, *k)));
+        set k = *k + 1u;
+    }
+}
+
+/// 使用 Scrypt（RFC 7914）从口令 `password` 与盐值 `salt` 派生密钥写入 `dst`。
+/// 通过 `alloc` 申请工作内存，并在返回前自动安全清零并释放全部临时缓冲区。
+@public
+func Scrypt::derive(
+    alloc: Allocator,
+    password: Slice$[u8],
+    salt: Slice$[u8],
+    params: ScryptParams,
+    dst: MutSlice$[u8]
+): Status$[Error] {
+    if (params.log_n == 0_u8 || params.log_n > 30_u8 || params.r == 0_u32 || params.p == 0_u32) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let rp_u64 = @itoi(u64, params.r) * @itoi(u64, params.p);
+    if (rp_u64 >= 0x4000_0000_u64) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    if (dst.len == 0u) {
+        return Status$[Error]::Ok;
+    }
+
+    let r = @itoi(usize, params.r);
+    let p = @itoi(usize, params.p);
+    let n = 1u << @itoi(usize, params.log_n);
+
+    // Check buffer sizes against usize overflow
+    let block_bytes_opt = usize::checked_mul(128u, r);
+    if (block_bytes_opt is Option$[usize]::None) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let block_bytes = block_bytes_opt as Option$[usize]::Some;
+
+    let b_len_opt = usize::checked_mul(block_bytes, p);
+    let v_bytes_opt = usize::checked_mul(block_bytes, n);
+    let xy_bytes_opt = usize::checked_mul(block_bytes, 2u);
+    if (b_len_opt is Option$[usize]::None
+        || v_bytes_opt is Option$[usize]::None
+        || xy_bytes_opt is Option$[usize]::None) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let b_len = b_len_opt as Option$[usize]::Some;
+    let v_bytes = v_bytes_opt as Option$[usize]::Some;
+    let xy_bytes = xy_bytes_opt as Option$[usize]::Some;
+
+    let b_res = Allocator::raw_alloc(alloc, b_len, 4u);
+    if (b_res is Result$[MutSlice$[u8], Error]::Err) {
+        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    }
+    let b_buf = b_res as Result$[MutSlice$[u8], Error]::Ok;
+    defer {
+        secure_zero_bytes(b_buf);
+        Allocator::raw_free(alloc, b_buf, 4u);
+    }
+
+    let v_res = Allocator::raw_alloc(alloc, v_bytes, 4u);
+    if (v_res is Result$[MutSlice$[u8], Error]::Err) {
+        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    }
+    let v_buf = v_res as Result$[MutSlice$[u8], Error]::Ok;
+    defer {
+        secure_zero_bytes(v_buf);
+        Allocator::raw_free(alloc, v_buf, 4u);
+    }
+
+    let xy_res = Allocator::raw_alloc(alloc, xy_bytes, 4u);
+    if (xy_res is Result$[MutSlice$[u8], Error]::Err) {
+        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    }
+    let xy_buf = xy_res as Result$[MutSlice$[u8], Error]::Ok;
+    defer {
+        secure_zero_bytes(xy_buf);
+        Allocator::raw_free(alloc, xy_buf, 4u);
+    }
+
+    let st1 = Pbkdf2Sha256::derive(password, salt, 1_u32, b_buf);
+    if (Status$[Error]::is_err(st1)) {
+        return st1;
+    }
+
+    let v_ptr = @bitcast(&u32, v_buf.data);
+    let xy_ptr = @bitcast(&u32, xy_buf.data);
+    let lane = @var(0u);
+    while (*lane < p) {
+        let bp = @offset(b_buf.data, @itoi(isize, *lane * block_bytes));
+        scrypt_romix(bp, r, n, v_ptr, xy_ptr);
+        set lane = *lane + 1u;
+    }
+
+    return Pbkdf2Sha256::derive(password, MutSlice$[u8]::as_readonly(b_buf), 1_u32, dst);
+}

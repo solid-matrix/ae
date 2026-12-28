@@ -1,0 +1,147 @@
+// Constant-time primitives and dead-store-elimination-resistant zeroization.
+
+@internal
+func ct_barrier_u8(x: u8): u8 {
+    let slot = @var(x);
+    Memory::volatile_store$[u8](slot, x);
+    return Memory::volatile_load$[u8](slot);
+}
+
+@internal
+func ct_barrier_u32(x: u32): u32 {
+    let slot = @var(x);
+    Memory::volatile_store$[u32](slot, x);
+    return Memory::volatile_load$[u32](slot);
+}
+
+@internal
+func ct_barrier_u64(x: u64): u64 {
+    let slot = @var(x);
+    Memory::volatile_store$[u64](slot, x);
+    return Memory::volatile_load$[u64](slot);
+}
+
+@internal
+func ct_mask_u8(cond: bool): u8 {
+    return 0_u8 - ct_barrier_u8(@bitcast(u8, cond));
+}
+
+@internal
+func ct_mask_u32(cond: bool): u32 {
+    return 0_u32 - ct_barrier_u32(@itoi(u32, @bitcast(u8, cond)));
+}
+
+@internal
+func ct_mask_u64(cond: bool): u64 {
+    return 0_u64 - ct_barrier_u64(@itoi(u64, @bitcast(u8, cond)));
+}
+
+@internal
+func ct_eq_u8_bit(a: u8, b: u8): u8 {
+    let diff = @itoi(u32, ct_barrier_u8(a ^ b));
+    return @itoi(u8, ((diff - 1_u32) >> 31u) & 1_u32);
+}
+
+@internal
+func ct_eq_usize_mask_u8(a: usize, b: usize): u8 {
+    let diff = a ^ b;
+    let nz = (diff | (0u - diff)) >> (@itoi(usize, usize::BITS) - 1u);
+    let eq_bit = ct_barrier_u8(@itoi(u8, 1u - nz));
+    return 0_u8 - eq_bit;
+}
+
+/// 以常量时间比较两个字节切片是否逐字节相等。
+/// 长度不等时直接返回 `false`；长度相等时完整扫描全部字节，避免时序侧信道泄露。
+@public
+func ct_equal(left: Slice$[u8], right: Slice$[u8]): bool {
+    if (left.len != right.len) {
+        return false;
+    }
+    let diff = @var(0_u8);
+    let i = @var(0u);
+    while (*i < left.len) {
+        let off = @itoi(isize, *i);
+        set diff = *diff | (*@offset(left.data, off) ^ *@offset(right.data, off));
+        set i = *i + 1u;
+    }
+    return ct_eq_u8_bit(*diff, 0_u8) != 0_u8;
+}
+
+/// 以常量时间判断字节切片是否全为零字节（空切片返回 `true`）。
+@public
+func ct_is_zero(data: Slice$[u8]): bool {
+    let acc = @var(0_u8);
+    let i = @var(0u);
+    while (*i < data.len) {
+        set acc = *acc | *@offset(data.data, @itoi(isize, *i));
+        set i = *i + 1u;
+    }
+    return ct_eq_u8_bit(*acc, 0_u8) != 0_u8;
+}
+
+/// 常量时间条件选择：`cond` 为 `true` 时返回 `when_true`，否则返回 `when_false`。
+@public
+func ct_select_u8(cond: bool, when_true: u8, when_false: u8): u8 {
+    let m = ct_mask_u8(cond);
+    return (when_true & m) | (when_false & ~m);
+}
+
+/// 常量时间条件选择：`cond` 为 `true` 时返回 `when_true`，否则返回 `when_false`。
+@public
+func ct_select_u32(cond: bool, when_true: u32, when_false: u32): u32 {
+    let m = ct_mask_u32(cond);
+    return (when_true & m) | (when_false & ~m);
+}
+
+/// 常量时间条件选择：`cond` 为 `true` 时返回 `when_true`，否则返回 `when_false`。
+@public
+func ct_select_u64(cond: bool, when_true: u64, when_false: u64): u64 {
+    let m = ct_mask_u64(cond);
+    return (when_true & m) | (when_false & ~m);
+}
+
+/// 常量时间条件拷贝：当 `cond` 为 `true` 时将 `src` 覆盖到 `dst`，否则保持 `dst` 不变。
+/// 要求 `dst.len == src.len`，否则触发 `trap`。
+@public
+func ct_copy_if(cond: bool, dst: MutSlice$[u8], src: Slice$[u8]) {
+    if (dst.len != src.len) {
+        trap(@location("ct_copy_if requires dst.len == src.len"));
+    }
+    let m = ct_mask_u8(cond);
+    let inv = ~m;
+    let i = @var(0u);
+    while (*i < dst.len) {
+        let off = @itoi(isize, *i);
+        let p = @offset(dst.data, off);
+        let cur = *p;
+        let next = *@offset(src.data, off);
+        set p = (next & m) | (cur & inv);
+        set i = *i + 1u;
+    }
+}
+
+/// 常量时间字节表查找：完整扫描 `table` 并返回 `table[index]`，避免依赖秘密下标的缓存时序泄露。
+/// 当 `index >= table.len` 时返回 `0_u8`。
+@public
+func ct_lookup_u8(table: Slice$[u8], index: usize): u8 {
+    let out = @var(0_u8);
+    let i = @var(0u);
+    while (*i < table.len) {
+        let m = ct_eq_usize_mask_u8(*i, index);
+        set out = *out | (*@offset(table.data, @itoi(isize, *i)) & m);
+        set i = *i + 1u;
+    }
+    return *out;
+}
+
+/// 使用易失写入与编译器屏障安全清零字节切片，防止优化器移除敏感数据擦除。
+@public
+func secure_zero_bytes(dst: MutSlice$[u8]) {
+    Memory::volatile_zero_bytes(dst.data, dst.len);
+}
+
+/// 使用易失写入与编译器屏障安全清零任意完整类型对象（含结构体填充字节）。
+@public
+func secure_zero$[T](dst: &writeonly T) {
+    Memory::volatile_zero_bytes(@bitcast(&writeonly u8, dst), @sizeof(T));
+}

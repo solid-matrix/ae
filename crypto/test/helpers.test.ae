@@ -1,0 +1,59 @@
+// Shared hex encode/decode helpers for crypto vector tests.
+
+@internal
+func hex_nibble_val(ch: u8): u8 {
+    if (ch >= 48_u8 && ch <= 57_u8) {
+        return ch - 48_u8;
+    }
+    if (ch >= 97_u8 && ch <= 102_u8) {
+        return ch - 97_u8 + 10_u8;
+    }
+    if (ch >= 65_u8 && ch <= 70_u8) {
+        return ch - 65_u8 + 10_u8;
+    }
+    trap(@location("invalid hex character in test vector"));
+}
+
+@internal
+func hex_digit_lower(v: u8): u8 {
+    if (v < 10_u8) {
+        return 48_u8 + v;
+    }
+    return 97_u8 + (v - 10_u8);
+}
+
+@internal
+func hex_decode_into(hex: String, dst: MutSlice$[u8]): usize {
+    if ((hex.len & 1u) != 0u) {
+        trap(@location("odd hex length in test vector"));
+    }
+    let out_len = hex.len >> 1u;
+    if (out_len > dst.len) {
+        trap(@location("hex_decode_into buffer too small"));
+    }
+    let i = @var(0u);
+    while (*i < out_len) {
+        let hi = hex_nibble_val(*@offset(hex.data, @itoi(isize, *i * 2u)));
+        let lo = hex_nibble_val(*@offset(hex.data, @itoi(isize, *i * 2u + 1u)));
+        set @offset(dst.data, @itoi(isize, *i)) = (hi << 4u) | lo;
+        set i = *i + 1u;
+    }
+    return out_len;
+}
+
+@internal
+func assert_hex_eq(actual: Slice$[u8], expected_hex: String, msg: String) {
+    if (actual.len > 512u) {
+        trap(@location("assert_hex_eq max 512 bytes"));
+    }
+    let buf = @var_uninit([1024u]u8);
+    let i = @var(0u);
+    while (*i < actual.len) {
+        let b = *@offset(actual.data, @itoi(isize, *i));
+        set buf[*i * 2u] = hex_digit_lower(b >> 4u);
+        set buf[*i * 2u + 1u] = hex_digit_lower(b & 0x0F_u8);
+        set i = *i + 1u;
+    }
+    let actual_str = String{ data = buf[0u], len = actual.len * 2u };
+    testing::assert_str_eq(actual_str, expected_hex, msg);
+}

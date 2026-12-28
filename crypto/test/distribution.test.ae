@@ -1,0 +1,136 @@
+// Tests for probability distribution sampling: Normal, Exponential, Bernoulli,
+// zero-alloc weighted sampling, and O(1) WeightedAliasTable.
+
+@test
+func test_normal_and_exp_distributions() {
+    let prng = @var(Xoshiro256PlusPlus::make(0x1234_5678_9ABC_DEF0_u64));
+    let rng = @var(Xoshiro256PlusPlus::as_random(prng));
+
+    // Parameter validation
+    testing::assert(Result$[f64, Error]::is_err(sample_normal_f64(rng, 0.0_f64, -1.0_f64)), "normal negative stddev");
+    testing::assert(Result$[f64, Error]::is_err(sample_normal_f64(rng, f64::NAN, 1.0_f64)), "normal NaN mean");
+    testing::assert(Result$[f32, Error]::is_err(sample_normal_f32(rng, 0.0_f32, -0.5_f32)), "normal f32 negative stddev");
+    let z0 = Result$[f64, Error]::unwrap(sample_normal_f64(rng, 42.5_f64, 0.0_f64));
+    testing::assert(z0 == 42.5_f64, "normal zero stddev returns mean");
+
+    testing::assert(Result$[f64, Error]::is_err(sample_exp_f64(rng, 0.0_f64)), "exp zero lambda");
+    testing::assert(Result$[f64, Error]::is_err(sample_exp_f64(rng, -2.0_f64)), "exp negative lambda");
+    testing::assert(Result$[f32, Error]::is_err(sample_exp_f32(rng, f32::INF)), "exp inf lambda");
+
+    // Empirical mean & variance for N(mean=5.0, stddev=2.0) over 20000 samples
+    let n = 20000u;
+    let sum = @var(0.0_f64);
+    let sum_sq = @var(0.0_f64);
+    let i = @var(0u);
+    while (*i < n) {
+        let x = Result$[f64, Error]::unwrap(sample_normal_f64(rng, 5.0_f64, 2.0_f64));
+        testing::assert(f64::is_finite(x), "normal sample finite");
+        set sum = *sum + x;
+        set sum_sq = *sum_sq + x * x;
+        set i = *i + 1u;
+    }
+    let nf = @itof(f64, n);
+    let mean = *sum / nf;
+    let var = *sum_sq / nf - mean * mean;
+    testing::assert(mean > 4.90_f64 && mean < 5.10_f64, "normal empirical mean close to 5.0");
+    testing::assert(var > 3.75_f64 && var < 4.25_f64, "normal empirical variance close to 4.0");
+
+    // Empirical mean & variance for Exp(lambda=2.5) -> mean = 0.4, var = 0.16
+    let esum = @var(0.0_f64);
+    let esum_sq = @var(0.0_f64);
+    set i = 0u;
+    while (*i < n) {
+        let x = Result$[f64, Error]::unwrap(sample_exp_f64(rng, 2.5_f64));
+        testing::assert(f64::is_finite(x) && x >= 0.0_f64, "exp sample non-negative finite");
+        set esum = *esum + x;
+        set esum_sq = *esum_sq + x * x;
+        set i = *i + 1u;
+    }
+    let emean = *esum / nf;
+    let evar = *esum_sq / nf - emean * emean;
+    testing::assert(emean > 0.38_f64 && emean < 0.42_f64, "exp empirical mean close to 0.4");
+    testing::assert(evar > 0.14_f64 && evar < 0.18_f64, "exp empirical variance close to 0.16");
+
+    // Smoke test f32 variants
+    let nf32 = Result$[f32, Error]::unwrap(sample_normal_f32(rng, -1.0_f32, 0.5_f32));
+    let ef32 = Result$[f32, Error]::unwrap(sample_exp_f32(rng, 1.5_f32));
+    testing::assert(f32::is_finite(nf32), "normal f32 finite");
+    testing::assert(f32::is_finite(ef32) && ef32 >= 0.0_f32, "exp f32 non-negative");
+}
+
+@test
+func test_bernoulli_and_weighted_sampling() {
+    let prng = @var(Pcg64::make_with_stream(0xCAFE_BABE_u64, 0x1234_5678_u64, 0_u64, 0x9988_7766_5544_3322_u64));
+    let rng = @var(Pcg64::as_random(prng));
+
+    // Bernoulli boundaries & errors
+    testing::assert(Result$[bool, Error]::is_err(sample_bernoulli(rng, -0.01_f64)), "bernoulli p < 0");
+    testing::assert(Result$[bool, Error]::is_err(sample_bernoulli(rng, 1.01_f64)), "bernoulli p > 1");
+    testing::assert(Result$[bool, Error]::is_err(sample_bernoulli(rng, f64::NAN)), "bernoulli NaN");
+    testing::assert(!Result$[bool, Error]::unwrap(sample_bernoulli(rng, 0.0_f64)), "bernoulli p == 0");
+    testing::assert(Result$[bool, Error]::unwrap(sample_bernoulli(rng, 1.0_f64)), "bernoulli p == 1");
+
+    let trues = @var(0u);
+    let i = @var(0u);
+    while (*i < 10000u) {
+        if (Result$[bool, Error]::unwrap(sample_bernoulli(rng, 0.25_f64))) {
+            set trues = *trues + 1u;
+        }
+        set i = *i + 1u;
+    }
+    testing::assert(*trues > 2300u && *trues < 2700u, "bernoulli(0.25) count in [2300, 2700]");
+
+    // Zero-alloc weighted u64 sampling with zero weights included
+    let wu = @var([4u]u64{ 0_u64, 10_u64, 0_u64, 30_u64 });
+    let counts_u = @var(@zeroed([4u]usize));
+    set i = 0u;
+    while (*i < 10000u) {
+        let idx = Result$[usize, Error]::unwrap(sample_weighted_u64(rng, Slice$[u64]::of_array$[4u](wu)));
+        set counts_u[idx] = *(counts_u[idx]) + 1u;
+        set i = *i + 1u;
+    }
+    testing::assert_u64_eq(@itoi(u64, *(counts_u[0u])), 0_u64, "weighted_u64 zero weight never picked (0)");
+    testing::assert_u64_eq(@itoi(u64, *(counts_u[2u])), 0_u64, "weighted_u64 zero weight never picked (2)");
+    testing::assert(*(counts_u[1u]) > 2300u && *(counts_u[1u]) < 2700u, "weighted_u64 25% bucket");
+    testing::assert(*(counts_u[3u]) > 7300u && *(counts_u[3u]) < 7700u, "weighted_u64 75% bucket");
+
+    // Zero-alloc weighted f64 validation
+    let empty_f = Slice$[f64]::empty();
+    testing::assert(Result$[usize, Error]::is_err(sample_weighted_f64(rng, empty_f)), "weighted_f64 empty");
+    let bad_f = @var([2u]f64{ 1.0_f64, -0.5_f64 });
+    testing::assert(Result$[usize, Error]::is_err(sample_weighted_f64(rng, Slice$[f64]::of_array$[2u](bad_f))), "weighted_f64 negative");
+
+    // O(1) Vose Alias Table backed by FixedArena
+    let arena_buf = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::of_array$[4096u](arena_buf));
+    let wf = @var([5u]f64{ 0.0_f64, 1.0_f64, 2.0_f64, 7.0_f64, 0.0_f64 });
+    let table_res = WeightedAliasTable::new(FixedArena::as_allocator(arena), Slice$[f64]::of_array$[5u](wf));
+    testing::assert(Result$[WeightedAliasTable, Error]::is_ok(table_res), "alias table build ok");
+    let table = @var(Result$[WeightedAliasTable, Error]::unwrap(table_res));
+    testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::len(table)), 5_u64, "alias table len");
+
+    let counts_a = @var(@zeroed([5u]usize));
+    let counts_f = @var(@zeroed([5u]usize));
+    set i = 0u;
+    while (*i < 20000u) {
+        let ia = WeightedAliasTable::sample(table, rng);
+        set counts_a[ia] = *(counts_a[ia]) + 1u;
+        let if_ = Result$[usize, Error]::unwrap(sample_weighted_f64(rng, Slice$[f64]::of_array$[5u](wf)));
+        set counts_f[if_] = *(counts_f[if_]) + 1u;
+        set i = *i + 1u;
+    }
+    testing::assert_u64_eq(@itoi(u64, *(counts_a[0u])), 0_u64, "alias table zero weight 0 never picked");
+    testing::assert_u64_eq(@itoi(u64, *(counts_a[4u])), 0_u64, "alias table zero weight 4 never picked");
+    testing::assert(*(counts_a[1u]) > 1800u && *(counts_a[1u]) < 2200u, "alias 10% bucket");
+    testing::assert(*(counts_a[2u]) > 3700u && *(counts_a[2u]) < 4300u, "alias 20% bucket");
+    testing::assert(*(counts_a[3u]) > 13600u && *(counts_a[3u]) < 14400u, "alias 70% bucket");
+
+    testing::assert_u64_eq(@itoi(u64, *(counts_f[0u])), 0_u64, "weighted_f64 zero weight 0 never picked");
+    testing::assert_u64_eq(@itoi(u64, *(counts_f[4u])), 0_u64, "weighted_f64 zero weight 4 never picked");
+    testing::assert(*(counts_f[3u]) > 13600u && *(counts_f[3u]) < 14400u, "weighted_f64 70% bucket");
+
+    // Idempotent destroy
+    WeightedAliasTable::destroy(table);
+    WeightedAliasTable::destroy(table);
+    testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::len(table)), 0_u64, "destroyed alias table len == 0");
+}

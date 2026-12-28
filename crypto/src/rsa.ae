@@ -1,0 +1,1082 @@
+// RSA cryptography (RFC 8017): RSASSA-PKCS1-v1_5, RSASSA-PSS, RSAES-OAEP, RSAES-PKCS1-v1_5,
+// and prime/CRT key generation up to 4096-bit moduli (zero heap allocation, constant-time modexp & CRT).
+
+/// RSA 签名与 OAEP 加密所用的底层密码学哈希算法。
+///
+/// ## Members
+/// - `Sha256`: SHA-256（32 字节摘要，默认推荐）。
+/// - `Sha384`: SHA-384（48 字节摘要）。
+/// - `Sha512`: SHA-512（64 字节摘要）。
+@public
+enum RsaHash: u8 {
+    Sha256 = 0_u8,
+    Sha384 = 1_u8,
+    Sha512 = 2_u8,
+}
+
+/// RSA 公钥（最高支持 4096 位模数，栈上值类型，零堆分配）。
+@public
+struct RsaPublicKey {
+    @internal n_ctx: MontCtx,
+    @internal e: u64,
+    @internal mod_bits: usize,
+    @internal mod_bytes: usize,
+}
+
+/// RSA 私钥（最高支持 4096 位模数，支持 CRT 加速与 Bellcore 故障注入校验；销毁前请调用 `secure_zero`）。
+@public
+struct RsaPrivateKey {
+    @internal pub_key: RsaPublicKey,
+    @internal d: BigUint,
+    @internal has_crt: bool,
+    @internal p_ctx: MontCtx,
+    @internal q_ctx: MontCtx,
+    @internal dp: BigUint,
+    @internal dq: BigUint,
+    @internal qinv: BigUint,
+}
+
+/// RSA 签名、验签、加密与解密算法命名空间（RFC 8017）。
+@public
+struct Rsa;
+
+/// RSA 最大支持的模数字节长度（512 字节 = 4096 位）。
+@public
+let Rsa::MAX_MODULUS_BYTES: usize = 512u;
+
+/// RSA 默认公钥指数（`65537`）。
+@public
+let Rsa::DEFAULT_EXPONENT: u64 = 65537_u64;
+
+// =========================================================================
+// Internal Hash, DigestInfo, MGF1, and Core RSA Primitives
+// =========================================================================
+
+@internal
+let RSA_DIGEST_INFO_SHA256: [19u]u8 = [19u]u8{
+    0x30_u8,
+    0x31_u8,
+    0x30_u8,
+    0x0D_u8,
+    0x06_u8,
+    0x09_u8,
+    0x60_u8,
+    0x86_u8,
+    0x48_u8,
+    0x01_u8,
+    0x65_u8,
+    0x03_u8,
+    0x04_u8,
+    0x02_u8,
+    0x01_u8,
+    0x05_u8,
+    0x00_u8,
+    0x04_u8,
+    0x20_u8,
+};
+
+@internal
+let RSA_DIGEST_INFO_SHA384: [19u]u8 = [19u]u8{
+    0x30_u8,
+    0x41_u8,
+    0x30_u8,
+    0x0D_u8,
+    0x06_u8,
+    0x09_u8,
+    0x60_u8,
+    0x86_u8,
+    0x48_u8,
+    0x01_u8,
+    0x65_u8,
+    0x03_u8,
+    0x04_u8,
+    0x02_u8,
+    0x02_u8,
+    0x05_u8,
+    0x00_u8,
+    0x04_u8,
+    0x30_u8,
+};
+
+@internal
+let RSA_DIGEST_INFO_SHA512: [19u]u8 = [19u]u8{
+    0x30_u8,
+    0x51_u8,
+    0x30_u8,
+    0x0D_u8,
+    0x06_u8,
+    0x09_u8,
+    0x60_u8,
+    0x86_u8,
+    0x48_u8,
+    0x01_u8,
+    0x65_u8,
+    0x03_u8,
+    0x04_u8,
+    0x02_u8,
+    0x03_u8,
+    0x05_u8,
+    0x00_u8,
+    0x04_u8,
+    0x40_u8,
+};
+
+@internal
+func rsa_hash_len(h: RsaHash): usize {
+    if (h == RsaHash::Sha256) {
+        return 32u;
+    }
+    if (h == RsaHash::Sha384) {
+        return 48u;
+    }
+    return 64u;
+}
+
+@internal
+func rsa_hash_bytes(h: RsaHash, data: Slice$[u8], dst: &[64u]u8): usize {
+    if (h == RsaHash::Sha256) {
+        let d = @var(Sha256::hash(data));
+        Memory::copy_bytes(dst[0u], d[0u], 32u);
+        return 32u;
+    }
+    if (h == RsaHash::Sha384) {
+        let d = @var(Sha384::hash(data));
+        Memory::copy_bytes(dst[0u], d[0u], 48u);
+        return 48u;
+    }
+    let d = @var(Sha512::hash(data));
+    Memory::copy_bytes(dst[0u], d[0u], 64u);
+    return 64u;
+}
+
+// XOR MGF1(hash, seed, dst.len) directly into dst.
+@internal
+func rsa_mgf1_xor(h: RsaHash, seed: Slice$[u8], dst: MutSlice$[u8]) {
+    let h_len = rsa_hash_len(h);
+    let ctr = @var(0_u32);
+    let off = @var(0u);
+    let cbuf = @var_uninit([4u]u8);
+    let block = @var_uninit([64u]u8);
+
+    while (*off < dst.len) {
+        store_be_u32(cbuf[0u], *ctr);
+        if (h == RsaHash::Sha256) {
+            let st = @var(Sha256::make());
+            Sha256::update(st, seed);
+            Sha256::update(st, Slice$[u8]::of_array$[4u](cbuf));
+            let d = @var(Sha256::finish(st));
+            Memory::copy_bytes(block[0u], d[0u], 32u);
+        } else if (h == RsaHash::Sha384) {
+            let st = @var(Sha384::make());
+            Sha384::update(st, seed);
+            Sha384::update(st, Slice$[u8]::of_array$[4u](cbuf));
+            let d = @var(Sha384::finish(st));
+            Memory::copy_bytes(block[0u], d[0u], 48u);
+        } else {
+            let st = @var(Sha512::make());
+            Sha512::update(st, seed);
+            Sha512::update(st, Slice$[u8]::of_array$[4u](cbuf));
+            let d = @var(Sha512::finish(st));
+            Memory::copy_bytes(block[0u], d[0u], 64u);
+        }
+        let take = usize::min(h_len, dst.len - *off);
+        let j = @var(0u);
+        while (*j < take) {
+            let p = @offset(dst.data, @itoi(isize, *off + *j));
+            set p = *p ^ *(block[*j]);
+            set j = *j + 1u;
+        }
+        set off = *off + take;
+        set ctr = *ctr + 1_u32;
+    }
+}
+
+// RSAEP / RSAVP1: y = x^e mod n, rejecting x >= n.
+@internal
+func rsa_public_op(pub_key: &readonly RsaPublicKey, input: Slice$[u8], out: MutSlice$[u8]): Status$[Error] {
+    let k = *(pub_key.mod_bytes);
+    if (input.len != k || out.len < k) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let n_limbs = *(pub_key.n_ctx.m.n);
+    let x = @var(bn_zero(n_limbs));
+    if (!bn_from_be_bytes(input, n_limbs, x) || bn_gte(x, pub_key.n_ctx.m)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let y = @var(bn_zero(n_limbs));
+    bn_mod_pow_u64(x, *(pub_key.e), pub_key.n_ctx, y);
+    bn_to_be_bytes(y, MutSlice$[u8]{ data = out.data, len = k });
+    return Status$[Error]::Ok;
+}
+
+// RSADP / RSASP1: y = x^d mod n (constant-time CRT when factors available, with Bellcore fault check).
+@internal
+func rsa_private_op(priv: &readonly RsaPrivateKey, input: Slice$[u8], out: MutSlice$[u8]): Status$[Error] {
+    let k = *(priv.pub_key.mod_bytes);
+    if (input.len != k || out.len < k) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let n_limbs = *(priv.pub_key.n_ctx.m.n);
+    let x = @var(bn_zero(n_limbs));
+    if (!bn_from_be_bytes(input, n_limbs, x) || bn_gte(x, priv.pub_key.n_ctx.m)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let y = @var(bn_zero(n_limbs));
+
+    if (*(priv.has_crt)) {
+        let half = *(priv.p_ctx.m.n);
+        let xp = @var(bn_zero(half));
+        let xq = @var(bn_zero(half));
+        bn_mod_wide(x, priv.p_ctx, xp);
+        bn_mod_wide(x, priv.q_ctx, xq);
+
+        let m1 = @var(bn_zero(half));
+        let m2 = @var(bn_zero(half));
+        bn_mod_pow_ct(xp, priv.dp, priv.p_ctx, m1);
+        bn_mod_pow_ct(xq, priv.dq, priv.q_ctx, m2);
+
+        // Since p > q is enforced on construction, m2 < q < p.
+        let diff = @var(bn_zero(half));
+        bn_sub_mod(m1, m2, priv.p_ctx.m, diff);
+        let diff_m = @var(bn_zero(half));
+        let qinv_m = @var(bn_zero(half));
+        let h_m = @var(bn_zero(half));
+        let h = @var(bn_zero(half));
+        bn_to_mont(diff, priv.p_ctx, diff_m);
+        bn_to_mont(priv.qinv, priv.p_ctx, qinv_m);
+        bn_mont_mul(diff_m, qinv_m, priv.p_ctx, h_m);
+        bn_from_mont(h_m, priv.p_ctx, h);
+
+        // y = m2 + h * q
+        bn_mul_full(h, priv.q_ctx.m, y);
+        set y.n = n_limbs;
+        bn_add_inplace(y, m2);
+
+        secure_zero$[BigUint](xp);
+        secure_zero$[BigUint](xq);
+        secure_zero$[BigUint](m1);
+        secure_zero$[BigUint](m2);
+        secure_zero$[BigUint](diff);
+        secure_zero$[BigUint](h);
+
+        // Bellcore fault-attack countermeasure: verify y^e == x (mod n).
+        let check = @var(bn_zero(n_limbs));
+        bn_mod_pow_u64(y, *(priv.pub_key.e), priv.pub_key.n_ctx, check);
+        if (!bn_equal(check, x)) {
+            secure_zero$[BigUint](y);
+            return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+        }
+    } else {
+        bn_mod_pow_ct(x, priv.d, priv.pub_key.n_ctx, y);
+    }
+
+    bn_to_be_bytes(y, MutSlice$[u8]{ data = out.data, len = k });
+    secure_zero$[BigUint](y);
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Public Key & Private Key Construction / Generation
+// =========================================================================
+
+/// 从大端模数 `n_be`（512..=4096 位奇数）与公钥指数 `e`（`>= 3` 奇数）构造 RSA 公钥。
+///
+/// > 安全提示：生产环境建议使用至少 2048 位模数与 `e = 65537`。
+@public
+func RsaPublicKey::make(n_be: Slice$[u8], e: u64): Result$[RsaPublicKey, Error] {
+    if (e < 3_u64 || (e & 1_u64) == 0_u64) {
+        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let start = @var(0u);
+    while (*start < n_be.len && *@offset(n_be.data, @itoi(isize, *start)) == 0_u8) {
+        set start = *start + 1u;
+    }
+    let eff_len = n_be.len - *start;
+    if (eff_len < 64u || eff_len > RSA_MAX_LIMBS * 8u) {
+        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let limbs = (eff_len + 7u) >> 3u;
+    let m = @var(bn_zero(limbs));
+    if (!bn_from_be_bytes(n_be, limbs, m)) {
+        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let bits = bn_bit_len(m);
+    if (bits < 512u || bits > 4096u || (*(m.l[0u]) & 1_u64) == 0_u64) {
+        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+    }
+    let ctx = @var_uninit(MontCtx);
+    bn_mont_ctx_init(m, ctx);
+    return Result$[RsaPublicKey, Error]::Ok{
+        RsaPublicKey{
+            n_ctx = *ctx,
+            e = e,
+            mod_bits = bits,
+            mod_bytes = (bits + 7u) >> 3u,
+        },
+    };
+}
+
+/// 返回 RSA 公钥模数的字节长度 `k`（如 RSA-2048 返回 `256`）。
+@public
+func RsaPublicKey::modulus_len(pub_key: &readonly RsaPublicKey): usize {
+    return *(pub_key.mod_bytes);
+}
+
+/// 返回 RSA 公钥模数的位长度（如 `2048`）。
+@public
+func RsaPublicKey::modulus_bits(pub_key: &readonly RsaPublicKey): usize {
+    return *(pub_key.mod_bits);
+}
+
+/// 返回 RSA 公钥指数 `e`。
+@public
+func RsaPublicKey::exponent(pub_key: &readonly RsaPublicKey): u64 {
+    return *(pub_key.e);
+}
+
+/// 将 RSA 公钥模数按大端编码写入 `dst`（要求 `dst.len >= modulus_len`），返回写入字节数。
+@public
+func RsaPublicKey::to_modulus_bytes(pub_key: &readonly RsaPublicKey, dst: MutSlice$[u8]): Result$[usize, Error] {
+    let k = *(pub_key.mod_bytes);
+    if (dst.len < k) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::InvalidInput) };
+    }
+    bn_to_be_bytes(pub_key.n_ctx.m, MutSlice$[u8]{ data = dst.data, len = k });
+    return Result$[usize, Error]::Ok{ k };
+}
+
+@internal
+func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint, e: u64): Result$[RsaPrivateKey, Error] {
+    if (e < 3_u64 || (e & 1_u64) == 0_u64) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    if (bn_equal(p_in, q_in) || (*(p_in.l[0u]) & 1_u64) == 0_u64 || (*(q_in.l[0u]) & 1_u64) == 0_u64) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    // Enforce p > q internally so m2 < q < p always holds in CRT recombination.
+    let p = @var(*p_in);
+    let q = @var(*q_in);
+    if (!bn_gte(p, q)) {
+        set p = *q_in;
+        set q = *p_in;
+    }
+    let half = *(p.n);
+    if (half * 2u > RSA_MAX_LIMBS) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+
+    let n_bn = @var(bn_zero(half * 2u));
+    bn_mul_full(p, q, n_bn);
+    let bits = bn_bit_len(n_bn);
+    if (bits < 512u || bits > 4096u) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let n_limbs = (bits + 63u) >> 6u;
+    set n_bn.n = n_limbs;
+
+    let pm1 = @var(bn_zero(half));
+    let qm1 = @var(bn_zero(half));
+    bn_sub_u64(p, 1_u64, pm1);
+    bn_sub_u64(q, 1_u64, qm1);
+
+    let dp = @var(bn_zero(half));
+    let dq = @var(bn_zero(half));
+    if (!bn_inv_u64_mod(e, pm1, dp) || !bn_inv_u64_mod(e, qm1, dq)) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let phi = @var(bn_zero(half * 2u));
+    bn_mul_full(pm1, qm1, phi);
+    set phi.n = n_limbs;
+    let d = @var(bn_zero(n_limbs));
+    if (!bn_inv_u64_mod(e, phi, d)) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let n_ctx = @var_uninit(MontCtx);
+    let p_ctx = @var_uninit(MontCtx);
+    let q_ctx = @var_uninit(MontCtx);
+    bn_mont_ctx_init(n_bn, n_ctx);
+    bn_mont_ctx_init(p, p_ctx);
+    bn_mont_ctx_init(q, q_ctx);
+
+    // qinv = q^(p - 2) mod p (constant-time Fermat inverse, valid since p is prime and q < p)
+    let pm2 = @var(bn_zero(half));
+    bn_sub_u64(p, 2_u64, pm2);
+    let qinv = @var(bn_zero(half));
+    bn_mod_pow_ct(q, pm2, p_ctx, qinv);
+
+    let pub_key = RsaPublicKey{
+        n_ctx = *n_ctx,
+        e = e,
+        mod_bits = bits,
+        mod_bytes = (bits + 7u) >> 3u,
+    };
+
+    let priv = RsaPrivateKey{
+        pub_key = pub_key,
+        d = *d,
+        has_crt = true,
+        p_ctx = *p_ctx,
+        q_ctx = *q_ctx,
+        dp = *dp,
+        dq = *dq,
+        qinv = *qinv,
+    };
+
+    secure_zero$[BigUint](p);
+    secure_zero$[BigUint](q);
+    secure_zero$[BigUint](pm1);
+    secure_zero$[BigUint](qm1);
+    secure_zero$[BigUint](pm2);
+    secure_zero$[BigUint](phi);
+    secure_zero$[BigUint](d);
+    secure_zero$[BigUint](dp);
+    secure_zero$[BigUint](dq);
+    secure_zero$[BigUint](qinv);
+    return Result$[RsaPrivateKey, Error]::Ok{ priv };
+}
+
+/// 从一对大素数 `p_be`、`q_be`（大端编码）与公钥指数 `e` 构造带 CRT 加速的 RSA 私钥。
+@public
+func RsaPrivateKey::make_from_primes(p_be: Slice$[u8], q_be: Slice$[u8], e: u64): Result$[RsaPrivateKey, Error] {
+    let max_bytes = usize::max(p_be.len, q_be.len);
+    let half = (max_bytes + 7u) >> 3u;
+    if (half < 4u || half > 32u) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let p = @var(bn_zero(half));
+    let q = @var(bn_zero(half));
+    if (!bn_from_be_bytes(p_be, half, p) || !bn_from_be_bytes(q_be, half, q)) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let res = rsa_private_from_bn_primes(p, q, e);
+    secure_zero$[BigUint](p);
+    secure_zero$[BigUint](q);
+    return res;
+}
+
+/// 从原始分量 `(n_be, e, d_be)` 构造 RSA 私钥（无 CRT 加速，直接执行常量时间模幂）。
+@public
+func RsaPrivateKey::make_from_components(n_be: Slice$[u8], e: u64, d_be: Slice$[u8]): Result$[RsaPrivateKey, Error] {
+    let pub_res = RsaPublicKey::make(n_be, e);
+    if (Result$[RsaPublicKey, Error]::is_err(pub_res)) {
+        return Result$[RsaPrivateKey, Error]::Err{ Result$[RsaPublicKey, Error]::unwrap_err(pub_res) };
+    }
+    let pub_key = @var(Result$[RsaPublicKey, Error]::unwrap(pub_res));
+    let n_limbs = *(pub_key.n_ctx.m.n);
+    let d = @var(bn_zero(n_limbs));
+    if (!bn_from_be_bytes(d_be, n_limbs, d) || bn_is_zero(d) || bn_gte(d, pub_key.n_ctx.m)) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let priv = RsaPrivateKey{
+        pub_key = *pub_key,
+        d = *d,
+        has_crt = false,
+        p_ctx = @zeroed(MontCtx),
+        q_ctx = @zeroed(MontCtx),
+        dp = bn_zero(1u),
+        dq = bn_zero(1u),
+        qinv = bn_zero(1u),
+    };
+    secure_zero$[BigUint](d);
+    return Result$[RsaPrivateKey, Error]::Ok{ priv };
+}
+
+/// 使用 `rng` 生成指定位宽的 RSA 密钥对（`bits` 支持 `1024`、`2048`、`3072`、`4096`，固定 `e = 65537`）。
+///
+/// > 生产环境建议使用 `bits = 2048` 或以上，并传入密码学安全随机源。
+@public
+func RsaPrivateKey::generate(rng: &Random, bits: usize): Result$[RsaPrivateKey, Error] {
+    if (bits != 1024u && bits != 2048u && bits != 3072u && bits != 4096u) {
+        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let prime_bits = bits >> 1u;
+    let half = prime_bits >> 6u;
+    let p = @var(bn_zero(half));
+    let q = @var(bn_zero(half));
+
+    bn_generate_prime(rng, prime_bits, Rsa::DEFAULT_EXPONENT, p);
+    while (true) {
+        bn_generate_prime(rng, prime_bits, Rsa::DEFAULT_EXPONENT, q);
+        // FIPS 186-5 separation check: ensure top 128 bits of p and q differ (|p - q| >> 2^(prime_bits - 100)).
+        let top_diff = (*(p.l[half - 1u]) ^ *(q.l[half - 1u])) | (*(p.l[half - 2u]) ^ *(q.l[half - 2u]));
+        if (top_diff != 0_u64) {
+            break;
+        }
+    }
+    let res = rsa_private_from_bn_primes(p, q, Rsa::DEFAULT_EXPONENT);
+    secure_zero$[BigUint](p);
+    secure_zero$[BigUint](q);
+    return res;
+}
+
+/// 提取 RSA 私钥对应的公钥副本。
+@public
+func RsaPrivateKey::public_key(priv: &readonly RsaPrivateKey): RsaPublicKey {
+    return *(priv.pub_key);
+}
+
+/// 返回 RSA 私钥模数的字节长度 `k`。
+@public
+func RsaPrivateKey::modulus_len(priv: &readonly RsaPrivateKey): usize {
+    return *(priv.pub_key.mod_bytes);
+}
+
+/// 返回 RSA 私钥模数的位长度。
+@public
+func RsaPrivateKey::modulus_bits(priv: &readonly RsaPrivateKey): usize {
+    return *(priv.pub_key.mod_bits);
+}
+
+// =========================================================================
+// RSASSA-PKCS1-v1_5 (RFC 8017 §8.2)
+// =========================================================================
+
+@internal
+func rsa_emsa_pkcs1v15_encode(h: RsaHash, message: Slice$[u8], em: MutSlice$[u8]): Status$[Error] {
+    let digest = @var_uninit([64u]u8);
+    let h_len = rsa_hash_bytes(h, message, digest);
+    let t_len = 19u + h_len;
+    if (em.len < t_len + 11u) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidInput) };
+    }
+    let ps_len = em.len - t_len - 3u;
+    set @offset(em.data, 0i) = 0x00_u8;
+    set @offset(em.data, 1i) = 0x01_u8;
+    Memory::set_bytes(@offset(em.data, 2i), 0xFF_u8, ps_len);
+    set @offset(em.data, @itoi(isize, 2u + ps_len)) = 0x00_u8;
+
+    let prefix_dst = @offset(em.data, @itoi(isize, 3u + ps_len));
+    if (h == RsaHash::Sha256) {
+        let p = @var(RSA_DIGEST_INFO_SHA256);
+        Memory::copy_bytes(prefix_dst, p[0u], 19u);
+    } else if (h == RsaHash::Sha384) {
+        let p = @var(RSA_DIGEST_INFO_SHA384);
+        Memory::copy_bytes(prefix_dst, p[0u], 19u);
+    } else {
+        let p = @var(RSA_DIGEST_INFO_SHA512);
+        Memory::copy_bytes(prefix_dst, p[0u], 19u);
+    }
+    Memory::copy_bytes(@offset(prefix_dst, 19i), digest[0u], h_len);
+    return Status$[Error]::Ok;
+}
+
+/// 生成 RSASSA-PKCS1-v1_5 签名（RFC 8017 §8.2.1）写入 `sig_out`（需 `>= modulus_len`），返回签名长度。
+@public
+func Rsa::sign_pkcs1v15(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    message: Slice$[u8],
+    sig_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let k = *(priv.pub_key.mod_bytes);
+    if (sig_out.len < k) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::InvalidInput) };
+    }
+    let em = @var_uninit([512u]u8);
+    let em_slice = MutSlice$[u8]{ data = em[0u], len = k };
+    let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
+    if (Status$[Error]::is_err(st_enc)) {
+        return Result$[usize, Error]::Err{ Status$[Error]::unwrap_err(st_enc) };
+    }
+    let st_op = rsa_private_op(priv, Slice$[u8]{ data = em[0u], len = k }, sig_out);
+    secure_zero$[[512u]u8](em);
+    if (Status$[Error]::is_err(st_op)) {
+        return Result$[usize, Error]::Err{ Status$[Error]::unwrap_err(st_op) };
+    }
+    return Result$[usize, Error]::Ok{ k };
+}
+
+/// 校验 RSASSA-PKCS1-v1_5 签名（RFC 8017 §8.2.2）。
+@public
+func Rsa::verify_pkcs1v15(
+    pub_key: &readonly RsaPublicKey,
+    hash: RsaHash,
+    message: Slice$[u8],
+    signature: Slice$[u8]
+): Status$[Error] {
+    let k = *(pub_key.mod_bytes);
+    if (signature.len != k) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let actual_em = @var_uninit([512u]u8);
+    let expected_em = @var_uninit([512u]u8);
+    let st_op = rsa_public_op(pub_key, signature, MutSlice$[u8]{ data = actual_em[0u], len = k });
+    if (Status$[Error]::is_err(st_op)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, MutSlice$[u8]{ data = expected_em[0u], len = k });
+    if (Status$[Error]::is_err(st_enc)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    if (!ct_equal(Slice$[u8]{ data = actual_em[0u], len = k }, Slice$[u8]{ data = expected_em[0u], len = k })) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// RSASSA-PSS (RFC 8017 §8.1 / §9.1)
+// =========================================================================
+
+@internal
+func rsa_pss_mprime_hash(h: RsaHash, m_hash: Slice$[u8], salt: Slice$[u8], dst: &[64u]u8): usize {
+    let z8 = @var(@zeroed([8u]u8));
+    if (h == RsaHash::Sha256) {
+        let st = @var(Sha256::make());
+        Sha256::update(st, Slice$[u8]::of_array$[8u](z8));
+        Sha256::update(st, m_hash);
+        Sha256::update(st, salt);
+        let d = @var(Sha256::finish(st));
+        Memory::copy_bytes(dst[0u], d[0u], 32u);
+        return 32u;
+    }
+    if (h == RsaHash::Sha384) {
+        let st = @var(Sha384::make());
+        Sha384::update(st, Slice$[u8]::of_array$[8u](z8));
+        Sha384::update(st, m_hash);
+        Sha384::update(st, salt);
+        let d = @var(Sha384::finish(st));
+        Memory::copy_bytes(dst[0u], d[0u], 48u);
+        return 48u;
+    }
+    let st = @var(Sha512::make());
+    Sha512::update(st, Slice$[u8]::of_array$[8u](z8));
+    Sha512::update(st, m_hash);
+    Sha512::update(st, salt);
+    let d = @var(Sha512::finish(st));
+    Memory::copy_bytes(dst[0u], d[0u], 64u);
+    return 64u;
+}
+
+/// 使用显式盐值 `salt` 生成确定性 RSASSA-PSS 签名（RFC 8017 §8.1.1，适用于确定性向量测试或自定义盐长）。
+@public
+func Rsa::sign_pss_with_salt(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    message: Slice$[u8],
+    salt: Slice$[u8],
+    sig_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let k = *(priv.pub_key.mod_bytes);
+    if (sig_out.len < k) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::InvalidInput) };
+    }
+    let em_bits = *(priv.pub_key.mod_bits) - 1u;
+    let em_len = (em_bits + 7u) >> 3u;
+    let h_len = rsa_hash_len(hash);
+    if (em_len < h_len + salt.len + 2u) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+
+    let m_hash = @var_uninit([64u]u8);
+    let _hl = rsa_hash_bytes(hash, message, m_hash);
+    let h_val = @var_uninit([64u]u8);
+    let _hl2 = rsa_pss_mprime_hash(hash, Slice$[u8]{ data = m_hash[0u], len = h_len }, salt, h_val);
+
+    let db_len = em_len - h_len - 1u;
+    let em = @var(@zeroed([512u]u8));
+    let ps_len = db_len - salt.len - 1u;
+    // DB = PS (zeros) || 0x01 || salt, placed at em[0..db_len]
+    set em[ps_len] = 0x01_u8;
+    if (salt.len > 0u) {
+        Memory::copy_bytes(em[ps_len + 1u], salt.data, salt.len);
+    }
+    // maskedDB = DB ^ MGF1(H, db_len)
+    rsa_mgf1_xor(
+        hash,
+        Slice$[u8]{ data = h_val[0u], len = h_len },
+        MutSlice$[u8]{ data = em[0u], len = db_len }
+    );
+    let top_unused = 8u * em_len - em_bits;
+    set em[0u] = *(em[0u]) & (0xFF_u8 >> top_unused);
+
+    // EM = maskedDB || H || 0xBC
+    Memory::copy_bytes(em[db_len], h_val[0u], h_len);
+    set em[em_len - 1u] = 0xBC_u8;
+
+    // Right-align em_len bytes into k bytes if em_len < k
+    let in_buf = @var(@zeroed([512u]u8));
+    Memory::copy_bytes(in_buf[k - em_len], em[0u], em_len);
+    let st_op = rsa_private_op(priv, Slice$[u8]{ data = in_buf[0u], len = k }, sig_out);
+    secure_zero$[[512u]u8](em);
+    secure_zero$[[512u]u8](in_buf);
+    if (Status$[Error]::is_err(st_op)) {
+        return Result$[usize, Error]::Err{ Status$[Error]::unwrap_err(st_op) };
+    }
+    return Result$[usize, Error]::Ok{ k };
+}
+
+/// 使用 `rng` 生成与哈希等长随机盐值的 RSASSA-PSS 签名（RFC 8017 §8.1.1，推荐默认签名方案）。
+@public
+func Rsa::sign_pss(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    message: Slice$[u8],
+    rng: &Random,
+    sig_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let h_len = rsa_hash_len(hash);
+    let salt = @var_uninit([64u]u8);
+    Random::fill(rng, MutSlice$[u8]{ data = salt[0u], len = h_len });
+    let res = Rsa::sign_pss_with_salt(priv, hash, message, Slice$[u8]{ data = salt[0u], len = h_len }, sig_out);
+    secure_zero$[[64u]u8](salt);
+    return res;
+}
+
+/// 校验 RSASSA-PSS 签名（RFC 8017 §8.1.2），要求盐值长度严格等于 `salt_len`（标准为对应哈希摘要长度）。
+@public
+func Rsa::verify_pss(
+    pub_key: &readonly RsaPublicKey,
+    hash: RsaHash,
+    message: Slice$[u8],
+    signature: Slice$[u8],
+    salt_len: usize
+): Status$[Error] {
+    let k = *(pub_key.mod_bytes);
+    if (signature.len != k) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let em_bits = *(pub_key.mod_bits) - 1u;
+    let em_len = (em_bits + 7u) >> 3u;
+    let h_len = rsa_hash_len(hash);
+    if (em_len < h_len + salt_len + 2u) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+
+    let raw_em = @var_uninit([512u]u8);
+    let st_op = rsa_public_op(pub_key, signature, MutSlice$[u8]{ data = raw_em[0u], len = k });
+    if (Status$[Error]::is_err(st_op)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    // If em_len < k, leading byte(s) must be zero.
+    let pad_lead = k - em_len;
+    let i = @var(0u);
+    while (*i < pad_lead) {
+        if (*(raw_em[*i]) != 0_u8) {
+            return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+        }
+        set i = *i + 1u;
+    }
+
+    let em = @var_uninit([512u]u8);
+    Memory::copy_bytes(em[0u], raw_em[pad_lead], em_len);
+    if (*(em[em_len - 1u]) != 0xBC_u8) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let top_unused = 8u * em_len - em_bits;
+    let top_mask = @itoi(u8, 0xFF_u32 << (8u - top_unused));
+    if (top_unused > 0u && (*(em[0u]) & top_mask) != 0_u8) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+
+    let db_len = em_len - h_len - 1u;
+    let h_ptr = em[db_len];
+    let db = @var_uninit([512u]u8);
+    Memory::copy_bytes(db[0u], em[0u], db_len);
+    rsa_mgf1_xor(
+        hash,
+        Slice$[u8]{ data = h_ptr, len = h_len },
+        MutSlice$[u8]{ data = db[0u], len = db_len }
+    );
+    set db[0u] = *(db[0u]) & (0xFF_u8 >> top_unused);
+
+    let ps_len = db_len - salt_len - 1u;
+    set i = 0u;
+    while (*i < ps_len) {
+        if (*(db[*i]) != 0_u8) {
+            return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+        }
+        set i = *i + 1u;
+    }
+    if (*(db[ps_len]) != 0x01_u8) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+
+    let m_hash = @var_uninit([64u]u8);
+    let _hl = rsa_hash_bytes(hash, message, m_hash);
+    let h_prime = @var_uninit([64u]u8);
+    let _hl2 = rsa_pss_mprime_hash(
+        hash,
+        Slice$[u8]{ data = m_hash[0u], len = h_len },
+        Slice$[u8]{ data = db[ps_len + 1u], len = salt_len },
+        h_prime
+    );
+    if (!ct_equal(Slice$[u8]{ data = h_ptr, len = h_len }, Slice$[u8]{ data = h_prime[0u], len = h_len })) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// RSAES-OAEP (RFC 8017 §7.1, constant-time unpadding)
+// =========================================================================
+
+/// 使用显式种子 `seed`（长度须等于哈希摘要长度）执行确定性 RSAES-OAEP 加密（RFC 8017 §7.1.1）。
+@public
+func Rsa::encrypt_oaep_with_seed(
+    pub_key: &readonly RsaPublicKey,
+    hash: RsaHash,
+    label: Slice$[u8],
+    plaintext: Slice$[u8],
+    seed: Slice$[u8],
+    ct_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let k = *(pub_key.mod_bytes);
+    let h_len = rsa_hash_len(hash);
+    if (ct_out.len < k) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::InvalidInput) };
+    }
+    if (seed.len != h_len) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    if (k < 2u * h_len + 2u || plaintext.len > k - 2u * h_len - 2u) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+
+    let l_hash = @var_uninit([64u]u8);
+    let _hl = rsa_hash_bytes(hash, label, l_hash);
+
+    let db_len = k - h_len - 1u;
+    let em = @var(@zeroed([512u]u8));
+    // em[0] = 0x00, em[1..1+h_len] = maskedSeed, em[1+h_len..k] = maskedDB
+    Memory::copy_bytes(em[1u], seed.data, h_len);
+    Memory::copy_bytes(em[1u + h_len], l_hash[0u], h_len);
+    let one_pos = 1u + h_len + (db_len - plaintext.len - 1u);
+    set em[one_pos] = 0x01_u8;
+    if (plaintext.len > 0u) {
+        Memory::copy_bytes(em[one_pos + 1u], plaintext.data, plaintext.len);
+    }
+
+    // maskedDB = DB ^ MGF1(seed, db_len)
+    rsa_mgf1_xor(hash, seed, MutSlice$[u8]{ data = em[1u + h_len], len = db_len });
+    // maskedSeed = seed ^ MGF1(maskedDB, h_len)
+    rsa_mgf1_xor(
+        hash,
+        Slice$[u8]{ data = em[1u + h_len], len = db_len },
+        MutSlice$[u8]{ data = em[1u], len = h_len }
+    );
+
+    let st = rsa_public_op(pub_key, Slice$[u8]{ data = em[0u], len = k }, ct_out);
+    secure_zero$[[512u]u8](em);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[usize, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[usize, Error]::Ok{ k };
+}
+
+/// 使用 `rng` 执行 RSAES-OAEP 公钥加密（RFC 8017 §7.1.1，推荐默认加密方案），返回密文字节数。
+@public
+func Rsa::encrypt_oaep(
+    pub_key: &readonly RsaPublicKey,
+    hash: RsaHash,
+    label: Slice$[u8],
+    plaintext: Slice$[u8],
+    rng: &Random,
+    ct_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let h_len = rsa_hash_len(hash);
+    let seed = @var_uninit([64u]u8);
+    Random::fill(rng, MutSlice$[u8]{ data = seed[0u], len = h_len });
+    let res = Rsa::encrypt_oaep_with_seed(
+        pub_key,
+        hash,
+        label,
+        plaintext,
+        Slice$[u8]{ data = seed[0u], len = h_len },
+        ct_out
+    );
+    secure_zero$[[64u]u8](seed);
+    return res;
+}
+
+/// 执行 RSAES-OAEP 私钥解密（RFC 8017 §7.1.2，常量时间解填充校验防 Manger 侧信道攻击），返回明文字节数。
+@public
+func Rsa::decrypt_oaep(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    label: Slice$[u8],
+    ciphertext: Slice$[u8],
+    pt_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let k = *(priv.pub_key.mod_bytes);
+    let h_len = rsa_hash_len(hash);
+    if (ciphertext.len != k || k < 2u * h_len + 2u) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+
+    let em = @var_uninit([512u]u8);
+    let st_op = rsa_private_op(priv, ciphertext, MutSlice$[u8]{ data = em[0u], len = k });
+    if (Status$[Error]::is_err(st_op)) {
+        secure_zero$[[512u]u8](em);
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+
+    let db_len = k - h_len - 1u;
+    let seed = @var_uninit([64u]u8);
+    let db = @var_uninit([512u]u8);
+    Memory::copy_bytes(seed[0u], em[1u], h_len);
+    Memory::copy_bytes(db[0u], em[1u + h_len], db_len);
+
+    // seed = maskedSeed ^ MGF1(maskedDB, h_len)
+    rsa_mgf1_xor(
+        hash,
+        Slice$[u8]{ data = em[1u + h_len], len = db_len },
+        MutSlice$[u8]{ data = seed[0u], len = h_len }
+    );
+    // DB = maskedDB ^ MGF1(seed, db_len)
+    rsa_mgf1_xor(
+        hash,
+        Slice$[u8]{ data = seed[0u], len = h_len },
+        MutSlice$[u8]{ data = db[0u], len = db_len }
+    );
+
+    let l_hash = @var_uninit([64u]u8);
+    let _hl = rsa_hash_bytes(hash, label, l_hash);
+    let y_ok = ct_eq_u8_bit(*(em[0u]), 0_u8) != 0_u8;
+    let lhash_ok = ct_equal(Slice$[u8]{ data = db[0u], len = h_len }, Slice$[u8]{ data = l_hash[0u], len = h_len });
+
+    // Constant-time full scan of DB[h_len..db_len] for PS (0x00*) || 0x01 || M
+    let seen_one = @var(0_u8);
+    let bad_pad = @var(0_u8);
+    let one_idx = @var(0_u64);
+    let i = @var(h_len);
+    while (*i < db_len) {
+        let b = *(db[*i]);
+        let is_zero = ct_eq_u8_bit(b, 0x00_u8);
+        let is_one = ct_eq_u8_bit(b, 0x01_u8);
+        let not_seen = 1_u8 - *seen_one;
+        let first_one = not_seen & is_one;
+        let bad_here = not_seen & (1_u8 - is_zero) & (1_u8 - is_one);
+
+        set one_idx = ct_select_u64(first_one != 0_u8, @itoi(u64, *i), *one_idx);
+        set seen_one = *seen_one | first_one;
+        set bad_pad = *bad_pad | bad_here;
+        set i = *i + 1u;
+    }
+
+    let valid = y_ok && lhash_ok && (*seen_one != 0_u8) && (*bad_pad == 0_u8);
+    if (!valid) {
+        secure_zero$[[512u]u8](em);
+        secure_zero$[[64u]u8](seed);
+        secure_zero$[[512u]u8](db);
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+
+    let msg_start = @itoi(usize, *one_idx) + 1u;
+    let msg_len = db_len - msg_start;
+    if (pt_out.len < msg_len) {
+        secure_zero$[[512u]u8](em);
+        secure_zero$[[64u]u8](seed);
+        secure_zero$[[512u]u8](db);
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::InvalidInput) };
+    }
+    if (msg_len > 0u) {
+        Memory::copy_bytes(pt_out.data, db[msg_start], msg_len);
+    }
+    secure_zero$[[512u]u8](em);
+    secure_zero$[[64u]u8](seed);
+    secure_zero$[[512u]u8](db);
+    return Result$[usize, Error]::Ok{ msg_len };
+}
+
+// =========================================================================
+// RSAES-PKCS1-v1_5 (RFC 8017 §7.2, legacy compatibility)
+// =========================================================================
+
+/// 使用 `rng` 执行 RSAES-PKCS1-v1_5 公钥加密（RFC 8017 §7.2.1）。
+///
+/// > 安全提示：PKCS#1 v1.5 加密存在 Bleichenbacher 填充预言机风险，仅用于兼容历史协议；新系统请优先使用 `Rsa::encrypt_oaep`。
+@public
+func Rsa::encrypt_pkcs1v15(
+    pub_key: &readonly RsaPublicKey,
+    plaintext: Slice$[u8],
+    rng: &Random,
+    ct_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let k = *(pub_key.mod_bytes);
+    if (ct_out.len < k) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::InvalidInput) };
+    }
+    if (k < 11u || plaintext.len > k - 11u) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let ps_len = k - plaintext.len - 3u;
+    let em = @var_uninit([512u]u8);
+    set em[0u] = 0x00_u8;
+    set em[1u] = 0x02_u8;
+
+    // Fill PS with strictly non-zero random bytes
+    let i = @var(0u);
+    while (*i < ps_len) {
+        let b = Random::next_u8(rng);
+        if (b != 0_u8) {
+            set em[2u + *i] = b;
+            set i = *i + 1u;
+        }
+    }
+    set em[2u + ps_len] = 0x00_u8;
+    if (plaintext.len > 0u) {
+        Memory::copy_bytes(em[3u + ps_len], plaintext.data, plaintext.len);
+    }
+
+    let st = rsa_public_op(pub_key, Slice$[u8]{ data = em[0u], len = k }, ct_out);
+    secure_zero$[[512u]u8](em);
+    if (Status$[Error]::is_err(st)) {
+        return Result$[usize, Error]::Err{ Status$[Error]::unwrap_err(st) };
+    }
+    return Result$[usize, Error]::Ok{ k };
+}
+
+/// 执行 RSAES-PKCS1-v1_5 私钥解密（RFC 8017 §7.2.2，常量时间填充校验），返回明文字节数。
+///
+/// > 安全提示：仅用于兼容历史协议，新系统请优先使用 `Rsa::decrypt_oaep`。
+@public
+func Rsa::decrypt_pkcs1v15(
+    priv: &readonly RsaPrivateKey,
+    ciphertext: Slice$[u8],
+    pt_out: MutSlice$[u8]
+): Result$[usize, Error] {
+    let k = *(priv.pub_key.mod_bytes);
+    if (ciphertext.len != k || k < 11u) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+    let em = @var_uninit([512u]u8);
+    let st_op = rsa_private_op(priv, ciphertext, MutSlice$[u8]{ data = em[0u], len = k });
+    if (Status$[Error]::is_err(st_op)) {
+        secure_zero$[[512u]u8](em);
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+
+    let hdr_ok = (ct_eq_u8_bit(*(em[0u]), 0x00_u8) & ct_eq_u8_bit(*(em[1u]), 0x02_u8)) != 0_u8;
+    let seen_zero = @var(0_u8);
+    let zero_idx = @var(0_u64);
+    let i = @var(2u);
+    while (*i < k) {
+        let is_zero = ct_eq_u8_bit(*(em[*i]), 0x00_u8);
+        let first_zero = (1_u8 - *seen_zero) & is_zero;
+        set zero_idx = ct_select_u64(first_zero != 0_u8, @itoi(u64, *i), *zero_idx);
+        set seen_zero = *seen_zero | first_zero;
+        set i = *i + 1u;
+    }
+
+    // Require at least 8 non-zero padding bytes -> first zero at index >= 10
+    let valid = hdr_ok && (*seen_zero != 0_u8) && (*zero_idx >= 10_u64);
+    if (!valid) {
+        secure_zero$[[512u]u8](em);
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+
+    let msg_start = @itoi(usize, *zero_idx) + 1u;
+    let msg_len = k - msg_start;
+    if (pt_out.len < msg_len) {
+        secure_zero$[[512u]u8](em);
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::InvalidInput) };
+    }
+    if (msg_len > 0u) {
+        Memory::copy_bytes(pt_out.data, em[msg_start], msg_len);
+    }
+    secure_zero$[[512u]u8](em);
+    return Result$[usize, Error]::Ok{ msg_len };
+}

@@ -1,0 +1,1075 @@
+// NIST P-384 (secp384r1) ECDH and ECDSA (FIPS 186-5, SEC 1, RFC 6979 with SHA-384).
+// Constant-time 6-limb Montgomery arithmetic + Renes-Costello-Batina 2015 complete projective formulas.
+
+// =========================================================================
+// Internal 384-bit Constant-Time Montgomery Arithmetic (6x64-bit limbs)
+// =========================================================================
+
+@internal
+struct U384 {
+    l: [6u]u64,
+}
+
+@internal
+func u384_zero(): U384 {
+    return U384{ l = [6u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 } };
+}
+
+@internal
+func u384_is_zero(a: U384): bool {
+    let x = a.l[0u] | a.l[1u] | a.l[2u] | a.l[3u] | a.l[4u] | a.l[5u];
+    return ct_barrier_u64(x) == 0_u64;
+}
+
+@internal
+func u384_equal(a: U384, b: U384): bool {
+    let diff = (a.l[0u] ^ b.l[0u]) | (a.l[1u] ^ b.l[1u]) | (a.l[2u] ^ b.l[2u]) | (a.l[3u] ^ b.l[3u]) | (a.l[4u] ^ b.l[4u]) | (a.l[5u] ^ b.l[5u]);
+    return ct_barrier_u64(diff) == 0_u64;
+}
+
+@internal
+func u384_ct_select(cond: bool, when_true: U384, when_false: U384): U384 {
+    return U384{
+        l = [6u]u64{
+            ct_select_u64(cond, when_true.l[0u], when_false.l[0u]),
+            ct_select_u64(cond, when_true.l[1u], when_false.l[1u]),
+            ct_select_u64(cond, when_true.l[2u], when_false.l[2u]),
+            ct_select_u64(cond, when_true.l[3u], when_false.l[3u]),
+            ct_select_u64(cond, when_true.l[4u], when_false.l[4u]),
+            ct_select_u64(cond, when_true.l[5u], when_false.l[5u]),
+        },
+    };
+}
+
+@internal
+func u384_from_be_bytes(src: &readonly [48u]u8): U384 {
+    return U384{
+        l = [6u]u64{
+            load_be_u64(src[40u]),
+            load_be_u64(src[32u]),
+            load_be_u64(src[24u]),
+            load_be_u64(src[16u]),
+            load_be_u64(src[8u]),
+            load_be_u64(src[0u]),
+        },
+    };
+}
+
+@internal
+func u384_to_be_bytes(a: U384, dst: &[48u]u8) {
+    store_be_u64(dst[0u], a.l[5u]);
+    store_be_u64(dst[8u], a.l[4u]);
+    store_be_u64(dst[16u], a.l[3u]);
+    store_be_u64(dst[24u], a.l[2u]);
+    store_be_u64(dst[32u], a.l[1u]);
+    store_be_u64(dst[40u], a.l[0u]);
+}
+
+@internal
+func u384_gte(a: U384, b: U384): bool {
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 6u) {
+        let ai = a.l[*i];
+        let bi = b.l[*i];
+        let d1 = ai - bi;
+        let b1 = u64_lt_bit(ai, bi);
+        let b2 = u64_lt_bit(d1, *brw);
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+    return ct_barrier_u64(*brw) == 0_u64;
+}
+
+@internal
+func u384_add_mod(a: U384, b: U384, m: U384): U384 {
+    let s = @var_uninit([6u]u64);
+    let c = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 6u) {
+        let ai = a.l[*i];
+        let bi = b.l[*i];
+        let t1 = ai + bi;
+        let c1 = u64_lt_bit(t1, ai);
+        let t2 = t1 + *c;
+        let c2 = u64_lt_bit(t2, t1);
+        set s[*i] = t2;
+        set c = c1 + c2;
+        set i = *i + 1u;
+    }
+
+    let d = @var_uninit([6u]u64);
+    let brw = @var(0_u64);
+    set i = 0u;
+    while (*i < 6u) {
+        let si = *(s[*i]);
+        let mi = m.l[*i];
+        let t1 = si - mi;
+        let b1 = u64_lt_bit(si, mi);
+        let t2 = t1 - *brw;
+        let b2 = u64_lt_bit(t1, *brw);
+        set d[*i] = t2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let use_sub = (*brw <= *c);
+    return u384_ct_select(use_sub, U384{ l = *d }, U384{ l = *s });
+}
+
+@internal
+func u384_sub_mod(a: U384, b: U384, m: U384): U384 {
+    let d = @var_uninit([6u]u64);
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 6u) {
+        let ai = a.l[*i];
+        let bi = b.l[*i];
+        let t1 = ai - bi;
+        let b1 = u64_lt_bit(ai, bi);
+        let t2 = t1 - *brw;
+        let b2 = u64_lt_bit(t1, *brw);
+        set d[*i] = t2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let adj = @var_uninit([6u]u64);
+    let c = @var(0_u64);
+    set i = 0u;
+    while (*i < 6u) {
+        let di = *(d[*i]);
+        let mi = m.l[*i];
+        let t1 = di + mi;
+        let c1 = u64_lt_bit(t1, di);
+        let t2 = t1 + *c;
+        let c2 = u64_lt_bit(t2, t1);
+        set adj[*i] = t2;
+        set c = c1 + c2;
+        set i = *i + 1u;
+    }
+
+    return u384_ct_select(ct_barrier_u64(*brw) != 0_u64, U384{ l = *adj }, U384{ l = *d });
+}
+
+@internal
+func u384_neg_mod(a: U384, m: U384): U384 {
+    return u384_sub_mod(u384_zero(), a, m);
+}
+
+@internal
+func u384_mont_mul(a: U384, b: U384, m: U384, m0_inv: u64): U384 {
+    let t = @var([7u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 });
+    let i = @var(0u);
+    while (*i < 6u) {
+        let ai = a.l[*i];
+        let c = @var(0_u64);
+        let j = @var(0u);
+        while (*j < 6u) {
+            let p_lo = ai * b.l[*j];
+            let p_hi = u64::mul_hi(ai, b.l[*j]);
+            let s1 = p_lo + *(t[*j]);
+            let c1 = u64_lt_bit(s1, p_lo);
+            let s2 = s1 + *c;
+            let c2 = u64_lt_bit(s2, s1);
+            set t[*j] = s2;
+            set c = p_hi + c1 + c2;
+            set j = *j + 1u;
+        }
+        let s6 = *(t[6u]) + *c;
+        let t7 = u64_lt_bit(s6, *(t[6u]));
+        set t[6u] = s6;
+
+        let u = *(t[0u]) * m0_inv;
+        let p0_lo = u * m.l[0u];
+        let p0_hi = u64::mul_hi(u, m.l[0u]);
+        let z0 = p0_lo + *(t[0u]);
+        let cz0 = u64_lt_bit(z0, p0_lo);
+        set c = p0_hi + cz0;
+
+        set j = 1u;
+        while (*j < 6u) {
+            let pm_lo = u * m.l[*j];
+            let pm_hi = u64::mul_hi(u, m.l[*j]);
+            let r1 = pm_lo + *(t[*j]);
+            let cr1 = u64_lt_bit(r1, pm_lo);
+            let r2 = r1 + *c;
+            let cr2 = u64_lt_bit(r2, r1);
+            set t[*j - 1u] = r2;
+            set c = pm_hi + cr1 + cr2;
+            set j = *j + 1u;
+        }
+        let r5 = *(t[6u]) + *c;
+        let cr5 = u64_lt_bit(r5, *(t[6u]));
+        set t[5u] = r5;
+        set t[6u] = t7 + cr5;
+
+        set i = *i + 1u;
+    }
+
+    let d = @var_uninit([6u]u64);
+    let brw = @var(0_u64);
+    set i = 0u;
+    while (*i < 6u) {
+        let ti = *(t[*i]);
+        let mi = m.l[*i];
+        let x1 = ti - mi;
+        let b1 = u64_lt_bit(ti, mi);
+        let x2 = x1 - *brw;
+        let b2 = u64_lt_bit(x1, *brw);
+        set d[*i] = x2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+
+    let use_sub = (*brw <= *(t[6u]));
+    let raw = U384{ l = [6u]u64{ *(t[0u]), *(t[1u]), *(t[2u]), *(t[3u]), *(t[4u]), *(t[5u]) } };
+    return u384_ct_select(use_sub, U384{ l = *d }, raw);
+}
+
+@internal
+func u384_mont_sq(a: U384, m: U384, m0_inv: u64): U384 {
+    return u384_mont_mul(a, a, m, m0_inv);
+}
+
+@internal
+func u384_mont_pow(base_mont: U384, exp: U384, r1: U384, m: U384, m0_inv: u64): U384 {
+    let acc = @var(r1);
+    let bit = @var(384u);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+        set acc = u384_mont_sq(*acc, m, m0_inv);
+        let prod = u384_mont_mul(*acc, base_mont, m, m0_inv);
+        let b = ((exp.l[*bit >> 6u] >> (*bit & 63u)) & 1_u64) != 0_u64;
+        set acc = u384_ct_select(b, prod, *acc);
+    }
+    return *acc;
+}
+
+@internal
+func u384_reduce_once(a: U384, m: U384): U384 {
+    let d = @var_uninit([6u]u64);
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < 6u) {
+        let ai = a.l[*i];
+        let mi = m.l[*i];
+        let x1 = ai - mi;
+        let b1 = u64_lt_bit(ai, mi);
+        let x2 = x1 - *brw;
+        let b2 = u64_lt_bit(x1, *brw);
+        set d[*i] = x2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+    return u384_ct_select(ct_barrier_u64(*brw) == 0_u64, U384{ l = *d }, a);
+}
+
+@internal
+func u384_is_valid_scalar(a: U384, n: U384): bool {
+    return !u384_is_zero(a) && !u384_gte(a, n);
+}
+
+@internal
+func u384_sample_scalar(rng: &Random, n: U384): [48u]u8 {
+    let buf = @var_uninit([48u]u8);
+    while (true) {
+        Random::fill(rng, MutSlice$[u8]::of_array$[48u](buf));
+        let s = u384_from_be_bytes(buf);
+        if (u384_is_valid_scalar(s, n)) {
+            return *buf;
+        }
+    }
+    return @zeroed([48u]u8);
+}
+
+// =========================================================================
+// P-384 Curve & Montgomery Constants
+// =========================================================================
+
+@internal
+let P384_P0_INV: u64 = 0x0000_0001_0000_0001_u64;
+
+@internal
+let P384_N0_INV: u64 = 0x6ED4_6089_E88F_DC45_u64;
+
+@internal
+let P384_P: U384 = U384{
+    l = [6u]u64{
+        0x0000_0000_FFFF_FFFF_u64,
+        0xFFFF_FFFF_0000_0000_u64,
+        0xFFFF_FFFF_FFFF_FFFE_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let P384_P_R1: U384 = U384{
+    l = [6u]u64{
+        0xFFFF_FFFF_0000_0001_u64,
+        0x0000_0000_FFFF_FFFF_u64,
+        0x0000_0000_0000_0001_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let P384_P_R2: U384 = U384{
+    l = [6u]u64{
+        0xFFFF_FFFE_0000_0001_u64,
+        0x0000_0002_0000_0000_u64,
+        0xFFFF_FFFE_0000_0000_u64,
+        0x0000_0002_0000_0000_u64,
+        0x0000_0000_0000_0001_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let P384_B_MONT: U384 = U384{
+    l = [6u]u64{
+        0x0811_8871_9D41_2DCC_u64,
+        0xF729_ADD8_7A4C_32EC_u64,
+        0x77F2_209B_1920_022E_u64,
+        0xE337_4BEE_9493_8AE2_u64,
+        0xB62B_21F4_1F02_2094_u64,
+        0xCD08_114B_604F_BFF9_u64,
+    },
+};
+
+@internal
+let P384_GX_MONT: U384 = U384{
+    l = [6u]u64{
+        0x3DD0_7566_49C0_B528_u64,
+        0x20E3_78E2_A0D6_CE38_u64,
+        0x879C_3AFC_541B_4D6E_u64,
+        0x6454_8684_59A3_0EFF_u64,
+        0x812F_F723_614E_DE2B_u64,
+        0x4D3A_ADC2_299E_1513_u64,
+    },
+};
+
+@internal
+let P384_GY_MONT: U384 = U384{
+    l = [6u]u64{
+        0x2304_3DAD_4B03_A4FE_u64,
+        0xA1BF_A8BF_7BB4_A9AC_u64,
+        0x8BAD_E756_2E83_B050_u64,
+        0xC6C3_5219_68F4_FFD9_u64,
+        0xDD80_0226_3969_A840_u64,
+        0x2B78_ABC2_5A15_C5E9_u64,
+    },
+};
+
+@internal
+let P384_P_MINUS_2: U384 = U384{
+    l = [6u]u64{
+        0x0000_0000_FFFF_FFFD_u64,
+        0xFFFF_FFFF_0000_0000_u64,
+        0xFFFF_FFFF_FFFF_FFFE_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let P384_P_PLUS_1_DIV_4: U384 = U384{
+    l = [6u]u64{
+        0x0000_0000_4000_0000_u64,
+        0xBFFF_FFFF_C000_0000_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0x3FFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let P384_N: U384 = U384{
+    l = [6u]u64{
+        0xECEC_196A_CCC5_2973_u64,
+        0x581A_0DB2_48B0_A77A_u64,
+        0xC763_4D81_F437_2DDF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+@internal
+let P384_N_R1: U384 = U384{
+    l = [6u]u64{
+        0x1313_E695_333A_D68D_u64,
+        0xA7E5_F24D_B74F_5885_u64,
+        0x389C_B27E_0BC8_D220_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+        0x0000_0000_0000_0000_u64,
+    },
+};
+
+@internal
+let P384_N_R2: U384 = U384{
+    l = [6u]u64{
+        0x2D31_9B24_19B4_09A9_u64,
+        0xFF3D_81E5_DF1A_A419_u64,
+        0xBC3E_483A_FCB8_2947_u64,
+        0xD40D_4917_4AAB_1CC5_u64,
+        0x3FB0_5B7A_2826_6895_u64,
+        0x0C84_EE01_2B39_BF21_u64,
+    },
+};
+
+@internal
+let P384_N_MINUS_2: U384 = U384{
+    l = [6u]u64{
+        0xECEC_196A_CCC5_2971_u64,
+        0x581A_0DB2_48B0_A77A_u64,
+        0xC763_4D81_F437_2DDF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFF_u64,
+    },
+};
+
+// =========================================================================
+// Internal Field, Scalar, RFC 6979 (HMAC-SHA384), and Projective Point Ops
+// =========================================================================
+
+@internal
+func p384_fe_add(a: U384, b: U384): U384 {
+    return u384_add_mod(a, b, P384_P);
+}
+
+@internal
+func p384_fe_sub(a: U384, b: U384): U384 {
+    return u384_sub_mod(a, b, P384_P);
+}
+
+@internal
+func p384_fe_mul(a: U384, b: U384): U384 {
+    return u384_mont_mul(a, b, P384_P, P384_P0_INV);
+}
+
+@internal
+func p384_fe_sq(a: U384): U384 {
+    return u384_mont_sq(a, P384_P, P384_P0_INV);
+}
+
+@internal
+func p384_fe_to_mont(a: U384): U384 {
+    return p384_fe_mul(a, P384_P_R2);
+}
+
+@internal
+func p384_fe_from_mont(a: U384): U384 {
+    return p384_fe_mul(a, U384{ l = [6u]u64{ 1_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 } });
+}
+
+@internal
+func p384_fe_inv(a: U384): U384 {
+    return u384_mont_pow(a, P384_P_MINUS_2, P384_P_R1, P384_P, P384_P0_INV);
+}
+
+@internal
+func p384_sc_add(a: U384, b: U384): U384 {
+    return u384_add_mod(a, b, P384_N);
+}
+
+@internal
+func p384_sc_mul(a: U384, b: U384): U384 {
+    return u384_mont_mul(a, b, P384_N, P384_N0_INV);
+}
+
+@internal
+func p384_sc_to_mont(a: U384): U384 {
+    return p384_sc_mul(a, P384_N_R2);
+}
+
+@internal
+func p384_sc_from_mont(a: U384): U384 {
+    return p384_sc_mul(a, U384{ l = [6u]u64{ 1_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 } });
+}
+
+@internal
+func p384_sc_inv(a_mont: U384): U384 {
+    return u384_mont_pow(a_mont, P384_N_MINUS_2, P384_N_R1, P384_N, P384_N0_INV);
+}
+
+@internal
+struct P384Point {
+    x: U384,
+    y: U384,
+    z: U384,
+}
+
+@internal
+func p384_point_identity(): P384Point {
+    return P384Point{ x = u384_zero(), y = P384_P_R1, z = u384_zero() };
+}
+
+@internal
+func p384_point_generator(): P384Point {
+    return P384Point{ x = P384_GX_MONT, y = P384_GY_MONT, z = P384_P_R1 };
+}
+
+@internal
+func p384_point_ct_select(cond: bool, a: P384Point, b: P384Point): P384Point {
+    return P384Point{
+        x = u384_ct_select(cond, a.x, b.x),
+        y = u384_ct_select(cond, a.y, b.y),
+        z = u384_ct_select(cond, a.z, b.z),
+    };
+}
+
+// Renes-Costello-Batina 2015 Algorithm 4: complete projective addition for a = -3.
+@internal
+func p384_point_add(p1: P384Point, p2: P384Point): P384Point {
+    let t0 = @var(p384_fe_mul(p1.x, p2.x));
+    let t1 = @var(p384_fe_mul(p1.y, p2.y));
+    let t2 = @var(p384_fe_mul(p1.z, p2.z));
+    let t3 = @var(p384_fe_add(p1.x, p1.y));
+    let t4 = @var(p384_fe_add(p2.x, p2.y));
+    set t3 = p384_fe_mul(*t3, *t4);
+    set t4 = p384_fe_add(*t0, *t1);
+    set t3 = p384_fe_sub(*t3, *t4);
+    set t4 = p384_fe_add(p1.y, p1.z);
+    let x3 = @var(p384_fe_add(p2.y, p2.z));
+    set t4 = p384_fe_mul(*t4, *x3);
+    set x3 = p384_fe_add(*t1, *t2);
+    set t4 = p384_fe_sub(*t4, *x3);
+    set x3 = p384_fe_add(p1.x, p1.z);
+    let y3 = @var(p384_fe_add(p2.x, p2.z));
+    set x3 = p384_fe_mul(*x3, *y3);
+    set y3 = p384_fe_add(*t0, *t2);
+    set y3 = p384_fe_sub(*x3, *y3);
+    let z3 = @var(p384_fe_mul(P384_B_MONT, *t2));
+    set x3 = p384_fe_sub(*y3, *z3);
+    set z3 = p384_fe_add(*x3, *x3);
+    set x3 = p384_fe_add(*x3, *z3);
+    set z3 = p384_fe_sub(*t1, *x3);
+    set x3 = p384_fe_add(*t1, *x3);
+    set y3 = p384_fe_mul(P384_B_MONT, *y3);
+    set t1 = p384_fe_add(*t2, *t2);
+    set t2 = p384_fe_add(*t1, *t2);
+    set y3 = p384_fe_sub(*y3, *t2);
+    set y3 = p384_fe_sub(*y3, *t0);
+    set t1 = p384_fe_add(*y3, *y3);
+    set y3 = p384_fe_add(*t1, *y3);
+    set t1 = p384_fe_add(*t0, *t0);
+    set t0 = p384_fe_add(*t1, *t0);
+    set t0 = p384_fe_sub(*t0, *t2);
+    set t1 = p384_fe_mul(*t4, *y3);
+    set t2 = p384_fe_mul(*t0, *y3);
+    set y3 = p384_fe_mul(*x3, *z3);
+    set y3 = p384_fe_add(*y3, *t2);
+    set x3 = p384_fe_mul(*t3, *x3);
+    set x3 = p384_fe_sub(*x3, *t1);
+    set z3 = p384_fe_mul(*t4, *z3);
+    set t1 = p384_fe_mul(*t3, *t0);
+    set z3 = p384_fe_add(*z3, *t1);
+    return P384Point{ x = *x3, y = *y3, z = *z3 };
+}
+
+// Renes-Costello-Batina 2015 Algorithm 6: complete projective doubling for a = -3.
+@internal
+func p384_point_double(p: P384Point): P384Point {
+    let t0 = @var(p384_fe_sq(p.x));
+    let t1 = @var(p384_fe_sq(p.y));
+    let t2 = @var(p384_fe_sq(p.z));
+    let t3 = @var(p384_fe_mul(p.x, p.y));
+    set t3 = p384_fe_add(*t3, *t3);
+    let z3 = @var(p384_fe_mul(p.x, p.z));
+    set z3 = p384_fe_add(*z3, *z3);
+    let y3 = @var(p384_fe_mul(P384_B_MONT, *t2));
+    set y3 = p384_fe_sub(*y3, *z3);
+    let x3 = @var(p384_fe_add(*y3, *y3));
+    set y3 = p384_fe_add(*x3, *y3);
+    set x3 = p384_fe_sub(*t1, *y3);
+    set y3 = p384_fe_add(*t1, *y3);
+    set y3 = p384_fe_mul(*x3, *y3);
+    set x3 = p384_fe_mul(*x3, *t3);
+    set t3 = p384_fe_add(*t2, *t2);
+    set t2 = p384_fe_add(*t2, *t3);
+    set z3 = p384_fe_mul(P384_B_MONT, *z3);
+    set z3 = p384_fe_sub(*z3, *t2);
+    set z3 = p384_fe_sub(*z3, *t0);
+    set t3 = p384_fe_add(*z3, *z3);
+    set z3 = p384_fe_add(*z3, *t3);
+    set t3 = p384_fe_add(*t0, *t0);
+    set t0 = p384_fe_add(*t3, *t0);
+    set t0 = p384_fe_sub(*t0, *t2);
+    set t0 = p384_fe_mul(*t0, *z3);
+    set y3 = p384_fe_add(*y3, *t0);
+    set t0 = p384_fe_mul(p.y, p.z);
+    set t0 = p384_fe_add(*t0, *t0);
+    set z3 = p384_fe_mul(*t0, *z3);
+    set x3 = p384_fe_sub(*x3, *z3);
+    set z3 = p384_fe_mul(*t0, *t1);
+    set z3 = p384_fe_add(*z3, *z3);
+    set z3 = p384_fe_add(*z3, *z3);
+    return P384Point{ x = *x3, y = *y3, z = *z3 };
+}
+
+// Constant-time 4-bit fixed-window scalar multiplication: returns k * P.
+@internal
+func p384_point_mul(p: P384Point, k: U384): P384Point {
+    let tbl = @var_uninit([16u]P384Point);
+    set tbl[0u] = p384_point_identity();
+    set tbl[1u] = p;
+    let i = @var(2u);
+    while (*i < 16u) {
+        set tbl[*i] = p384_point_add(*(tbl[*i - 1u]), p);
+        set i = *i + 1u;
+    }
+
+    let acc = @var(p384_point_identity());
+    let win = @var(96u);
+    while (*win > 0u) {
+        set win = *win - 1u;
+        set acc = p384_point_double(*acc);
+        set acc = p384_point_double(*acc);
+        set acc = p384_point_double(*acc);
+        set acc = p384_point_double(*acc);
+
+        let limb_idx = *win >> 4u;
+        let shift = (*win & 15u) << 2u;
+        let nibble = @itoi(usize, (k.l[limb_idx] >> shift) & 15_u64);
+
+        let picked = @var(*(tbl[0u]));
+        let j = @var(1u);
+        while (*j < 16u) {
+            set picked = p384_point_ct_select(*j == nibble, *(tbl[*j]), *picked);
+            set j = *j + 1u;
+        }
+        set acc = p384_point_add(*acc, *picked);
+    }
+    return *acc;
+}
+
+@internal
+func p384_point_to_affine_bytes(p: P384Point, x_out: &[48u]u8, y_out: &[48u]u8): bool {
+    if (u384_is_zero(p.z)) {
+        return false;
+    }
+    let zi = p384_fe_inv(p.z);
+    let ax = p384_fe_from_mont(p384_fe_mul(p.x, zi));
+    let ay = p384_fe_from_mont(p384_fe_mul(p.y, zi));
+    u384_to_be_bytes(ax, x_out);
+    u384_to_be_bytes(ay, y_out);
+    return true;
+}
+
+@internal
+func p384_point_to_uncompressed(p: P384Point): [97u]u8 {
+    let out = @var_uninit([97u]u8);
+    let xb = @var_uninit([48u]u8);
+    let yb = @var_uninit([48u]u8);
+    let _ok = p384_point_to_affine_bytes(p, xb, yb);
+    set out[0u] = 0x04_u8;
+    Memory::copy_bytes(out[1u], xb[0u], 48u);
+    Memory::copy_bytes(out[49u], yb[0u], 48u);
+    return *out;
+}
+
+@internal
+func p384_point_to_compressed(p: P384Point): [49u]u8 {
+    let out = @var_uninit([49u]u8);
+    let xb = @var_uninit([48u]u8);
+    let yb = @var_uninit([48u]u8);
+    let _ok = p384_point_to_affine_bytes(p, xb, yb);
+    set out[0u] = 0x02_u8 | (*(yb[47u]) & 1_u8);
+    Memory::copy_bytes(out[1u], xb[0u], 48u);
+    return *out;
+}
+
+@internal
+func p384_parse_public_point(pub_bytes: Slice$[u8]): Result$[P384Point, Error] {
+    if (pub_bytes.len == 97u) {
+        let prefix = *@offset(pub_bytes.data, 0i);
+        if (prefix != 0x04_u8) {
+            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let xb = @var_uninit([48u]u8);
+        let yb = @var_uninit([48u]u8);
+        Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 48u);
+        Memory::copy_bytes(yb[0u], @offset(pub_bytes.data, 49i), 48u);
+        let x = u384_from_be_bytes(xb);
+        let y = u384_from_be_bytes(yb);
+        if (u384_gte(x, P384_P) || u384_gte(y, P384_P)) {
+            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let xm = p384_fe_to_mont(x);
+        let ym = p384_fe_to_mont(y);
+        let lhs = p384_fe_sq(ym);
+        let x2 = p384_fe_sq(xm);
+        let x3 = p384_fe_mul(x2, xm);
+        let three_x = p384_fe_add(p384_fe_add(xm, xm), xm);
+        let rhs = p384_fe_add(p384_fe_sub(x3, three_x), P384_B_MONT);
+        if (!u384_equal(lhs, rhs)) {
+            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        return Result$[P384Point, Error]::Ok{ P384Point{ x = xm, y = ym, z = P384_P_R1 } };
+    }
+    if (pub_bytes.len == 49u) {
+        let prefix = *@offset(pub_bytes.data, 0i);
+        if (prefix != 0x02_u8 && prefix != 0x03_u8) {
+            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let xb = @var_uninit([48u]u8);
+        Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 48u);
+        let x = u384_from_be_bytes(xb);
+        if (u384_gte(x, P384_P)) {
+            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let xm = p384_fe_to_mont(x);
+        let x2 = p384_fe_sq(xm);
+        let x3 = p384_fe_mul(x2, xm);
+        let three_x = p384_fe_add(p384_fe_add(xm, xm), xm);
+        let rhs = p384_fe_add(p384_fe_sub(x3, three_x), P384_B_MONT);
+        let ym_cand = u384_mont_pow(rhs, P384_P_PLUS_1_DIV_4, P384_P_R1, P384_P, P384_P0_INV);
+        if (!u384_equal(p384_fe_sq(ym_cand), rhs)) {
+            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+        }
+        let y_std = p384_fe_from_mont(ym_cand);
+        let want_odd = (prefix & 1_u8) != 0_u8;
+        let is_odd = (y_std.l[0u] & 1_u64) != 0_u64;
+        let ym = u384_ct_select(want_odd != is_odd, u384_neg_mod(ym_cand, P384_P), ym_cand);
+        return Result$[P384Point, Error]::Ok{ P384Point{ x = xm, y = ym, z = P384_P_R1 } };
+    }
+    return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidInput) };
+}
+
+@internal
+struct Rfc6979Sha384 {
+    k: [48u]u8,
+    v: [48u]u8,
+}
+
+@internal
+func rfc6979_sha384_init(secret: [48u]u8, digest: [48u]u8, extra: Slice$[u8]): Rfc6979Sha384 {
+    let d_buf = @var(digest);
+    let h_red = u384_reduce_once(u384_from_be_bytes(d_buf), P384_N);
+    let bh = @var_uninit([48u]u8);
+    u384_to_be_bytes(h_red, bh);
+
+    let bx = @var(secret);
+    let k = @var(@zeroed([48u]u8));
+    let v = @var(@zeroed([48u]u8));
+    let i = @var(0u);
+    while (*i < 48u) {
+        set v[*i] = 0x01_u8;
+        set i = *i + 1u;
+    }
+    let sep0 = @var([1u]u8{ 0x00_u8 });
+    let sep1 = @var([1u]u8{ 0x01_u8 });
+
+    let hm = @var(HmacSha384::make(Slice$[u8]::of_array$[48u](k)));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[48u](v));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[1u](sep0));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[48u](bx));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[48u](bh));
+    if (extra.len > 0u) {
+        HmacSha384::update(hm, extra);
+    }
+    set k = HmacSha384::finish(hm);
+    set v = HmacSha384::mac(Slice$[u8]::of_array$[48u](k), Slice$[u8]::of_array$[48u](v));
+
+    set hm = HmacSha384::make(Slice$[u8]::of_array$[48u](k));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[48u](v));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[1u](sep1));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[48u](bx));
+    HmacSha384::update(hm, Slice$[u8]::of_array$[48u](bh));
+    if (extra.len > 0u) {
+        HmacSha384::update(hm, extra);
+    }
+    set k = HmacSha384::finish(hm);
+    set v = HmacSha384::mac(Slice$[u8]::of_array$[48u](k), Slice$[u8]::of_array$[48u](v));
+
+    secure_zero$[[48u]u8](bx);
+    return Rfc6979Sha384{ k = *k, v = *v };
+}
+
+@internal
+func rfc6979_sha384_next_k(drbg: &Rfc6979Sha384): U384 {
+    let sep0 = @var([1u]u8{ 0x00_u8 });
+    while (true) {
+        set drbg.v = HmacSha384::mac(
+            Slice$[u8]::of_array$[48u](drbg.k),
+            Slice$[u8]::of_array$[48u](drbg.v)
+        );
+        let cand = u384_from_be_bytes(drbg.v);
+        let hm = @var(HmacSha384::make(Slice$[u8]::of_array$[48u](drbg.k)));
+        HmacSha384::update(hm, Slice$[u8]::of_array$[48u](drbg.v));
+        HmacSha384::update(hm, Slice$[u8]::of_array$[1u](sep0));
+        set drbg.k = HmacSha384::finish(hm);
+        set drbg.v = HmacSha384::mac(
+            Slice$[u8]::of_array$[48u](drbg.k),
+            Slice$[u8]::of_array$[48u](drbg.v)
+        );
+        if (u384_is_valid_scalar(cand, P384_N)) {
+            return cand;
+        }
+    }
+    return u384_zero();
+}
+
+@internal
+func p384_sign_core(secret: [48u]u8, digest: [48u]u8, extra: Slice$[u8]): Result$[[96u]u8, Error] {
+    let sb = @var(secret);
+    let d = u384_from_be_bytes(sb);
+    if (!u384_is_valid_scalar(d, P384_N)) {
+        secure_zero$[[48u]u8](sb);
+        return Result$[[96u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let db = @var(digest);
+    let z = u384_reduce_once(u384_from_be_bytes(db), P384_N);
+    let drbg = @var(rfc6979_sha384_init(*sb, digest, extra));
+    let dm = p384_sc_to_mont(d);
+    let zm = p384_sc_to_mont(z);
+
+    while (true) {
+        let k = rfc6979_sha384_next_k(drbg);
+        let pt = p384_point_mul(p384_point_generator(), k);
+        let rx_b = @var_uninit([48u]u8);
+        let ry_b = @var_uninit([48u]u8);
+        if (!p384_point_to_affine_bytes(pt, rx_b, ry_b)) {
+            continue;
+        }
+        let r = u384_reduce_once(u384_from_be_bytes(rx_b), P384_N);
+        if (u384_is_zero(r)) {
+            continue;
+        }
+        let km = p384_sc_to_mont(k);
+        let rm = p384_sc_to_mont(r);
+        let k_inv = p384_sc_inv(km);
+        let sm = p384_sc_mul(k_inv, p384_sc_add(zm, p384_sc_mul(rm, dm)));
+        let s = p384_sc_from_mont(sm);
+        if (u384_is_zero(s)) {
+            continue;
+        }
+        let sig = @var_uninit([96u]u8);
+        let rb = @var_uninit([48u]u8);
+        let sb_out = @var_uninit([48u]u8);
+        u384_to_be_bytes(r, rb);
+        u384_to_be_bytes(s, sb_out);
+        Memory::copy_bytes(sig[0u], rb[0u], 48u);
+        Memory::copy_bytes(sig[48u], sb_out[0u], 48u);
+        secure_zero$[[48u]u8](sb);
+        secure_zero$[Rfc6979Sha384](drbg);
+        return Result$[[96u]u8, Error]::Ok{ *sig };
+    }
+    return Result$[[96u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+}
+
+// =========================================================================
+// Public P384 API
+// =========================================================================
+
+/// NIST P-384（`secp384r1`）密钥对（48 字节私钥与 97 字节未压缩 SEC 1 公钥）。
+///
+/// ## Fields
+/// - `secret`: 48 字节大端私钥标量（满足 `1 <= d < n`，销毁前请调用 `secure_zero`）。
+/// - `public`: 97 字节未压缩 SEC 1 公钥（`0x04 || x || y`）。
+@public
+struct P384Keypair {
+    secret: [48u]u8,
+    public: [97u]u8,
+}
+
+/// NIST P-384（`secp384r1`）椭圆曲线 ECDH 与 ECDSA 算法（FIPS 186-5 / RFC 6979）。
+@public
+struct P384;
+
+/// P-384 私钥标量长度（48 字节）。
+@public
+let P384::SECRET_SIZE: usize = 48u;
+
+/// P-384 压缩 SEC 1 公钥长度（49 字节，`0x02`/`0x03 || x`）。
+@public
+let P384::PUBLIC_COMPRESSED_SIZE: usize = 49u;
+
+/// P-384 未压缩 SEC 1 公钥长度（97 字节，`0x04 || x || y`）。
+@public
+let P384::PUBLIC_UNCOMPRESSED_SIZE: usize = 97u;
+
+/// P-384 ECDH 共享密钥长度（48 字节，共享点 `x` 坐标大端编码）。
+@public
+let P384::SHARED_SIZE: usize = 48u;
+
+/// P-384 ECDSA 固定宽度签名长度（96 字节，IEEE P1363 `r || s` 大端编码）。
+@public
+let P384::SIGNATURE_SIZE: usize = 96u;
+
+/// 使用 `rng` 拒绝采样生成一对合法的 P-384 密钥对。
+@public
+func P384::generate_keypair(rng: &Random): P384Keypair {
+    let secret = @var(u384_sample_scalar(rng, P384_N));
+    let d = u384_from_be_bytes(secret);
+    let pt = p384_point_mul(p384_point_generator(), d);
+    return P384Keypair{
+        secret = *secret,
+        public = p384_point_to_uncompressed(pt),
+    };
+}
+
+/// 从 48 字节大端私钥派生 97 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
+@public
+func P384::public_of_secret(secret: [48u]u8): Result$[[97u]u8, Error] {
+    let sb = @var(secret);
+    let d = u384_from_be_bytes(sb);
+    secure_zero$[[48u]u8](sb);
+    if (!u384_is_valid_scalar(d, P384_N)) {
+        return Result$[[97u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pt = p384_point_mul(p384_point_generator(), d);
+    return Result$[[97u]u8, Error]::Ok{ p384_point_to_uncompressed(pt) };
+}
+
+/// 从 48 字节大端私钥派生 49 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
+@public
+func P384::public_compressed_of_secret(secret: [48u]u8): Result$[[49u]u8, Error] {
+    let sb = @var(secret);
+    let d = u384_from_be_bytes(sb);
+    secure_zero$[[48u]u8](sb);
+    if (!u384_is_valid_scalar(d, P384_N)) {
+        return Result$[[49u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pt = p384_point_mul(p384_point_generator(), d);
+    return Result$[[49u]u8, Error]::Ok{ p384_point_to_compressed(pt) };
+}
+
+/// 从 48 字节私钥构造 P-384 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
+@public
+func P384::keypair_of_secret(secret: [48u]u8): Result$[P384Keypair, Error] {
+    let pub_res = P384::public_of_secret(secret);
+    if (Result$[[97u]u8, Error]::is_err(pub_res)) {
+        return Result$[P384Keypair, Error]::Err{ Result$[[97u]u8, Error]::unwrap_err(pub_res) };
+    }
+    return Result$[P384Keypair, Error]::Ok{
+        P384Keypair{
+            secret = secret,
+            public = Result$[[97u]u8, Error]::unwrap(pub_res),
+        },
+    };
+}
+
+/// 校验并转换 P-384 公钥（兼容 49/97 字节 SEC 1 格式）为 49 字节压缩 SEC 1 编码。
+@public
+func P384::compress_public(public_key: Slice$[u8]): Result$[[49u]u8, Error] {
+    let pt_res = p384_parse_public_point(public_key);
+    if (Result$[P384Point, Error]::is_err(pt_res)) {
+        return Result$[[49u]u8, Error]::Err{ Result$[P384Point, Error]::unwrap_err(pt_res) };
+    }
+    return Result$[[49u]u8, Error]::Ok{ p384_point_to_compressed(Result$[P384Point, Error]::unwrap(pt_res)) };
+}
+
+/// 校验并转换 P-384 公钥（兼容 49/97 字节 SEC 1 格式）为 97 字节未压缩 SEC 1 编码。
+@public
+func P384::decompress_public(public_key: Slice$[u8]): Result$[[97u]u8, Error] {
+    let pt_res = p384_parse_public_point(public_key);
+    if (Result$[P384Point, Error]::is_err(pt_res)) {
+        return Result$[[97u]u8, Error]::Err{ Result$[P384Point, Error]::unwrap_err(pt_res) };
+    }
+    return Result$[[97u]u8, Error]::Ok{ p384_point_to_uncompressed(Result$[P384Point, Error]::unwrap(pt_res)) };
+}
+
+/// 执行 P-384 ECDH 密钥交换（自动校验私钥与对端曲线点，兼容 49/97 字节公钥），返回 48 字节共享 `x` 坐标。
+@public
+func P384::diffie_hellman(secret: [48u]u8, peer_public: Slice$[u8]): Result$[[48u]u8, Error] {
+    let sb = @var(secret);
+    let d = u384_from_be_bytes(sb);
+    secure_zero$[[48u]u8](sb);
+    if (!u384_is_valid_scalar(d, P384_N)) {
+        return Result$[[48u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pt_res = p384_parse_public_point(peer_public);
+    if (Result$[P384Point, Error]::is_err(pt_res)) {
+        return Result$[[48u]u8, Error]::Err{ Result$[P384Point, Error]::unwrap_err(pt_res) };
+    }
+    let shared_pt = p384_point_mul(Result$[P384Point, Error]::unwrap(pt_res), d);
+    let x_out = @var_uninit([48u]u8);
+    let y_out = @var_uninit([48u]u8);
+    if (!p384_point_to_affine_bytes(shared_pt, x_out, y_out)) {
+        return Result$[[48u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidInput) };
+    }
+    return Result$[[48u]u8, Error]::Ok{ *x_out };
+}
+
+/// 使用 SHA-384 与 RFC 6979 确定性 Nonce 对 `message` 生成 96 字节 P-384 ECDSA 签名（`r || s`）。
+@public
+func P384::sign(secret: [48u]u8, message: Slice$[u8]): Result$[[96u]u8, Error] {
+    let digest = Sha384::hash(message);
+    return p384_sign_core(secret, digest, Slice$[u8]::empty());
+}
+
+/// 使用 RFC 6979 确定性 Nonce 对预哈希 48 字节摘要 `digest` 生成 96 字节 P-384 ECDSA 签名（`r || s`）。
+@public
+func P384::sign_prehashed(secret: [48u]u8, digest: [48u]u8): Result$[[96u]u8, Error] {
+    return p384_sign_core(secret, digest, Slice$[u8]::empty());
+}
+
+/// 使用 SHA-384 与 RFC 6979 §3.6 混合随机熵（Hedged Nonce）对 `message` 生成 P-384 ECDSA 签名。
+@public
+func P384::sign_with_random(secret: [48u]u8, message: Slice$[u8], rng: &Random): Result$[[96u]u8, Error] {
+    let extra = @var_uninit([48u]u8);
+    Random::fill(rng, MutSlice$[u8]::of_array$[48u](extra));
+    let digest = Sha384::hash(message);
+    let res = p384_sign_core(secret, digest, Slice$[u8]::of_array$[48u](extra));
+    secure_zero$[[48u]u8](extra);
+    return res;
+}
+
+/// 校验预哈希 48 字节摘要 `digest` 的 P-384 ECDSA 签名（公钥兼容 49/97 字节 SEC 1 格式）。
+@public
+func P384::verify_prehashed(public_key: Slice$[u8], digest: [48u]u8, signature: [96u]u8): Status$[Error] {
+    let pt_res = p384_parse_public_point(public_key);
+    if (Result$[P384Point, Error]::is_err(pt_res)) {
+        return Status$[Error]::Err{ Result$[P384Point, Error]::unwrap_err(pt_res) };
+    }
+    let q_pt = Result$[P384Point, Error]::unwrap(pt_res);
+
+    let sig_buf = @var(signature);
+    let rb = @var_uninit([48u]u8);
+    let sb = @var_uninit([48u]u8);
+    Memory::copy_bytes(rb[0u], sig_buf[0u], 48u);
+    Memory::copy_bytes(sb[0u], sig_buf[48u], 48u);
+    let r = u384_from_be_bytes(rb);
+    let s = u384_from_be_bytes(sb);
+    if (!u384_is_valid_scalar(r, P384_N) || !u384_is_valid_scalar(s, P384_N)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+
+    let db = @var(digest);
+    let z = u384_reduce_once(u384_from_be_bytes(db), P384_N);
+    let w = p384_sc_inv(p384_sc_to_mont(s));
+    let u1 = p384_sc_from_mont(p384_sc_mul(p384_sc_to_mont(z), w));
+    let u2 = p384_sc_from_mont(p384_sc_mul(p384_sc_to_mont(r), w));
+
+    let p1 = p384_point_mul(p384_point_generator(), u1);
+    let p2 = p384_point_mul(q_pt, u2);
+    let sum_pt = p384_point_add(p1, p2);
+
+    let x_out = @var_uninit([48u]u8);
+    let y_out = @var_uninit([48u]u8);
+    if (!p384_point_to_affine_bytes(sum_pt, x_out, y_out)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    let v = u384_reduce_once(u384_from_be_bytes(x_out), P384_N);
+    if (!u384_equal(v, r)) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::InvalidInput) };
+    }
+    return Status$[Error]::Ok;
+}
+
+/// 使用 SHA-384 校验 `message` 的 P-384 ECDSA 签名（公钥兼容 49/97 字节 SEC 1 格式）。
+@public
+func P384::verify(public_key: Slice$[u8], message: Slice$[u8], signature: [96u]u8): Status$[Error] {
+    let digest = Sha384::hash(message);
+    return P384::verify_prehashed(public_key, digest, signature);
+}

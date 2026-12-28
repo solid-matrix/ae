@@ -1,0 +1,52 @@
+// RFC 8452 official test vectors for AES-128-GCM-SIV and AES-256-GCM-SIV.
+
+@test
+func test_aes_gcm_siv_rfc8452_vectors() {
+    let k128 = @var_uninit([16u]u8);
+    let k256 = @var_uninit([32u]u8);
+    let nonce = @var_uninit([12u]u8);
+    let ad = @var_uninit([18u]u8);
+    let pt = @var_uninit([20u]u8);
+    hex_decode_into("01000000000000000000000000000000", MutSlice$[u8]::of_array$[16u](k128));
+    hex_decode_into("0100000000000000000000000000000000000000000000000000000000000000", MutSlice$[u8]::of_array$[32u](k256));
+    hex_decode_into("030000000000000000000000", MutSlice$[u8]::of_array$[12u](nonce));
+    hex_decode_into("010000000000000000000000000000000200", MutSlice$[u8]::of_array$[18u](ad));
+    hex_decode_into("0200000000000000000000000000000003000000", MutSlice$[u8]::of_array$[20u](pt));
+
+    let ad_s = Slice$[u8]::of_array$[18u](ad);
+    let pt_s = Slice$[u8]::of_array$[20u](pt);
+
+    // AES-128-GCM-SIV empty
+    let s128 = @var(Aes128GcmSiv::make(*k128));
+    let t128 = @var(Aes128GcmSiv::seal_in_place(s128, *nonce, Slice$[u8]::empty(), MutSlice$[u8]::empty()));
+    assert_hex_eq(Slice$[u8]::of_array$[16u](t128), "dc20e2d83f25705bb49e439eca56de25", "gcmsiv128 empty");
+
+    // AES-128-GCM-SIV with non-block-aligned AD (18B) & PT (20B)
+    let out36 = @var_uninit([36u]u8);
+    testing::assert_status_ok$[Error](Aes128GcmSiv::seal(s128, *nonce, ad_s, pt_s, MutSlice$[u8]::of_array$[36u](out36)), "gcmsiv128 seal");
+    assert_hex_eq(Slice$[u8]::of_array$[36u](out36), "493c00f98ff9c772b28099ff861567f6f6925029276388847e1dd576392c0a130e7bac6a", "gcmsiv128 ad+pt");
+
+    let dec20 = @var_uninit([20u]u8);
+    testing::assert_status_ok$[Error](Aes128GcmSiv::open(s128, *nonce, ad_s, Slice$[u8]::of_array$[36u](out36), MutSlice$[u8]::of_array$[20u](dec20)), "gcmsiv128 open");
+    testing::assert(ct_equal(Slice$[u8]::of_array$[20u](dec20), pt_s), "gcmsiv128 roundtrip");
+
+    // Tampered ciphertext wipes output buffer and returns ERR_AUTH_FAILED
+    set out36[0u] = *(out36[0u]) ^ 1_u8;
+    let err = testing::assert_status_err$[Error](
+        Aes128GcmSiv::open(s128, *nonce, ad_s, Slice$[u8]::of_array$[36u](out36), MutSlice$[u8]::of_array$[20u](dec20)),
+        "gcmsiv128 tampered"
+    );
+    testing::assert_u64_eq(@itoi(u64, err.code), @itoi(u64, ERR_AUTH_FAILED), "gcmsiv128 err code");
+    testing::assert(ct_is_zero(Slice$[u8]::of_array$[20u](dec20)), "gcmsiv128 wipes dst on auth failure");
+
+    // AES-256-GCM-SIV
+    let s256 = @var(Aes256GcmSiv::make(*k256));
+    let t256 = @var(Aes256GcmSiv::seal_in_place(s256, *nonce, Slice$[u8]::empty(), MutSlice$[u8]::empty()));
+    assert_hex_eq(Slice$[u8]::of_array$[16u](t256), "07f5f4169bbf55a8400cd47ea6fd400f", "gcmsiv256 empty");
+
+    testing::assert_status_ok$[Error](Aes256GcmSiv::seal(s256, *nonce, ad_s, pt_s, MutSlice$[u8]::of_array$[36u](out36)), "gcmsiv256 seal");
+    assert_hex_eq(Slice$[u8]::of_array$[36u](out36), "91e487c3639df1358327662462bb1652ea0c3e990a8d839904854aac19587bb409e34bbf", "gcmsiv256 ad+pt");
+
+    testing::assert_status_ok$[Error](Aes256GcmSiv::open(s256, *nonce, ad_s, Slice$[u8]::of_array$[36u](out36), MutSlice$[u8]::of_array$[20u](dec20)), "gcmsiv256 open");
+    testing::assert(ct_equal(Slice$[u8]::of_array$[20u](dec20), pt_s), "gcmsiv256 roundtrip");
+}

@@ -1,0 +1,692 @@
+// AES block cipher modes, CMAC (RFC 4493), PKCS#7 padding, and AES Key Wrap (RFC 3394):
+// Aes128Ctr, Aes192Ctr, Aes256Ctr, Aes128Cbc, Aes256Cbc, pkcs7_pad, pkcs7_unpad,
+// Aes128Cmac, Aes256Cmac, Aes128KeyWrap, Aes256KeyWrap.
+
+// =========================================================================
+// Internal CTR / CBC / CMAC / KeyWrap cores
+// =========================================================================
+
+@internal
+struct AesCtrCore {
+    rk: [60u]u32,
+    nr: usize,
+    counter: [16u]u8,
+    buf: [16u]u8,
+    buf_pos: usize,
+}
+
+@internal
+func aes_ctr_inc_be128(counter: &[16u]u8) {
+    let i = @var(16u);
+    while (*i > 0u) {
+        set i = *i - 1u;
+        let next = *(counter[*i]) + 1_u8;
+        set counter[*i] = next;
+        if (next != 0_u8) {
+            return;
+        }
+    }
+}
+
+@internal
+func aes_ctr_apply(c: &AesCtrCore, data: MutSlice$[u8]) {
+    let i = @var(0u);
+    while (*i < data.len) {
+        if (*(c.buf_pos) == 16u) {
+            set c.buf = aes_encrypt_block_core(c.rk, *(c.nr), *(c.counter));
+            aes_ctr_inc_be128(c.counter);
+            set c.buf_pos = 0u;
+        }
+        let avail = 16u - *(c.buf_pos);
+        let take = usize::min(avail, data.len - *i);
+        let j = @var(0u);
+        while (*j < take) {
+            let dp = @offset(data.data, @itoi(isize, *i + *j));
+            set dp = *dp ^ *(c.buf[*(c.buf_pos) + *j]);
+            set j = *j + 1u;
+        }
+        set c.buf_pos = *(c.buf_pos) + take;
+        set i = *i + take;
+    }
+}
+
+@internal
+func aes_cbc_encrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error] {
+    if ((data.len & 15u) != 0u) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let prev = @var(iv);
+    let blk = @var_uninit([16u]u8);
+    let offset = @var(0u);
+    while (*offset < data.len) {
+        let i = @var(0u);
+        while (*i < 16u) {
+            set blk[*i] = *@offset(data.data, @itoi(isize, *offset + *i)) ^ *(prev[*i]);
+            set i = *i + 1u;
+        }
+        set prev = aes_encrypt_block_core(rk, nr, *blk);
+        Memory::copy_bytes(@offset(data.data, @itoi(isize, *offset)), prev[0u], 16u);
+        set offset = *offset + 16u;
+    }
+    secure_zero$[[16u]u8](blk);
+    return Status$[Error]::Ok;
+}
+
+@internal
+func aes_cbc_decrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error] {
+    if ((data.len & 15u) != 0u) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let prev = @var(iv);
+    let ct_blk = @var_uninit([16u]u8);
+    let offset = @var(0u);
+    while (*offset < data.len) {
+        Memory::copy_bytes(ct_blk[0u], @offset(data.data, @itoi(isize, *offset)), 16u);
+        let dec = @var(aes_decrypt_block_core(rk, nr, *ct_blk));
+        let i = @var(0u);
+        while (*i < 16u) {
+            set @offset(data.data, @itoi(isize, *offset + *i)) = *(dec[*i]) ^ *(prev[*i]);
+            set i = *i + 1u;
+        }
+        set prev = *ct_blk;
+        secure_zero$[[16u]u8](dec);
+        set offset = *offset + 16u;
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Public AES-CTR (128 / 192 / 256)
+// =========================================================================
+
+/// AES-128-CTR 流密码模式（NIST SP 800-38A，大端 128 位计数器）。
+///
+/// > 安全提示：CTR 模式不提供消息完整性保护，生产环境请优先使用 `Aes128Gcm` 或 `ChaCha20Poly1305`。
+@public
+struct Aes128Ctr {
+    @internal core: AesCtrCore,
+}
+
+/// AES-128-CTR 密钥长度（16 字节）。
+@public
+let Aes128Ctr::KEY_SIZE: usize = 16u;
+
+/// AES-128-CTR 初始计数器（IV）长度（16 字节）。
+@public
+let Aes128Ctr::IV_SIZE: usize = 16u;
+
+/// 使用 16 字节密钥与 16 字节初始计数器构造 AES-128-CTR 流密码。
+@public
+func Aes128Ctr::make(key: [16u]u8, iv: [16u]u8): Aes128Ctr {
+    let c = Aes128::make(key);
+    return Aes128Ctr{
+        core = AesCtrCore{ rk = c.rk, nr = 10u, counter = iv, buf = @zeroed([16u]u8), buf_pos = 16u },
+    };
+}
+
+/// 将 AES-128-CTR 密钥流原地异或到 `data`。
+@public
+func Aes128Ctr::apply_keystream(c: &Aes128Ctr, data: MutSlice$[u8]) {
+    aes_ctr_apply(c.core, data);
+}
+
+/// 将 `src` 与 AES-128-CTR 密钥流异或并写入 `dst`（要求 `dst.len == src.len`）。
+@public
+func Aes128Ctr::xor_bytes(c: &Aes128Ctr, src: Slice$[u8], dst: MutSlice$[u8]) {
+    if (dst.len != src.len) {
+        trap(@location("Aes128Ctr::xor_bytes requires dst.len == src.len"));
+    }
+    if (src.len > 0u) {
+        MutSlice$[u8]::copy(dst, src);
+        aes_ctr_apply(c.core, dst);
+    }
+}
+
+/// AES-192-CTR 流密码模式（NIST SP 800-38A）。
+@public
+struct Aes192Ctr {
+    @internal core: AesCtrCore,
+}
+
+/// AES-192-CTR 密钥长度（24 字节）。
+@public
+let Aes192Ctr::KEY_SIZE: usize = 24u;
+
+/// AES-192-CTR 初始计数器（IV）长度（16 字节）。
+@public
+let Aes192Ctr::IV_SIZE: usize = 16u;
+
+/// 使用 24 字节密钥与 16 字节初始计数器构造 AES-192-CTR 流密码。
+@public
+func Aes192Ctr::make(key: [24u]u8, iv: [16u]u8): Aes192Ctr {
+    let c = Aes192::make(key);
+    return Aes192Ctr{
+        core = AesCtrCore{ rk = c.rk, nr = 12u, counter = iv, buf = @zeroed([16u]u8), buf_pos = 16u },
+    };
+}
+
+/// 将 AES-192-CTR 密钥流原地异或到 `data`。
+@public
+func Aes192Ctr::apply_keystream(c: &Aes192Ctr, data: MutSlice$[u8]) {
+    aes_ctr_apply(c.core, data);
+}
+
+/// 将 `src` 与 AES-192-CTR 密钥流异或并写入 `dst`。
+@public
+func Aes192Ctr::xor_bytes(c: &Aes192Ctr, src: Slice$[u8], dst: MutSlice$[u8]) {
+    if (dst.len != src.len) {
+        trap(@location("Aes192Ctr::xor_bytes requires dst.len == src.len"));
+    }
+    if (src.len > 0u) {
+        MutSlice$[u8]::copy(dst, src);
+        aes_ctr_apply(c.core, dst);
+    }
+}
+
+/// AES-256-CTR 流密码模式（NIST SP 800-38A）。
+@public
+struct Aes256Ctr {
+    @internal core: AesCtrCore,
+}
+
+/// AES-256-CTR 密钥长度（32 字节）。
+@public
+let Aes256Ctr::KEY_SIZE: usize = 32u;
+
+/// AES-256-CTR 初始计数器（IV）长度（16 字节）。
+@public
+let Aes256Ctr::IV_SIZE: usize = 16u;
+
+/// 使用 32 字节密钥与 16 字节初始计数器构造 AES-256-CTR 流密码。
+@public
+func Aes256Ctr::make(key: [32u]u8, iv: [16u]u8): Aes256Ctr {
+    let c = Aes256::make(key);
+    return Aes256Ctr{
+        core = AesCtrCore{ rk = c.rk, nr = 14u, counter = iv, buf = @zeroed([16u]u8), buf_pos = 16u },
+    };
+}
+
+/// 将 AES-256-CTR 密钥流原地异或到 `data`。
+@public
+func Aes256Ctr::apply_keystream(c: &Aes256Ctr, data: MutSlice$[u8]) {
+    aes_ctr_apply(c.core, data);
+}
+
+/// 将 `src` 与 AES-256-CTR 密钥流异或并写入 `dst`。
+@public
+func Aes256Ctr::xor_bytes(c: &Aes256Ctr, src: Slice$[u8], dst: MutSlice$[u8]) {
+    if (dst.len != src.len) {
+        trap(@location("Aes256Ctr::xor_bytes requires dst.len == src.len"));
+    }
+    if (src.len > 0u) {
+        MutSlice$[u8]::copy(dst, src);
+        aes_ctr_apply(c.core, dst);
+    }
+}
+
+// =========================================================================
+// Public AES-CBC (128 / 256) & constant-time PKCS#7 padding
+// =========================================================================
+
+/// 对输入切片执行 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），写入 `dst` 并返回填充后总长度。
+@public
+func pkcs7_pad(src: Slice$[u8], block_size: usize, dst: MutSlice$[u8]): Result$[usize, Error] {
+    if (block_size == 0u || block_size > 255u) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    let pad_len = block_size - (src.len % block_size);
+    let out_len = src.len + pad_len;
+    if (dst.len < out_len) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    if (src.len > 0u) {
+        Memory::copy_bytes(dst.data, src.data, src.len);
+    }
+    Memory::set_bytes(@offset(dst.data, @itoi(isize, src.len)), @itoi(u8, pad_len), pad_len);
+    return Result$[usize, Error]::Ok{ out_len };
+}
+
+/// 以常量时间校验并移除 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），返回去除填充后的有效前缀切片。
+@public
+func pkcs7_unpad(data: Slice$[u8], block_size: usize): Result$[Slice$[u8], Error] {
+    if (block_size == 0u || block_size > 255u) {
+        return Result$[Slice$[u8], Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidInput) };
+    }
+    if (data.len == 0u || (data.len % block_size) != 0u) {
+        return Result$[Slice$[u8], Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+    let pad_val = *@offset(data.data, @itoi(isize, data.len - 1u));
+    let pad_usize = @itoi(usize, pad_val);
+    let bs_u32 = @itoi(u32, block_size);
+    let pv_u32 = @itoi(u32, pad_val);
+    // Constant-time check: 1 <= pad_val <= block_size
+    let bad = @var(0_u8);
+    if (pv_u32 == 0_u32 || pv_u32 > bs_u32) {
+        set bad = 1_u8;
+    }
+    // Always scan the last `block_size` bytes to avoid timing leakage of pad length
+    let start = data.len - block_size;
+    let i = @var(0u);
+    while (*i < block_size) {
+        let pos_from_end = block_size - *i;
+        let in_pad = pos_from_end <= pad_usize;
+        let b = *@offset(data.data, @itoi(isize, start + *i));
+        let diff = ct_select_u8(in_pad, b ^ pad_val, 0_u8);
+        set bad = *bad | diff;
+        set i = *i + 1u;
+    }
+    if (ct_eq_u8_bit(*bad, 0_u8) == 0_u8) {
+        return Result$[Slice$[u8], Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidInput) };
+    }
+    return Result$[Slice$[u8], Error]::Ok{ Slice$[u8]::subslice(data, 0u, data.len - pad_usize) };
+}
+
+/// AES-128-CBC 分组加密模式（NIST SP 800-38A）。
+///
+/// > 安全提示：CBC 模式本身不含消息认证，仅用于兼容旧格式或与独立 MAC（Encrypt-then-MAC）联用；新协议请优先使用 `Aes128Gcm`。
+@public
+struct Aes128Cbc {
+    @internal cipher: Aes128,
+}
+
+/// AES-128-CBC 密钥长度（16 字节）。
+@public
+let Aes128Cbc::KEY_SIZE: usize = 16u;
+
+/// AES-128-CBC IV 长度（16 字节）。
+@public
+let Aes128Cbc::IV_SIZE: usize = 16u;
+
+/// 使用 16 字节密钥构造 AES-128-CBC 加密器。
+@public
+func Aes128Cbc::make(key: [16u]u8): Aes128Cbc {
+    return Aes128Cbc{ cipher = Aes128::make(key) };
+}
+
+/// 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
+@public
+func Aes128Cbc::encrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error] {
+    return aes_cbc_encrypt_core(c.cipher.rk, 10u, iv, data);
+}
+
+/// 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
+@public
+func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error] {
+    return aes_cbc_decrypt_core(c.cipher.rk, 10u, iv, data);
+}
+
+/// AES-256-CBC 分组加密模式（NIST SP 800-38A）。
+@public
+struct Aes256Cbc {
+    @internal cipher: Aes256,
+}
+
+/// AES-256-CBC 密钥长度（32 字节）。
+@public
+let Aes256Cbc::KEY_SIZE: usize = 32u;
+
+/// AES-256-CBC IV 长度（16 字节）。
+@public
+let Aes256Cbc::IV_SIZE: usize = 16u;
+
+/// 使用 32 字节密钥构造 AES-256-CBC 加密器。
+@public
+func Aes256Cbc::make(key: [32u]u8): Aes256Cbc {
+    return Aes256Cbc{ cipher = Aes256::make(key) };
+}
+
+/// 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
+@public
+func Aes256Cbc::encrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error] {
+    return aes_cbc_encrypt_core(c.cipher.rk, 14u, iv, data);
+}
+
+/// 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
+@public
+func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: MutSlice$[u8]): Status$[Error] {
+    return aes_cbc_decrypt_core(c.cipher.rk, 14u, iv, data);
+}
+
+// =========================================================================
+// Public AES-CMAC (RFC 4493 / NIST SP 800-38B)
+// =========================================================================
+
+@internal
+struct AesCmacCore {
+    rk: [60u]u32,
+    nr: usize,
+    k1: [16u]u8,
+    k2: [16u]u8,
+    state: [16u]u8,
+    buf: [16u]u8,
+    buf_len: usize,
+}
+
+@internal
+func cmac_dbl_subkey(src: &readonly [16u]u8): [16u]u8 {
+    let out = @var_uninit([16u]u8);
+    let carry = @var(0_u8);
+    let i = @var(16u);
+    while (*i > 0u) {
+        set i = *i - 1u;
+        let b = *(src[*i]);
+        set out[*i] = (b << 1u) | *carry;
+        set carry = b >> 7u;
+    }
+    let mask = 0_u8 - ct_barrier_u8(*carry);
+    set out[15u] = *(out[15u]) ^ (0x87_u8 & mask);
+    return *out;
+}
+
+@internal
+func aes_cmac_core_make(rk: [60u]u32, nr: usize): AesCmacCore {
+    let rkv = @var(rk);
+    let l = @var(aes_encrypt_block_core(rkv, nr, @zeroed([16u]u8)));
+    let k1 = @var(cmac_dbl_subkey(l));
+    let k2 = cmac_dbl_subkey(k1);
+    secure_zero$[[16u]u8](l);
+    return AesCmacCore{
+        rk = *rkv,
+        nr = nr,
+        k1 = *k1,
+        k2 = k2,
+        state = @zeroed([16u]u8),
+        buf = @zeroed([16u]u8),
+        buf_len = 0u,
+    };
+}
+
+@internal
+func aes_cmac_core_update(c: &AesCmacCore, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    let offset = @var(0u);
+    while (*offset < data.len) {
+        if (*(c.buf_len) == 16u) {
+            let blk = @var_uninit([16u]u8);
+            let j = @var(0u);
+            while (*j < 16u) {
+                set blk[*j] = *(c.state[*j]) ^ *(c.buf[*j]);
+                set j = *j + 1u;
+            }
+            set c.state = aes_encrypt_block_core(c.rk, *(c.nr), *blk);
+            set c.buf_len = 0u;
+        }
+        let take = usize::min(16u - *(c.buf_len), data.len - *offset);
+        Memory::copy_bytes(
+            @offset(c.buf[0u], @itoi(isize, *(c.buf_len))),
+            @offset(data.data, @itoi(isize, *offset)),
+            take
+        );
+        set c.buf_len = *(c.buf_len) + take;
+        set offset = *offset + take;
+    }
+}
+
+@internal
+func aes_cmac_core_finish(c: &readonly AesCmacCore): [16u]u8 {
+    let last = @var(@zeroed([16u]u8));
+    let blen = *(c.buf_len);
+    if (blen == 16u) {
+        let i = @var(0u);
+        while (*i < 16u) {
+            set last[*i] = *(c.buf[*i]) ^ *(c.k1[*i]) ^ *(c.state[*i]);
+            set i = *i + 1u;
+        }
+    } else {
+        if (blen > 0u) {
+            Memory::copy_bytes(last[0u], c.buf[0u], blen);
+        }
+        set last[blen] = 0x80_u8;
+        let i = @var(0u);
+        while (*i < 16u) {
+            set last[*i] = *(last[*i]) ^ *(c.k2[*i]) ^ *(c.state[*i]);
+            set i = *i + 1u;
+        }
+    }
+    return aes_encrypt_block_core(c.rk, *(c.nr), *last);
+}
+
+/// AES-128-CMAC 消息认证码状态（RFC 4493 / NIST SP 800-38B）。
+@public
+struct Aes128Cmac {
+    @internal core: AesCmacCore,
+}
+
+/// AES-128-CMAC 密钥长度（16 字节）。
+@public
+let Aes128Cmac::KEY_SIZE: usize = 16u;
+
+/// AES-128-CMAC 标签长度（16 字节）。
+@public
+let Aes128Cmac::TAG_SIZE: usize = 16u;
+
+/// 使用 16 字节密钥构造 AES-128-CMAC 认证器。
+@public
+func Aes128Cmac::make(key: [16u]u8): Aes128Cmac {
+    let c = Aes128::make(key);
+    return Aes128Cmac{ core = aes_cmac_core_make(c.rk, 10u) };
+}
+
+/// 向 AES-128-CMAC 追加消息字节。
+@public
+func Aes128Cmac::update(m: &Aes128Cmac, data: Slice$[u8]) {
+    aes_cmac_core_update(m.core, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 AES-128-CMAC。
+@public
+func Aes128Cmac::write(m: &Aes128Cmac, data: Slice$[u8]): Result$[usize, Error] {
+    aes_cmac_core_update(m.core, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算 16 字节 AES-128-CMAC 标签（不修改状态）。
+@public
+func Aes128Cmac::finish(m: &readonly Aes128Cmac): [16u]u8 {
+    return aes_cmac_core_finish(m.core);
+}
+
+/// 一次性计算 AES-128-CMAC 标签。
+@public
+func Aes128Cmac::mac(key: [16u]u8, data: Slice$[u8]): [16u]u8 {
+    let m = @var(Aes128Cmac::make(key));
+    Aes128Cmac::update(m, data);
+    let tag = Aes128Cmac::finish(m);
+    secure_zero$[Aes128Cmac](m);
+    return tag;
+}
+
+/// 以常量时间验证 AES-128-CMAC 标签。
+@public
+func Aes128Cmac::verify(key: [16u]u8, data: Slice$[u8], expected_tag: [16u]u8): bool {
+    let actual = @var(Aes128Cmac::mac(key, data));
+    let exp = @var(expected_tag);
+    let ok = ct_equal(Slice$[u8]::of_array$[16u](actual), Slice$[u8]::of_array$[16u](exp));
+    secure_zero$[[16u]u8](actual);
+    return ok;
+}
+
+/// AES-256-CMAC 消息认证码状态（NIST SP 800-38B）。
+@public
+struct Aes256Cmac {
+    @internal core: AesCmacCore,
+}
+
+/// AES-256-CMAC 密钥长度（32 字节）。
+@public
+let Aes256Cmac::KEY_SIZE: usize = 32u;
+
+/// AES-256-CMAC 标签长度（16 字节）。
+@public
+let Aes256Cmac::TAG_SIZE: usize = 16u;
+
+/// 使用 32 字节密钥构造 AES-256-CMAC 认证器。
+@public
+func Aes256Cmac::make(key: [32u]u8): Aes256Cmac {
+    let c = Aes256::make(key);
+    return Aes256Cmac{ core = aes_cmac_core_make(c.rk, 14u) };
+}
+
+/// 向 AES-256-CMAC 追加消息字节。
+@public
+func Aes256Cmac::update(m: &Aes256Cmac, data: Slice$[u8]) {
+    aes_cmac_core_update(m.core, data);
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 AES-256-CMAC。
+@public
+func Aes256Cmac::write(m: &Aes256Cmac, data: Slice$[u8]): Result$[usize, Error] {
+    aes_cmac_core_update(m.core, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算 16 字节 AES-256-CMAC 标签（不修改状态）。
+@public
+func Aes256Cmac::finish(m: &readonly Aes256Cmac): [16u]u8 {
+    return aes_cmac_core_finish(m.core);
+}
+
+/// 一次性计算 AES-256-CMAC 标签。
+@public
+func Aes256Cmac::mac(key: [32u]u8, data: Slice$[u8]): [16u]u8 {
+    let m = @var(Aes256Cmac::make(key));
+    Aes256Cmac::update(m, data);
+    let tag = Aes256Cmac::finish(m);
+    secure_zero$[Aes256Cmac](m);
+    return tag;
+}
+
+/// 以常量时间验证 AES-256-CMAC 标签。
+@public
+func Aes256Cmac::verify(key: [32u]u8, data: Slice$[u8], expected_tag: [16u]u8): bool {
+    let actual = @var(Aes256Cmac::mac(key, data));
+    let exp = @var(expected_tag);
+    let ok = ct_equal(Slice$[u8]::of_array$[16u](actual), Slice$[u8]::of_array$[16u](exp));
+    secure_zero$[[16u]u8](actual);
+    return ok;
+}
+
+// =========================================================================
+// Public AES Key Wrap (RFC 3394)
+// =========================================================================
+
+@internal
+func aes_kw_wrap_core(rk: &readonly [60u]u32, nr: usize, plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    if (plaintext.len < 16u || (plaintext.len & 7u) != 0u) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    if (dst.len != plaintext.len + 8u) {
+        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    let n = plaintext.len >> 3u;
+    let a = @var(0xA6A6_A6A6_A6A6_A6A6_u64);
+    Memory::copy_bytes(@offset(dst.data, 8i), plaintext.data, plaintext.len);
+
+    let blk = @var_uninit([16u]u8);
+    let j = @var(0u);
+    while (*j < 6u) {
+        let i = @var(1u);
+        while (*i <= n) {
+            let rp = @offset(dst.data, @itoi(isize, *i * 8u));
+            store_be_u64(blk[0u], *a);
+            Memory::copy_bytes(blk[8u], rp, 8u);
+            let b = @var(aes_encrypt_block_core(rk, nr, *blk));
+            let t = @itoi(u64, n * *j + *i);
+            set a = load_be_u64(b[0u]) ^ t;
+            Memory::copy_bytes(rp, b[8u], 8u);
+            set i = *i + 1u;
+        }
+        set j = *j + 1u;
+    }
+    store_be_u64(dst.data, *a);
+    secure_zero$[[16u]u8](blk);
+    return Status$[Error]::Ok;
+}
+
+@internal
+func aes_kw_unwrap_core(rk: &readonly [60u]u32, nr: usize, ciphertext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    if (ciphertext.len < 24u || (ciphertext.len & 7u) != 0u) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidInput) };
+    }
+    let pt_len = ciphertext.len - 8u;
+    if (dst.len != pt_len) {
+        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    let n = pt_len >> 3u;
+    let a = @var(load_be_u64(ciphertext.data));
+    Memory::copy_bytes(dst.data, @offset(ciphertext.data, 8i), pt_len);
+
+    let blk = @var_uninit([16u]u8);
+    let j = @var(6u);
+    while (*j > 0u) {
+        set j = *j - 1u;
+        let i = @var(n);
+        while (*i > 0u) {
+            let rp = @offset(dst.data, @itoi(isize, (*i - 1u) * 8u));
+            let t = @itoi(u64, n * *j + *i);
+            store_be_u64(blk[0u], *a ^ t);
+            Memory::copy_bytes(blk[8u], rp, 8u);
+            let b = @var(aes_decrypt_block_core(rk, nr, *blk));
+            set a = load_be_u64(b[0u]);
+            Memory::copy_bytes(rp, b[8u], 8u);
+            set i = *i - 1u;
+        }
+    }
+    secure_zero$[[16u]u8](blk);
+
+    let got_iv = @var_uninit([8u]u8);
+    let exp_iv = @var_uninit([8u]u8);
+    store_be_u64(got_iv[0u], *a);
+    store_be_u64(exp_iv[0u], 0xA6A6_A6A6_A6A6_A6A6_u64);
+    if (!ct_equal(Slice$[u8]::of_array$[8u](got_iv), Slice$[u8]::of_array$[8u](exp_iv))) {
+        secure_zero_bytes(dst);
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::InvalidInput) };
+    }
+    return Status$[Error]::Ok;
+}
+
+/// AES-128 密钥包装算法（RFC 3394）。
+@public
+struct Aes128KeyWrap;
+
+/// 使用 16 字节 KEK 包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
+@public
+func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    let c = @var(Aes128::make(kek));
+    let st = aes_kw_wrap_core(c.rk, 10u, plaintext, dst);
+    secure_zero$[Aes128](c);
+    return st;
+}
+
+/// 使用 16 字节 KEK 解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
+@public
+func Aes128KeyWrap::unwrap(kek: [16u]u8, ciphertext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    let c = @var(Aes128::make(kek));
+    let st = aes_kw_unwrap_core(c.rk, 10u, ciphertext, dst);
+    secure_zero$[Aes128](c);
+    return st;
+}
+
+/// AES-256 密钥包装算法（RFC 3394）。
+@public
+struct Aes256KeyWrap;
+
+/// 使用 32 字节 KEK 包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
+@public
+func Aes256KeyWrap::wrap(kek: [32u]u8, plaintext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    let c = @var(Aes256::make(kek));
+    let st = aes_kw_wrap_core(c.rk, 14u, plaintext, dst);
+    secure_zero$[Aes256](c);
+    return st;
+}
+
+/// 使用 32 字节 KEK 解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
+@public
+func Aes256KeyWrap::unwrap(kek: [32u]u8, ciphertext: Slice$[u8], dst: MutSlice$[u8]): Status$[Error] {
+    let c = @var(Aes256::make(kek));
+    let st = aes_kw_unwrap_core(c.rk, 14u, ciphertext, dst);
+    secure_zero$[Aes256](c);
+    return st;
+}

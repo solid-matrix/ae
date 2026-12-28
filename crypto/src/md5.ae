@@ -1,0 +1,362 @@
+// MD5 message-digest algorithm (RFC 1321).
+// Legacy compatibility only — NOT collision-resistant or suitable for security purposes.
+
+@internal
+let MD5_K: &readonly [64u]u32 = @const([64u]u32{
+    0xD76A_A478_u32,
+    0xE8C7_B756_u32,
+    0x2420_70DB_u32,
+    0xC1BD_CEEE_u32,
+    0xF57C_0FAF_u32,
+    0x4787_C62A_u32,
+    0xA830_4613_u32,
+    0xFD46_9501_u32,
+    0x6980_98D8_u32,
+    0x8B44_F7AF_u32,
+    0xFFFF_5BB1_u32,
+    0x895C_D7BE_u32,
+    0x6B90_1122_u32,
+    0xFD98_7193_u32,
+    0xA679_438E_u32,
+    0x49B4_0821_u32,
+    0xF61E_2562_u32,
+    0xC040_B340_u32,
+    0x265E_5A51_u32,
+    0xE9B6_C7AA_u32,
+    0xD62F_105D_u32,
+    0x0244_1453_u32,
+    0xD8A1_E681_u32,
+    0xE7D3_FBC8_u32,
+    0x21E1_CDE6_u32,
+    0xC337_07D6_u32,
+    0xF4D5_0D87_u32,
+    0x455A_14ED_u32,
+    0xA9E3_E905_u32,
+    0xFCEF_A3F8_u32,
+    0x676F_02D9_u32,
+    0x8D2A_4C8A_u32,
+    0xFFFA_3942_u32,
+    0x8771_F681_u32,
+    0x6D9D_6122_u32,
+    0xFDE5_380C_u32,
+    0xA4BE_EA44_u32,
+    0x4BDE_CFA9_u32,
+    0xF6BB_4B60_u32,
+    0xBEBF_BC70_u32,
+    0x289B_7EC6_u32,
+    0xEAA1_27FA_u32,
+    0xD4EF_3085_u32,
+    0x0488_1D05_u32,
+    0xD9D4_D039_u32,
+    0xE6DB_99E5_u32,
+    0x1FA2_7CF8_u32,
+    0xC4AC_5665_u32,
+    0xF429_2244_u32,
+    0x432A_FF97_u32,
+    0xAB94_23A7_u32,
+    0xFC93_A039_u32,
+    0x655B_59C3_u32,
+    0x8F0C_CC92_u32,
+    0xFFEF_F47D_u32,
+    0x8584_5DD1_u32,
+    0x6FA8_7E4F_u32,
+    0xFE2C_E6E0_u32,
+    0xA301_4314_u32,
+    0x4E08_11A1_u32,
+    0xF753_7E82_u32,
+    0xBD3A_F235_u32,
+    0x2AD7_D2BB_u32,
+    0xEB86_D391_u32,
+});
+
+@internal
+let MD5_S: &readonly [64u]u8 = @const([64u]u8{
+    7_u8,
+    12_u8,
+    17_u8,
+    22_u8,
+    7_u8,
+    12_u8,
+    17_u8,
+    22_u8,
+    7_u8,
+    12_u8,
+    17_u8,
+    22_u8,
+    7_u8,
+    12_u8,
+    17_u8,
+    22_u8,
+    5_u8,
+    9_u8,
+    14_u8,
+    20_u8,
+    5_u8,
+    9_u8,
+    14_u8,
+    20_u8,
+    5_u8,
+    9_u8,
+    14_u8,
+    20_u8,
+    5_u8,
+    9_u8,
+    14_u8,
+    20_u8,
+    4_u8,
+    11_u8,
+    16_u8,
+    23_u8,
+    4_u8,
+    11_u8,
+    16_u8,
+    23_u8,
+    4_u8,
+    11_u8,
+    16_u8,
+    23_u8,
+    4_u8,
+    11_u8,
+    16_u8,
+    23_u8,
+    6_u8,
+    10_u8,
+    15_u8,
+    21_u8,
+    6_u8,
+    10_u8,
+    15_u8,
+    21_u8,
+    6_u8,
+    10_u8,
+    15_u8,
+    21_u8,
+    6_u8,
+    10_u8,
+    15_u8,
+    21_u8,
+});
+
+/// MD5 流式哈希状态（RFC 1321）。
+///
+/// > 警告：MD5 已被密码学攻破，仅用于兼容旧协议或非安全校验，切勿用于签名、口令或完整性保护。
+@public
+struct Md5 {
+    @internal state: [4u]u32,
+    @internal buf: [64u]u8,
+    @internal buf_len: usize,
+    @internal total_len: u64,
+}
+
+/// MD5 摘要长度（16 字节）。
+@public
+let Md5::DIGEST_SIZE: usize = 16u;
+
+/// MD5 分组长度（64 字节）。
+@public
+let Md5::BLOCK_SIZE: usize = 64u;
+
+@internal
+func md5_compress(state: &[4u]u32, block: &readonly u8) {
+    let m = @var_uninit([16u]u32);
+    let i = @var(0u);
+    while (*i < 16u) {
+        set m[*i] = load_le_u32(@offset(block, @itoi(isize, *i * 4u)));
+        set i = *i + 1u;
+    }
+
+    let a = @var(*(state[0u]));
+    let b = @var(*(state[1u]));
+    let c = @var(*(state[2u]));
+    let d = @var(*(state[3u]));
+
+    let r = @var(0u);
+    while (*r < 64u) {
+        let f = @var(0_u32);
+        let g = @var(0u);
+        if (*r < 16u) {
+            set f = (*b & *c) | ((~(*b)) & *d);
+            set g = *r;
+        } else if (*r < 32u) {
+            set f = (*d & *b) | ((~(*d)) & *c);
+            set g = (5u * *r + 1u) & 15u;
+        } else if (*r < 48u) {
+            set f = *b ^ *c ^ *d;
+            set g = (3u * *r + 5u) & 15u;
+        } else {
+            set f = *c ^ (*b | (~(*d)));
+            set g = (7u * *r) & 15u;
+        }
+        let temp = *d;
+        set d = *c;
+        set c = *b;
+        let sum = *a + *f + *(MD5_K[*r]) + *(m[*g]);
+        set b = *b + u32::rotate_left(sum, @itoi(usize, *(MD5_S[*r])));
+        set a = temp;
+        set r = *r + 1u;
+    }
+
+    set state[0u] = *(state[0u]) + *a;
+    set state[1u] = *(state[1u]) + *b;
+    set state[2u] = *(state[2u]) + *c;
+    set state[3u] = *(state[3u]) + *d;
+}
+
+/// 构造初始 MD5 流式哈希器。
+@public
+func Md5::make(): Md5 {
+    return Md5{
+        state = [4u]u32{ 0x6745_2301_u32, 0xEFCD_AB89_u32, 0x98BA_DCFE_u32, 0x1032_5476_u32 },
+        buf = @zeroed([64u]u8),
+        buf_len = 0u,
+        total_len = 0_u64,
+    };
+}
+
+/// 将 MD5 状态重置为初始值。
+@public
+func Md5::reset(h: &Md5) {
+    set h = Md5::make();
+}
+
+/// 向 MD5 状态追加输入字节。
+@public
+func Md5::update(h: &Md5, data: Slice$[u8]) {
+    if (data.len == 0u) {
+        return;
+    }
+    set h.total_len = *(h.total_len) + @itoi(u64, data.len);
+    let offset = @var(0u);
+    let cur_len = *(h.buf_len);
+    if (cur_len > 0u) {
+        let take = usize::min(64u - cur_len, data.len);
+        Memory::copy_bytes(@offset(h.buf[0u], @itoi(isize, cur_len)), data.data, take);
+        set h.buf_len = cur_len + take;
+        set offset = take;
+        if (*(h.buf_len) == 64u) {
+            md5_compress(h.state, h.buf[0u]);
+            set h.buf_len = 0u;
+        }
+    }
+    while (data.len - *offset >= 64u) {
+        md5_compress(h.state, @offset(data.data, @itoi(isize, *offset)));
+        set offset = *offset + 64u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(h.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set h.buf_len = rem;
+    }
+}
+
+/// 实现 `core::Writer` 汇契约：将 `data` 写入 MD5 哈希状态并返回写入字节数。
+@public
+func Md5::write(h: &Md5, data: Slice$[u8]): Result$[usize, Error] {
+    Md5::update(h, data);
+    return Result$[usize, Error]::Ok{ data.len };
+}
+
+/// 计算当前 MD5 摘要（不修改 `h` 的内部状态，可继续追加输入）。
+@public
+func Md5::finish(h: &readonly Md5): [16u]u8 {
+    let copy = @var(*h);
+    let total_bits = *(copy.total_len) << 3u;
+    let pad = @var([64u]u8{
+        0x80_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+        0_u8,
+    });
+    let rem = *(copy.buf_len);
+    let pad_len = @var(0u);
+    if (rem < 56u) {
+        set pad_len = 56u - rem;
+    } else {
+        set pad_len = 120u - rem;
+    }
+    if (*pad_len <= 64u) {
+        Md5::update(copy, Slice$[u8]{ data = pad[0u], len = *pad_len });
+    } else {
+        Md5::update(copy, Slice$[u8]{ data = pad[0u], len = 64u });
+        let zeros = @var(@zeroed([64u]u8));
+        Md5::update(copy, Slice$[u8]{ data = zeros[0u], len = *pad_len - 64u });
+    }
+    let len_bytes = @var_uninit([8u]u8);
+    store_le_u64(len_bytes[0u], total_bits);
+    Md5::update(copy, Slice$[u8]::of_array$[8u](len_bytes));
+
+    let out = @var_uninit([16u]u8);
+    store_le_u32(out[0u], *(copy.state[0u]));
+    store_le_u32(out[4u], *(copy.state[1u]));
+    store_le_u32(out[8u], *(copy.state[2u]));
+    store_le_u32(out[12u], *(copy.state[3u]));
+    return *out;
+}
+
+/// 一次性计算输入切片的 MD5 摘要。
+@public
+func Md5::hash(data: Slice$[u8]): [16u]u8 {
+    let h = @var(Md5::make());
+    Md5::update(h, data);
+    return Md5::finish(h);
+}

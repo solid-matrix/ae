@@ -1,0 +1,228 @@
+// ChaCha20 (RFC 8439) and XChaCha20 (draft-irtf-cfrg-xchacha) stream ciphers.
+
+@internal
+let CHACHA_CONST_0: u32 = 0x6170_7865_u32;
+@internal
+let CHACHA_CONST_1: u32 = 0x3320_646E_u32;
+@internal
+let CHACHA_CONST_2: u32 = 0x7962_2D32_u32;
+@internal
+let CHACHA_CONST_3: u32 = 0x6B20_6574_u32;
+
+@internal
+func chacha_qr(st: &[16u]u32, a: usize, b: usize, c: usize, d: usize) {
+    set st[a] = *(st[a]) + *(st[b]);
+    set st[d] = u32::rotate_left(*(st[d]) ^ *(st[a]), 16u);
+    set st[c] = *(st[c]) + *(st[d]);
+    set st[b] = u32::rotate_left(*(st[b]) ^ *(st[c]), 12u);
+    set st[a] = *(st[a]) + *(st[b]);
+    set st[d] = u32::rotate_left(*(st[d]) ^ *(st[a]), 8u);
+    set st[c] = *(st[c]) + *(st[d]);
+    set st[b] = u32::rotate_left(*(st[b]) ^ *(st[c]), 7u);
+}
+
+@internal
+func chacha_core_rounds(working: &[16u]u32, double_rounds: usize) {
+    let i = @var(0u);
+    while (*i < double_rounds) {
+        chacha_qr(working, 0u, 4u, 8u, 12u);
+        chacha_qr(working, 1u, 5u, 9u, 13u);
+        chacha_qr(working, 2u, 6u, 10u, 14u);
+        chacha_qr(working, 3u, 7u, 11u, 15u);
+        chacha_qr(working, 0u, 5u, 10u, 15u);
+        chacha_qr(working, 1u, 6u, 11u, 12u);
+        chacha_qr(working, 2u, 7u, 8u, 13u);
+        chacha_qr(working, 3u, 4u, 9u, 14u);
+        set i = *i + 1u;
+    }
+}
+
+@internal
+func chacha_block_bytes(state: &readonly [16u]u32, double_rounds: usize, out: &[64u]u8) {
+    let w = @var(*state);
+    chacha_core_rounds(w, double_rounds);
+    let i = @var(0u);
+    while (*i < 16u) {
+        store_le_u32(@offset(out[0u], @itoi(isize, *i * 4u)), *(w[*i]) + *(state[*i]));
+        set i = *i + 1u;
+    }
+    secure_zero$[[16u]u32](w);
+}
+
+@internal
+func hchacha20_subkey(key: [32u]u8, nonce16: Slice$[u8]): [32u]u8 {
+    let kb = @var(key);
+    let st = @var([16u]u32{
+        CHACHA_CONST_0,
+        CHACHA_CONST_1,
+        CHACHA_CONST_2,
+        CHACHA_CONST_3,
+        load_le_u32(kb[0u]),
+        load_le_u32(kb[4u]),
+        load_le_u32(kb[8u]),
+        load_le_u32(kb[12u]),
+        load_le_u32(kb[16u]),
+        load_le_u32(kb[20u]),
+        load_le_u32(kb[24u]),
+        load_le_u32(kb[28u]),
+        load_le_u32(nonce16.data),
+        load_le_u32(@offset(nonce16.data, 4i)),
+        load_le_u32(@offset(nonce16.data, 8i)),
+        load_le_u32(@offset(nonce16.data, 12i)),
+    });
+    chacha_core_rounds(st, 10u);
+    let subkey = @var_uninit([32u]u8);
+    store_le_u32(subkey[0u], *(st[0u]));
+    store_le_u32(subkey[4u], *(st[1u]));
+    store_le_u32(subkey[8u], *(st[2u]));
+    store_le_u32(subkey[12u], *(st[3u]));
+    store_le_u32(subkey[16u], *(st[12u]));
+    store_le_u32(subkey[20u], *(st[13u]));
+    store_le_u32(subkey[24u], *(st[14u]));
+    store_le_u32(subkey[28u], *(st[15u]));
+    secure_zero$[[16u]u32](st);
+    secure_zero$[[32u]u8](kb);
+    return *subkey;
+}
+
+/// ChaCha20 流密码状态（RFC 8439，32 字节密钥，12 字节 Nonce，32 位块计数器）。
+@public
+struct ChaCha20 {
+    @internal state: [16u]u32,
+    @internal buf: [64u]u8,
+    @internal buf_pos: usize,
+}
+
+/// ChaCha20 密钥长度（32 字节）。
+@public
+let ChaCha20::KEY_SIZE: usize = 32u;
+
+/// ChaCha20 Nonce 长度（12 字节）。
+@public
+let ChaCha20::NONCE_SIZE: usize = 12u;
+
+/// ChaCha20 分组长度（64 字节）。
+@public
+let ChaCha20::BLOCK_SIZE: usize = 64u;
+
+/// 构造 ChaCha20 流密码（`counter` 为初始 32 位块计数器，RFC 8439 默认常用 `0` 或 `1`）。
+@public
+func ChaCha20::make(key: [32u]u8, nonce: [12u]u8, counter: u32): ChaCha20 {
+    let kb = @var(key);
+    let nb = @var(nonce);
+    let st = [16u]u32{
+        CHACHA_CONST_0,
+        CHACHA_CONST_1,
+        CHACHA_CONST_2,
+        CHACHA_CONST_3,
+        load_le_u32(kb[0u]),
+        load_le_u32(kb[4u]),
+        load_le_u32(kb[8u]),
+        load_le_u32(kb[12u]),
+        load_le_u32(kb[16u]),
+        load_le_u32(kb[20u]),
+        load_le_u32(kb[24u]),
+        load_le_u32(kb[28u]),
+        counter,
+        load_le_u32(nb[0u]),
+        load_le_u32(nb[4u]),
+        load_le_u32(nb[8u]),
+    };
+    secure_zero$[[32u]u8](kb);
+    return ChaCha20{
+        state = st,
+        buf = @zeroed([64u]u8),
+        buf_pos = 64u,
+    };
+}
+
+/// 将 ChaCha20 块计数器重置到指定位置（丢弃当前块剩余密钥流）。
+@public
+func ChaCha20::seek(c: &ChaCha20, block_counter: u32) {
+    set c.state[12u] = block_counter;
+    set c.buf_pos = 64u;
+}
+
+/// 将 ChaCha20 密钥流原地异或到 `data`（加密与解密相同）。
+@public
+func ChaCha20::apply_keystream(c: &ChaCha20, data: MutSlice$[u8]) {
+    let i = @var(0u);
+    while (*i < data.len) {
+        if (*(c.buf_pos) == 64u) {
+            chacha_block_bytes(c.state, 10u, c.buf);
+            set c.state[12u] = *(c.state[12u]) + 1_u32;
+            set c.buf_pos = 0u;
+        }
+        let avail = 64u - *(c.buf_pos);
+        let take = usize::min(avail, data.len - *i);
+        let j = @var(0u);
+        while (*j < take) {
+            let dp = @offset(data.data, @itoi(isize, *i + *j));
+            set dp = *dp ^ *(c.buf[*(c.buf_pos) + *j]);
+            set j = *j + 1u;
+        }
+        set c.buf_pos = *(c.buf_pos) + take;
+        set i = *i + take;
+    }
+}
+
+/// 将 `src` 与 ChaCha20 密钥流异或并写入 `dst`；要求 `dst.len == src.len`，否则触发 `trap`。
+@public
+func ChaCha20::xor_bytes(c: &ChaCha20, src: Slice$[u8], dst: MutSlice$[u8]) {
+    if (dst.len != src.len) {
+        trap(@location("ChaCha20::xor_bytes requires dst.len == src.len"));
+    }
+    if (src.len == 0u) {
+        return;
+    }
+    MutSlice$[u8]::copy(dst, src);
+    ChaCha20::apply_keystream(c, dst);
+}
+
+/// XChaCha20 扩展 Nonce 流密码状态（32 字节密钥，24 字节 Nonce，适合随机 Nonce 场景）。
+@public
+struct XChaCha20 {
+    @internal inner: ChaCha20,
+}
+
+/// XChaCha20 密钥长度（32 字节）。
+@public
+let XChaCha20::KEY_SIZE: usize = 32u;
+
+/// XChaCha20 Nonce 长度（24 字节）。
+@public
+let XChaCha20::NONCE_SIZE: usize = 24u;
+
+/// XChaCha20 分组长度（64 字节）。
+@public
+let XChaCha20::BLOCK_SIZE: usize = 64u;
+
+/// 使用 32 字节密钥、24 字节 Nonce 与初始块计数器构造 XChaCha20 流密码。
+@public
+func XChaCha20::make(key: [32u]u8, nonce: [24u]u8, counter: u32): XChaCha20 {
+    let nb = @var(nonce);
+    let subkey = @var(hchacha20_subkey(key, Slice$[u8]{ data = nb[0u], len = 16u }));
+    let n12 = @var(@zeroed([12u]u8));
+    Memory::copy_bytes(n12[4u], nb[16u], 8u);
+    let inner = ChaCha20::make(*subkey, *n12, counter);
+    secure_zero$[[32u]u8](subkey);
+    return XChaCha20{ inner = inner };
+}
+
+/// 设置 XChaCha20 块计数器。
+@public
+func XChaCha20::seek(c: &XChaCha20, block_counter: u32) {
+    ChaCha20::seek(c.inner, block_counter);
+}
+
+/// 将 XChaCha20 密钥流原地异或到 `data`。
+@public
+func XChaCha20::apply_keystream(c: &XChaCha20, data: MutSlice$[u8]) {
+    ChaCha20::apply_keystream(c.inner, data);
+}
+
+/// 将 `src` 与 XChaCha20 密钥流异或并写入 `dst`；要求 `dst.len == src.len`。
+@public
+func XChaCha20::xor_bytes(c: &XChaCha20, src: Slice$[u8], dst: MutSlice$[u8]) {
+    ChaCha20::xor_bytes(c.inner, src, dst);
+}

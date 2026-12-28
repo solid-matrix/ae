@@ -1,0 +1,81 @@
+// Internal little-endian and big-endian load/store helpers.
+
+@internal
+func load_le_u32(p: &readonly u8): u32 {
+    return @itoi(u32, *@offset(p, 0i))
+        | (@itoi(u32, *@offset(p, 1i)) << 8u)
+        | (@itoi(u32, *@offset(p, 2i)) << 16u)
+        | (@itoi(u32, *@offset(p, 3i)) << 24u);
+}
+
+@internal
+func store_le_u32(p: &writeonly u8, v: u32) {
+    set @offset(p, 0i) = @itoi(u8, v);
+    set @offset(p, 1i) = @itoi(u8, v >> 8u);
+    set @offset(p, 2i) = @itoi(u8, v >> 16u);
+    set @offset(p, 3i) = @itoi(u8, v >> 24u);
+}
+
+@internal
+func load_be_u32(p: &readonly u8): u32 {
+    return (@itoi(u32, *@offset(p, 0i)) << 24u)
+        | (@itoi(u32, *@offset(p, 1i)) << 16u)
+        | (@itoi(u32, *@offset(p, 2i)) << 8u)
+        | @itoi(u32, *@offset(p, 3i));
+}
+
+@internal
+func store_be_u32(p: &writeonly u8, v: u32) {
+    set @offset(p, 0i) = @itoi(u8, v >> 24u);
+    set @offset(p, 1i) = @itoi(u8, v >> 16u);
+    set @offset(p, 2i) = @itoi(u8, v >> 8u);
+    set @offset(p, 3i) = @itoi(u8, v);
+}
+
+@internal
+func load_le_u64(p: &readonly u8): u64 {
+    return @itoi(u64, *@offset(p, 0i))
+        | (@itoi(u64, *@offset(p, 1i)) << 8u)
+        | (@itoi(u64, *@offset(p, 2i)) << 16u)
+        | (@itoi(u64, *@offset(p, 3i)) << 24u)
+        | (@itoi(u64, *@offset(p, 4i)) << 32u)
+        | (@itoi(u64, *@offset(p, 5i)) << 40u)
+        | (@itoi(u64, *@offset(p, 6i)) << 48u)
+        | (@itoi(u64, *@offset(p, 7i)) << 56u);
+}
+
+@internal
+func store_le_u64(p: &writeonly u8, v: u64) {
+    set @offset(p, 0i) = @itoi(u8, v);
+    set @offset(p, 1i) = @itoi(u8, v >> 8u);
+    set @offset(p, 2i) = @itoi(u8, v >> 16u);
+    set @offset(p, 3i) = @itoi(u8, v >> 24u);
+    set @offset(p, 4i) = @itoi(u8, v >> 32u);
+    set @offset(p, 5i) = @itoi(u8, v >> 40u);
+    set @offset(p, 6i) = @itoi(u8, v >> 48u);
+    set @offset(p, 7i) = @itoi(u8, v >> 56u);
+}
+
+@internal
+func load_be_u64(p: &readonly u8): u64 {
+    return (@itoi(u64, *@offset(p, 0i)) << 56u)
+        | (@itoi(u64, *@offset(p, 1i)) << 48u)
+        | (@itoi(u64, *@offset(p, 2i)) << 40u)
+        | (@itoi(u64, *@offset(p, 3i)) << 32u)
+        | (@itoi(u64, *@offset(p, 4i)) << 24u)
+        | (@itoi(u64, *@offset(p, 5i)) << 16u)
+        | (@itoi(u64, *@offset(p, 6i)) << 8u)
+        | @itoi(u64, *@offset(p, 7i));
+}
+
+@internal
+func store_be_u64(p: &writeonly u8, v: u64) {
+    set @offset(p, 0i) = @itoi(u8, v >> 56u);
+    set @offset(p, 1i) = @itoi(u8, v >> 48u);
+    set @offset(p, 2i) = @itoi(u8, v >> 40u);
+    set @offset(p, 3i) = @itoi(u8, v >> 32u);
+    set @offset(p, 4i) = @itoi(u8, v >> 24u);
+    set @offset(p, 5i) = @itoi(u8, v >> 16u);
+    set @offset(p, 6i) = @itoi(u8, v >> 8u);
+    set @offset(p, 7i) = @itoi(u8, v);
+}
