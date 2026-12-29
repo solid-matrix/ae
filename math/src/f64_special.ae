@@ -1,5 +1,5 @@
-// Special mathematical functions: erf, erfc, lgamma, and tgamma (f64 / f32).
-// Pure IEEE 754 implementations with thread-safe LgammaF64/LgammaF32 return types.
+// IEEE 754 f64 special mathematical functions: erf, erfc, lgamma, and tgamma.
+// Pure IEEE 754 implementations with thread-safe LgammaF64 return type.
 
 /// `lgamma_f64` 的结果：包含 `ln(|Γ(x)|)` 与 `Γ(x)` 的符号（线程安全，无全局 `signgam`）。
 ///
@@ -12,19 +12,8 @@ struct LgammaF64 {
     sign: i32,
 }
 
-/// `lgamma_f32` 的结果：包含 `ln(|Γ(x)|)` 与 `Γ(x)` 的符号（线程安全，无全局 `signgam`）。
-///
-/// ## Fields
-/// - `value`: `ln(|Γ(x)|)`。
-/// - `sign`: `Γ(x)` 的符号（`+1` 或 `-1`）。
-@public
-struct LgammaF32 {
-    value: f32,
-    sign: i32,
-}
-
 // =========================================================================
-// Shared double-double helpers & high-precision constants
+// High-precision constants and rational approximation tables
 // =========================================================================
 
 @internal
@@ -334,12 +323,6 @@ func erf_f64(x: f64): f64 {
     return f64::copysign(1.0_f64, x);
 }
 
-/// 计算高斯误差函数 `erf(x)`。
-@public
-func erf_f32(x: f32): f32 {
-    return @ftof(f32, erf_f64(@ftof(f64, x)));
-}
-
 /// 计算互补误差函数 `erfc(x) = 1 - erf(x)`，在正大值区域避免相消并精确覆盖次正规区间。
 @public
 func erfc_f64(x: f64): f64 {
@@ -381,12 +364,6 @@ func erfc_f64(x: f64): f64 {
         return tail;
     }
     return 2.0_f64 - tail;
-}
-
-/// 计算互补误差函数 `erfc(x) = 1 - erf(x)`。
-@public
-func erfc_f32(x: f32): f32 {
-    return @ftof(f32, erfc_f64(@ftof(f64, x)));
 }
 
 // =========================================================================
@@ -524,13 +501,6 @@ func lgamma_f64(x: f64): LgammaF64 {
     return LgammaF64{ value = val.hi, sign = *sign };
 }
 
-/// 计算对数伽马函数 `ln(|Γ(x)|)` 及 `Γ(x)` 的符号。
-@public
-func lgamma_f32(x: f32): LgammaF32 {
-    let r = lgamma_f64(@ftof(f64, x));
-    return LgammaF32{ value = @ftof(f32, r.value), sign = r.sign };
-}
-
 /// 计算伽马函数 `Γ(x)`（正整数 `1..=23` 给出精确阶乘 `(n-1)!`，负整数与 `-Inf` 返回 `NaN`）。
 @public
 func tgamma_f64(x: f64): f64 {
@@ -591,10 +561,4 @@ func tgamma_f64(x: f64): f64 {
     let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
     let e = dd_add_f64(dd_add_f64(ln_pi, DdF64{ hi = -ln_sp.hi, lo = -ln_sp.lo }), DdF64{ hi = -st.hi, lo = -st.lo });
     return f64::copysign(exp_dd_scaled_f64(e, 1.0_f64), *sign);
-}
-
-/// 计算伽马函数 `Γ(x)`。
-@public
-func tgamma_f32(x: f32): f32 {
-    return @ftof(f32, tgamma_f64(@ftof(f64, x)));
 }

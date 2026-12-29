@@ -1,0 +1,155 @@
+// Exact u64 number theory and overflow-safe integer math helpers.
+
+/// 计算 `a` 与 `b` 的最大公约数（`gcd(0, n) == n`，`gcd(0, 0) == 0`）。
+@public
+func gcd_u64(a: u64, b: u64): u64 {
+    if (a == 0_u64) {
+        return b;
+    }
+    if (b == 0_u64) {
+        return a;
+    }
+    let shift = @itoi(usize, u64::trailing_zeros(a | b));
+    let u = @var(a >> @itoi(usize, u64::trailing_zeros(a)));
+    let v = @var(b);
+    while (*v != 0_u64) {
+        set v = *v >> @itoi(usize, u64::trailing_zeros(*v));
+        if (*u > *v) {
+            let tmp = *u;
+            set u = *v;
+            set v = tmp;
+        }
+        set v = *v - *u;
+    }
+    return *u << shift;
+}
+
+/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
+@public
+func lcm_u64(a: u64, b: u64): Result$[u64, Error] {
+    if (a == 0_u64 || b == 0_u64) {
+        return Result$[u64, Error]::Ok{ 0_u64 };
+    }
+    return u64::checked_mul(a / gcd_u64(a, b), b);
+}
+
+/// 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。
+@public
+func isqrt_u64(n: u64): u64 {
+    if (n < 2_u64) {
+        return n;
+    }
+    let r = @var(@ftoi(u64, Intrinsics::sqrt_f64(@itof(f64, n))));
+    if (*r > 0xFFFF_FFFF_u64) {
+        return 0xFFFF_FFFF_u64;
+    }
+    if (*r * *r > n) {
+        set r = *r - 1_u64;
+    } else if (*r < 0xFFFF_FFFF_u64 && (*r + 1_u64) * (*r + 1_u64) <= n) {
+        set r = *r + 1_u64;
+    }
+    return *r;
+}
+
+/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
+@public
+func ilog2_u64(n: u64): Result$[u32, Error] {
+    if (n == 0_u64) {
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    return Result$[u32, Error]::Ok{ 63_u32 - u64::leading_zeros(n) };
+}
+
+/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
+@public
+func ilog10_u64(n: u64): Result$[u32, Error] {
+    if (n == 0_u64) {
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let p = @var(0_u32);
+    let v = @var(n);
+    if (*v >= 10000000000000000_u64) {
+        set v = *v / 10000000000000000_u64;
+        set p = *p + 16_u32;
+    }
+    if (*v >= 100000000_u64) {
+        set v = *v / 100000000_u64;
+        set p = *p + 8_u32;
+    }
+    if (*v >= 10000_u64) {
+        set v = *v / 10000_u64;
+        set p = *p + 4_u32;
+    }
+    if (*v >= 100_u64) {
+        set v = *v / 100_u64;
+        set p = *p + 2_u32;
+    }
+    if (*v >= 10_u64) {
+        set p = *p + 1_u32;
+    }
+    return Result$[u32, Error]::Ok{ *p };
+}
+
+/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
+@public
+func ilog_u64(n: u64, base: u64): Result$[u32, Error] {
+    if (n == 0_u64 || base < 2_u64) {
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let acc = @var(0_u32);
+    let v = @var(n);
+    while (*v >= base) {
+        set v = *v / base;
+        set acc = *acc + 1_u32;
+    }
+    return Result$[u32, Error]::Ok{ *acc };
+}
+
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
+@public
+func checked_pow_u64(base: u64, exp: u32): Result$[u64, Error] {
+    let acc = @var(1_u64);
+    let b = @var(base);
+    let e = @var(exp);
+    while (*e > 0_u32) {
+        if ((*e & 1_u32) != 0_u32) {
+            let next = u64::checked_mul(*acc, *b);
+            if (next is Result$[u64, Error]::Err) {
+                return next;
+            }
+            set acc = next as Result$[u64, Error]::Ok;
+        }
+        set e = *e >> 1u;
+        if (*e > 0_u32) {
+            let sq = u64::checked_mul(*b, *b);
+            if (sq is Result$[u64, Error]::Err) {
+                return sq;
+            }
+            set b = sq as Result$[u64, Error]::Ok;
+        }
+    }
+    return Result$[u64, Error]::Ok{ *acc };
+}
+
+/// 计算 `⌈lhs / rhs⌉`（全值域无加法溢出）。
+///
+/// ## Traps
+/// 当 `rhs == 0` 时触发整数除零 trap。
+@public
+func div_ceil_u64(lhs: u64, rhs: u64): u64 {
+    let q = lhs / rhs;
+    if ((lhs % rhs) != 0_u64) {
+        return q + 1_u64;
+    }
+    return q;
+}
+
+/// 无溢出计算 `a` 与 `b` 的中点（当 `a + b` 为奇数时向 `a` 方向取整）。
+@public
+func midpoint_u64(a: u64, b: u64): u64 {
+    let carry = @var(0_u64);
+    if (a > b) {
+        set carry = (a ^ b) & 1_u64;
+    }
+    return ((a ^ b) >> 1u) + (a & b) + *carry;
+}

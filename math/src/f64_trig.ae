@@ -1,5 +1,5 @@
-// Trigonometric and inverse trigonometric functions (fdlibm/musl algorithms
-// with exact integer Payne-Hanek range reduction for arbitrarily large arguments).
+// IEEE 754 f64 trigonometric and inverse trigonometric functions (fdlibm/musl
+// algorithms with exact integer Payne-Hanek range reduction for large arguments).
 
 /// `sincos_f64` 的联合计算结果。
 ///
@@ -10,17 +10,6 @@
 struct SincosF64 {
     sin: f64,
     cos: f64,
-}
-
-/// `sincos_f32` 的联合计算结果。
-///
-/// ## Fields
-/// - `sin`: 正弦值 `sin(x)`。
-/// - `cos`: 余弦值 `cos(x)`。
-@public
-struct SincosF32 {
-    sin: f32,
-    cos: f32,
 }
 
 // 1280 bits of 2 / pi (40 x 32-bit big-endian words) for exact Payne-Hanek reduction.
@@ -265,6 +254,17 @@ let ATAN_T10: f64 = @bitcast(f64, 0x3F90_AD3A_E322_DA11_u64);
 // =========================================================================
 // Range reduction modulo pi/2 (fast path + exact Payne-Hanek for large |x|)
 // =========================================================================
+
+@internal
+struct U128 {
+    hi: u64,
+    lo: u64,
+}
+
+@internal
+func mul_u64_wide(a: u64, b: u64): U128 {
+    return U128{ hi = Intrinsics::mul_high_u64(a, b), lo = a * b };
+}
 
 @internal
 struct RemPio2F64 {
@@ -581,7 +581,7 @@ func k_tan_f64(x: f64, y: f64, odd: bool): f64 {
 }
 
 // =========================================================================
-// Primary trig functions (sin / cos / sincos / tan)
+// Primary trig functions (sin / cos / sincos / tan / sinpi / cospi)
 // =========================================================================
 
 /// 计算正弦 `sin(x)`（`x` 为弧度，任意有限大值均经 Payne-Hanek 精确归约）。
@@ -611,12 +611,6 @@ func sin_f64(x: f64): f64 {
     return -k_cos_f64(rem.hi, rem.lo);
 }
 
-/// 计算正弦 `sin(x)`（`x` 为弧度）。
-@public
-func sin_f32(x: f32): f32 {
-    return @ftof(f32, sin_f64(@ftof(f64, x)));
-}
-
 /// 计算余弦 `cos(x)`（`x` 为弧度，任意有限大值均经 Payne-Hanek 精确归约）。
 @public
 func cos_f64(x: f64): f64 {
@@ -641,12 +635,6 @@ func cos_f64(x: f64): f64 {
         return -k_cos_f64(rem.hi, rem.lo);
     }
     return k_sin_f64(rem.hi, rem.lo);
-}
-
-/// 计算余弦 `cos(x)`（`x` 为弧度）。
-@public
-func cos_f32(x: f32): f32 {
-    return @ftof(f32, cos_f64(@ftof(f64, x)));
 }
 
 /// 一次归约同时计算 `sin(x)` 与 `cos(x)`（`x` 为弧度）。
@@ -678,13 +666,6 @@ func sincos_f64(x: f64): SincosF64 {
     return SincosF64{ sin = -c, cos = s };
 }
 
-/// 一次归约同时计算 `sin(x)` 与 `cos(x)`（`x` 为弧度）。
-@public
-func sincos_f32(x: f32): SincosF32 {
-    let sc = sincos_f64(@ftof(f64, x));
-    return SincosF32{ sin = @ftof(f32, sc.sin), cos = @ftof(f32, sc.cos) };
-}
-
 /// 计算正切 `tan(x)`（`x` 为弧度）。
 @public
 func tan_f64(x: f64): f64 {
@@ -700,12 +681,6 @@ func tan_f64(x: f64): f64 {
     }
     let rem = rem_pio2_f64(x);
     return k_tan_f64(rem.hi, rem.lo, (rem.q & 1_i32) != 0_i32);
-}
-
-/// 计算正切 `tan(x)`（`x` 为弧度）。
-@public
-func tan_f32(x: f32): f32 {
-    return @ftof(f32, tan_f64(@ftof(f64, x)));
 }
 
 /// 计算精确半周期正弦 `sin(π * x)`（对任意整数 `n` 严格返回与 `n` 同号的 `±0.0`，无 π 截断误差）。
@@ -749,12 +724,6 @@ func sinpi_f64(x: f64): f64 {
     return *res;
 }
 
-/// 计算精确半周期正弦 `sin(π * x)`（对任意整数严格返回 `±0.0`）。
-@public
-func sinpi_f32(x: f32): f32 {
-    return @ftof(f32, sinpi_f64(@ftof(f64, x)));
-}
-
 /// 计算精确半周期余弦 `cos(π * x)`（对任意半整数 `n + 0.5` 严格返回 `+0.0`，无 π 截断误差）。
 @public
 func cospi_f64(x: f64): f64 {
@@ -792,12 +761,6 @@ func cospi_f64(x: f64): f64 {
         return -*res;
     }
     return *res;
-}
-
-/// 计算精确半周期余弦 `cos(π * x)`（对任意半整数严格返回 `+0.0`）。
-@public
-func cospi_f32(x: f32): f32 {
-    return @ftof(f32, cospi_f64(@ftof(f64, x)));
 }
 
 // =========================================================================
@@ -852,12 +815,6 @@ func asin_f64(x: f64): f64 {
     return f64::copysign(*t, x);
 }
 
-/// 计算反正弦 `asin(x)`，返回 `[-π/2, π/2]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
-@public
-func asin_f32(x: f32): f32 {
-    return @ftof(f32, asin_f64(@ftof(f64, x)));
-}
-
 /// 计算反余弦 `acos(x)`，返回 `[0, π]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
 @public
 func acos_f64(x: f64): f64 {
@@ -893,12 +850,6 @@ func acos_f64(x: f64): f64 {
     let c = (z - df * df) / (s + df);
     let p = s * asin_rat_f64(z) + c;
     return 2.0_f64 * (df + p);
-}
-
-/// 计算反余弦 `acos(x)`，返回 `[0, π]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
-@public
-func acos_f32(x: f32): f32 {
-    return @ftof(f32, acos_f64(@ftof(f64, x)));
 }
 
 /// 计算反正切 `atan(x)`，返回 `[-π/2, π/2]` 内的弧度（保留 `±0.0` 符号）。
@@ -961,12 +912,6 @@ func atan_f64(x: f64): f64 {
     return f64::copysign(*res, x);
 }
 
-/// 计算反正切 `atan(x)`，返回 `[-π/2, π/2]` 内的弧度。
-@public
-func atan_f32(x: f32): f32 {
-    return @ftof(f32, atan_f64(@ftof(f64, x)));
-}
-
 /// 计算四象限反正切 `atan2(y, x)`，返回 `[-π, π]` 内的弧度，完整遵循 IEEE 754 边界规则。
 @public
 func atan2_f64(y: f64, x: f64): f64 {
@@ -1011,10 +956,4 @@ func atan2_f64(y: f64, x: f64): f64 {
         return -res;
     }
     return res;
-}
-
-/// 计算四象限反正切 `atan2(y, x)`，返回 `[-π, π]` 内的弧度。
-@public
-func atan2_f32(y: f32, x: f32): f32 {
-    return @ftof(f32, atan2_f64(@ftof(f64, y), @ftof(f64, x)));
 }

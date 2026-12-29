@@ -1,5 +1,5 @@
-// High-accuracy IEEE 754 exponential and logarithmic functions (fdlibm/musl algorithms).
-// Target accuracy: <= 1 ULP for f64, <= 0.51 ULP for f32 (evaluated via f64).
+// High-accuracy IEEE 754 f64 exponential and logarithmic functions (fdlibm/musl algorithms).
+// Target accuracy: <= 1 ULP.
 
 // Split constants (32-bit exact hi + full lo)
 @internal
@@ -119,7 +119,7 @@ func exp_kernel_f64(hi: f64, lo: f64, k: i32): f64 {
 }
 
 // =========================================================================
-// Exponential functions (exp / exp2 / expm1)
+// Exponential functions (exp / exp2 / exp10 / expm1)
 // =========================================================================
 
 /// 计算自然指数 `e^x`。
@@ -155,12 +155,6 @@ func exp_f64(x: f64): f64 {
     return exp_kernel_f64(hi, lo, k);
 }
 
-/// 计算自然指数 `e^x`。
-@public
-func exp_f32(x: f32): f32 {
-    return @ftof(f32, exp_f64(@ftof(f64, x)));
-}
-
 /// 计算以 2 为底的指数 `2^x`（对整数幂为 0 ULP 精确值）。
 @public
 func exp2_f64(x: f64): f64 {
@@ -186,12 +180,6 @@ func exp2_f64(x: f64): f64 {
     let err = Intrinsics::mul_add_f64(f_lo, EXP_LN2_HI, f * EXP_LN2_LO);
     let sum = two_sum_f64(hi, err);
     return exp_kernel_f64(sum.hi, -sum.lo, k);
-}
-
-/// 计算以 2 为底的指数 `2^x`（对整数幂为 0 ULP 精确值）。
-@public
-func exp2_f32(x: f32): f32 {
-    return @ftof(f32, exp2_f64(@ftof(f64, x)));
 }
 
 /// 计算以 10 为底的指数 `10^x`（对 `0..=22` 整数幂为 0 ULP 精确值）。
@@ -225,12 +213,6 @@ func exp10_f64(x: f64): f64 {
         + fr.hi * EXP_LN2_FULL_LO
         + fr.lo * EXP_LN2_FULL_HI;
     return exp_kernel_f64(r_hi, -r_err, k);
-}
-
-/// 计算以 10 为底的指数 `10^x`。
-@public
-func exp10_f32(x: f32): f32 {
-    return @ftof(f32, exp10_f64(@ftof(f64, x)));
 }
 
 /// 精确计算 `e^x - 1`，在 `x` 接近 0 时避免有效数字相消。
@@ -335,12 +317,6 @@ func expm1_f64(x: f64): f64 {
     return ldexp_f64(y, *k);
 }
 
-/// 精确计算 `e^x - 1`，在 `x` 接近 0 时避免有效数字相消。
-@public
-func expm1_f32(x: f32): f32 {
-    return @ftof(f32, expm1_f64(@ftof(f64, x)));
-}
-
 // =========================================================================
 // Logarithmic functions (ln / log1p / log2 / log10 / log)
 // =========================================================================
@@ -422,12 +398,6 @@ func ln_f64(x: f64): f64 {
     return kf * EXP_LN2_HI - ((ls.hfsq - (ls.s * (ls.hfsq + ls.r_poly) + kf * EXP_LN2_LO)) - ls.f);
 }
 
-/// 计算自然对数 `ln(x)`（`x == 0` 返回 `-Inf`，`x < 0` 返回 `NaN`）。
-@public
-func ln_f32(x: f32): f32 {
-    return @ftof(f32, ln_f64(@ftof(f64, x)));
-}
-
 /// 精确计算 `ln(1 + x)`，在 `x` 接近 0 时避免有效数字相消。
 @public
 func log1p_f64(x: f64): f64 {
@@ -481,12 +451,6 @@ func log1p_f64(x: f64): f64 {
     return kf * EXP_LN2_HI - ((ls.hfsq - (ls.s * (ls.hfsq + ls.r_poly) + kf * EXP_LN2_LO + corr)) - ls.f);
 }
 
-/// 精确计算 `ln(1 + x)`，在 `x` 接近 0 时避免有效数字相消。
-@public
-func log1p_f32(x: f32): f32 {
-    return @ftof(f32, log1p_f64(@ftof(f64, x)));
-}
-
 /// 计算以 2 为底的对数 `log₂(x)`（对 2 的精确整数次幂为 0 ULP）。
 @public
 func log2_f64(x: f64): f64 {
@@ -512,12 +476,6 @@ func log2_f64(x: f64): f64 {
     let val_hi = @bitcast(f64, @bitcast(u64, ls.f - ls.hfsq) & 0xFFFF_FFFF_0000_0000_u64);
     let val_lo = (ls.f - val_hi - ls.hfsq) + ls.s * (ls.hfsq + ls.r_poly);
     return kf + val_hi * LOG_IVLN2_HI + (val_lo * EXP_INV_LN2 + val_hi * LOG_IVLN2_LO);
-}
-
-/// 计算以 2 为底的对数 `log₂(x)`（对 2 的精确整数次幂为 0 ULP）。
-@public
-func log2_f32(x: f32): f32 {
-    return @ftof(f32, log2_f64(@ftof(f64, x)));
 }
 
 /// 计算以 10 为底的对数 `log₁₀(x)`。
@@ -549,12 +507,6 @@ func log10_f64(x: f64): f64 {
     return (y + hi) + lo;
 }
 
-/// 计算以 10 为底的对数 `log₁₀(x)`。
-@public
-func log10_f32(x: f32): f32 {
-    return @ftof(f32, log10_f64(@ftof(f64, x)));
-}
-
 /// 计算以 `base` 为底的对数 `log_base(x)`；当 `base <= 0` 或 `base == 1` 时返回 `NaN`。
 @public
 func log_f64(x: f64, base: f64): f64 {
@@ -568,10 +520,4 @@ func log_f64(x: f64, base: f64): f64 {
         return 0.0_f64;
     }
     return ln_f64(x) / ln_f64(base);
-}
-
-/// 计算以 `base` 为底的对数 `log_base(x)`；当 `base <= 0` 或 `base == 1` 时返回 `NaN`。
-@public
-func log_f32(x: f32, base: f32): f32 {
-    return @ftof(f32, log_f64(@ftof(f64, x), @ftof(f64, base)));
 }

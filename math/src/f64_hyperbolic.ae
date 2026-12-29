@@ -1,5 +1,5 @@
-// Hyperbolic and inverse hyperbolic functions (fdlibm/musl algorithms).
-// Target accuracy: <= 1-2 ULP for f64, <= 0.51 ULP for f32.
+// IEEE 754 f64 hyperbolic and inverse hyperbolic functions (fdlibm/musl algorithms).
+// Target accuracy: <= 1-2 ULP.
 
 /// 计算双曲正弦 `sinh(x) = (e^x - e^-x) / 2`（保留 `±0.0` 符号，临界区无中间上溢）。
 @public
@@ -32,12 +32,6 @@ func sinh_f64(x: f64): f64 {
         set res = f64::INF;
     }
     return f64::copysign(*res, x);
-}
-
-/// 计算双曲正弦 `sinh(x)`。
-@public
-func sinh_f32(x: f32): f32 {
-    return @ftof(f32, sinh_f64(@ftof(f64, x)));
 }
 
 /// 计算双曲余弦 `cosh(x) = (e^x + e^-x) / 2`（临界区无中间上溢）。
@@ -75,12 +69,6 @@ func cosh_f64(x: f64): f64 {
     return f64::INF;
 }
 
-/// 计算双曲余弦 `cosh(x)`。
-@public
-func cosh_f32(x: f32): f32 {
-    return @ftof(f32, cosh_f64(@ftof(f64, x)));
-}
-
 /// 计算双曲正切 `tanh(x) = sinh(x) / cosh(x)`（保留 `±0.0` 符号）。
 @public
 func tanh_f64(x: f64): f64 {
@@ -108,12 +96,6 @@ func tanh_f64(x: f64): f64 {
     return f64::copysign(*z, x);
 }
 
-/// 计算双曲正切 `tanh(x)`。
-@public
-func tanh_f32(x: f32): f32 {
-    return @ftof(f32, tanh_f64(@ftof(f64, x)));
-}
-
 /// 计算反双曲正弦 `asinh(x) = ln(x + √(x² + 1))`（保留 `±0.0` 符号，大值无平方上溢）。
 @public
 func asinh_f64(x: f64): f64 {
@@ -136,12 +118,6 @@ func asinh_f64(x: f64): f64 {
         set w = log1p_f64(ax + t / (1.0_f64 + Intrinsics::sqrt_f64(1.0_f64 + t)));
     }
     return f64::copysign(*w, x);
-}
-
-/// 计算反双曲正弦 `asinh(x)`。
-@public
-func asinh_f32(x: f32): f32 {
-    return @ftof(f32, asinh_f64(@ftof(f64, x)));
 }
 
 /// 计算反双曲余弦 `acosh(x)`（`x < 1.0` 返回 `NaN`，`x == 1.0` 返回 `+0.0`）。
@@ -170,12 +146,6 @@ func acosh_f64(x: f64): f64 {
     return log1p_f64(t + Intrinsics::sqrt_f64(2.0_f64 * t + t * t));
 }
 
-/// 计算反双曲余弦 `acosh(x)`（`x < 1.0` 返回 `NaN`）。
-@public
-func acosh_f32(x: f32): f32 {
-    return @ftof(f32, acosh_f64(@ftof(f64, x)));
-}
-
 /// 计算反双曲正切 `atanh(x)`（`|x| > 1.0` 返回 `NaN`，`x == ±1.0` 返回 `±Inf`，保留 `±0.0` 符号）。
 @public
 func atanh_f64(x: f64): f64 {
@@ -201,10 +171,4 @@ func atanh_f64(x: f64): f64 {
         set w = 0.5_f64 * log1p_f64((ax + ax) / (1.0_f64 - ax));
     }
     return f64::copysign(*w, x);
-}
-
-/// 计算反双曲正切 `atanh(x)`（`|x| > 1.0` 返回 `NaN`，`x == ±1.0` 返回 `±Inf`）。
-@public
-func atanh_f32(x: f32): f32 {
-    return @ftof(f32, atanh_f64(@ftof(f64, x)));
 }
