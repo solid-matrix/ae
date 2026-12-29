@@ -5,7 +5,7 @@ func test_ed25519_rfc8032_vectors() {
     // RFC 8032 Section 7.1 TEST 1 (empty message)
     let seed1 = @var_uninit([32u]u8);
     hex_decode_into("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", Slice$[u8]::from_array$[32u](seed1));
-    let kp1 = @var(Ed25519::keypair_from_seed(*seed1));
+    let kp1 = @var(Ed25519::keypair_from_seed(seed1));
     assert_hex_eq(View$[u8]::from_array$[32u](kp1.public), "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "ed25519 tv1 pub");
     let sig1 = @var(Ed25519::sign(kp1, View$[u8]::empty()));
     assert_hex_eq(
@@ -18,7 +18,7 @@ func test_ed25519_rfc8032_vectors() {
     // RFC 8032 Section 7.1 TEST 2 (1-byte message 0x72)
     let seed2 = @var_uninit([32u]u8);
     hex_decode_into("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", Slice$[u8]::from_array$[32u](seed2));
-    let kp2 = @var(Ed25519::keypair_from_seed(*seed2));
+    let kp2 = @var(Ed25519::keypair_from_seed(seed2));
     assert_hex_eq(View$[u8]::from_array$[32u](kp2.public), "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "ed25519 tv2 pub");
     let m2 = @var([1u]u8{ 0x72_u8 });
     let sig2 = @var(Ed25519::sign(kp2, View$[u8]::from_array$[1u](m2)));
@@ -32,7 +32,7 @@ func test_ed25519_rfc8032_vectors() {
     // RFC 8032 Section 7.1 TEST 3 (2-byte message 0xaf82)
     let seed3 = @var_uninit([32u]u8);
     hex_decode_into("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7", Slice$[u8]::from_array$[32u](seed3));
-    let kp3 = @var(Ed25519::keypair_from_seed(*seed3));
+    let kp3 = @var(Ed25519::keypair_from_seed(seed3));
     assert_hex_eq(View$[u8]::from_array$[32u](kp3.public), "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025", "ed25519 tv3 pub");
     let m3 = @var([2u]u8{ 0xAF_u8, 0x82_u8 });
     let sig3 = @var(Ed25519::sign(kp3, View$[u8]::from_array$[2u](m3)));

@@ -19,12 +19,12 @@ struct X25519;
 @public
 let X25519::KEY_SIZE: usize = 32u;
 
-/// 执行原始 RFC 7748 `X25519(scalar, u_coord)` 标量乘法（含标量钳位，常量时间 Montgomery Ladder）。
+/// 执行原始 RFC 7748 `X25519(scalar, u_coord)` 标量乘法（按只读引用接收私钥标量，含标量钳位，常量时间 Montgomery Ladder）。
 ///
 /// > 安全提示：常规密钥交换请优先使用 `X25519::diffie_hellman`，它会自动拒绝导致全零共享密钥的低阶点。
 @public
-func X25519::scalarmult(scalar: [32u]u8, u_coord: [32u]u8): [32u]u8 {
-    let k = @var(scalar);
+func X25519::scalarmult(scalar: &readonly [32u]u8, u_coord: [32u]u8): [32u]u8 {
+    let k = @var(*scalar);
     set k[0u] = *(k[0u]) & 248_u8;
     set k[31u] = (*(k[31u]) & 127_u8) | 64_u8;
 
@@ -67,26 +67,26 @@ func X25519::scalarmult(scalar: [32u]u8, u_coord: [32u]u8): [32u]u8 {
     return fe_to_bytes(res);
 }
 
-/// 从 32 字节私钥派生对应的 X25519 公钥（基点 `u = 9`）。
+/// 从 32 字节私钥引用派生对应的 X25519 公钥（基点 `u = 9`）。
 @public
-func X25519::public_from_secret(secret: [32u]u8): [32u]u8 {
+func X25519::public_from_secret(secret: &readonly [32u]u8): [32u]u8 {
     let base = @var(@zeroed([32u]u8));
     set base[0u] = 9_u8;
     return X25519::scalarmult(secret, *base);
 }
 
-/// 从 32 字节高熵私钥种子构造 X25519 密钥对。
+/// 从 32 字节高熵私钥种子引用构造 X25519 密钥对。
 @public
-func X25519::keypair_from_secret(secret: [32u]u8): X25519Keypair {
+func X25519::keypair_from_secret(secret: &readonly [32u]u8): X25519Keypair {
     return X25519Keypair{
-        secret = secret,
+        secret = *secret,
         public = X25519::public_from_secret(secret),
     };
 }
 
-/// 执行 X25519 Diffie-Hellman 密钥交换；若结果为全零低阶点则返回 `ERR_LOW_ORDER_POINT`。
+/// 执行 X25519 Diffie-Hellman 密钥交换（按只读引用接收私钥）；若结果为全零低阶点则返回 `ERR_LOW_ORDER_POINT`。
 @public
-func X25519::diffie_hellman(secret: [32u]u8, peer_public: [32u]u8): Result$[[32u]u8, Error] {
+func X25519::diffie_hellman(secret: &readonly [32u]u8, peer_public: [32u]u8): Result$[[32u]u8, Error] {
     let shared = @var(X25519::scalarmult(secret, peer_public));
     if (ct_is_zero(View$[u8]::from_array$[32u](shared))) {
         return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };

@@ -22,11 +22,11 @@ func ghash_mul(x: Gf128, y: Gf128): Gf128 {
         } else {
             set bit = (x.lo >> (127u - *i)) & 1_u64;
         }
-        let m = 0_u64 - *bit;
+        let m = 0_u64 - ct_barrier_u64(*bit);
         set z_hi = *z_hi ^ (*v_hi & m);
         set z_lo = *z_lo ^ (*v_lo & m);
 
-        let r_mask = 0_u64 - (*v_lo & 1_u64);
+        let r_mask = 0_u64 - ct_barrier_u64(*v_lo & 1_u64);
         set v_lo = (*v_lo >> 1u) | (*v_hi << 63u);
         set v_hi = (*v_hi >> 1u) ^ (0xE100_0000_0000_0000_u64 & r_mask);
         set i = *i + 1u;
@@ -66,15 +66,14 @@ struct AesGcmCore {
 }
 
 @internal
-func aes_gcm_core_make(rk: [60u]u32, nr: usize): AesGcmCore {
-    let rkv = @var(rk);
-    let h_blk = @var(aes_encrypt_block_core(rkv, nr, @zeroed([16u]u8)));
+func aes_gcm_core_make(rk: &readonly [60u]u32, nr: usize): AesGcmCore {
+    let h_blk = @var(aes_encrypt_block_core(rk, nr, @zeroed([16u]u8)));
     let h = Gf128{
         hi = load_be_u64(h_blk[0u]),
         lo = load_be_u64(h_blk[8u]),
     };
     secure_zero$[[16u]u8](h_blk);
-    return AesGcmCore{ rk = *rkv, nr = nr, h = h };
+    return AesGcmCore{ rk = *rk, nr = nr, h = h };
 }
 
 @internal
@@ -189,8 +188,11 @@ func aes_gcm_seal_core(c: &readonly AesGcmCore, nonce: [12u]u8, ad: View$[u8], p
     if (@itoi(u64, plaintext.len) > AES_GCM_MAX_PT_LEN || @itoi(u64, ad.len) > AES_GCM_MAX_AD_LEN) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    if (dst.len < 16u || dst.len - 16u != plaintext.len) {
+    if (dst.len < 16u || dst.len - 16u < plaintext.len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    if (dst.len - 16u > plaintext.len) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
     if (plaintext.len > 0u) {
@@ -210,8 +212,11 @@ func aes_gcm_open_core(c: &readonly AesGcmCore, nonce: [12u]u8, ad: View$[u8], c
     if (@itoi(u64, ct_len) > AES_GCM_MAX_PT_LEN || @itoi(u64, ad.len) > AES_GCM_MAX_AD_LEN) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    if (dst.len != ct_len) {
+    if (dst.len < ct_len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    if (dst.len > ct_len) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let j0 = aes_gcm_j0(nonce);
     let ct_in = View$[u8]::sub(ct_and_tag, 0u, ct_len);
@@ -236,6 +241,8 @@ func aes_gcm_open_core(c: &readonly AesGcmCore, nonce: [12u]u8, ad: View$[u8], c
 // =========================================================================
 
 /// AES-128-GCM 认证加密器（NIST SP 800-38D，16 字节密钥，12 字节 Nonce，16 字节标签）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(aead); }` 擦除展开轮密钥与 GHASH 子密钥。
 @public
 struct Aes128Gcm {
     @internal core: AesGcmCore,
@@ -256,8 +263,10 @@ let Aes128Gcm::TAG_SIZE: usize = 16u;
 /// 使用 16 字节密钥构造 AES-128-GCM 认证加密器。
 @public
 func Aes128Gcm::make(key: [16u]u8): Aes128Gcm {
-    let c = Aes128::make(key);
-    return Aes128Gcm{ core = aes_gcm_core_make(c.rk, 10u) };
+    let c = @var(Aes128::make(key));
+    let res = Aes128Gcm{ core = aes_gcm_core_make(c.rk, 10u) };
+    secure_zero$[Aes128](c);
+    return res;
 }
 
 /// 原地加密 `buffer` 并返回 16 字节认证标签。
@@ -285,6 +294,8 @@ func Aes128Gcm::open(aead: &readonly Aes128Gcm, nonce: [12u]u8, ad: View$[u8], c
 }
 
 /// AES-192-GCM 认证加密器（NIST SP 800-38D，24 字节密钥，12 字节 Nonce，16 字节标签）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(aead); }` 擦除展开轮密钥与 GHASH 子密钥。
 @public
 struct Aes192Gcm {
     @internal core: AesGcmCore,
@@ -302,11 +313,13 @@ let Aes192Gcm::NONCE_SIZE: usize = 12u;
 @public
 let Aes192Gcm::TAG_SIZE: usize = 16u;
 
-/// 使用 24 字节密钥构造 AES-192-GCM 认证加密器。
+/// 使用 24 字节密钥引用构造 AES-192-GCM 认证加密器。
 @public
-func Aes192Gcm::make(key: [24u]u8): Aes192Gcm {
-    let c = Aes192::make(key);
-    return Aes192Gcm{ core = aes_gcm_core_make(c.rk, 12u) };
+func Aes192Gcm::make(key: &readonly [24u]u8): Aes192Gcm {
+    let c = @var(Aes192::make(key));
+    let res = Aes192Gcm{ core = aes_gcm_core_make(c.rk, 12u) };
+    secure_zero$[Aes192](c);
+    return res;
 }
 
 /// 原地加密 `buffer` 并返回 16 字节认证标签。
@@ -334,6 +347,8 @@ func Aes192Gcm::open(aead: &readonly Aes192Gcm, nonce: [12u]u8, ad: View$[u8], c
 }
 
 /// AES-256-GCM 认证加密器（NIST SP 800-38D，32 字节密钥，12 字节 Nonce，16 字节标签）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(aead); }` 擦除展开轮密钥与 GHASH 子密钥。
 @public
 struct Aes256Gcm {
     @internal core: AesGcmCore,
@@ -351,11 +366,13 @@ let Aes256Gcm::NONCE_SIZE: usize = 12u;
 @public
 let Aes256Gcm::TAG_SIZE: usize = 16u;
 
-/// 使用 32 字节密钥构造 AES-256-GCM 认证加密器。
+/// 使用 32 字节密钥引用构造 AES-256-GCM 认证加密器。
 @public
-func Aes256Gcm::make(key: [32u]u8): Aes256Gcm {
-    let c = Aes256::make(key);
-    return Aes256Gcm{ core = aes_gcm_core_make(c.rk, 14u) };
+func Aes256Gcm::make(key: &readonly [32u]u8): Aes256Gcm {
+    let c = @var(Aes256::make(key));
+    let res = Aes256Gcm{ core = aes_gcm_core_make(c.rk, 14u) };
+    secure_zero$[Aes256](c);
+    return res;
 }
 
 /// 原地加密 `buffer` 并返回 16 字节认证标签。

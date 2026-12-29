@@ -81,21 +81,20 @@ func chacha_block_bytes(state: &readonly [16u]u32, double_rounds: usize, out: &[
 }
 
 @internal
-func hchacha20_subkey(key: [32u]u8, nonce16: View$[u8]): [32u]u8 {
-    let kb = @var(key);
+func hchacha20_subkey(key: &readonly [32u]u8, nonce16: View$[u8]): [32u]u8 {
     let st = @var([16u]u32{
         CHACHA_CONST_0,
         CHACHA_CONST_1,
         CHACHA_CONST_2,
         CHACHA_CONST_3,
-        load_le_u32(kb[0u]),
-        load_le_u32(kb[4u]),
-        load_le_u32(kb[8u]),
-        load_le_u32(kb[12u]),
-        load_le_u32(kb[16u]),
-        load_le_u32(kb[20u]),
-        load_le_u32(kb[24u]),
-        load_le_u32(kb[28u]),
+        load_le_u32(key[0u]),
+        load_le_u32(key[4u]),
+        load_le_u32(key[8u]),
+        load_le_u32(key[12u]),
+        load_le_u32(key[16u]),
+        load_le_u32(key[20u]),
+        load_le_u32(key[24u]),
+        load_le_u32(key[28u]),
         load_le_u32(nonce16.data),
         load_le_u32(@offset(nonce16.data, 4i)),
         load_le_u32(@offset(nonce16.data, 8i)),
@@ -112,11 +111,14 @@ func hchacha20_subkey(key: [32u]u8, nonce16: View$[u8]): [32u]u8 {
     store_le_u32(subkey[24u], *(st[14u]));
     store_le_u32(subkey[28u], *(st[15u]));
     secure_zero$[[16u]u32](st);
-    secure_zero$[[32u]u8](kb);
-    return *subkey;
+    let out = *subkey;
+    secure_zero$[[32u]u8](subkey);
+    return out;
 }
 
 /// ChaCha20 流密码状态（RFC 8439，32 字节密钥，12 字节 Nonce，32 位块计数器）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(cipher); }` 擦除内部状态与密钥流缓冲。
 @public
 struct ChaCha20 {
     @internal state: [16u]u32,
@@ -137,30 +139,28 @@ let ChaCha20::NONCE_SIZE: usize = 12u;
 @public
 let ChaCha20::BLOCK_SIZE: usize = 64u;
 
-/// 构造 ChaCha20 流密码（`counter` 为初始 32 位块计数器，RFC 8439 默认常用 `0` 或 `1`）。
+/// 构造 ChaCha20 流密码（按只读引用接收 32 字节密钥；`counter` 为初始 32 位块计数器，RFC 8439 默认常用 `0` 或 `1`）。
 @public
-func ChaCha20::make(key: [32u]u8, nonce: [12u]u8, counter: u32): ChaCha20 {
-    let kb = @var(key);
+func ChaCha20::make(key: &readonly [32u]u8, nonce: [12u]u8, counter: u32): ChaCha20 {
     let nb = @var(nonce);
     let st = [16u]u32{
         CHACHA_CONST_0,
         CHACHA_CONST_1,
         CHACHA_CONST_2,
         CHACHA_CONST_3,
-        load_le_u32(kb[0u]),
-        load_le_u32(kb[4u]),
-        load_le_u32(kb[8u]),
-        load_le_u32(kb[12u]),
-        load_le_u32(kb[16u]),
-        load_le_u32(kb[20u]),
-        load_le_u32(kb[24u]),
-        load_le_u32(kb[28u]),
+        load_le_u32(key[0u]),
+        load_le_u32(key[4u]),
+        load_le_u32(key[8u]),
+        load_le_u32(key[12u]),
+        load_le_u32(key[16u]),
+        load_le_u32(key[20u]),
+        load_le_u32(key[24u]),
+        load_le_u32(key[28u]),
         counter,
         load_le_u32(nb[0u]),
         load_le_u32(nb[4u]),
         load_le_u32(nb[8u]),
     };
-    secure_zero$[[32u]u8](kb);
     return ChaCha20{
         state = st,
         buf = @zeroed([64u]u8),
@@ -272,14 +272,14 @@ let XChaCha20::NONCE_SIZE: usize = 24u;
 @public
 let XChaCha20::BLOCK_SIZE: usize = 64u;
 
-/// 使用 32 字节密钥、24 字节 Nonce 与初始块计数器构造 XChaCha20 流密码。
+/// 使用 32 字节密钥引用、24 字节 Nonce 与初始块计数器构造 XChaCha20 流密码。
 @public
-func XChaCha20::make(key: [32u]u8, nonce: [24u]u8, counter: u32): XChaCha20 {
+func XChaCha20::make(key: &readonly [32u]u8, nonce: [24u]u8, counter: u32): XChaCha20 {
     let nb = @var(nonce);
     let subkey = @var(hchacha20_subkey(key, View$[u8]{ data = nb[0u], len = 16u }));
     let n12 = @var(@zeroed([12u]u8));
     Memory::copy_bytes(n12[4u], nb[16u], 8u);
-    let inner = ChaCha20::make(*subkey, *n12, counter);
+    let inner = ChaCha20::make(subkey, *n12, counter);
     secure_zero$[[32u]u8](subkey);
     return XChaCha20{ inner = inner };
 }

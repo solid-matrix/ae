@@ -29,27 +29,25 @@ struct ChaChaRngCore {
 }
 
 @internal
-func chacha_rng_core_make(seed: [32u]u8, stream: u64, double_rounds: usize): ChaChaRngCore {
-    let sb = @var(seed);
+func chacha_rng_core_make(seed: &readonly [32u]u8, stream: u64, double_rounds: usize): ChaChaRngCore {
     let st = [16u]u32{
         CHACHA_CONST_0,
         CHACHA_CONST_1,
         CHACHA_CONST_2,
         CHACHA_CONST_3,
-        load_le_u32(sb[0u]),
-        load_le_u32(sb[4u]),
-        load_le_u32(sb[8u]),
-        load_le_u32(sb[12u]),
-        load_le_u32(sb[16u]),
-        load_le_u32(sb[20u]),
-        load_le_u32(sb[24u]),
-        load_le_u32(sb[28u]),
+        load_le_u32(seed[0u]),
+        load_le_u32(seed[4u]),
+        load_le_u32(seed[8u]),
+        load_le_u32(seed[12u]),
+        load_le_u32(seed[16u]),
+        load_le_u32(seed[20u]),
+        load_le_u32(seed[24u]),
+        load_le_u32(seed[28u]),
         0_u32,
         0_u32,
         @itoi(u32, stream),
         @itoi(u32, stream >> 32u),
     };
-    secure_zero$[[32u]u8](sb);
     return ChaChaRngCore{
         state = st,
         buf = @zeroed([64u]u8),
@@ -101,6 +99,8 @@ func chacha_rng_core_next_u64(c: &ChaChaRngCore): u64 {
 // =========================================================================
 
 /// 基于 ChaCha20 的密码学安全伪随机数生成器（CSPRNG，32 字节种子，对接 `core::Random`）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(rng); }` 擦除内部状态。
 @public
 struct ChaCha20Rng {
     @internal core: ChaChaRngCore,
@@ -110,15 +110,15 @@ struct ChaCha20Rng {
 @public
 let ChaCha20Rng::SEED_SIZE: usize = 32u;
 
-/// 使用 32 字节高熵种子构造 ChaCha20Rng（生产环境请从 `os::random_bytes` 获取种子）。
+/// 使用 32 字节高熵种子引用构造 ChaCha20Rng（生产环境请从 `os::random_bytes` 获取种子）。
 @public
-func ChaCha20Rng::make(seed: [32u]u8): ChaCha20Rng {
+func ChaCha20Rng::make(seed: &readonly [32u]u8): ChaCha20Rng {
     return ChaCha20Rng{ core = chacha_rng_core_make(seed, 0_u64, 10u) };
 }
 
-/// 使用 32 字节种子与 64 位独立流 ID 构造 ChaCha20Rng。
+/// 使用 32 字节种子引用与 64 位独立流 ID 构造 ChaCha20Rng。
 @public
-func ChaCha20Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha20Rng {
+func ChaCha20Rng::with_stream(seed: &readonly [32u]u8, stream: u64): ChaCha20Rng {
     return ChaCha20Rng{ core = chacha_rng_core_make(seed, stream, 10u) };
 }
 
@@ -147,6 +147,8 @@ func ChaCha20Rng::as_random(r: &ChaCha20Rng): Random {
 }
 
 /// 基于 ChaCha12 的高速密码学安全伪随机数生成器（12 轮，32 字节种子，对接 `core::Random`）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(rng); }` 擦除内部状态。
 @public
 struct ChaCha12Rng {
     @internal core: ChaChaRngCore,
@@ -156,15 +158,15 @@ struct ChaCha12Rng {
 @public
 let ChaCha12Rng::SEED_SIZE: usize = 32u;
 
-/// 使用 32 字节高熵种子构造 ChaCha12Rng。
+/// 使用 32 字节高熵种子引用构造 ChaCha12Rng。
 @public
-func ChaCha12Rng::make(seed: [32u]u8): ChaCha12Rng {
+func ChaCha12Rng::make(seed: &readonly [32u]u8): ChaCha12Rng {
     return ChaCha12Rng{ core = chacha_rng_core_make(seed, 0_u64, 6u) };
 }
 
-/// 使用 32 字节种子与 64 位流 ID 构造 ChaCha12Rng。
+/// 使用 32 字节种子引用与 64 位流 ID 构造 ChaCha12Rng。
 @public
-func ChaCha12Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha12Rng {
+func ChaCha12Rng::with_stream(seed: &readonly [32u]u8, stream: u64): ChaCha12Rng {
     return ChaCha12Rng{ core = chacha_rng_core_make(seed, stream, 6u) };
 }
 
@@ -193,6 +195,8 @@ func ChaCha12Rng::as_random(r: &ChaCha12Rng): Random {
 }
 
 /// 基于 ChaCha8 的超高速密码学伪随机数生成器（8 轮，32 字节种子，对接 `core::Random`）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(rng); }` 擦除内部状态。
 @public
 struct ChaCha8Rng {
     @internal core: ChaChaRngCore,
@@ -202,15 +206,15 @@ struct ChaCha8Rng {
 @public
 let ChaCha8Rng::SEED_SIZE: usize = 32u;
 
-/// 使用 32 字节种子构造 ChaCha8Rng。
+/// 使用 32 字节种子引用构造 ChaCha8Rng。
 @public
-func ChaCha8Rng::make(seed: [32u]u8): ChaCha8Rng {
+func ChaCha8Rng::make(seed: &readonly [32u]u8): ChaCha8Rng {
     return ChaCha8Rng{ core = chacha_rng_core_make(seed, 0_u64, 4u) };
 }
 
-/// 使用 32 字节种子与 64 位流 ID 构造 ChaCha8Rng。
+/// 使用 32 字节种子引用与 64 位流 ID 构造 ChaCha8Rng。
 @public
-func ChaCha8Rng::with_stream(seed: [32u]u8, stream: u64): ChaCha8Rng {
+func ChaCha8Rng::with_stream(seed: &readonly [32u]u8, stream: u64): ChaCha8Rng {
     return ChaCha8Rng{ core = chacha_rng_core_make(seed, stream, 4u) };
 }
 

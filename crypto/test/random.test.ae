@@ -6,23 +6,23 @@ func test_chacha_rng_vectors_and_random_contract() {
     hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", Slice$[u8]::from_array$[32u](seed));
 
     // ChaCha20Rng(seed, stream=0) must match ChaCha20(seed, nonce=0, ctr=0) keystream
-    let r20 = @var(ChaCha20Rng::make(*seed));
+    let r20 = @var(ChaCha20Rng::make(seed));
     let out1 = @var_uninit([64u]u8);
     ChaCha20Rng::fill(r20, Slice$[u8]::from_array$[64u](out1));
 
-    let ref_c = @var(ChaCha20::make(*seed, @zeroed([12u]u8), 0_u32));
+    let ref_c = @var(ChaCha20::make(seed, @zeroed([12u]u8), 0_u32));
     let out_ref = @var(@zeroed([64u]u8));
     ChaCha20::apply_keystream(ref_c, Slice$[u8]::from_array$[64u](out_ref));
     testing::assert(ct_equal(View$[u8]::from_array$[64u](out1), View$[u8]::from_array$[64u](out_ref)), "chacha20rng matches chacha20 block 0");
 
     // Different stream IDs produce distinct output; ChaCha12Rng & ChaCha8Rng work via core::Random
-    let r20_s1 = @var(ChaCha20Rng::with_stream(*seed, 1_u64));
+    let r20_s1 = @var(ChaCha20Rng::with_stream(seed, 1_u64));
     let out_s1 = @var_uninit([64u]u8);
     ChaCha20Rng::fill(r20_s1, Slice$[u8]::from_array$[64u](out_s1));
     testing::assert(!ct_equal(View$[u8]::from_array$[64u](out1), View$[u8]::from_array$[64u](out_s1)), "distinct streams differ");
 
-    let r12 = @var(ChaCha12Rng::make(*seed));
-    let r8 = @var(ChaCha8Rng::make(*seed));
+    let r12 = @var(ChaCha12Rng::make(seed));
+    let r8 = @var(ChaCha8Rng::make(seed));
     let u12 = ChaCha12Rng::next_u64(r12);
     let u8v = ChaCha8Rng::next_u64(r8);
     testing::assert(u12 != u8v && u12 != 0_u64 && u8v != 0_u64, "chacha12 and chacha8 distinct non-zero");

@@ -393,14 +393,12 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
 }
 
 @internal
-func ed_expand_seed(seed: [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
-    let sb = @var(seed);
-    let h = @var(Sha512::hash(View$[u8]::from_array$[32u](sb)));
+func ed_expand_seed(seed: &readonly [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
+    let h = @var(Sha512::hash(View$[u8]::from_array$[32u](seed)));
     Memory::copy_bytes(out_scalar[0u], h[0u], 32u);
     Memory::copy_bytes(out_prefix[0u], h[32u], 32u);
     set out_scalar[0u] = *(out_scalar[0u]) & 248_u8;
     set out_scalar[31u] = (*(out_scalar[31u]) & 127_u8) | 64_u8;
-    secure_zero$[[32u]u8](sb);
     secure_zero$[[64u]u8](h);
 }
 
@@ -408,9 +406,9 @@ func ed_expand_seed(seed: [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
 // Public Ed25519 API
 // =========================================================================
 
-/// 从 32 字节私钥种子派生对应的 Ed25519 压缩公钥。
+/// 从 32 字节私钥种子引用派生对应的 Ed25519 压缩公钥。
 @public
-func Ed25519::public_from_seed(seed: [32u]u8): [32u]u8 {
+func Ed25519::public_from_seed(seed: &readonly [32u]u8): [32u]u8 {
     let s = @var_uninit([32u]u8);
     let prefix = @var_uninit([32u]u8);
     ed_expand_seed(seed, s, prefix);
@@ -421,11 +419,11 @@ func Ed25519::public_from_seed(seed: [32u]u8): [32u]u8 {
     return pub_bytes;
 }
 
-/// 从 32 字节高熵种子构造 Ed25519 密钥对。
+/// 从 32 字节高熵种子引用构造 Ed25519 密钥对。
 @public
-func Ed25519::keypair_from_seed(seed: [32u]u8): Ed25519Keypair {
+func Ed25519::keypair_from_seed(seed: &readonly [32u]u8): Ed25519Keypair {
     return Ed25519Keypair{
-        seed = seed,
+        seed = *seed,
         public = Ed25519::public_from_seed(seed),
     };
 }
@@ -435,7 +433,7 @@ func Ed25519::keypair_from_seed(seed: [32u]u8): Ed25519Keypair {
 func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
     let s = @var_uninit([32u]u8);
     let prefix = @var_uninit([32u]u8);
-    ed_expand_seed(*(kp.seed), s, prefix);
+    ed_expand_seed(kp.seed, s, prefix);
 
     // r = SHA-512(prefix || message) mod L
     let rh = @var(Sha512::make());

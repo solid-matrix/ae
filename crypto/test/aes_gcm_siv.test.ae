@@ -40,7 +40,7 @@ func test_aes_gcm_siv_rfc8452_vectors() {
     testing::assert(ct_is_zero(View$[u8]::from_array$[20u](dec20)), "gcmsiv128 wipes dst on auth failure");
 
     // AES-256-GCM-SIV
-    let s256 = @var(Aes256GcmSiv::make(*k256));
+    let s256 = @var(Aes256GcmSiv::make(k256));
     let t256 = @var(Aes256GcmSiv::seal_in_place(s256, *nonce, View$[u8]::empty(), Slice$[u8]::empty()));
     assert_hex_eq(View$[u8]::from_array$[16u](t256), "07f5f4169bbf55a8400cd47ea6fd400f", "gcmsiv256 empty");
 
@@ -49,4 +49,30 @@ func test_aes_gcm_siv_rfc8452_vectors() {
 
     testing::assert_status_ok$[Error](Aes256GcmSiv::open(s256, *nonce, ad_s, View$[u8]::from_array$[36u](out36), Slice$[u8]::from_array$[20u](dec20)), "gcmsiv256 open");
     testing::assert(ct_equal(View$[u8]::from_array$[20u](dec20), pt_s), "gcmsiv256 roundtrip");
+
+    // STD-06 regressions: dst shorter -> BufferTooSmall, dst longer -> InvalidLength
+    let small_seal = @var_uninit([35u]u8);
+    let big_seal = @var_uninit([37u]u8);
+    let small_open = @var_uninit([19u]u8);
+    let big_open = @var_uninit([21u]u8);
+    testing::assert(
+        testing::assert_status_err$[Error](Aes128GcmSiv::seal(s128, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[35u](small_seal)), "siv128 small seal").kind == ErrorKind::BufferTooSmall,
+        "siv128 small seal kind"
+    );
+    testing::assert(
+        testing::assert_status_err$[Error](Aes128GcmSiv::seal(s128, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[37u](big_seal)), "siv128 big seal").kind == ErrorKind::InvalidLength,
+        "siv128 big seal kind"
+    );
+    testing::assert(
+        testing::assert_status_err$[Error](Aes256GcmSiv::seal(s256, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[37u](big_seal)), "siv256 big seal").kind == ErrorKind::InvalidLength,
+        "siv256 big seal kind"
+    );
+    testing::assert(
+        testing::assert_status_err$[Error](Aes256GcmSiv::open(s256, *nonce, ad_s, View$[u8]::from_array$[36u](out36), Slice$[u8]::from_array$[19u](small_open)), "siv256 small open").kind == ErrorKind::BufferTooSmall,
+        "siv256 small open kind"
+    );
+    testing::assert(
+        testing::assert_status_err$[Error](Aes256GcmSiv::open(s256, *nonce, ad_s, View$[u8]::from_array$[36u](out36), Slice$[u8]::from_array$[21u](big_open)), "siv256 big open").kind == ErrorKind::InvalidLength,
+        "siv256 big open kind"
+    );
 }

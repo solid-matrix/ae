@@ -374,9 +374,9 @@ struct Blake3ChunkState {
 }
 
 @internal
-func blake3_chunk_make(key_words: [8u]u32, chunk_counter: u64, flags: u32): Blake3ChunkState {
+func blake3_chunk_make(key_words: &readonly [8u]u32, chunk_counter: u64, flags: u32): Blake3ChunkState {
     return Blake3ChunkState{
-        cv = key_words,
+        cv = *key_words,
         chunk_counter = chunk_counter,
         buf = @zeroed([64u]u8),
         buf_len = 0u,
@@ -491,10 +491,10 @@ let Blake3::KEY_SIZE: usize = 32u;
 let Blake3::BLOCK_SIZE: usize = 64u;
 
 @internal
-func blake3_make_internal(key_words: [8u]u32, flags: u32): Blake3 {
+func blake3_make_internal(key_words: &readonly [8u]u32, flags: u32): Blake3 {
     return Blake3{
         chunk = blake3_chunk_make(key_words, 0_u64, flags),
-        key_words = key_words,
+        key_words = *key_words,
         cv_stack = @zeroed([54u][8u]u32),
         cv_stack_len = 0u,
         flags = flags,
@@ -504,27 +504,27 @@ func blake3_make_internal(key_words: [8u]u32, flags: u32): Blake3 {
 /// 构造默认无密钥 BLAKE3 流式哈希器。
 @public
 func Blake3::make(): Blake3 {
-    return blake3_make_internal(*BLAKE3_IV, 0_u32);
+    return blake3_make_internal(BLAKE3_IV, 0_u32);
 }
 
-/// 构造 32 字节密钥的 BLAKE3 Keyed MAC 哈希器。
+/// 构造 32 字节密钥的 BLAKE3 Keyed MAC 哈希器（按只读引用接收密钥）。
 @public
-func Blake3::make_keyed(key: [32u]u8): Blake3 {
-    let kbuf = @var(key);
+func Blake3::make_keyed(key: &readonly [32u]u8): Blake3 {
     let kw = @var_uninit([8u]u32);
     let i = @var(0u);
     while (*i < 8u) {
-        set kw[*i] = load_le_u32(@offset(kbuf[0u], @itoi(isize, *i * 4u)));
+        set kw[*i] = load_le_u32(@offset(key[0u], @itoi(isize, *i * 4u)));
         set i = *i + 1u;
     }
-    secure_zero$[[32u]u8](kbuf);
-    return blake3_make_internal(*kw, BLAKE3_FLAG_KEYED_HASH);
+    let res = blake3_make_internal(kw, BLAKE3_FLAG_KEYED_HASH);
+    secure_zero$[[8u]u32](kw);
+    return res;
 }
 
 /// 构造 BLAKE3 密钥派生（KDF）模式哈希器；`context` 应为硬编码全局唯一的应用上下文字符串。
 @public
 func Blake3::make_derive_key(context: String): Blake3 {
-    let ctx_h = @var(blake3_make_internal(*BLAKE3_IV, BLAKE3_FLAG_DERIVE_KEY_CONTEXT));
+    let ctx_h = @var(blake3_make_internal(BLAKE3_IV, BLAKE3_FLAG_DERIVE_KEY_CONTEXT));
     Blake3::update(ctx_h, String::as_view(context));
     let ctx_key = @var(Blake3::finish(ctx_h));
     secure_zero$[Blake3](ctx_h);
@@ -535,7 +535,9 @@ func Blake3::make_derive_key(context: String): Blake3 {
         set i = *i + 1u;
     }
     secure_zero$[[32u]u8](ctx_key);
-    return blake3_make_internal(*kw, BLAKE3_FLAG_DERIVE_KEY_MATERIAL);
+    let res = blake3_make_internal(kw, BLAKE3_FLAG_DERIVE_KEY_MATERIAL);
+    secure_zero$[[8u]u32](kw);
+    return res;
 }
 
 @internal
@@ -564,7 +566,7 @@ func Blake3::update(h: &Blake3, data: View$[u8]) {
             let chunk_cv = blake3_output_chaining_value(co);
             let total_chunks = *(h.chunk.chunk_counter) + 1_u64;
             blake3_add_chunk_cv(h, chunk_cv, total_chunks);
-            set h.chunk = blake3_chunk_make(*(h.key_words), total_chunks, *(h.flags));
+            set h.chunk = blake3_chunk_make(h.key_words, total_chunks, *(h.flags));
         } else if (clen == 0u && data.len - *offset > 4096u) {
             let cvs = @var_uninit([4u][8u]u32);
             let base_ctr = *(h.chunk.chunk_counter);
@@ -579,7 +581,7 @@ func Blake3::update(h: &Blake3, data: View$[u8]) {
             blake3_add_chunk_cv(h, *(cvs[1u]), base_ctr + 2_u64);
             blake3_add_chunk_cv(h, *(cvs[2u]), base_ctr + 3_u64);
             blake3_add_chunk_cv(h, *(cvs[3u]), base_ctr + 4_u64);
-            set h.chunk = blake3_chunk_make(*(h.key_words), base_ctr + 4_u64, *(h.flags));
+            set h.chunk = blake3_chunk_make(h.key_words, base_ctr + 4_u64, *(h.flags));
             set offset = *offset + 4096u;
             continue;
         }
@@ -627,9 +629,9 @@ func Blake3::hash(data: View$[u8]): [32u]u8 {
     return Blake3::finish(h);
 }
 
-/// 一次性计算 32 字节 BLAKE3 Keyed MAC。
+/// 一次性计算 32 字节 BLAKE3 Keyed MAC（按只读引用接收密钥）。
 @public
-func Blake3::hash_keyed(key: [32u]u8, data: View$[u8]): [32u]u8 {
+func Blake3::hash_keyed(key: &readonly [32u]u8, data: View$[u8]): [32u]u8 {
     let h = @var(Blake3::make_keyed(key));
     Blake3::update(h, data);
     let out = Blake3::finish(h);

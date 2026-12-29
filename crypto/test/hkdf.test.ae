@@ -54,6 +54,6 @@ func test_hkdf_rfc5869_vectors() {
     // Reject output length > 255 * 32
     let dummy = @var(0_u8);
     let too_big = Slice$[u8]{ data = dummy, len = 8161u };
-    let err = testing::assert_status_err$[Error](HkdfSha256::expand(*prk256, info_s, too_big), "hkdf256 output too long");
+    let err = testing::assert_status_err$[Error](HkdfSha256::expand(prk256, info_s, too_big), "hkdf256 output too long");
     testing::assert_u64_eq(@itoi(u64, err.code), @itoi(u64, ERR_OUTPUT_TOO_LONG), "hkdf256 err code");
 }
