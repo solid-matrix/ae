@@ -130,6 +130,9 @@ func aes_sub_bytes(state: &[16u]u8) {
         *(inv[7u]) ^ *(inv[3u]) ^ *(inv[4u]) ^ *(inv[5u]) ^ *(inv[6u]),
     });
     aes_unpack_16(out, state);
+    secure_zero$[[8u]u16](p);
+    secure_zero$[[8u]u16](inv);
+    secure_zero$[[8u]u16](out);
 }
 
 @internal
@@ -147,6 +150,9 @@ func aes_inv_sub_bytes(state: &[16u]u8) {
     });
     let out = @var(aes_bs_inv(aff));
     aes_unpack_16(out, state);
+    secure_zero$[[8u]u16](p);
+    secure_zero$[[8u]u16](aff);
+    secure_zero$[[8u]u16](out);
 }
 
 @internal
@@ -154,7 +160,9 @@ func aes_sub_word(w: u32): u32 {
     let tmp = @var(@zeroed([16u]u8));
     store_be_u32(tmp[0u], w);
     aes_sub_bytes(tmp);
-    return load_be_u32(tmp[0u]);
+    let out = load_be_u32(tmp[0u]);
+    secure_zero$[[16u]u8](tmp);
+    return out;
 }
 
 // =========================================================================
@@ -163,7 +171,7 @@ func aes_sub_word(w: u32): u32 {
 
 @internal
 func aes_xtime(x: u8): u8 {
-    let hi = x >> 7u;
+    let hi = ct_barrier_u8(x >> 7u);
     let mask = 0_u8 - hi;
     return (x << 1u) ^ (0x1B_u8 & mask);
 }
@@ -175,7 +183,7 @@ func aes_gf_mul(a: u8, b: u8): u8 {
     let bb = @var(b);
     let i = @var(0u);
     while (*i < 8u) {
-        let m = 0_u8 - (*bb & 1_u8);
+        let m = 0_u8 - ct_barrier_u8(*bb & 1_u8);
         set p = *p ^ (*aa & m);
         set aa = aes_xtime(*aa);
         set bb = *bb >> 1u;
@@ -317,7 +325,9 @@ func aes_encrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): 
     aes_sub_bytes(st);
     aes_shift_rows(st);
     aes_add_round_key(st, rk, nr);
-    return *st;
+    let out = *st;
+    secure_zero$[[16u]u8](st);
+    return out;
 }
 
 @internal
@@ -335,7 +345,9 @@ func aes_decrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): 
     aes_inv_shift_rows(st);
     aes_inv_sub_bytes(st);
     aes_add_round_key(st, rk, 0u);
-    return *st;
+    let out = *st;
+    secure_zero$[[16u]u8](st);
+    return out;
 }
 
 // =========================================================================
@@ -343,6 +355,8 @@ func aes_decrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): 
 // =========================================================================
 
 /// AES-128 常量时间分组密码（FIPS 197，16 字节密钥，16 字节分组，零查找表）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(cipher); }` 擦除展开轮密钥。
 @public
 struct Aes128 {
     @internal rk: [60u]u32,
@@ -378,6 +392,8 @@ func Aes128::decrypt_block(c: &readonly Aes128, block: [16u]u8): [16u]u8 {
 }
 
 /// AES-192 常量时间分组密码（FIPS 197，24 字节密钥，16 字节分组，零查找表）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(cipher); }` 擦除展开轮密钥。
 @public
 struct Aes192 {
     @internal rk: [60u]u32,
@@ -391,12 +407,10 @@ let Aes192::KEY_SIZE: usize = 24u;
 @public
 let Aes192::BLOCK_SIZE: usize = 16u;
 
-/// 使用 24 字节密钥构造 AES-192 分组密码器。
+/// 使用 24 字节密钥引用构造 AES-192 分组密码器（按只读引用传参以避免调用方栈产生密钥副本）。
 @public
-func Aes192::make(key: [24u]u8): Aes192 {
-    let kb = @var(key);
-    let rk = aes_expand_key(View$[u8]::from_array$[24u](kb), 6u, 12u);
-    secure_zero$[[24u]u8](kb);
+func Aes192::make(key: &readonly [24u]u8): Aes192 {
+    let rk = aes_expand_key(View$[u8]::from_array$[24u](key), 6u, 12u);
     return Aes192{ rk = rk };
 }
 
@@ -413,6 +427,8 @@ func Aes192::decrypt_block(c: &readonly Aes192, block: [16u]u8): [16u]u8 {
 }
 
 /// AES-256 常量时间分组密码（FIPS 197，32 字节密钥，16 字节分组，零查找表）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(cipher); }` 擦除展开轮密钥。
 @public
 struct Aes256 {
     @internal rk: [60u]u32,
@@ -426,12 +442,10 @@ let Aes256::KEY_SIZE: usize = 32u;
 @public
 let Aes256::BLOCK_SIZE: usize = 16u;
 
-/// 使用 32 字节密钥构造 AES-256 分组密码器。
+/// 使用 32 字节密钥引用构造 AES-256 分组密码器（按只读引用传参以避免调用方栈产生密钥副本）。
 @public
-func Aes256::make(key: [32u]u8): Aes256 {
-    let kb = @var(key);
-    let rk = aes_expand_key(View$[u8]::from_array$[32u](kb), 8u, 14u);
-    secure_zero$[[32u]u8](kb);
+func Aes256::make(key: &readonly [32u]u8): Aes256 {
+    let rk = aes_expand_key(View$[u8]::from_array$[32u](key), 8u, 14u);
     return Aes256{ rk = rk };
 }
 

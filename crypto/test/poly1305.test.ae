@@ -9,12 +9,12 @@ func test_poly1305_rfc8439_vectors() {
         Slice$[u8]::from_array$[32u](key)
     );
     let msg = String::as_view("Cryptographic Forum Research Group");
-    let tag = @var(Poly1305::mac(*key, msg));
+    let tag = @var(Poly1305::mac(key, msg));
     assert_hex_eq(View$[u8]::from_array$[16u](tag), "a8061dc1305136c6c22b8baf0c0127a9", "poly1305 rfc8439 2.5.2");
-    testing::assert(Poly1305::verify(*key, msg, *tag), "poly1305 verify ok");
+    testing::assert(Poly1305::verify(key, msg, *tag), "poly1305 verify ok");
 
     // Streaming split across arbitrary chunk sizes
-    let st = @var(Poly1305::make(*key));
+    let st = @var(Poly1305::make(key));
     Poly1305::update(st, View$[u8]::sub(msg, 0u, 7u));
     Poly1305::update(st, View$[u8]::sub(msg, 7u, 15u));
     Poly1305::update(st, View$[u8]::sub(msg, 22u, 12u));
@@ -27,7 +27,7 @@ func test_poly1305_rfc8439_vectors() {
         "000000000000000000000000000000000102030405060708090a0b0c0d0e0f10",
         Slice$[u8]::from_array$[32u](k_empty)
     );
-    let te = @var(Poly1305::mac(*k_empty, View$[u8]::empty()));
+    let te = @var(Poly1305::mac(k_empty, View$[u8]::empty()));
     assert_hex_eq(View$[u8]::from_array$[16u](te), "0102030405060708090a0b0c0d0e0f10", "poly1305 empty == s");
 
     // Exact mod 2^130 - 5 reduction: r=1, s=0, 2 blocks of (2^129 - 2) sum to 2^130 - 4 === 1 (mod 2^130 - 5)
@@ -67,6 +67,6 @@ func test_poly1305_rfc8439_vectors() {
         0xFF_u8,
         0xFF_u8,
     });
-    let tred = @var(Poly1305::mac(*edge_key, View$[u8]::from_array$[32u](blk_fe)));
+    let tred = @var(Poly1305::mac(edge_key, View$[u8]::from_array$[32u](blk_fe)));
     assert_hex_eq(View$[u8]::from_array$[16u](tred), "01000000000000000000000000000000", "poly1305 exact mod 2^130-5 wrap");
 }

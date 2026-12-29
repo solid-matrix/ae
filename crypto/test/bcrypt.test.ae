@@ -76,4 +76,46 @@ func test_bcrypt_openbsd_vectors() {
         testing::assert_ok$[bool, Error](Bcrypt::verify_mcf(String::as_view("correct horse battery staple"), mcf_str), "bcrypt roundtrip"),
         "bcrypt roundtrip ok"
     );
+
+    // STD-13 regressions: invalid hash alphabet and non-canonical trailing padding bits
+    // must be rejected with InvalidFormat BEFORE running the KDF (cost=31 would otherwise stall).
+    let bad_hash_err = testing::assert_err$[bool, Error](
+        Bcrypt::verify_mcf(
+            String::as_view("password"),
+            "$2b$31$......................!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        ),
+        "bcrypt invalid hash alphabet"
+    );
+    testing::assert_u64_eq(@itoi(u64, bad_hash_err.code), @itoi(u64, ERR_INVALID_PARAM), "bcrypt invalid hash code");
+    testing::assert(bad_hash_err.kind == ErrorKind::InvalidFormat, "bcrypt invalid hash kind");
+
+    // Non-canonical salt char 22 ('/' = 1, trailing 4 bits 0001 != 0)
+    let bad_salt_pad = testing::assert_err$[bool, Error](
+        Bcrypt::verify_mcf(
+            String::as_view("password"),
+            "$2b$31$...................../..............................."
+        ),
+        "bcrypt non-canonical salt pad"
+    );
+    testing::assert(bad_salt_pad.kind == ErrorKind::InvalidFormat, "bcrypt non-canonical salt pad kind");
+
+    // Non-canonical hash char 31 ('/' = 1, trailing 2 bits 01 != 0)
+    let bad_hash_pad = testing::assert_err$[bool, Error](
+        Bcrypt::verify_mcf(
+            String::as_view("password"),
+            "$2b$31$..................................................../"
+        ),
+        "bcrypt non-canonical hash pad"
+    );
+    testing::assert(bad_hash_pad.kind == ErrorKind::InvalidFormat, "bcrypt non-canonical hash pad kind");
+
+    // Canonical salt & hash padding bits ('.' = 0, 'C' = 4 -> low 2 bits 00) pass format validation
+    let valid_mismatch = testing::assert_ok$[bool, Error](
+        Bcrypt::verify_mcf(
+            String::as_view("password"),
+            "$2b$04$....................................................C"
+        ),
+        "bcrypt canonical mismatch returns Ok(false)"
+    );
+    testing::assert(!valid_mismatch, "bcrypt canonical mismatch is false");
 }

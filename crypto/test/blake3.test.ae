@@ -77,7 +77,7 @@ func test_blake3_keyed_derive_and_xof_seek() {
     let key_s = String::as_view("whats the Elvish word for friend");
     let key = @var_uninit([32u]u8);
     Memory::copy_bytes(key[0u], key_s.data, 32u);
-    let mac = @var(Blake3::hash_keyed(*key, View$[u8]::sub(ro, 0u, 1025u)));
+    let mac = @var(Blake3::hash_keyed(key, View$[u8]::sub(ro, 0u, 1025u)));
     assert_hex_eq(View$[u8]::from_array$[32u](mac), "357dc55de0c7e382c900fd6e320acc04146be01db6a8ce7210b7189bd664ea69", "blake3 keyed 1025");
 
     // Derive key KDF

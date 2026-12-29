@@ -173,7 +173,7 @@ func test_rsa2048_openssl_vectors() {
 @test
 func test_rsa_keygen_and_full_roundtrip() {
     let seed = @var([32u]u8{ 0x10_u8, 0x24_u8, 0xAB_u8, 0xCD_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 1_u8 });
-    let csprng = @var(ChaCha20Rng::make(*seed));
+    let csprng = @var(ChaCha20Rng::make(seed));
     let rng = @var(ChaCha20Rng::as_random(csprng));
 
     // Reject unsupported key sizes

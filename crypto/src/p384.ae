@@ -758,13 +758,12 @@ struct Rfc6979Sha384 {
 }
 
 @internal
-func rfc6979_sha384_init(secret: [48u]u8, digest: [48u]u8, extra: View$[u8]): Rfc6979Sha384 {
+func rfc6979_sha384_init(secret: &readonly [48u]u8, digest: [48u]u8, extra: View$[u8]): Rfc6979Sha384 {
     let d_buf = @var(digest);
     let h_red = u384_reduce_once(u384_from_be_bytes(d_buf), P384_N);
     let bh = @var_uninit([48u]u8);
     u384_to_be_bytes(h_red, bh);
 
-    let bx = @var(secret);
     let k = @var(@zeroed([48u]u8));
     let v = @var(@zeroed([48u]u8));
     let i = @var(0u);
@@ -778,7 +777,7 @@ func rfc6979_sha384_init(secret: [48u]u8, digest: [48u]u8, extra: View$[u8]): Rf
     let hm = @var(HmacSha384::make(View$[u8]::from_array$[48u](k)));
     HmacSha384::update(hm, View$[u8]::from_array$[48u](v));
     HmacSha384::update(hm, View$[u8]::from_array$[1u](sep0));
-    HmacSha384::update(hm, View$[u8]::from_array$[48u](bx));
+    HmacSha384::update(hm, View$[u8]::from_array$[48u](secret));
     HmacSha384::update(hm, View$[u8]::from_array$[48u](bh));
     if (extra.len > 0u) {
         HmacSha384::update(hm, extra);
@@ -789,7 +788,7 @@ func rfc6979_sha384_init(secret: [48u]u8, digest: [48u]u8, extra: View$[u8]): Rf
     set hm = HmacSha384::make(View$[u8]::from_array$[48u](k));
     HmacSha384::update(hm, View$[u8]::from_array$[48u](v));
     HmacSha384::update(hm, View$[u8]::from_array$[1u](sep1));
-    HmacSha384::update(hm, View$[u8]::from_array$[48u](bx));
+    HmacSha384::update(hm, View$[u8]::from_array$[48u](secret));
     HmacSha384::update(hm, View$[u8]::from_array$[48u](bh));
     if (extra.len > 0u) {
         HmacSha384::update(hm, extra);
@@ -798,7 +797,6 @@ func rfc6979_sha384_init(secret: [48u]u8, digest: [48u]u8, extra: View$[u8]): Rf
     secure_zero$[HmacSha384](hm);
     set v = HmacSha384::mac(View$[u8]::from_array$[48u](k), View$[u8]::from_array$[48u](v));
 
-    secure_zero$[[48u]u8](bx);
     return Rfc6979Sha384{ k = *k, v = *v };
 }
 
@@ -828,16 +826,14 @@ func rfc6979_sha384_next_k(drbg: &Rfc6979Sha384): U384 {
 }
 
 @internal
-func p384_sign_core(secret: [48u]u8, digest: [48u]u8, extra: View$[u8]): Result$[[96u]u8, Error] {
-    let sb = @var(secret);
-    let d = u384_from_be_bytes(sb);
+func p384_sign_core(secret: &readonly [48u]u8, digest: [48u]u8, extra: View$[u8]): Result$[[96u]u8, Error] {
+    let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
-        secure_zero$[[48u]u8](sb);
         return Result$[[96u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let db = @var(digest);
     let z = u384_reduce_once(u384_from_be_bytes(db), P384_N);
-    let drbg = @var(rfc6979_sha384_init(*sb, digest, extra));
+    let drbg = @var(rfc6979_sha384_init(secret, digest, extra));
     let dm = p384_sc_to_mont(d);
     let zm = p384_sc_to_mont(z);
 
@@ -868,7 +864,6 @@ func p384_sign_core(secret: [48u]u8, digest: [48u]u8, extra: View$[u8]): Result$
         u384_to_be_bytes(s, sb_out);
         Memory::copy_bytes(sig[0u], rb[0u], 48u);
         Memory::copy_bytes(sig[48u], sb_out[0u], 48u);
-        secure_zero$[[48u]u8](sb);
         secure_zero$[Rfc6979Sha384](drbg);
         return Result$[[96u]u8, Error]::Ok{ *sig };
     }
@@ -920,18 +915,18 @@ func P384::generate_keypair(rng: &Random): P384Keypair {
     let secret = @var(u384_sample_scalar(rng, P384_N));
     let d = u384_from_be_bytes(secret);
     let pt = p384_point_mul(p384_point_generator(), d);
-    return P384Keypair{
+    let kp = P384Keypair{
         secret = *secret,
         public = p384_point_to_uncompressed(pt),
     };
+    secure_zero$[[48u]u8](secret);
+    return kp;
 }
 
-/// 从 48 字节大端私钥派生 97 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
+/// 从 48 字节大端私钥引用派生 97 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P384::public_from_secret(secret: [48u]u8): Result$[[97u]u8, Error] {
-    let sb = @var(secret);
-    let d = u384_from_be_bytes(sb);
-    secure_zero$[[48u]u8](sb);
+func P384::public_from_secret(secret: &readonly [48u]u8): Result$[[97u]u8, Error] {
+    let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
         return Result$[[97u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
@@ -939,12 +934,10 @@ func P384::public_from_secret(secret: [48u]u8): Result$[[97u]u8, Error] {
     return Result$[[97u]u8, Error]::Ok{ p384_point_to_uncompressed(pt) };
 }
 
-/// 从 48 字节大端私钥派生 49 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
+/// 从 48 字节大端私钥引用派生 49 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P384::public_compressed_from_secret(secret: [48u]u8): Result$[[49u]u8, Error] {
-    let sb = @var(secret);
-    let d = u384_from_be_bytes(sb);
-    secure_zero$[[48u]u8](sb);
+func P384::public_compressed_from_secret(secret: &readonly [48u]u8): Result$[[49u]u8, Error] {
+    let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
         return Result$[[49u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
@@ -952,16 +945,16 @@ func P384::public_compressed_from_secret(secret: [48u]u8): Result$[[49u]u8, Erro
     return Result$[[49u]u8, Error]::Ok{ p384_point_to_compressed(pt) };
 }
 
-/// 从 48 字节私钥构造 P-384 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
+/// 从 48 字节私钥引用构造 P-384 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P384::keypair_from_secret(secret: [48u]u8): Result$[P384Keypair, Error] {
+func P384::keypair_from_secret(secret: &readonly [48u]u8): Result$[P384Keypair, Error] {
     let pub_res = P384::public_from_secret(secret);
     if ((pub_res is Result$[[97u]u8, Error]::Err)) {
         return Result$[P384Keypair, Error]::Err{ (pub_res as Result$[[97u]u8, Error]::Err) };
     }
     return Result$[P384Keypair, Error]::Ok{
         P384Keypair{
-            secret = secret,
+            secret = *secret,
             public = (pub_res as Result$[[97u]u8, Error]::Ok),
         },
     };
@@ -987,12 +980,10 @@ func P384::decompress_public(public_key: View$[u8]): Result$[[97u]u8, Error] {
     return Result$[[97u]u8, Error]::Ok{ p384_point_to_uncompressed((pt_res as Result$[P384Point, Error]::Ok)) };
 }
 
-/// 执行 P-384 ECDH 密钥交换（自动校验私钥与对端曲线点，兼容 49/97 字节公钥），返回 48 字节共享 `x` 坐标。
+/// 执行 P-384 ECDH 密钥交换（按只读引用接收私钥，自动校验私钥与对端曲线点，兼容 49/97 字节公钥），返回 48 字节共享 `x` 坐标。
 @public
-func P384::diffie_hellman(secret: [48u]u8, peer_public: View$[u8]): Result$[[48u]u8, Error] {
-    let sb = @var(secret);
-    let d = u384_from_be_bytes(sb);
-    secure_zero$[[48u]u8](sb);
+func P384::diffie_hellman(secret: &readonly [48u]u8, peer_public: View$[u8]): Result$[[48u]u8, Error] {
+    let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
         return Result$[[48u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
@@ -1006,25 +997,28 @@ func P384::diffie_hellman(secret: [48u]u8, peer_public: View$[u8]): Result$[[48u
     if (!p384_point_to_affine_bytes(shared_pt, x_out, y_out)) {
         return Result$[[48u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
-    return Result$[[48u]u8, Error]::Ok{ *x_out };
+    let out = *x_out;
+    secure_zero$[[48u]u8](x_out);
+    secure_zero$[[48u]u8](y_out);
+    return Result$[[48u]u8, Error]::Ok{ out };
 }
 
 /// 使用 SHA-384 与 RFC 6979 确定性 Nonce 对 `message` 生成 96 字节 P-384 ECDSA 签名（`r || s`）。
 @public
-func P384::sign(secret: [48u]u8, message: View$[u8]): Result$[[96u]u8, Error] {
+func P384::sign(secret: &readonly [48u]u8, message: View$[u8]): Result$[[96u]u8, Error] {
     let digest = Sha384::hash(message);
     return p384_sign_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 RFC 6979 确定性 Nonce 对预哈希 48 字节摘要 `digest` 生成 96 字节 P-384 ECDSA 签名（`r || s`）。
 @public
-func P384::sign_prehashed(secret: [48u]u8, digest: [48u]u8): Result$[[96u]u8, Error] {
+func P384::sign_prehashed(secret: &readonly [48u]u8, digest: [48u]u8): Result$[[96u]u8, Error] {
     return p384_sign_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 SHA-384 与 RFC 6979 §3.6 混合随机熵（Hedged Nonce）对 `message` 生成 P-384 ECDSA 签名。
 @public
-func P384::sign_with_random(secret: [48u]u8, message: View$[u8], rng: &Random): Result$[[96u]u8, Error] {
+func P384::sign_with_random(secret: &readonly [48u]u8, message: View$[u8], rng: &Random): Result$[[96u]u8, Error] {
     let extra = @var_uninit([48u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[48u](extra));
     let digest = Sha384::hash(message);

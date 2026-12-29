@@ -1257,6 +1257,10 @@ func bcrypt_b64_decode_16(src: &readonly u8, dst: &[16u]u8): bool {
         set vals[*i] = v_opt as Option$[u8]::Some;
         set i = *i + 1u;
     }
+    // 16 bytes = 128 bits encoded into 22 * 6 = 132 bits: the trailing 4 padding bits must be zero.
+    if ((*(vals[21u]) & 0x0F_u8) != 0_u8) {
+        return false;
+    }
     let si = @var(0u);
     let di = @var(0u);
     while (*di < 15u) {
@@ -1272,6 +1276,22 @@ func bcrypt_b64_decode_16(src: &readonly u8, dst: &[16u]u8): bool {
     }
     set dst[15u] = (*(vals[20u]) << 2u) | (*(vals[21u]) >> 4u);
     return true;
+}
+
+@internal
+func bcrypt_b64_validate_hash_31(src: &readonly u8): bool {
+    let i = @var(0u);
+    let last_val = @var(0_u8);
+    while (*i < 31u) {
+        let v_opt = bcrypt_b64_val(*@offset(src, @itoi(isize, *i)));
+        if (v_opt is Option$[u8]::None) {
+            return false;
+        }
+        set last_val = v_opt as Option$[u8]::Some;
+        set i = *i + 1u;
+    }
+    // 23 bytes = 184 bits encoded into 31 * 6 = 186 bits: the trailing 2 padding bits must be zero.
+    return (*last_val & 0x03_u8) == 0_u8;
 }
 
 /// 计算 Bcrypt 23 字节原始摘要（按 `$2b$` 规范截断至前 72 字节并附加 `\0`；`cost` 须在 `4..=31`）。
@@ -1391,6 +1411,9 @@ func Bcrypt::verify_mcf(password: View$[u8], mcf: String): Result$[bool, Error] 
 
     let salt = @var_uninit([16u]u8);
     if (!bcrypt_b64_decode_16(@offset(b.data, 7i), salt)) {
+        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
+    }
+    if (!bcrypt_b64_validate_hash_31(@offset(b.data, 29i))) {
         return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
     }
 

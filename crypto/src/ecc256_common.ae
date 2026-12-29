@@ -298,7 +298,7 @@ struct Rfc6979Sha256 {
 
 @internal
 func rfc6979_sha256_init(
-    secret: [32u]u8,
+    secret: &readonly [32u]u8,
     digest: [32u]u8,
     order_n: U256,
     extra: View$[u8]
@@ -308,7 +308,6 @@ func rfc6979_sha256_init(
     let bh = @var_uninit([32u]u8);
     u256_to_be_bytes(h_red, bh);
 
-    let bx = @var(secret);
     let k = @var(@zeroed([32u]u8));
     let v = @var(@zeroed([32u]u8));
     let i = @var(0u);
@@ -323,7 +322,7 @@ func rfc6979_sha256_init(
     let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](k)));
     HmacSha256::update(hm, View$[u8]::from_array$[32u](v));
     HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
-    HmacSha256::update(hm, View$[u8]::from_array$[32u](bx));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](secret));
     HmacSha256::update(hm, View$[u8]::from_array$[32u](bh));
     if (extra.len > 0u) {
         HmacSha256::update(hm, extra);
@@ -337,7 +336,7 @@ func rfc6979_sha256_init(
     set hm = HmacSha256::make(View$[u8]::from_array$[32u](k));
     HmacSha256::update(hm, View$[u8]::from_array$[32u](v));
     HmacSha256::update(hm, View$[u8]::from_array$[1u](sep1));
-    HmacSha256::update(hm, View$[u8]::from_array$[32u](bx));
+    HmacSha256::update(hm, View$[u8]::from_array$[32u](secret));
     HmacSha256::update(hm, View$[u8]::from_array$[32u](bh));
     if (extra.len > 0u) {
         HmacSha256::update(hm, extra);
@@ -348,7 +347,6 @@ func rfc6979_sha256_init(
     set v = HmacSha256::mac(View$[u8]::from_array$[32u](k), View$[u8]::from_array$[32u](v));
 
     secure_zero$[HmacSha256](hm);
-    secure_zero$[[32u]u8](bx);
     return Rfc6979Sha256{ k = *k, v = *v };
 }
 

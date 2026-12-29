@@ -93,15 +93,13 @@ func poly1305_block(p: &Poly1305, block: &readonly u8, hibit: u64) {
     set p.h2 = nh2;
 }
 
-/// 使用 32 字节一次性密钥构造 Poly1305 状态。
+/// 使用 32 字节一次性密钥引用构造 Poly1305 状态。
 @public
-func Poly1305::make(key: [32u]u8): Poly1305 {
-    let kb = @var(key);
-    let t0 = load_le_u64(kb[0u]) & 0x0FFF_FFFC_0FFF_FFFF_u64;
-    let t1 = load_le_u64(kb[8u]) & 0x0FFF_FFFC_0FFF_FFFC_u64;
-    let pad0 = load_le_u64(kb[16u]);
-    let pad1 = load_le_u64(kb[24u]);
-    secure_zero$[[32u]u8](kb);
+func Poly1305::make(key: &readonly [32u]u8): Poly1305 {
+    let t0 = load_le_u64(key[0u]) & 0x0FFF_FFFC_0FFF_FFFF_u64;
+    let t1 = load_le_u64(key[8u]) & 0x0FFF_FFFC_0FFF_FFFC_u64;
+    let pad0 = load_le_u64(key[16u]);
+    let pad1 = load_le_u64(key[24u]);
     return Poly1305{
         r0 = t0 & 0x0FFF_FFFF_FFFF_u64,
         r1 = ((t0 >> 44u) | (t1 << 20u)) & 0x0FFF_FFFF_FFFF_u64,
@@ -218,7 +216,7 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
 
 /// 一次性计算 Poly1305 认证标签。
 @public
-func Poly1305::mac(key: [32u]u8, data: View$[u8]): [16u]u8 {
+func Poly1305::mac(key: &readonly [32u]u8, data: View$[u8]): [16u]u8 {
     let p = @var(Poly1305::make(key));
     Poly1305::update(p, data);
     let tag = Poly1305::finish(p);
@@ -228,7 +226,7 @@ func Poly1305::mac(key: [32u]u8, data: View$[u8]): [16u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `Poly1305::mac(key, data)` 一致。
 @public
-func Poly1305::verify(key: [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool {
+func Poly1305::verify(key: &readonly [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool {
     let actual = @var(Poly1305::mac(key, data));
     let exp = @var(expected_tag);
     let ok = ct_equal(View$[u8]::from_array$[16u](actual), View$[u8]::from_array$[16u](exp));

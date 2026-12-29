@@ -61,7 +61,7 @@ func test_aes_cmac_and_keywrap_vectors() {
 
     let k256 = @var_uninit([32u]u8);
     hex_decode_into("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4", Slice$[u8]::from_array$[32u](k256));
-    let t256 = @var(Aes256Cmac::mac(*k256, View$[u8]::sub(View$[u8]::from_array$[40u](m40), 0u, 16u)));
+    let t256 = @var(Aes256Cmac::mac(k256, View$[u8]::sub(View$[u8]::from_array$[40u](m40), 0u, 16u)));
     assert_hex_eq(View$[u8]::from_array$[16u](t256), "28a7023f452e8f82bd4bf28d8c37c35c", "cmac256 16B");
 
     // RFC 3394 Key Wrap
@@ -86,6 +86,23 @@ func test_aes_cmac_and_keywrap_vectors() {
     hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", Slice$[u8]::from_array$[32u](kek256));
     hex_decode_into("00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f", Slice$[u8]::from_array$[32u](kd256));
     let wrapped256 = @var_uninit([40u]u8);
-    testing::assert_status_ok$[Error](Aes256KeyWrap::wrap(*kek256, View$[u8]::from_array$[32u](kd256), Slice$[u8]::from_array$[40u](wrapped256)), "kw256 wrap");
+    testing::assert_status_ok$[Error](Aes256KeyWrap::wrap(kek256, View$[u8]::from_array$[32u](kd256), Slice$[u8]::from_array$[40u](wrapped256)), "kw256 wrap");
     assert_hex_eq(View$[u8]::from_array$[40u](wrapped256), "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21", "kw256 hex");
+
+    // STD-06 regressions for KeyWrap: dst shorter -> BufferTooSmall, dst longer -> InvalidLength
+    let kw_small = @var_uninit([39u]u8);
+    let kw_big = @var_uninit([41u]u8);
+    testing::assert(
+        testing::assert_status_err$[Error](Aes256KeyWrap::wrap(kek256, View$[u8]::from_array$[32u](kd256), Slice$[u8]::from_array$[39u](kw_small)), "kw256 wrap small").kind == ErrorKind::BufferTooSmall,
+        "kw256 wrap small kind"
+    );
+    testing::assert(
+        testing::assert_status_err$[Error](Aes256KeyWrap::wrap(kek256, View$[u8]::from_array$[32u](kd256), Slice$[u8]::from_array$[41u](kw_big)), "kw256 wrap big").kind == ErrorKind::InvalidLength,
+        "kw256 wrap big kind"
+    );
+    let kw_u_big = @var_uninit([33u]u8);
+    testing::assert(
+        testing::assert_status_err$[Error](Aes256KeyWrap::unwrap(kek256, View$[u8]::from_array$[40u](wrapped256), Slice$[u8]::from_array$[33u](kw_u_big)), "kw256 unwrap big").kind == ErrorKind::InvalidLength,
+        "kw256 unwrap big kind"
+    );
 }

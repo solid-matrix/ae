@@ -31,7 +31,7 @@ func gcmsiv_gf128_to_bytes_rev(v: Gf128): [16u]u8 {
 
 @internal
 func gcmsiv_mulx_ghash(v: Gf128): Gf128 {
-    let r_mask = 0_u64 - (v.lo & 1_u64);
+    let r_mask = 0_u64 - ct_barrier_u64(v.lo & 1_u64);
     let lo = (v.lo >> 1u) | (v.hi << 63u);
     let hi = (v.hi >> 1u) ^ (0xE100_0000_0000_0000_u64 & r_mask);
     return Gf128{ hi = hi, lo = lo };
@@ -167,6 +167,8 @@ func gcmsiv_derive_subkeys(
 // =========================================================================
 
 /// AES-128-GCM-SIV 抗 Nonce 重用认证加密器（RFC 8452，16 字节密钥，12 字节 Nonce，16 字节标签）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(aead); }` 擦除展开轮密钥。
 @public
 struct Aes128GcmSiv {
     @internal base: Aes128,
@@ -241,8 +243,11 @@ func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[
     if (@itoi(u64, plaintext.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    if (dst.len < 16u || dst.len - 16u != plaintext.len) {
+    if (dst.len < 16u || dst.len - 16u < plaintext.len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    if (dst.len - 16u > plaintext.len) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
     if (plaintext.len > 0u) {
@@ -260,8 +265,11 @@ func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[
         return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     let ct_len = ciphertext_and_tag.len - 16u;
-    if (dst.len != ct_len) {
+    if (dst.len < ct_len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    if (dst.len > ct_len) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     if (ct_len > 0u) {
         Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));
@@ -272,6 +280,8 @@ func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[
 }
 
 /// AES-256-GCM-SIV 抗 Nonce 重用认证加密器（RFC 8452，32 字节密钥，12 字节 Nonce，16 字节标签）。
+///
+/// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(aead); }` 擦除展开轮密钥。
 @public
 struct Aes256GcmSiv {
     @internal base: Aes256,
@@ -289,9 +299,9 @@ let Aes256GcmSiv::NONCE_SIZE: usize = 12u;
 @public
 let Aes256GcmSiv::TAG_SIZE: usize = 16u;
 
-/// 使用 32 字节密钥构造 AES-256-GCM-SIV 认证加密器。
+/// 使用 32 字节密钥引用构造 AES-256-GCM-SIV 认证加密器。
 @public
-func Aes256GcmSiv::make(key: [32u]u8): Aes256GcmSiv {
+func Aes256GcmSiv::make(key: &readonly [32u]u8): Aes256GcmSiv {
     return Aes256GcmSiv{ base = Aes256::make(key) };
 }
 
@@ -346,8 +356,11 @@ func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[
     if (@itoi(u64, plaintext.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    if (dst.len < 16u || dst.len - 16u != plaintext.len) {
+    if (dst.len < 16u || dst.len - 16u < plaintext.len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    if (dst.len - 16u > plaintext.len) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
     if (plaintext.len > 0u) {
@@ -365,8 +378,11 @@ func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[
         return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     let ct_len = ciphertext_and_tag.len - 16u;
-    if (dst.len != ct_len) {
+    if (dst.len < ct_len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    if (dst.len > ct_len) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     if (ct_len > 0u) {
         Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));
