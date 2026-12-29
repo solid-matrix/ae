@@ -266,12 +266,18 @@ func win_env_block_destroy(blk: &WinEnvBlock) {
 }
 
 @internal
+let g_win_spawn_mutex: &Mutex = @static(Mutex::INIT);
+
+@internal
 func win_utf8_wide_len(s: String): Result$[usize, Error] {
     if (s.len == 0u) {
         return Result$[usize, Error]::Ok{ 0u };
     }
     if (s.len > @itoi(usize, i32::MAX)) {
         return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    if (win_is_ascii_u8(s.data, s.len)) {
+        return Result$[usize, Error]::Ok{ s.len };
     }
     let n = windows::MultiByteToWideChar(
         WIN_CP_UTF8,
@@ -291,6 +297,10 @@ func win_utf8_wide_len(s: String): Result$[usize, Error] {
 func win_utf8_encode_wide(s: String, dst: &u16, dst_cap: usize): Result$[usize, Error] {
     if (s.len == 0u) {
         return Result$[usize, Error]::Ok{ 0u };
+    }
+    if (dst_cap >= s.len && win_is_ascii_u8(s.data, s.len)) {
+        win_ascii_copy_u8_to_u16(s.data, s.len, dst);
+        return Result$[usize, Error]::Ok{ s.len };
     }
     let n = windows::MultiByteToWideChar(
         WIN_CP_UTF8,
@@ -707,6 +717,10 @@ func win_spawn_core(
 
 @internal
 func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
+    Mutex::lock(g_win_spawn_mutex);
+    defer {
+        Mutex::unlock(g_win_spawn_mutex);
+    }
     return win_spawn_core(options, windows::INVALID_HANDLE_VALUE, windows::INVALID_HANDLE_VALUE);
 }
 
@@ -866,9 +880,17 @@ func win_capture_issue_reads(
     while (!(*done) && !(*pending)) {
         set ov = @zeroed(windows::Overlapped);
         set ov.event = event_h;
-        let got = @var(0_u32);
-        let ok = windows::ReadFile(handle, buf.data, @itoi(u32, buf.len), got, ov);
+        let ok = windows::ReadFile(handle, buf.data, @itoi(u32, buf.len), @null(&writeonly u32), ov);
         if (ok != 0_i32) {
+            let got = @var(0_u32);
+            if (windows::GetOverlappedResult(handle, ov, got, windows::FALSE) == 0_i32) {
+                let code = windows::GetLastError();
+                if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
+                    set done = true;
+                    return Status$[Error]::Ok;
+                }
+                return Status$[Error]::Err{ windows::error_from_code(code) };
+            }
             let n = @itoi(usize, *got);
             if (n == 0u) {
                 set done = true;
@@ -938,6 +960,16 @@ func os_child_capture_output(
     stdout: &Buffer,
     stderr: &Buffer
 ): Result$[ExitStatus, Error] {
+    // Serialize inheritable capture pipe creation + CreateProcessW + parent child-handle closure
+    // so concurrent spawns on other threads never inherit our pipe write ends (preventing EOF deadlocks).
+    let spawn_locked = @var(true);
+    Mutex::lock(g_win_spawn_mutex);
+    defer {
+        if (*spawn_locked) {
+            Mutex::unlock(g_win_spawn_mutex);
+        }
+    }
+
     let out_pair_res = win_create_capture_pipe(0_u32);
     if (out_pair_res is Result$[WinCapturePipe, Error]::Err) {
         return Result$[ExitStatus, Error]::Err{ out_pair_res as Result$[WinCapturePipe, Error]::Err };
@@ -993,11 +1025,13 @@ func os_child_capture_output(
     }
 
     let spawn_res = win_spawn_core(options, *(out_pair.client_write), *(err_pair.client_write));
-    // Close client write ends in parent immediately regardless of spawn outcome.
+    // Close client write ends in parent immediately regardless of spawn outcome, then release spawn lock.
     let _co = windows::CloseHandle(*(out_pair.client_write));
     set out_pair.client_write = windows::INVALID_HANDLE_VALUE;
     let _ce2 = windows::CloseHandle(*(err_pair.client_write));
     set err_pair.client_write = windows::INVALID_HANDLE_VALUE;
+    set spawn_locked = false;
+    Mutex::unlock(g_win_spawn_mutex);
 
     if (spawn_res is Result$[OsChild, Error]::Err) {
         return Result$[ExitStatus, Error]::Err{ spawn_res as Result$[OsChild, Error]::Err };

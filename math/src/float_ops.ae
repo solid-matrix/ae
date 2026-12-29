@@ -592,249 +592,32 @@ struct U128 {
 }
 
 @internal
-struct F64Parts {
-    neg: bool,
-    exp: i32,
-    sig: u64,
-}
-
-@internal
 func mul_u64_wide(a: u64, b: u64): U128 {
-    return U128{ hi = u64::mul_high(a, b), lo = a * b };
-}
-
-@internal
-func decode_nonzero_f64(x: f64): F64Parts {
-    let u = @bitcast(u64, x);
-    let neg = (u >> 63u) != 0_u64;
-    let be = @itoi(i32, (u >> 52u) & 0x7FF_u64);
-    let frac = u & 0x000F_FFFF_FFFF_FFFF_u64;
-    if (be == 0_i32) {
-        let lz = @itoi(i32, u64::leading_zeros(frac));
-        let sh = lz - 11_i32;
-        return F64Parts{ neg = neg, exp = -1022_i32 - sh, sig = frac << @itoi(usize, sh) };
-    }
-    return F64Parts{ neg = neg, exp = be - 1023_i32, sig = frac | 0x0010_0000_0000_0000_u64 };
+    return U128{ hi = Intrinsics::mul_high_u64(a, b), lo = a * b };
 }
 
 /// 精确计算融合乘加 `a * b + c`（单次 IEEE 754 舍入，0 ULP 误差）。
 @public
 func fma_f64(a: f64, b: f64, c: f64): f64 {
-    if (!f64::is_finite(a) || !f64::is_finite(b) || !f64::is_finite(c)) {
-        return a * b + c;
-    }
-    if (a == 0.0_f64 || b == 0.0_f64 || c == 0.0_f64) {
-        return a * b + c;
-    }
-
-    let pa = decode_nonzero_f64(a);
-    let pb = decode_nonzero_f64(b);
-    let pc = decode_nonzero_f64(c);
-
-    // Exact 106-bit product a * b normalized with MSB at bit 126 (bit 62 of p_hi).
-    let raw_p = mul_u64_wide(pa.sig, pb.sig);
-    let p_neg = pa.neg != pb.neg;
-    let p_exp = @var(pa.exp + pb.exp);
-    let p_hi = @var(0_u64);
-    let p_lo = @var(0_u64);
-    if ((raw_p.hi >> 41u) != 0_u64) {
-        // Bit 105 is set -> shift left by 21.
-        set p_hi = (raw_p.hi << 21u) | (raw_p.lo >> 43u);
-        set p_lo = raw_p.lo << 21u;
-        set p_exp = *p_exp + 1_i32;
-    } else {
-        // Bit 104 is set -> shift left by 22.
-        set p_hi = (raw_p.hi << 22u) | (raw_p.lo >> 42u);
-        set p_lo = raw_p.lo << 22u;
-    }
-
-    // c normalized with MSB at bit 126 (bit 62 of c_hi).
-    let c_neg = pc.neg;
-    let c_exp = pc.exp;
-    let c_hi = pc.sig << 10u;
-    let c_lo = 0_u64;
-
-    // Order operands so big >= small in magnitude.
-    let big_neg = @var(p_neg);
-    let big_exp = @var(*p_exp);
-    let big_hi = @var(*p_hi);
-    let big_lo = @var(*p_lo);
-    let sm_neg = @var(c_neg);
-    let sm_exp = @var(c_exp);
-    let sm_hi = @var(c_hi);
-    let sm_lo = @var(c_lo);
-
-    let c_larger = (c_exp > *p_exp)
-        || (c_exp == *p_exp && (c_hi > *p_hi || (c_hi == *p_hi && c_lo > *p_lo)));
-    if (c_larger) {
-        set big_neg = c_neg;
-        set big_exp = c_exp;
-        set big_hi = c_hi;
-        set big_lo = c_lo;
-        set sm_neg = p_neg;
-        set sm_exp = *p_exp;
-        set sm_hi = *p_hi;
-        set sm_lo = *p_lo;
-    }
-
-    // Align small right by d = big_exp - sm_exp, tracking sticky bit.
-    let d = *big_exp - *sm_exp;
-    let sticky = @var(false);
-    if (d >= 127_i32) {
-        set sm_hi = 0_u64;
-        set sm_lo = 0_u64;
-        set sticky = true;
-    } else if (d >= 64_i32) {
-        let s = @itoi(usize, d - 64_i32);
-        let lost_hi = @var(0_u64);
-        if (s != 0u) {
-            set lost_hi = *sm_hi << (64u - s);
-        }
-        set sticky = (*sm_lo != 0_u64) || (*lost_hi != 0_u64);
-        set sm_lo = *sm_hi >> s;
-        set sm_hi = 0_u64;
-    } else if (d > 0_i32) {
-        let s = @itoi(usize, d);
-        set sticky = (*sm_lo << (64u - s)) != 0_u64;
-        set sm_lo = (*sm_lo >> s) | (*sm_hi << (64u - s));
-        set sm_hi = *sm_hi >> s;
-    }
-
-    let r_exp = @var(*big_exp);
-    let r_hi = @var(0_u64);
-    let r_lo = @var(0_u64);
-    let r_sticky = @var(*sticky);
-
-    if (*big_neg == *sm_neg) {
-        // 128-bit addition.
-        set r_lo = *big_lo + *sm_lo;
-        let carry = @var(0_u64);
-        if (*r_lo < *big_lo) {
-            set carry = 1_u64;
-        }
-        set r_hi = *big_hi + *sm_hi + *carry;
-        if ((*r_hi >> 63u) != 0_u64) {
-            if ((*r_lo & 1_u64) != 0_u64) {
-                set r_sticky = true;
-            }
-            set r_lo = (*r_lo >> 1u) | (*r_hi << 63u);
-            set r_hi = *r_hi >> 1u;
-            set r_exp = *r_exp + 1_i32;
-        }
-    } else {
-        // 128-bit subtraction: big - small - (sticky ? 1 : 0).
-        let borrow0 = @var(0_u64);
-        if (*sticky) {
-            set borrow0 = 1_u64;
-        }
-        let sub_lo = *sm_lo + *borrow0;
-        let borrow1 = @var(0_u64);
-        if (sub_lo < *sm_lo) {
-            set borrow1 = 1_u64;
-        }
-        let borrow2 = @var(0_u64);
-        if (*big_lo < sub_lo) {
-            set borrow2 = 1_u64;
-        }
-        set r_lo = *big_lo - sub_lo;
-        set r_hi = *big_hi - *sm_hi - *borrow1 - *borrow2;
-
-        if (*r_hi == 0_u64 && *r_lo == 0_u64 && !*r_sticky) {
-            return 0.0_f64;
-        }
-
-        // Normalize left so bit 62 of r_hi is set.
-        if (*r_hi == 0_u64) {
-            set r_hi = *r_lo;
-            set r_lo = 0_u64;
-            set r_exp = *r_exp - 64_i32;
-        }
-        let lz = @itoi(i32, u64::leading_zeros(*r_hi));
-        let sh = lz - 1_i32;
-        if (sh > 0_i32) {
-            let su = @itoi(usize, sh);
-            set r_hi = (*r_hi << su) | (*r_lo >> (64u - su));
-            set r_lo = *r_lo << su;
-            set r_exp = *r_exp - sh;
-        }
-    }
-
-    let sign_bit = @var(0_u64);
-    if (*big_neg) {
-        set sign_bit = 0x8000_0000_0000_0000_u64;
-    }
-
-    if (*r_exp > 1023_i32) {
-        return @bitcast(f64, *sign_bit | 0x7FF0_0000_0000_0000_u64);
-    }
-
-    if (*r_exp >= -1022_i32) {
-        // Normal result: mantissa is bits 62..10 of r_hi, round bit is bit 9.
-        let mant = @var(*r_hi >> 10u);
-        let rb = (*r_hi >> 9u) & 1_u64;
-        let st = ((*r_hi & 0x1FF_u64) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
-        if (rb != 0_u64 && (st || ((*mant & 1_u64) != 0_u64))) {
-            set mant = *mant + 1_u64;
-            if (*mant == 0x0020_0000_0000_0000_u64) {
-                set mant = *mant >> 1u;
-                set r_exp = *r_exp + 1_i32;
-                if (*r_exp > 1023_i32) {
-                    return @bitcast(f64, *sign_bit | 0x7FF0_0000_0000_0000_u64);
-                }
-            }
-        }
-        let be = @itoi(u64, *r_exp + 1023_i32);
-        return @bitcast(f64, *sign_bit | (be << 52u) | (*mant & 0x000F_FFFF_FFFF_FFFF_u64));
-    }
-
-    // Subnormal or underflow.
-    let sub_shift = -1022_i32 - *r_exp;
-    if (sub_shift > 53_i32) {
-        return @bitcast(f64, *sign_bit);
-    }
-    if (sub_shift == 53_i32) {
-        // Value is >= 0.5 * 2^-1074; rounds up to 2^-1074 iff strictly greater than halfway.
-        let st = ((*r_hi & 0x3FFF_FFFF_FFFF_FFFF_u64) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
-        if (st) {
-            return @bitcast(f64, *sign_bit | 1_u64);
-        }
-        return @bitcast(f64, *sign_bit);
-    }
-
-    let shift = @itoi(usize, 10_i32 + sub_shift);
-    let mant = @var(*r_hi >> shift);
-    let rb = (*r_hi >> (shift - 1u)) & 1_u64;
-    let low_mask = (1_u64 << (shift - 1u)) - 1_u64;
-    let st = ((*r_hi & low_mask) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
-    if (rb != 0_u64 && (st || ((*mant & 1_u64) != 0_u64))) {
-        set mant = *mant + 1_u64;
-    }
-    return @bitcast(f64, *sign_bit | *mant);
+    return Intrinsics::fma_f64(a, b, c);
 }
 
 /// 精确计算融合乘加 `a * b + c`（单次 IEEE 754 舍入，0 ULP 误差）。
 @public
 func fma_f32(a: f32, b: f32, c: f32): f32 {
-    let xy = @ftof(f64, a) * @ftof(f64, b);
-    let cd = @ftof(f64, c);
-    let res = xy + cd;
-    let u = @var(@bitcast(u64, res));
-    let e = (*u >> 52u) & 0x7FF_u64;
-    // Detect exact f32 halfway tie in f64 where double rounding could occur.
-    if ((*u & 0x1FFF_FFFF_u64) == 0x1000_0000_u64 && e != 0x7FF_u64) {
-        let err = @var(0.0_f64);
-        if (f64::abs(xy) >= f64::abs(cd)) {
-            set err = (xy - res) + cd;
-        } else {
-            set err = (cd - res) + xy;
-        }
-        if ((*err < 0.0_f64 && res > 0.0_f64) || (*err > 0.0_f64 && res < 0.0_f64)) {
-            set u = *u - 1_u64;
-        } else if (*err != 0.0_f64) {
-            set u = *u + 1_u64;
-        }
-    }
-    return @ftof(f32, @bitcast(f64, *u));
+    return Intrinsics::fma_f32(a, b, c);
+}
+
+/// 宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。
+@public
+func mul_add_f64(a: f64, b: f64, c: f64): f64 {
+    return Intrinsics::mul_add_f64(a, b, c);
+}
+
+/// 宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。
+@public
+func mul_add_f32(a: f32, b: f32, c: f32): f32 {
+    return Intrinsics::mul_add_f32(a, b, c);
 }
 
 // =========================================================================
@@ -912,10 +695,16 @@ func next_down_f32(x: f32): f32 {
 /// 线性插值 `a + t * (b - a)`，保证端点精确（`t == 0` 返回 `a`，`t == 1` 返回 `b`）与单调性。
 @public
 func lerp_f64(a: f64, b: f64, t: f64): f64 {
+    if (f64::is_nan(a) || f64::is_nan(b) || f64::is_nan(t)) {
+        return f64::NAN;
+    }
     if ((a <= 0.0_f64 && b >= 0.0_f64) || (a >= 0.0_f64 && b <= 0.0_f64)) {
         return t * b + (1.0_f64 - t) * a;
     }
     if (t == 1.0_f64) {
+        if (f64::is_infinite(a)) {
+            return f64::NAN;
+        }
         return b;
     }
     let x = a + t * (b - a);
@@ -937,10 +726,16 @@ func lerp_f64(a: f64, b: f64, t: f64): f64 {
 /// 线性插值 `a + t * (b - a)`，保证端点精确（`t == 0` 返回 `a`，`t == 1` 返回 `b`）与单调性。
 @public
 func lerp_f32(a: f32, b: f32, t: f32): f32 {
+    if (f32::is_nan(a) || f32::is_nan(b) || f32::is_nan(t)) {
+        return f32::NAN;
+    }
     if ((a <= 0.0_f32 && b >= 0.0_f32) || (a >= 0.0_f32 && b <= 0.0_f32)) {
         return t * b + (1.0_f32 - t) * a;
     }
     if (t == 1.0_f32) {
+        if (f32::is_infinite(a)) {
+            return f32::NAN;
+        }
         return b;
     }
     let x = a + t * (b - a);
@@ -995,8 +790,16 @@ func approx_eq_f64(a: f64, b: f64, abs_tol: f64, rel_tol: f64): bool {
     if (f64::is_infinite(a) || f64::is_infinite(b)) {
         return false;
     }
-    let diff = f64::abs(a - b);
+    let hi = f64::MAX * 0.5_f64;
     let scale = f64::max(f64::abs(a), f64::abs(b));
+    if (scale > hi) {
+        if (rel_tol >= 2.0_f64) {
+            return true;
+        }
+        let half_diff = f64::abs(a * 0.5_f64 - b * 0.5_f64);
+        return half_diff <= f64::max(abs_tol * 0.5_f64, rel_tol * (scale * 0.5_f64));
+    }
+    let diff = f64::abs(a - b);
     return diff <= f64::max(abs_tol, rel_tol * scale);
 }
 
@@ -1016,8 +819,16 @@ func approx_eq_f32(a: f32, b: f32, abs_tol: f32, rel_tol: f32): bool {
     if (f32::is_infinite(a) || f32::is_infinite(b)) {
         return false;
     }
-    let diff = f32::abs(a - b);
+    let hi = f32::MAX * 0.5_f32;
     let scale = f32::max(f32::abs(a), f32::abs(b));
+    if (scale > hi) {
+        if (rel_tol >= 2.0_f32) {
+            return true;
+        }
+        let half_diff = f32::abs(a * 0.5_f32 - b * 0.5_f32);
+        return half_diff <= f32::max(abs_tol * 0.5_f32, rel_tol * (scale * 0.5_f32));
+    }
+    let diff = f32::abs(a - b);
     return diff <= f32::max(abs_tol, rel_tol * scale);
 }
 

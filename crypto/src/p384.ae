@@ -28,17 +28,23 @@ func u384_equal(a: U384, b: U384): bool {
 }
 
 @internal
-func u384_ct_select(cond: bool, when_true: U384, when_false: U384): U384 {
+func u384_ct_select_mask(m: u64, when_true: U384, when_false: U384): U384 {
+    let inv = ~m;
     return U384{
         l = [6u]u64{
-            ct_select_u64(cond, when_true.l[0u], when_false.l[0u]),
-            ct_select_u64(cond, when_true.l[1u], when_false.l[1u]),
-            ct_select_u64(cond, when_true.l[2u], when_false.l[2u]),
-            ct_select_u64(cond, when_true.l[3u], when_false.l[3u]),
-            ct_select_u64(cond, when_true.l[4u], when_false.l[4u]),
-            ct_select_u64(cond, when_true.l[5u], when_false.l[5u]),
+            (when_true.l[0u] & m) | (when_false.l[0u] & inv),
+            (when_true.l[1u] & m) | (when_false.l[1u] & inv),
+            (when_true.l[2u] & m) | (when_false.l[2u] & inv),
+            (when_true.l[3u] & m) | (when_false.l[3u] & inv),
+            (when_true.l[4u] & m) | (when_false.l[4u] & inv),
+            (when_true.l[5u] & m) | (when_false.l[5u] & inv),
         },
     };
+}
+
+@internal
+func u384_ct_select(cond: bool, when_true: U384, when_false: U384): U384 {
+    return u384_ct_select_mask(ct_mask_u64(cond), when_true, when_false);
 }
 
 @internal
@@ -167,7 +173,7 @@ func u384_mont_mul(a: U384, b: U384, m: U384, m0_inv: u64): U384 {
         let j = @var(0u);
         while (*j < 6u) {
             let p_lo = ai * b.l[*j];
-            let p_hi = u64::mul_high(ai, b.l[*j]);
+            let p_hi = Intrinsics::mul_high_u64(ai, b.l[*j]);
             let s1 = p_lo + *(t[*j]);
             let c1 = u64_lt_bit(s1, p_lo);
             let s2 = s1 + *c;
@@ -182,7 +188,7 @@ func u384_mont_mul(a: U384, b: U384, m: U384, m0_inv: u64): U384 {
 
         let u = *(t[0u]) * m0_inv;
         let p0_lo = u * m.l[0u];
-        let p0_hi = u64::mul_high(u, m.l[0u]);
+        let p0_hi = Intrinsics::mul_high_u64(u, m.l[0u]);
         let z0 = p0_lo + *(t[0u]);
         let cz0 = u64_lt_bit(z0, p0_lo);
         set c = p0_hi + cz0;
@@ -190,7 +196,7 @@ func u384_mont_mul(a: U384, b: U384, m: U384, m0_inv: u64): U384 {
         set j = 1u;
         while (*j < 6u) {
             let pm_lo = u * m.l[*j];
-            let pm_hi = u64::mul_high(u, m.l[*j]);
+            let pm_hi = Intrinsics::mul_high_u64(u, m.l[*j]);
             let r1 = pm_lo + *(t[*j]);
             let cr1 = u64_lt_bit(r1, pm_lo);
             let r2 = r1 + *c;
@@ -519,11 +525,11 @@ func p384_point_generator(): P384Point {
 }
 
 @internal
-func p384_point_ct_select(cond: bool, a: P384Point, b: P384Point): P384Point {
+func p384_point_ct_select_mask(m: u64, a: P384Point, b: P384Point): P384Point {
     return P384Point{
-        x = u384_ct_select(cond, a.x, b.x),
-        y = u384_ct_select(cond, a.y, b.y),
-        z = u384_ct_select(cond, a.z, b.z),
+        x = u384_ct_select_mask(m, a.x, b.x),
+        y = u384_ct_select_mask(m, a.y, b.y),
+        z = u384_ct_select_mask(m, a.z, b.z),
     };
 }
 
@@ -644,7 +650,7 @@ func p384_point_mul(p: P384Point, k: U384): P384Point {
         let picked = @var(*(tbl[0u]));
         let j = @var(1u);
         while (*j < 16u) {
-            set picked = p384_point_ct_select(*j == nibble, *(tbl[*j]), *picked);
+            set picked = p384_point_ct_select_mask(ct_eq_usize_mask_u64(*j, nibble), *(tbl[*j]), *picked);
             set j = *j + 1u;
         }
         set acc = p384_point_add(*acc, *picked);
@@ -789,6 +795,7 @@ func rfc6979_sha384_init(secret: [48u]u8, digest: [48u]u8, extra: View$[u8]): Rf
         HmacSha384::update(hm, extra);
     }
     set k = HmacSha384::finish(hm);
+    secure_zero$[HmacSha384](hm);
     set v = HmacSha384::mac(View$[u8]::from_array$[48u](k), View$[u8]::from_array$[48u](v));
 
     secure_zero$[[48u]u8](bx);
@@ -808,6 +815,7 @@ func rfc6979_sha384_next_k(drbg: &Rfc6979Sha384): U384 {
         HmacSha384::update(hm, View$[u8]::from_array$[48u](drbg.v));
         HmacSha384::update(hm, View$[u8]::from_array$[1u](sep0));
         set drbg.k = HmacSha384::finish(hm);
+        secure_zero$[HmacSha384](hm);
         set drbg.v = HmacSha384::mac(
             View$[u8]::from_array$[48u](drbg.k),
             View$[u8]::from_array$[48u](drbg.v)

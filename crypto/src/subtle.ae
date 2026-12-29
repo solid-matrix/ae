@@ -50,6 +50,14 @@ func ct_eq_usize_mask_u8(a: usize, b: usize): u8 {
     return 0_u8 - eq_bit;
 }
 
+@internal
+func ct_eq_usize_mask_u64(a: usize, b: usize): u64 {
+    let diff = a ^ b;
+    let nz = (diff | (0u - diff)) >> (@itoi(usize, usize::BITS) - 1u);
+    let eq_bit = ct_barrier_u64(@itoi(u64, 1u - nz));
+    return 0_u64 - eq_bit;
+}
+
 /// 以常量时间比较两个字节切片是否逐字节相等。
 /// 长度不等时直接返回 `false`；长度相等时完整扫描全部字节，避免时序侧信道泄露。
 @public
@@ -57,8 +65,16 @@ func ct_equal(left: View$[u8], right: View$[u8]): bool {
     if (left.len != right.len) {
         return false;
     }
-    let diff = @var(0_u8);
+    let vdiff = @var(Simd$[u8, 16u]::zero());
     let i = @var(0u);
+    while (left.len - *i >= 16u) {
+        let off = @itoi(isize, *i);
+        let lv = Simd$[u8, 16u]::unaligned_load(@offset(left.data, off));
+        let rv = Simd$[u8, 16u]::unaligned_load(@offset(right.data, off));
+        set vdiff = Simd$[u8, 16u]::bit_or(*vdiff, Simd$[u8, 16u]::bit_xor(lv, rv));
+        set i = *i + 16u;
+    }
+    let diff = @var(Simd$[u8, 16u]::reduce_bit_or(*vdiff));
     while (*i < left.len) {
         let off = @itoi(isize, *i);
         set diff = *diff | (*@offset(left.data, off) ^ *@offset(right.data, off));
@@ -70,8 +86,14 @@ func ct_equal(left: View$[u8], right: View$[u8]): bool {
 /// 以常量时间判断字节切片是否全为零字节（空切片返回 `true`）。
 @public
 func ct_is_zero(data: View$[u8]): bool {
-    let acc = @var(0_u8);
+    let vacc = @var(Simd$[u8, 16u]::zero());
     let i = @var(0u);
+    while (data.len - *i >= 16u) {
+        let v = Simd$[u8, 16u]::unaligned_load(@offset(data.data, @itoi(isize, *i)));
+        set vacc = Simd$[u8, 16u]::bit_or(*vacc, v);
+        set i = *i + 16u;
+    }
+    let acc = @var(Simd$[u8, 16u]::reduce_bit_or(*vacc));
     while (*i < data.len) {
         set acc = *acc | *@offset(data.data, @itoi(isize, *i));
         set i = *i + 1u;
@@ -109,7 +131,21 @@ func ct_copy_if(cond: bool, dst: Slice$[u8], src: View$[u8]) {
     }
     let m = ct_mask_u8(cond);
     let inv = ~m;
+    let vm = Simd$[u8, 16u]::splat(m);
+    let vinv = Simd$[u8, 16u]::splat(inv);
     let i = @var(0u);
+    while (dst.len - *i >= 16u) {
+        let off = @itoi(isize, *i);
+        let dp = @offset(dst.data, off);
+        let cur = Simd$[u8, 16u]::unaligned_load(dp);
+        let next = Simd$[u8, 16u]::unaligned_load(@offset(src.data, off));
+        let blended = Simd$[u8, 16u]::bit_or(
+            Simd$[u8, 16u]::bit_and(next, vm),
+            Simd$[u8, 16u]::bit_and(cur, vinv)
+        );
+        Simd$[u8, 16u]::unaligned_store(dp, blended);
+        set i = *i + 16u;
+    }
     while (*i < dst.len) {
         let off = @itoi(isize, *i);
         let p = @offset(dst.data, off);

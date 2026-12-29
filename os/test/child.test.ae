@@ -417,3 +417,84 @@ func test_child_capture_output_deadlock_free_large_streams() {
     testing::assert(String::start_with(Buffer::as_string(out_buf), "H:OUT-"), @location());
     testing::assert(String::start_with(Buffer::as_string(err_buf), "E:ERR-"), @location());
 }
+
+@internal
+struct ChildRaceWorkerCtx {
+    id: usize,
+    ok: bool,
+}
+
+@internal
+func test_child_concurrent_worker(ctx: &ChildRaceWorkerCtx) {
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let alloc = Heap::as_allocator(heap);
+    let out_buf = @var(Buffer::new(alloc));
+    let err_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(out_buf);
+        Buffer::destroy(err_buf);
+    }
+
+    let i = @var(0u);
+    while (*i < 4u) {
+        Buffer::clear(out_buf);
+        Buffer::clear(err_buf);
+        let args = @var([2u]String{ "", "" });
+        let script = @var("echo CONCURRENT_OK");
+        if (@target_os("windows")) {
+            set script = "echo CONCURRENT_OK";
+        }
+        let opts = @var(test_child_shell_options(*script, args));
+        set opts.stdin = ChildIo::Null;
+        let res = Child::capture_output(*opts, out_buf, err_buf);
+        if (res is Result$[ExitStatus, Error]::Err) {
+            return;
+        }
+        let st = res as Result$[ExitStatus, Error]::Ok;
+        if (!ExitStatus::is_success(st)) {
+            return;
+        }
+        if (!String::start_with(Buffer::as_string(out_buf), "CONCURRENT_OK")) {
+            return;
+        }
+        set i = *i + 1u;
+    }
+    set ctx.ok = true;
+}
+
+@test
+func test_child_concurrent_capture_output_no_handle_leak() {
+    let ctxs = @var([4u]ChildRaceWorkerCtx{
+        ChildRaceWorkerCtx{ id = 0u, ok = false },
+        ChildRaceWorkerCtx{ id = 1u, ok = false },
+        ChildRaceWorkerCtx{ id = 2u, ok = false },
+        ChildRaceWorkerCtx{ id = 3u, ok = false },
+    });
+    let t0 = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[0u]),
+        @location()
+    ));
+    let t1 = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[1u]),
+        @location()
+    ));
+    let t2 = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[2u]),
+        @location()
+    ));
+    let t3 = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[3u]),
+        @location()
+    ));
+    testing::assert_status_ok$[Error](Thread::join(t0), @location());
+    testing::assert_status_ok$[Error](Thread::join(t1), @location());
+    testing::assert_status_ok$[Error](Thread::join(t2), @location());
+    testing::assert_status_ok$[Error](Thread::join(t3), @location());
+    testing::assert(*(ctxs[0u].ok), @location());
+    testing::assert(*(ctxs[1u].ok), @location());
+    testing::assert(*(ctxs[2u].ok), @location());
+    testing::assert(*(ctxs[3u].ok), @location());
+}

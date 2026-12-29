@@ -47,4 +47,35 @@ func test_xchacha20_draft_vectors() {
     XChaCha20::seek(c, 1_u32);
     XChaCha20::apply_keystream(c, Slice$[u8]::from_array$[114u](ct));
     testing::assert(ct_equal(View$[u8]::from_array$[114u](ct), plain), "xchacha20 decrypt roundtrip");
+
+    // Multi-block 64B SIMD bulk XOR matches 17B streaming chunks
+    let a = @var(@zeroed([263u]u8));
+    let b = @var(@zeroed([263u]u8));
+    let i = @var(0u);
+    while (*i < 263u) {
+        set a[*i] = @itoi(u8, *i);
+        set b[*i] = @itoi(u8, *i);
+        set i = *i + 1u;
+    }
+    let c1 = @var(XChaCha20::make(*key, *nonce, 1_u32));
+    XChaCha20::apply_keystream(c1, Slice$[u8]::from_array$[263u](a));
+    let c2 = @var(XChaCha20::make(*key, *nonce, 1_u32));
+    let bs = Slice$[u8]::from_array$[263u](b);
+    let off = @var(0u);
+    while (*off < 263u) {
+        let step = usize::min(17u, 263u - *off);
+        XChaCha20::apply_keystream(c2, Slice$[u8]::sub(bs, *off, step));
+        set off = *off + step;
+    }
+    testing::assert(ct_equal(View$[u8]::from_array$[263u](a), View$[u8]::from_array$[263u](b)), "chacha20 263B SIMD == 17B stream");
+}
+
+@test @expect_trap
+func test_chacha20_counter_overflow_traps() {
+    let key = @zeroed([32u]u8);
+    let nonce = @zeroed([12u]u8);
+    let c = @var(ChaCha20::make(key, nonce, 0xFFFF_FFFF_u32));
+    let blk = @var(@zeroed([65u]u8));
+    // Block 0xFFFF_FFFF succeeds (64B), 65th byte overflows 32-bit block counter and must trap.
+    ChaCha20::apply_keystream(c, Slice$[u8]::from_array$[65u](blk));
 }

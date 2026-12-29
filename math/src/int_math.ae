@@ -102,20 +102,7 @@ func lcm_usize(a: usize, b: usize): Result$[usize, Error] {
 /// 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。
 @public
 func isqrt_u32(n: u32): u32 {
-    if (n < 2_u32) {
-        return n;
-    }
-    let bit_len = 32_u32 - u32::leading_zeros(n);
-    let x = @var(1_u32 << @itoi(usize, (bit_len + 1_u32) >> 1u));
-    while (true) {
-        let q = n / *x;
-        if (q >= *x) {
-            return *x;
-        }
-        // Overflow-safe average: q < *x so (*x - q) >= 1
-        set x = q + ((*x - q) >> 1u);
-    }
-    return *x;
+    return @ftoi(u32, Intrinsics::sqrt_f64(@itof(f64, n)));
 }
 
 /// 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。
@@ -124,34 +111,25 @@ func isqrt_u64(n: u64): u64 {
     if (n < 2_u64) {
         return n;
     }
-    let bit_len = 64_u32 - u64::leading_zeros(n);
-    let x = @var(1_u64 << @itoi(usize, (bit_len + 1_u32) >> 1u));
-    while (true) {
-        let q = n / *x;
-        if (q >= *x) {
-            return *x;
-        }
-        set x = q + ((*x - q) >> 1u);
+    let r = @var(@ftoi(u64, Intrinsics::sqrt_f64(@itof(f64, n))));
+    if (*r > 0xFFFF_FFFF_u64) {
+        return 0xFFFF_FFFF_u64;
     }
-    return *x;
+    if (*r * *r > n) {
+        set r = *r - 1_u64;
+    } else if (*r < 0xFFFF_FFFF_u64 && (*r + 1_u64) * (*r + 1_u64) <= n) {
+        set r = *r + 1_u64;
+    }
+    return *r;
 }
 
 /// 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。
 @public
 func isqrt_usize(n: usize): usize {
-    if (n < 2u) {
-        return n;
+    if (@sizeof(usize) == 4u) {
+        return @itoi(usize, isqrt_u32(@itoi(u32, n)));
     }
-    let bit_len = usize::BITS - usize::leading_zeros(n);
-    let x = @var(1u << @itoi(usize, (bit_len + 1_u32) >> 1u));
-    while (true) {
-        let q = n / *x;
-        if (q >= *x) {
-            return *x;
-        }
-        set x = q + ((*x - q) >> 1u);
-    }
-    return *x;
+    return @itoi(usize, isqrt_u64(@itoi(u64, n)));
 }
 
 /// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
@@ -376,7 +354,10 @@ func checked_pow_i32(base: i32, exp: u32): Result$[i32, Error] {
         if ((*e & 1_u32) != 0_u32) {
             let next = i32::checked_mul(*acc, *b);
             if (next is Result$[i32, Error]::Err) {
-                return next;
+                if (base < 0_i32 && (exp & 1_u32) != 0_u32) {
+                    return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
             }
             set acc = next as Result$[i32, Error]::Ok;
         }
@@ -384,7 +365,10 @@ func checked_pow_i32(base: i32, exp: u32): Result$[i32, Error] {
         if (*e > 0_u32) {
             let sq = i32::checked_mul(*b, *b);
             if (sq is Result$[i32, Error]::Err) {
-                return sq;
+                if (base < 0_i32 && (exp & 1_u32) != 0_u32) {
+                    return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
             }
             set b = sq as Result$[i32, Error]::Ok;
         }
@@ -402,7 +386,10 @@ func checked_pow_i64(base: i64, exp: u32): Result$[i64, Error] {
         if ((*e & 1_u32) != 0_u32) {
             let next = i64::checked_mul(*acc, *b);
             if (next is Result$[i64, Error]::Err) {
-                return next;
+                if (base < 0_i64 && (exp & 1_u32) != 0_u32) {
+                    return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
             }
             set acc = next as Result$[i64, Error]::Ok;
         }
@@ -410,7 +397,10 @@ func checked_pow_i64(base: i64, exp: u32): Result$[i64, Error] {
         if (*e > 0_u32) {
             let sq = i64::checked_mul(*b, *b);
             if (sq is Result$[i64, Error]::Err) {
-                return sq;
+                if (base < 0_i64 && (exp & 1_u32) != 0_u32) {
+                    return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
             }
             set b = sq as Result$[i64, Error]::Ok;
         }
@@ -428,7 +418,10 @@ func checked_pow_isize(base: isize, exp: u32): Result$[isize, Error] {
         if ((*e & 1_u32) != 0_u32) {
             let next = isize::checked_mul(*acc, *b);
             if (next is Result$[isize, Error]::Err) {
-                return next;
+                if (base < 0i && (exp & 1_u32) != 0_u32) {
+                    return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
             }
             set acc = next as Result$[isize, Error]::Ok;
         }
@@ -436,7 +429,10 @@ func checked_pow_isize(base: isize, exp: u32): Result$[isize, Error] {
         if (*e > 0_u32) {
             let sq = isize::checked_mul(*b, *b);
             if (sq is Result$[isize, Error]::Err) {
-                return sq;
+                if (base < 0i && (exp & 1_u32) != 0_u32) {
+                    return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
             }
             set b = sq as Result$[isize, Error]::Ok;
         }

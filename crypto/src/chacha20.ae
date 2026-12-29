@@ -10,42 +10,73 @@ let CHACHA_CONST_2: u32 = 0x7962_2D32_u32;
 let CHACHA_CONST_3: u32 = 0x6B20_6574_u32;
 
 @internal
-func chacha_qr(st: &[16u]u32, a: usize, b: usize, c: usize, d: usize) {
-    set st[a] = *(st[a]) + *(st[b]);
-    set st[d] = u32::rotate_left(*(st[d]) ^ *(st[a]), 16u);
-    set st[c] = *(st[c]) + *(st[d]);
-    set st[b] = u32::rotate_left(*(st[b]) ^ *(st[c]), 12u);
-    set st[a] = *(st[a]) + *(st[b]);
-    set st[d] = u32::rotate_left(*(st[d]) ^ *(st[a]), 8u);
-    set st[c] = *(st[c]) + *(st[d]);
-    set st[b] = u32::rotate_left(*(st[b]) ^ *(st[c]), 7u);
+func chacha_rotl_u32x4(v: Simd$[u32, 4u], k: usize): Simd$[u32, 4u] {
+    return Simd$[u32, 4u]::bit_or(
+        Simd$[u32, 4u]::shift_left(v, k),
+        Simd$[u32, 4u]::shift_right(v, 32u - k)
+    );
 }
 
 @internal
 func chacha_core_rounds(working: &[16u]u32, double_rounds: usize) {
+    let r0 = @var(Simd$[u32, 4u]::unaligned_load(working[0u]));
+    let r1 = @var(Simd$[u32, 4u]::unaligned_load(working[4u]));
+    let r2 = @var(Simd$[u32, 4u]::unaligned_load(working[8u]));
+    let r3 = @var(Simd$[u32, 4u]::unaligned_load(working[12u]));
+
     let i = @var(0u);
     while (*i < double_rounds) {
-        chacha_qr(working, 0u, 4u, 8u, 12u);
-        chacha_qr(working, 1u, 5u, 9u, 13u);
-        chacha_qr(working, 2u, 6u, 10u, 14u);
-        chacha_qr(working, 3u, 7u, 11u, 15u);
-        chacha_qr(working, 0u, 5u, 10u, 15u);
-        chacha_qr(working, 1u, 6u, 11u, 12u);
-        chacha_qr(working, 2u, 7u, 8u, 13u);
-        chacha_qr(working, 3u, 4u, 9u, 14u);
+        // Column quarter-rounds (all 4 columns in parallel)
+        set r0 = Simd$[u32, 4u]::add(*r0, *r1);
+        set r3 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 12u);
+        set r0 = Simd$[u32, 4u]::add(*r0, *r1);
+        set r3 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 8u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 7u);
+
+        // Diagonalize rows
+        set r1 = Simd$[u32, 4u]::rotate_left$[1u](*r1);
+        set r2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u32, 4u]::rotate_left$[3u](*r3);
+
+        // Diagonal quarter-rounds
+        set r0 = Simd$[u32, 4u]::add(*r0, *r1);
+        set r3 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 12u);
+        set r0 = Simd$[u32, 4u]::add(*r0, *r1);
+        set r3 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 8u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = chacha_rotl_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 7u);
+
+        // Undiagonalize rows
+        set r1 = Simd$[u32, 4u]::rotate_left$[3u](*r1);
+        set r2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u32, 4u]::rotate_left$[1u](*r3);
+
         set i = *i + 1u;
     }
+
+    Simd$[u32, 4u]::unaligned_store(working[0u], *r0);
+    Simd$[u32, 4u]::unaligned_store(working[4u], *r1);
+    Simd$[u32, 4u]::unaligned_store(working[8u], *r2);
+    Simd$[u32, 4u]::unaligned_store(working[12u], *r3);
 }
 
 @internal
 func chacha_block_bytes(state: &readonly [16u]u32, double_rounds: usize, out: &[64u]u8) {
     let w = @var(*state);
     chacha_core_rounds(w, double_rounds);
-    let i = @var(0u);
-    while (*i < 16u) {
-        store_le_u32(@offset(out[0u], @itoi(isize, *i * 4u)), *(w[*i]) + *(state[*i]));
-        set i = *i + 1u;
-    }
+    let r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[0u]), Simd$[u32, 4u]::unaligned_load(state[0u]));
+    let r1 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[4u]), Simd$[u32, 4u]::unaligned_load(state[4u]));
+    let r2 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[8u]), Simd$[u32, 4u]::unaligned_load(state[8u]));
+    let r3 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[12u]), Simd$[u32, 4u]::unaligned_load(state[12u]));
+    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[0u]), r0);
+    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[16u]), r1);
+    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[32u]), r2);
+    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[48u]), r3);
     secure_zero$[[16u]u32](w);
 }
 
@@ -91,6 +122,7 @@ struct ChaCha20 {
     @internal state: [16u]u32,
     @internal buf: [64u]u8,
     @internal buf_pos: usize,
+    @internal exhausted: bool,
 }
 
 /// ChaCha20 密钥长度（32 字节）。
@@ -133,6 +165,7 @@ func ChaCha20::make(key: [32u]u8, nonce: [12u]u8, counter: u32): ChaCha20 {
         state = st,
         buf = @zeroed([64u]u8),
         buf_pos = 64u,
+        exhausted = false,
     };
 }
 
@@ -141,28 +174,70 @@ func ChaCha20::make(key: [32u]u8, nonce: [12u]u8, counter: u32): ChaCha20 {
 func ChaCha20::seek(c: &ChaCha20, block_counter: u32) {
     set c.state[12u] = block_counter;
     set c.buf_pos = 64u;
+    set c.exhausted = false;
+}
+
+@internal
+func chacha_advance_counter(c: &ChaCha20) {
+    if (*(c.state[12u]) == 0xFFFF_FFFF_u32) {
+        set c.exhausted = true;
+    } else {
+        set c.state[12u] = *(c.state[12u]) + 1_u32;
+    }
 }
 
 /// 将 ChaCha20 密钥流原地异或到 `data`（加密与解密相同）。
 @public
 func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
     let i = @var(0u);
-    while (*i < data.len) {
-        if (*(c.buf_pos) == 64u) {
-            chacha_block_bytes(c.state, 10u, c.buf);
-            set c.state[12u] = *(c.state[12u]) + 1_u32;
-            set c.buf_pos = 0u;
-        }
-        let avail = 64u - *(c.buf_pos);
-        let take = usize::min(avail, data.len - *i);
+    if (*(c.buf_pos) < 64u && data.len > 0u) {
+        let take = usize::min(64u - *(c.buf_pos), data.len);
         let j = @var(0u);
         while (*j < take) {
-            let dp = @offset(data.data, @itoi(isize, *i + *j));
+            let dp = @offset(data.data, @itoi(isize, *j));
             set dp = *dp ^ *(c.buf[*(c.buf_pos) + *j]);
             set j = *j + 1u;
         }
         set c.buf_pos = *(c.buf_pos) + take;
-        set i = *i + take;
+        set i = take;
+    }
+    if (data.len - *i >= 64u) {
+        let ks = @var_uninit([64u]u8);
+        while (data.len - *i >= 64u) {
+            if (*(c.exhausted)) {
+                secure_zero$[[64u]u8](ks);
+                trap(@location("ChaCha20 32-bit block counter overflow"));
+            }
+            chacha_block_bytes(c.state, 10u, ks);
+            chacha_advance_counter(c);
+            let base = @offset(data.data, @itoi(isize, *i));
+            let k = @var(0u);
+            while (*k < 64u) {
+                let off = @itoi(isize, *k);
+                let dp = @offset(base, off);
+                let dv = Simd$[u8, 16u]::unaligned_load(dp);
+                let kv = Simd$[u8, 16u]::unaligned_load(@offset(ks[0u], off));
+                Simd$[u8, 16u]::unaligned_store(dp, Simd$[u8, 16u]::bit_xor(dv, kv));
+                set k = *k + 16u;
+            }
+            set i = *i + 64u;
+        }
+        secure_zero$[[64u]u8](ks);
+    }
+    let rem = data.len - *i;
+    if (rem > 0u) {
+        if (*(c.exhausted)) {
+            trap(@location("ChaCha20 32-bit block counter overflow"));
+        }
+        chacha_block_bytes(c.state, 10u, c.buf);
+        chacha_advance_counter(c);
+        let j = @var(0u);
+        while (*j < rem) {
+            let dp = @offset(data.data, @itoi(isize, *i + *j));
+            set dp = *dp ^ *(c.buf[*j]);
+            set j = *j + 1u;
+        }
+        set c.buf_pos = rem;
     }
 }
 

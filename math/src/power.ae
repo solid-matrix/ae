@@ -16,16 +16,16 @@ let POW_LOG2_1P5_LO: f64 = @bitcast(f64, 0xBC58_17FD_3B7D_7E5D_u64);
 // Square root (delegates directly to core hardware @intrinsic)
 // =========================================================================
 
-/// 计算 `x` 的平方根（直接调用硬件指令 `f64::sqrt`，遵循 IEEE 754 0.5 ULP 精确舍入）。
+/// 计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f64`，遵循 IEEE 754 0.5 ULP 精确舍入）。
 @public
 func sqrt_f64(x: f64): f64 {
-    return f64::sqrt(x);
+    return Intrinsics::sqrt_f64(x);
 }
 
-/// 计算 `x` 的平方根（直接调用硬件指令 `f32::sqrt`，遵循 IEEE 754 0.5 ULP 精确舍入）。
+/// 计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f32`，遵循 IEEE 754 0.5 ULP 精确舍入）。
 @public
 func sqrt_f32(x: f32): f32 {
-    return f32::sqrt(x);
+    return Intrinsics::sqrt_f32(x);
 }
 
 // =========================================================================
@@ -51,7 +51,7 @@ func cbrt_f64(x: f64): f64 {
     let a = ldexp_f64(fr.mantissa, *r);
 
     // Seed approximation on [0.5, 4.0) (~5 bits), then 3 Halley steps + FMA Newton polish.
-    let y = @var(0.58_f64 + 0.42_f64 * a - 0.04_f64 * a * a);
+    let y = @var(Intrinsics::mul_add_f64(a, Intrinsics::mul_add_f64(-0.04_f64, a, 0.42_f64), 0.58_f64));
     let i = @var(0_i32);
     while (*i < 3_i32) {
         let y3 = (*y * *y) * *y;
@@ -122,7 +122,7 @@ func hypot_f64(x: f64, y: f64): f64 {
     let bb_err = fma_f64(*b, *b, -bb);
     let s = aa + bb;
     let s_err = ((aa - s) + bb) + aa_err + bb_err;
-    let r = f64::sqrt(s);
+    let r = Intrinsics::sqrt_f64(s);
     let r_err = fma_f64(r, r, -s);
     let refined = r + (s_err - r_err) / (2.0_f64 * r);
     return ldexp_f64(refined, *scale_exp);
@@ -140,7 +140,7 @@ func hypot_f32(x: f32, y: f32): f32 {
     }
     let xd = @ftof(f64, x);
     let yd = @ftof(f64, y);
-    return @ftof(f32, f64::sqrt(xd * xd + yd * yd));
+    return @ftof(f32, Intrinsics::sqrt_f64(Intrinsics::mul_add_f64(xd, xd, yd * yd)));
 }
 
 /// 计算三维欧几里得范数 `√(x² + y² + z²)`，避免中间平方上溢与下溢。
@@ -170,8 +170,8 @@ func hypot3_f64(x: f64, y: f64, z: f64): f64 {
     let sx = ldexp_f64(ax, -*scale_exp);
     let sy = ldexp_f64(ay, -*scale_exp);
     let sz = ldexp_f64(az, -*scale_exp);
-    let sum = sx * sx + sy * sy + sz * sz;
-    return ldexp_f64(f64::sqrt(sum), *scale_exp);
+    let sum = Intrinsics::mul_add_f64(sx, sx, Intrinsics::mul_add_f64(sy, sy, sz * sz));
+    return ldexp_f64(Intrinsics::sqrt_f64(sum), *scale_exp);
 }
 
 /// 计算三维欧几里得范数 `√(x² + y² + z²)`，避免中间平方上溢与下溢。
@@ -187,7 +187,7 @@ func hypot3_f32(x: f32, y: f32, z: f32): f32 {
     let xd = @ftof(f64, x);
     let yd = @ftof(f64, y);
     let zd = @ftof(f64, z);
-    return @ftof(f32, f64::sqrt(xd * xd + yd * yd + zd * zd));
+    return @ftof(f32, Intrinsics::sqrt_f64(Intrinsics::mul_add_f64(xd, xd, Intrinsics::mul_add_f64(yd, yd, zd * zd))));
 }
 
 // =========================================================================
@@ -302,47 +302,69 @@ func log2_dd_f64(x: f64): DdF64 {
     }
 
     // Center around 1.0 or 1.5 so |s| <= 0.10102.
+    // a = m - c is exact by Sterbenz's lemma; b = c + m is captured in double-double.
     let use_1p5 = @var(false);
     let a = @var(0.0_f64);
-    let b = @var(0.0_f64);
+    let b_dd = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
     if (*m > 1.224744871391589_f64) {
         set use_1p5 = true;
         set a = *m - 1.5_f64;
-        set b = *m + 1.5_f64;
+        set b_dd = two_sum_f64(1.5_f64, *m);
     } else if (*m < 0.816496580927726_f64) {
         set use_1p5 = true;
         set k = *k - 1_i32;
         let m2 = *m * 2.0_f64;
         set a = m2 - 1.5_f64;
-        set b = m2 + 1.5_f64;
+        set b_dd = two_sum_f64(1.5_f64, m2);
     } else {
         set a = *m - 1.0_f64;
-        set b = *m + 1.0_f64;
+        set b_dd = two_sum_f64(1.0_f64, *m);
     }
 
-    // Exact s = a / b to 106 bits via FMA.
-    let s_hi = *a / *b;
-    let s_lo = fma_f64(-s_hi, *b, *a) / *b;
-    let s2 = s_hi * s_hi;
-    let s3 = s_hi * s2;
+    // Exact s = a / (b_hi + b_lo) to ~105 bits via FMA.
+    let b_hi = (*b_dd).hi;
+    let b_lo = (*b_dd).lo;
+    let s_hi = *a / b_hi;
+    let s_lo = (fma_f64(-s_hi, b_hi, *a) - s_hi * b_lo) / b_hi;
+    let s_dd = two_sum_f64(s_hi, s_lo);
+    let s2_dd = dd_mul_f64(s_dd, s_dd);
+    let s3_dd = dd_mul_f64(s2_dd, s_dd);
 
-    // 2 * s + 2 * s^3 * (1/3 + s^2/5 + ... + s^16/19), error < 2^-72 for |s| <= 0.10102.
-    let poly = (1.0_f64 / 3.0_f64) + s2 * (
-        (1.0_f64 / 5.0_f64) + s2 * (
-            (1.0_f64 / 7.0_f64) + s2 * (
-                (1.0_f64 / 9.0_f64) + s2 * (
-                    (1.0_f64 / 11.0_f64) + s2 * (
-                        (1.0_f64 / 13.0_f64) + s2 * (
-                            (1.0_f64 / 15.0_f64) + s2 * (
-                                (1.0_f64 / 17.0_f64) + s2 * (1.0_f64 / 19.0_f64)
-                            )
-                        )
-                    )
-                )
-            )
-        )
+    // 2*s + (2/3)*s^3 in double-double + 2*s^5*(1/5 + s^2/7 + ... + s^14/19), error < 2^-71.
+    let two_s = DdF64{ hi = 2.0_f64 * s_dd.hi, lo = 2.0_f64 * s_dd.lo };
+    let two_thirds = DdF64{
+        hi = @bitcast(f64, 0x3FE5_5555_5555_5555_u64),
+        lo = @bitcast(f64, 0x3C85_5555_5555_5555_u64),
+    };
+    let lead = dd_mul_f64(s3_dd, two_thirds);
+    let s2 = s2_dd.hi;
+    let tail_poly = Intrinsics::mul_add_f64(
+        s2,
+        Intrinsics::mul_add_f64(
+            s2,
+            Intrinsics::mul_add_f64(
+                s2,
+                Intrinsics::mul_add_f64(
+                    s2,
+                    Intrinsics::mul_add_f64(
+                        s2,
+                        Intrinsics::mul_add_f64(
+                            s2,
+                            Intrinsics::mul_add_f64(s2, 1.0_f64 / 19.0_f64, 1.0_f64 / 17.0_f64),
+                            1.0_f64 / 15.0_f64
+                        ),
+                        1.0_f64 / 13.0_f64
+                    ),
+                    1.0_f64 / 11.0_f64
+                ),
+                1.0_f64 / 9.0_f64
+            ),
+            1.0_f64 / 7.0_f64
+        ),
+        1.0_f64 / 5.0_f64
     );
-    let ln_dd = two_sum_f64(2.0_f64 * s_hi, 2.0_f64 * s_lo + 2.0_f64 * s3 * poly);
+    let tail = 2.0_f64 * s3_dd.hi * s2 * tail_poly;
+    let ln_dd = dd_add_f64(dd_add_f64(two_s, lead), DdF64{ hi = tail, lo = 0.0_f64 });
     let inv_ln2 = DdF64{ hi = POW_INV_LN2_HI, lo = POW_INV_LN2_LO };
     let res = @var(dd_mul_f64(ln_dd, inv_ln2));
     if (*use_1p5) {
@@ -427,7 +449,7 @@ func pow_f64(x: f64, y: f64): f64 {
     } else if (y == 2.0_f64) {
         set mag = *base * *base;
     } else if (y == 0.5_f64) {
-        set mag = f64::sqrt(*base);
+        set mag = Intrinsics::sqrt_f64(*base);
     } else if (y == -1.0_f64) {
         set mag = 1.0_f64 / *base;
     } else {

@@ -60,7 +60,11 @@ func w_quoted_preview(w: &Writer, s: String) {
     if (s.len <= max_preview) {
         w_str(w, s);
     } else {
-        w_str(w, String{ data = s.data, len = max_preview });
+        let preview_len = @var(max_preview);
+        while (*preview_len > 0u && !String::is_rune_boundary(s, *preview_len)) {
+            set preview_len = *preview_len - 1u;
+        }
+        w_str(w, String{ data = s.data, len = *preview_len });
         w_str(w, "...(len=");
         w_fmt$[usize](w, s.len);
         w_str(w, ")");

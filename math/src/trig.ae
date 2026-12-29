@@ -277,18 +277,17 @@ struct RemPio2F64 {
 // where bit 0 is LSB of P[10] and bit 351 is MSB of P[0].
 @internal
 func limbs_extract_u64(limbs: &readonly [11u]u32, top_bit: usize): u64 {
-    let out = @var(0_u64);
-    let bi = @var(0u);
-    while (*bi < 64u) {
-        let bit_pos = top_bit - *bi;
-        let word_from_lsb = bit_pos >> 5u;
-        let bit_in_word = bit_pos & 31u;
-        let limb = *(limbs[10u - word_from_lsb]);
-        let bit = @itoi(u64, (limb >> bit_in_word) & 1_u32);
-        set out = (*out << 1u) | bit;
-        set bi = *bi + 1u;
+    let w = top_bit >> 5u;
+    let b = top_bit & 31u;
+    let idx = 10u - w;
+    let w0 = @itoi(u64, *(limbs[idx]));
+    let w1 = @itoi(u64, *(limbs[idx + 1u]));
+    if (b == 31u) {
+        return (w0 << 32u) | w1;
     }
-    return *out;
+    let sh = 31u - b;
+    let w2 = @itoi(u64, *(limbs[idx + 2u]));
+    return (w0 << (32u + sh)) | (w1 << sh) | (w2 >> (32u - sh));
 }
 
 // Exact integer Payne-Hanek reduction for any positive finite x >= pi/4.
@@ -451,11 +450,22 @@ func rem_pio2_f64(x: f64): RemPio2F64 {
 @internal
 func k_sin_f64(x: f64, y: f64): f64 {
     let z = x * x;
-    let w = z * z;
-    let r = SIN_S2 + z * (SIN_S3 + z * SIN_S4) + z * w * (SIN_S5 + z * SIN_S6);
+    let r = Intrinsics::mul_add_f64(
+        z,
+        Intrinsics::mul_add_f64(
+            z,
+            Intrinsics::mul_add_f64(
+                z,
+                Intrinsics::mul_add_f64(z, SIN_S6, SIN_S5),
+                SIN_S4
+            ),
+            SIN_S3
+        ),
+        SIN_S2
+    );
     let v = z * x;
     if (y == 0.0_f64) {
-        return x + v * (SIN_S1 + z * r);
+        return Intrinsics::mul_add_f64(v, Intrinsics::mul_add_f64(z, r, SIN_S1), x);
     }
     return x - ((z * (0.5_f64 * y - v * r) - y) - v * SIN_S1);
 }
@@ -463,12 +473,52 @@ func k_sin_f64(x: f64, y: f64): f64 {
 @internal
 func k_cos_f64(x: f64, y: f64): f64 {
     let z = x * x;
-    let w = z * z;
-    let r = z * (COS_C1 + z * (COS_C2 + z * COS_C3))
-        + (w * w) * (COS_C4 + z * (COS_C5 + z * COS_C6));
+    let r = z * Intrinsics::mul_add_f64(
+        z,
+        Intrinsics::mul_add_f64(
+            z,
+            Intrinsics::mul_add_f64(
+                z,
+                Intrinsics::mul_add_f64(
+                    z,
+                    Intrinsics::mul_add_f64(z, COS_C6, COS_C5),
+                    COS_C4
+                ),
+                COS_C3
+            ),
+            COS_C2
+        ),
+        COS_C1
+    );
     let hz = 0.5_f64 * z;
     let w1 = 1.0_f64 - hz;
     return w1 + (((1.0_f64 - w1) - hz) + (z * r - x * y));
+}
+
+@internal
+func k_sincos_f64(x: f64, y: f64): SincosF64 {
+    let z = x * x;
+    let vz = Simd$[f64, 2u]::splat(z);
+    let p = @var(Simd$[f64, 2u]::from_array([2u]f64{ 0.0_f64, COS_C6 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S6, COS_C5 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S5, COS_C4 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S4, COS_C3 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S3, COS_C2 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S2, COS_C1 }));
+
+    let r_sin = Simd$[f64, 2u]::extract(*p, 0u);
+    let r_cos = z * Simd$[f64, 2u]::extract(*p, 1u);
+    let v = z * x;
+    let s_val = @var(0.0_f64);
+    if (y == 0.0_f64) {
+        set s_val = Intrinsics::mul_add_f64(v, Intrinsics::mul_add_f64(z, r_sin, SIN_S1), x);
+    } else {
+        set s_val = x - ((z * (0.5_f64 * y - v * r_sin) - y) - v * SIN_S1);
+    }
+    let hz = 0.5_f64 * z;
+    let w1 = 1.0_f64 - hz;
+    let c_val = w1 + (((1.0_f64 - w1) - hz) + (z * r_cos - x * y));
+    return SincosF64{ sin = *s_val, cos = c_val };
 }
 
 @internal
@@ -493,8 +543,15 @@ func k_tan_f64(x: f64, y: f64, odd: bool): f64 {
 
     let z = *rx * *rx;
     let w = z * z;
-    let r = TAN_T1 + w * (TAN_T3 + w * (TAN_T5 + w * (TAN_T7 + w * (TAN_T9 + w * TAN_T11))));
-    let v = z * (TAN_T2 + w * (TAN_T4 + w * (TAN_T6 + w * (TAN_T8 + w * (TAN_T10 + w * TAN_T12)))));
+    let vw = Simd$[f64, 2u]::splat(w);
+    let p = @var(Simd$[f64, 2u]::from_array([2u]f64{ TAN_T11, TAN_T12 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T9, TAN_T10 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T7, TAN_T8 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T5, TAN_T6 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T3, TAN_T4 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T1, TAN_T2 }));
+    let r = Simd$[f64, 2u]::extract(*p, 0u);
+    let v = z * Simd$[f64, 2u]::extract(*p, 1u);
     let s = z * *rx;
     let r_adj = *ry + z * (s * (r + v) + *ry) + s * TAN_T0;
     let w_sum = *rx + r_adj;
@@ -535,7 +592,7 @@ func sin_f64(x: f64): f64 {
     }
     let ax = f64::abs(x);
     if (ax <= TRIG_PIO4_HI) {
-        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
             // |x| < 2^-27: sin(x) == x (also preserves ±0.0).
             return x;
         }
@@ -568,7 +625,7 @@ func cos_f64(x: f64): f64 {
     }
     let ax = f64::abs(x);
     if (ax <= TRIG_PIO4_HI) {
-        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
             return 1.0_f64;
         }
         return k_cos_f64(x, 0.0_f64);
@@ -600,14 +657,15 @@ func sincos_f64(x: f64): SincosF64 {
     }
     let ax = f64::abs(x);
     if (ax <= TRIG_PIO4_HI) {
-        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
             return SincosF64{ sin = x, cos = 1.0_f64 };
         }
-        return SincosF64{ sin = k_sin_f64(x, 0.0_f64), cos = k_cos_f64(x, 0.0_f64) };
+        return k_sincos_f64(x, 0.0_f64);
     }
     let rem = rem_pio2_f64(x);
-    let s = k_sin_f64(rem.hi, rem.lo);
-    let c = k_cos_f64(rem.hi, rem.lo);
+    let sc = k_sincos_f64(rem.hi, rem.lo);
+    let s = sc.sin;
+    let c = sc.cos;
     if (rem.q == 0_i32) {
         return SincosF64{ sin = s, cos = c };
     }
@@ -635,7 +693,7 @@ func tan_f64(x: f64): f64 {
     }
     let ax = f64::abs(x);
     if (ax <= TRIG_PIO4_HI) {
-        if ((@bitcast(u64, ax) & 0x7FFF_FFFF_FFFF_FFFF_u64) < 0x3E40_0000_0000_0000_u64) {
+        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
             return x;
         }
         return k_tan_f64(x, 0.0_f64, false);
@@ -660,6 +718,10 @@ func sinpi_f64(x: f64): f64 {
         return x;
     }
     let ax = f64::abs(x);
+    if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
+        // |x| < 2^-27: sin(pi * x) == pi * x to <= 0.5 ULP.
+        return x * PI_F64;
+    }
     if (ax >= @bitcast(f64, 0x4330_0000_0000_0000_u64)) {
         // |x| >= 2^52: all IEEE 754 f64 values are integers.
         return f64::copysign(0.0_f64, x);
@@ -744,9 +806,14 @@ func cospi_f32(x: f32): f32 {
 
 @internal
 func asin_rat_f64(z: f64): f64 {
-    let p = z * (ASIN_PS0 + z * (ASIN_PS1 + z * (ASIN_PS2 + z * (ASIN_PS3 + z * (ASIN_PS4 + z * ASIN_PS5)))));
-    let q = 1.0_f64 + z * (ASIN_QS1 + z * (ASIN_QS2 + z * (ASIN_QS3 + z * ASIN_QS4)));
-    return p / q;
+    let vz = Simd$[f64, 2u]::splat(z);
+    let v = @var(Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS5, 0.0_f64 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS4, ASIN_QS4 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS3, ASIN_QS3 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS2, ASIN_QS2 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS1, ASIN_QS1 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS0, 1.0_f64 }));
+    return (z * Simd$[f64, 2u]::extract(*v, 0u)) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 
 /// 计算反正弦 `asin(x)`，返回 `[-π/2, π/2]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
@@ -770,7 +837,7 @@ func asin_f64(x: f64): f64 {
     }
 
     let z = 0.5_f64 * (1.0_f64 - ax);
-    let s = f64::sqrt(z);
+    let s = Intrinsics::sqrt_f64(z);
     let r = asin_rat_f64(z);
     let t = @var(0.0_f64);
     if (ax > 0.975_f64) {
@@ -815,13 +882,13 @@ func acos_f64(x: f64): f64 {
     }
     if (x < 0.0_f64) {
         let z = 0.5_f64 * (1.0_f64 + x);
-        let s = f64::sqrt(z);
+        let s = Intrinsics::sqrt_f64(z);
         let p = s * asin_rat_f64(z);
         let q = TRIG_PIO2_LO - p;
         return 2.0_f64 * (TRIG_PIO2_HI - (s - q));
     }
     let z = 0.5_f64 * (1.0_f64 - x);
-    let s = f64::sqrt(z);
+    let s = Intrinsics::sqrt_f64(z);
     let df = @bitcast(f64, @bitcast(u64, s) & 0xFFFF_FFFF_0000_0000_u64);
     let c = (z - df * df) / (s + df);
     let p = s * asin_rat_f64(z) + c;
@@ -876,13 +943,20 @@ func atan_f64(x: f64): f64 {
 
     let z = *t * *t;
     let w = z * z;
-    let s1 = z * (ATAN_T0 + w * (ATAN_T2 + w * (ATAN_T4 + w * (ATAN_T6 + w * (ATAN_T8 + w * ATAN_T10)))));
-    let s2 = w * (ATAN_T1 + w * (ATAN_T3 + w * (ATAN_T5 + w * (ATAN_T7 + w * ATAN_T9))));
+    let vw = Simd$[f64, 2u]::splat(w);
+    let vp = @var(Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T10, 0.0_f64 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T8, ATAN_T9 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T6, ATAN_T7 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T4, ATAN_T5 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T2, ATAN_T3 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T0, ATAN_T1 }));
+    let vs = Simd$[f64, 2u]::mul(Simd$[f64, 2u]::from_array([2u]f64{ z, w }), *vp);
+    let s12 = Simd$[f64, 2u]::extract(vs, 0u) + Simd$[f64, 2u]::extract(vs, 1u);
     let res = @var(0.0_f64);
     if (!*has_id) {
-        set res = *t - *t * (s1 + s2);
+        set res = *t - *t * s12;
     } else {
-        set res = *(ATAN_HI[*id]) - ((*t * (s1 + s2) - *(ATAN_LO[*id])) - *t);
+        set res = *(ATAN_HI[*id]) - ((*t * s12 - *(ATAN_LO[*id])) - *t);
     }
     return f64::copysign(*res, x);
 }

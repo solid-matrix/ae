@@ -31,22 +31,38 @@ func aes_ctr_inc_be128(counter: &[16u]u8) {
 @internal
 func aes_ctr_apply(c: &AesCtrCore, data: Slice$[u8]) {
     let i = @var(0u);
-    while (*i < data.len) {
-        if (*(c.buf_pos) == 16u) {
-            set c.buf = aes_encrypt_block_core(c.rk, *(c.nr), *(c.counter));
-            aes_ctr_inc_be128(c.counter);
-            set c.buf_pos = 0u;
-        }
-        let avail = 16u - *(c.buf_pos);
-        let take = usize::min(avail, data.len - *i);
+    if (*(c.buf_pos) < 16u && data.len > 0u) {
+        let take = usize::min(16u - *(c.buf_pos), data.len);
         let j = @var(0u);
         while (*j < take) {
-            let dp = @offset(data.data, @itoi(isize, *i + *j));
+            let dp = @offset(data.data, @itoi(isize, *j));
             set dp = *dp ^ *(c.buf[*(c.buf_pos) + *j]);
             set j = *j + 1u;
         }
         set c.buf_pos = *(c.buf_pos) + take;
-        set i = *i + take;
+        set i = take;
+    }
+    while (data.len - *i >= 16u) {
+        let ks = @var(aes_encrypt_block_core(c.rk, *(c.nr), *(c.counter)));
+        aes_ctr_inc_be128(c.counter);
+        let dp = @offset(data.data, @itoi(isize, *i));
+        let dv = Simd$[u8, 16u]::unaligned_load(dp);
+        let kv = Simd$[u8, 16u]::unaligned_load(ks[0u]);
+        Simd$[u8, 16u]::unaligned_store(dp, Simd$[u8, 16u]::bit_xor(dv, kv));
+        secure_zero$[[16u]u8](ks);
+        set i = *i + 16u;
+    }
+    let rem = data.len - *i;
+    if (rem > 0u) {
+        set c.buf = aes_encrypt_block_core(c.rk, *(c.nr), *(c.counter));
+        aes_ctr_inc_be128(c.counter);
+        let j = @var(0u);
+        while (*j < rem) {
+            let dp = @offset(data.data, @itoi(isize, *i + *j));
+            set dp = *dp ^ *(c.buf[*j]);
+            set j = *j + 1u;
+        }
+        set c.buf_pos = rem;
     }
 }
 
@@ -59,13 +75,14 @@ func aes_cbc_encrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: 
     let blk = @var_uninit([16u]u8);
     let offset = @var(0u);
     while (*offset < data.len) {
-        let i = @var(0u);
-        while (*i < 16u) {
-            set blk[*i] = *@offset(data.data, @itoi(isize, *offset + *i)) ^ *(prev[*i]);
-            set i = *i + 1u;
-        }
+        let dp = @offset(data.data, @itoi(isize, *offset));
+        let xored = Simd$[u8, 16u]::bit_xor(
+            Simd$[u8, 16u]::unaligned_load(dp),
+            Simd$[u8, 16u]::unaligned_load(prev[0u])
+        );
+        Simd$[u8, 16u]::unaligned_store(blk[0u], xored);
         set prev = aes_encrypt_block_core(rk, nr, *blk);
-        Memory::copy_bytes(@offset(data.data, @itoi(isize, *offset)), prev[0u], 16u);
+        Memory::copy_bytes(dp, prev[0u], 16u);
         set offset = *offset + 16u;
     }
     secure_zero$[[16u]u8](blk);
@@ -81,13 +98,14 @@ func aes_cbc_decrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: 
     let ct_blk = @var_uninit([16u]u8);
     let offset = @var(0u);
     while (*offset < data.len) {
-        Memory::copy_bytes(ct_blk[0u], @offset(data.data, @itoi(isize, *offset)), 16u);
+        let dp = @offset(data.data, @itoi(isize, *offset));
+        Memory::copy_bytes(ct_blk[0u], dp, 16u);
         let dec = @var(aes_decrypt_block_core(rk, nr, *ct_blk));
-        let i = @var(0u);
-        while (*i < 16u) {
-            set @offset(data.data, @itoi(isize, *offset + *i)) = *(dec[*i]) ^ *(prev[*i]);
-            set i = *i + 1u;
-        }
+        let pt = Simd$[u8, 16u]::bit_xor(
+            Simd$[u8, 16u]::unaligned_load(dec[0u]),
+            Simd$[u8, 16u]::unaligned_load(prev[0u])
+        );
+        Simd$[u8, 16u]::unaligned_store(dp, pt);
         set prev = *ct_blk;
         secure_zero$[[16u]u8](dec);
         set offset = *offset + 16u;
@@ -259,20 +277,19 @@ func pkcs7_unpad(data: View$[u8], block_size: usize): Result$[View$[u8], Error] 
     let pad_usize = @itoi(usize, pad_val);
     let bs_u32 = @itoi(u32, block_size);
     let pv_u32 = @itoi(u32, pad_val);
-    // Constant-time check: 1 <= pad_val <= block_size
-    let bad = @var(0_u8);
-    if (pv_u32 == 0_u32 || pv_u32 > bs_u32) {
-        set bad = 1_u8;
-    }
+    // Branchless constant-time check: 1 <= pad_val <= block_size
+    let bad_zero = ct_eq_u8_bit(pad_val, 0_u8);
+    let bad_gt = @itoi(u8, (bs_u32 - pv_u32) >> 31u);
+    let bad = @var(bad_zero | bad_gt);
     // Always scan the last `block_size` bytes to avoid timing leakage of pad length
     let start = data.len - block_size;
     let i = @var(0u);
     while (*i < block_size) {
-        let pos_from_end = block_size - *i;
-        let in_pad = pos_from_end <= pad_usize;
+        let pos_from_end = @itoi(u32, block_size - *i);
+        let in_pad_bit = @itoi(u8, 1_u32 - ((pv_u32 - pos_from_end) >> 31u));
+        let in_pad_mask = 0_u8 - ct_barrier_u8(in_pad_bit);
         let b = *@offset(data.data, @itoi(isize, start + *i));
-        let diff = ct_select_u8(in_pad, b ^ pad_val, 0_u8);
-        set bad = *bad | diff;
+        set bad = *bad | ((b ^ pad_val) & in_pad_mask);
         set i = *i + 1u;
     }
     if (ct_eq_u8_bit(*bad, 0_u8) == 0_u8) {
@@ -401,15 +418,15 @@ func aes_cmac_core_update(c: &AesCmacCore, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
+    let blk = @var_uninit([16u]u8);
     let offset = @var(0u);
     while (*offset < data.len) {
         if (*(c.buf_len) == 16u) {
-            let blk = @var_uninit([16u]u8);
-            let j = @var(0u);
-            while (*j < 16u) {
-                set blk[*j] = *(c.state[*j]) ^ *(c.buf[*j]);
-                set j = *j + 1u;
-            }
+            let xored = Simd$[u8, 16u]::bit_xor(
+                Simd$[u8, 16u]::unaligned_load(c.state[0u]),
+                Simd$[u8, 16u]::unaligned_load(c.buf[0u])
+            );
+            Simd$[u8, 16u]::unaligned_store(blk[0u], xored);
             set c.state = aes_encrypt_block_core(c.rk, *(c.nr), *blk);
             set c.buf_len = 0u;
         }
@@ -422,6 +439,7 @@ func aes_cmac_core_update(c: &AesCmacCore, data: View$[u8]) {
         set c.buf_len = *(c.buf_len) + take;
         set offset = *offset + take;
     }
+    secure_zero$[[16u]u8](blk);
 }
 
 @internal
@@ -429,23 +447,31 @@ func aes_cmac_core_finish(c: &readonly AesCmacCore): [16u]u8 {
     let last = @var(@zeroed([16u]u8));
     let blen = *(c.buf_len);
     if (blen == 16u) {
-        let i = @var(0u);
-        while (*i < 16u) {
-            set last[*i] = *(c.buf[*i]) ^ *(c.k1[*i]) ^ *(c.state[*i]);
-            set i = *i + 1u;
-        }
+        let xored = Simd$[u8, 16u]::bit_xor(
+            Simd$[u8, 16u]::bit_xor(
+                Simd$[u8, 16u]::unaligned_load(c.buf[0u]),
+                Simd$[u8, 16u]::unaligned_load(c.k1[0u])
+            ),
+            Simd$[u8, 16u]::unaligned_load(c.state[0u])
+        );
+        Simd$[u8, 16u]::unaligned_store(last[0u], xored);
     } else {
         if (blen > 0u) {
             Memory::copy_bytes(last[0u], c.buf[0u], blen);
         }
         set last[blen] = 0x80_u8;
-        let i = @var(0u);
-        while (*i < 16u) {
-            set last[*i] = *(last[*i]) ^ *(c.k2[*i]) ^ *(c.state[*i]);
-            set i = *i + 1u;
-        }
+        let xored = Simd$[u8, 16u]::bit_xor(
+            Simd$[u8, 16u]::bit_xor(
+                Simd$[u8, 16u]::unaligned_load(last[0u]),
+                Simd$[u8, 16u]::unaligned_load(c.k2[0u])
+            ),
+            Simd$[u8, 16u]::unaligned_load(c.state[0u])
+        );
+        Simd$[u8, 16u]::unaligned_store(last[0u], xored);
     }
-    return aes_encrypt_block_core(c.rk, *(c.nr), *last);
+    let tag = aes_encrypt_block_core(c.rk, *(c.nr), *last);
+    secure_zero$[[16u]u8](last);
+    return tag;
 }
 
 /// AES-128-CMAC 消息认证码状态（RFC 4493 / NIST SP 800-38B）。

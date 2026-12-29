@@ -3,13 +3,16 @@
 @internal
 let WIN_CONSOLE_CHUNK_CAP: usize = 512u;
 
-// 5-byte zero-initialized .bss slot used ONLY when Windows interactive ReadConsoleW
-// produces a 2-4 byte UTF-8 character into a caller slice with < 4 bytes remaining.
+// 6-byte zero-initialized .bss slot used ONLY when Windows interactive ReadConsoleW
+// produces up to 6 UTF-8 bytes (e.g. unpaired surrogate + BMP char) into a small caller slice (< 6B).
 @internal
-let g_win_stdin_pending: &[4u]u8 = @static([4u]u8{ 0_u8, 0_u8, 0_u8, 0_u8 });
+let g_win_stdin_pending: &[6u]u8 = @static([6u]u8{ 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8 });
 
 @internal
 let g_win_stdin_pending_len: &u8 = @static(0_u8);
+
+@internal
+let g_win_stdin_mutex: &Mutex = @static(Mutex::INIT);
 
 @internal
 func win_std_handle(stream: Console): &Opaque {
@@ -336,6 +339,7 @@ func os_console_writer(stream: Console, buffer: Slice$[u8]): Writer {
 @internal
 func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
     // Drain any pending UTF-8 tail bytes from a previous small-slice ReadConsoleW call.
+    Mutex::lock(g_win_stdin_mutex);
     let plen = @itoi(usize, *g_win_stdin_pending_len);
     if (plen > 0u) {
         let take = usize::min(dst.len, plen);
@@ -349,8 +353,10 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
             );
         }
         set g_win_stdin_pending_len = @itoi(u8, rem);
+        Mutex::unlock(g_win_stdin_mutex);
         return Result$[usize, Error]::Ok{ take };
     }
+    Mutex::unlock(g_win_stdin_mutex);
 
     let h = win_std_handle(Console::Stdin);
     if (!win_handle_is_valid(h)) {
@@ -377,9 +383,10 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
     }
 
     // Interactive Windows Console UTF-16 -> UTF-8 read (zero heap, handles surrogate pairs).
-    if (dst.len >= 4u) {
+    // Worst-case expansion is 3 UTF-8 bytes per UTF-16 unit (unpaired surrogate or BMP -> 3B; pair -> 4B < 6B).
+    if (dst.len >= 6u) {
         let wide = @var_uninit([257u]u16);
-        let max_units = usize::min(dst.len / 4u, 256u);
+        let max_units = usize::min((dst.len - 3u) / 3u, 256u);
         let got_units = @var(0_u32);
         let ok = windows::ReadConsoleW(
             h,
@@ -412,13 +419,13 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
             @null(&readonly u8),
             @null(&writeonly i32)
         );
-        if (written < 0_i32) {
+        if (written <= 0_i32) {
             return Result$[usize, Error]::Err{ windows::last_error() };
         }
         return Result$[usize, Error]::Ok{ @itoi(usize, written) };
     }
 
-    // Small caller slice (< 4 bytes): read 1 UTF-16 char (or surrogate pair), spill remainder to 4B slot.
+    // Small caller slice (< 6 bytes): read 1 UTF-16 char (or surrogate pair), spill remainder to 6B slot.
     let pair = @var_uninit([2u]u16);
     let got1 = @var(0_u32);
     if (windows::ReadConsoleW(h, pair[0u], 1_u32, got1, @null(&Opaque)) == 0_i32) {
@@ -435,14 +442,14 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
             set units = 2_i32;
         }
     }
-    let tmp = @var_uninit([4u]u8);
+    let tmp = @var_uninit([6u]u8);
     let n_utf8 = windows::WideCharToMultiByte(
         windows::CP_UTF8,
         0_u32,
         pair[0u],
         *units,
         tmp[0u],
-        4_i32,
+        6_i32,
         @null(&readonly u8),
         @null(&writeonly i32)
     );
@@ -454,12 +461,14 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
     Memory::copy_bytes(dst.data, tmp[0u], take);
     let rem = total - take;
     if (rem > 0u) {
+        Mutex::lock(g_win_stdin_mutex);
         Memory::copy_bytes(
             g_win_stdin_pending[0u],
             @offset(tmp[0u], @itoi(isize, take)),
             rem
         );
         set g_win_stdin_pending_len = @itoi(u8, rem);
+        Mutex::unlock(g_win_stdin_mutex);
     }
     return Result$[usize, Error]::Ok{ take };
 }

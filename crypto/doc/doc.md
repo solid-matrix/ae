@@ -100,7 +100,7 @@
 | [`Pbkdf2Sha256`](#struct-pbkdf2sha256) | `struct` | PBKDF2-HMAC-SHA256 密钥派生算法（RFC 8018）。 |
 | [`Pbkdf2Sha512`](#struct-pbkdf2sha512) | `struct` | PBKDF2-HMAC-SHA512 密钥派生算法（RFC 8018）。 |
 | [`Pcg32`](#struct-pcg32) | `struct` | PCG32（PCG-XSH-RR 64/32）非密码学伪随机数生成器（支持多流 ID，对接 `core::Random`）。 |
-| [`Pcg64`](#struct-pcg64) | `struct` | PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_high` 硬件 128 位 LCG，对接 `core::Random`）。 |
+| [`Pcg64`](#struct-pcg64) | `struct` | PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `Intrinsics::mul_high_u64` 硬件 128 位 LCG，对接 `core::Random`）。 |
 | [`Poly1305`](#struct-poly1305) | `struct` | Poly1305 一次性消息认证码状态（RFC 8439）。 |
 | [`Rsa`](#struct-rsa) | `struct` | RSA 签名、验签、加密与解密算法命名空间（RFC 8017）。 |
 | [`RsaHash`](#enum-rsahash) | `enum` | RSA 签名与 OAEP 加密所用的底层密码学哈希算法。 |
@@ -130,7 +130,7 @@
 | [`XChaCha20Poly1305`](#struct-xchacha20poly1305) | `struct` | XChaCha20-Poly1305 扩展 Nonce 认证加密器（32 字节密钥，24 字节 Nonce，16 字节标签，可安全使用随机 Nonce）。 |
 | [`Xoshiro256PlusPlus`](#struct-xoshiro256plusplus) | `struct` | Xoshiro256++ 高速非密码学伪随机数生成器（周期 `2^256 - 1`，全 64 位统计质量极佳，对接 `core::Random`）。 |
 | [`Xoshiro256StarStar`](#struct-xoshiro256starstar) | `struct` | `Xoshiro256**` 高速非密码学伪随机数生成器（周期 `2^256 - 1`，对接 `core::Random`）。 |
-| [`XxHash3`](#struct-xxhash3) | `struct` | XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_high` 硬件加速）。 |
+| [`XxHash3`](#struct-xxhash3) | `struct` | XXH3 64 位高速非密码学流式哈希器（基于 `Intrinsics::mul_high_u64` 硬件加速）。 |
 | [`XxHash32`](#struct-xxhash32) | `struct` | XXH32 32 位高速非密码学流式哈希器。 |
 | [`XxHash3_128`](#struct-xxhash3_128) | `struct` | XXH3 128 位高速非密码学流式哈希器（输出 16 字节大端规范摘要）。 |
 | [`XxHash64`](#struct-xxhash64) | `struct` | XXH64 64 位高速非密码学流式哈希器。 |
@@ -4321,7 +4321,7 @@ struct Pcg64 {
 }
 ```
 
-PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_high` 硬件 128 位 LCG，对接 `core::Random`）。
+PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `Intrinsics::mul_high_u64` 硬件 128 位 LCG，对接 `core::Random`）。
 
 #### `Pcg64::as_random`
 
@@ -6534,7 +6534,7 @@ struct XxHash3 {
 }
 ```
 
-XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_high` 硬件加速）。
+XXH3 64 位高速非密码学流式哈希器（基于 `Intrinsics::mul_high_u64` 硬件加速）。
 
 #### `XxHash3::as_writer`
 

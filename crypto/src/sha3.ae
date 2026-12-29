@@ -87,50 +87,55 @@ let KECCAK_PILN: &readonly [24u]u8 = @const([24u]u8{
 
 @internal
 func keccak_f1600(st: &[25u]u64) {
-    let bc = @var_uninit([5u]u64);
     let r = @var(0u);
     while (*r < 24u) {
-        // Theta
-        let i = @var(0u);
-        while (*i < 5u) {
-            set bc[*i] = *(st[*i]) ^ *(st[*i + 5u]) ^ *(st[*i + 10u]) ^ *(st[*i + 15u]) ^ *(st[*i + 20u]);
-            set i = *i + 1u;
-        }
-        set i = 0u;
-        while (*i < 5u) {
-            let t = *(bc[(*i + 4u) % 5u]) ^ u64::rotate_left(*(bc[(*i + 1u) % 5u]), 1u);
-            let j = @var(0u);
-            while (*j < 25u) {
-                set st[*j + *i] = *(st[*j + *i]) ^ t;
-                set j = *j + 5u;
-            }
-            set i = *i + 1u;
+        // Theta (unrolled, zero modulo operations)
+        let c0 = *(st[0u]) ^ *(st[5u]) ^ *(st[10u]) ^ *(st[15u]) ^ *(st[20u]);
+        let c1 = *(st[1u]) ^ *(st[6u]) ^ *(st[11u]) ^ *(st[16u]) ^ *(st[21u]);
+        let c2 = *(st[2u]) ^ *(st[7u]) ^ *(st[12u]) ^ *(st[17u]) ^ *(st[22u]);
+        let c3 = *(st[3u]) ^ *(st[8u]) ^ *(st[13u]) ^ *(st[18u]) ^ *(st[23u]);
+        let c4 = *(st[4u]) ^ *(st[9u]) ^ *(st[14u]) ^ *(st[19u]) ^ *(st[24u]);
+
+        let d0 = c4 ^ u64::rotate_left(c1, 1u);
+        let d1 = c0 ^ u64::rotate_left(c2, 1u);
+        let d2 = c1 ^ u64::rotate_left(c3, 1u);
+        let d3 = c2 ^ u64::rotate_left(c4, 1u);
+        let d4 = c3 ^ u64::rotate_left(c0, 1u);
+
+        let j = @var(0u);
+        while (*j < 25u) {
+            set st[*j] = *(st[*j]) ^ d0;
+            set st[*j + 1u] = *(st[*j + 1u]) ^ d1;
+            set st[*j + 2u] = *(st[*j + 2u]) ^ d2;
+            set st[*j + 3u] = *(st[*j + 3u]) ^ d3;
+            set st[*j + 4u] = *(st[*j + 4u]) ^ d4;
+            set j = *j + 5u;
         }
 
         // Rho and Pi
         let t = @var(*(st[1u]));
-        set i = 0u;
+        let i = @var(0u);
         while (*i < 24u) {
-            let j = @itoi(usize, *(KECCAK_PILN[*i]));
-            let tmp = *(st[j]);
-            set st[j] = u64::rotate_left(*t, @itoi(usize, *(KECCAK_ROT[*i])));
+            let idx = @itoi(usize, *(KECCAK_PILN[*i]));
+            let tmp = *(st[idx]);
+            set st[idx] = u64::rotate_left(*t, @itoi(usize, *(KECCAK_ROT[*i])));
             set t = tmp;
             set i = *i + 1u;
         }
 
-        // Chi
-        let j = @var(0u);
+        // Chi (unrolled, zero modulo operations)
+        set j = 0u;
         while (*j < 25u) {
-            set bc[0u] = *(st[*j]);
-            set bc[1u] = *(st[*j + 1u]);
-            set bc[2u] = *(st[*j + 2u]);
-            set bc[3u] = *(st[*j + 3u]);
-            set bc[4u] = *(st[*j + 4u]);
-            set i = 0u;
-            while (*i < 5u) {
-                set st[*j + *i] = *(bc[*i]) ^ ((~(*(bc[(*i + 1u) % 5u]))) & *(bc[(*i + 2u) % 5u]));
-                set i = *i + 1u;
-            }
+            let b0 = *(st[*j]);
+            let b1 = *(st[*j + 1u]);
+            let b2 = *(st[*j + 2u]);
+            let b3 = *(st[*j + 3u]);
+            let b4 = *(st[*j + 4u]);
+            set st[*j] = b0 ^ ((~b1) & b2);
+            set st[*j + 1u] = b1 ^ ((~b2) & b3);
+            set st[*j + 2u] = b2 ^ ((~b3) & b4);
+            set st[*j + 3u] = b3 ^ ((~b4) & b0);
+            set st[*j + 4u] = b4 ^ ((~b0) & b1);
             set j = *j + 5u;
         }
 

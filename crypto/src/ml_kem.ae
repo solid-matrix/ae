@@ -6,7 +6,7 @@
 let MLKEM_Q: u32 = 3329_u32;
 
 @internal
-let MLKEM_ZETAS: [128u]u16 = [128u]u16{
+let MLKEM_ZETAS: &readonly [128u]u16 = @const([128u]u16{
     1_u16,
     1729_u16,
     2580_u16,
@@ -135,10 +135,10 @@ let MLKEM_ZETAS: [128u]u16 = [128u]u16{
     2935_u16,
     885_u16,
     2154_u16,
-};
+});
 
 @internal
-let MLKEM_GAMMAS: [128u]u16 = [128u]u16{
+let MLKEM_GAMMAS: &readonly [128u]u16 = @const([128u]u16{
     17_u16,
     3312_u16,
     2761_u16,
@@ -267,7 +267,7 @@ let MLKEM_GAMMAS: [128u]u16 = [128u]u16{
     2444_u16,
     2154_u16,
     1175_u16,
-};
+});
 
 @internal
 struct MlKemPoly {
@@ -346,12 +346,110 @@ func mlkem_poly_zero(): MlKemPoly {
     return MlKemPoly{ c = @zeroed([256u]u16) };
 }
 
+// Vectorized constant-time Z_3329 helpers (all inputs & outputs canonical in [0, 3328]).
+@internal
+func mlkem_add_i16x8(a: Simd$[i16, 8u], b: Simd$[i16, 8u]): Simd$[i16, 8u] {
+    let vq = Simd$[i16, 8u]::splat(3329_i16);
+    let vz = Simd$[i16, 8u]::zero();
+    let s = Simd$[i16, 8u]::add(a, b);
+    let d = Simd$[i16, 8u]::sub(s, vq);
+    return Simd$[i16, 8u]::select(Simd$[i16, 8u]::lanes_less_than(d, vz), s, d);
+}
+
+@internal
+func mlkem_sub_i16x8(a: Simd$[i16, 8u], b: Simd$[i16, 8u]): Simd$[i16, 8u] {
+    let vq = Simd$[i16, 8u]::splat(3329_i16);
+    let vz = Simd$[i16, 8u]::zero();
+    let d = Simd$[i16, 8u]::sub(a, b);
+    let dp = Simd$[i16, 8u]::add(d, vq);
+    return Simd$[i16, 8u]::select(Simd$[i16, 8u]::lanes_less_than(d, vz), dp, d);
+}
+
+// Exhaustively verified over all a, b in [0, 3328]: max r = 4798 < 2 * 3329, zero underflow.
+@internal
+func mlkem_mul_u32x8(a: Simd$[u32, 8u], b: Simd$[u32, 8u]): Simd$[u32, 8u] {
+    let p = Simd$[u32, 8u]::mul(a, b);
+    let q = Simd$[u32, 8u]::shift_right(
+        Simd$[u32, 8u]::mul(Simd$[u32, 8u]::shift_right(p, 10u), Simd$[u32, 8u]::splat(20158_u32)),
+        16u
+    );
+    let vq = Simd$[u32, 8u]::splat(3329_u32);
+    let r = Simd$[u32, 8u]::sub(p, Simd$[u32, 8u]::mul(q, vq));
+    return Simd$[u32, 8u]::select(
+        Simd$[u32, 8u]::lanes_less_than(r, vq),
+        r,
+        Simd$[u32, 8u]::sub(r, vq)
+    );
+}
+
+@internal
+func mlkem_add_u32x8(a: Simd$[u32, 8u], b: Simd$[u32, 8u]): Simd$[u32, 8u] {
+    let vq = Simd$[u32, 8u]::splat(3329_u32);
+    let s = Simd$[u32, 8u]::add(a, b);
+    return Simd$[u32, 8u]::select(
+        Simd$[u32, 8u]::lanes_less_than(s, vq),
+        s,
+        Simd$[u32, 8u]::sub(s, vq)
+    );
+}
+
+@internal
+func mlkem_sub_u32x8(a: Simd$[u32, 8u], b: Simd$[u32, 8u]): Simd$[u32, 8u] {
+    let vq = Simd$[u32, 8u]::splat(3329_u32);
+    let a_plus = Simd$[u32, 8u]::select(
+        Simd$[u32, 8u]::lanes_less_than(a, b),
+        Simd$[u32, 8u]::add(a, vq),
+        a
+    );
+    return Simd$[u32, 8u]::sub(a_plus, b);
+}
+
+@internal
+func mlkem_mul_u32x4(a: Simd$[u32, 4u], b: Simd$[u32, 4u]): Simd$[u32, 4u] {
+    let p = Simd$[u32, 4u]::mul(a, b);
+    let q = Simd$[u32, 4u]::shift_right(
+        Simd$[u32, 4u]::mul(Simd$[u32, 4u]::shift_right(p, 10u), Simd$[u32, 4u]::splat(20158_u32)),
+        16u
+    );
+    let vq = Simd$[u32, 4u]::splat(3329_u32);
+    let r = Simd$[u32, 4u]::sub(p, Simd$[u32, 4u]::mul(q, vq));
+    return Simd$[u32, 4u]::select(
+        Simd$[u32, 4u]::lanes_less_than(r, vq),
+        r,
+        Simd$[u32, 4u]::sub(r, vq)
+    );
+}
+
+@internal
+func mlkem_add_u32x4(a: Simd$[u32, 4u], b: Simd$[u32, 4u]): Simd$[u32, 4u] {
+    let vq = Simd$[u32, 4u]::splat(3329_u32);
+    let s = Simd$[u32, 4u]::add(a, b);
+    return Simd$[u32, 4u]::select(
+        Simd$[u32, 4u]::lanes_less_than(s, vq),
+        s,
+        Simd$[u32, 4u]::sub(s, vq)
+    );
+}
+
+@internal
+func mlkem_sub_u32x4(a: Simd$[u32, 4u], b: Simd$[u32, 4u]): Simd$[u32, 4u] {
+    let vq = Simd$[u32, 4u]::splat(3329_u32);
+    let a_plus = Simd$[u32, 4u]::select(
+        Simd$[u32, 4u]::lanes_less_than(a, b),
+        Simd$[u32, 4u]::add(a, vq),
+        a
+    );
+    return Simd$[u32, 4u]::sub(a_plus, b);
+}
+
 @internal
 func mlkem_poly_add(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemPoly) {
     let i = @var(0u);
     while (*i < 256u) {
-        set out.c[*i] = mlkem_add(*(a.c[*i]), *(b.c[*i]));
-        set i = *i + 1u;
+        let va = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, a.c[*i]));
+        let vb = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, b.c[*i]));
+        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, out.c[*i]), mlkem_add_i16x8(va, vb));
+        set i = *i + 8u;
     }
 }
 
@@ -359,8 +457,10 @@ func mlkem_poly_add(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemP
 func mlkem_poly_sub(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemPoly) {
     let i = @var(0u);
     while (*i < 256u) {
-        set out.c[*i] = mlkem_sub(*(a.c[*i]), *(b.c[*i]));
-        set i = *i + 1u;
+        let va = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, a.c[*i]));
+        let vb = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, b.c[*i]));
+        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, out.c[*i]), mlkem_sub_i16x8(va, vb));
+        set i = *i + 8u;
     }
 }
 
@@ -368,52 +468,155 @@ func mlkem_poly_sub(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemP
 func mlkem_ntt(f: &MlKemPoly) {
     let idx = @var(1u);
     let len = @var(128u);
-    while (*len >= 2u) {
+    while (*len >= 8u) {
         let start = @var(0u);
         while (*start < 256u) {
-            let zeta = MLKEM_ZETAS[*idx];
+            let vz = Simd$[u32, 8u]::splat(@itoi(u32, *(MLKEM_ZETAS[*idx])));
             set idx = *idx + 1u;
             let j = @var(*start);
             let end = *start + *len;
             while (*j < end) {
-                let t = mlkem_mul(zeta, *(f.c[*j + *len]));
-                let fj = *(f.c[*j]);
-                set f.c[*j + *len] = mlkem_sub(fj, t);
-                set f.c[*j] = mlkem_add(fj, t);
-                set j = *j + 1u;
+                let lo_v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j]));
+                let hi_v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j + *len]));
+                let t = mlkem_mul_u32x8(vz, hi_v);
+                Simd$[u16, 8u]::unaligned_store(f.c[*j], Simd$[u32, 8u]::cast$[u16](mlkem_add_u32x8(lo_v, t)));
+                Simd$[u16, 8u]::unaligned_store(f.c[*j + *len], Simd$[u32, 8u]::cast$[u16](mlkem_sub_u32x8(lo_v, t)));
+                set j = *j + 8u;
             }
             set start = *start + (*len << 1u);
         }
         set len = *len >> 1u;
+    }
+
+    // len == 4 layer: 4-wide SIMD butterflies
+    let s4 = @var(0u);
+    while (*s4 < 256u) {
+        let vz = Simd$[u32, 4u]::splat(@itoi(u32, *(MLKEM_ZETAS[*idx])));
+        set idx = *idx + 1u;
+        let lo_v = Simd$[u32, 4u]::from_array([4u]u32{
+            @itoi(u32, *(f.c[*s4])),
+            @itoi(u32, *(f.c[*s4 + 1u])),
+            @itoi(u32, *(f.c[*s4 + 2u])),
+            @itoi(u32, *(f.c[*s4 + 3u])),
+        });
+        let hi_v = Simd$[u32, 4u]::from_array([4u]u32{
+            @itoi(u32, *(f.c[*s4 + 4u])),
+            @itoi(u32, *(f.c[*s4 + 5u])),
+            @itoi(u32, *(f.c[*s4 + 6u])),
+            @itoi(u32, *(f.c[*s4 + 7u])),
+        });
+        let t = mlkem_mul_u32x4(vz, hi_v);
+        let add_v = mlkem_add_u32x4(lo_v, t);
+        let sub_v = mlkem_sub_u32x4(lo_v, t);
+        set f.c[*s4] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 0u));
+        set f.c[*s4 + 1u] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 1u));
+        set f.c[*s4 + 2u] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 2u));
+        set f.c[*s4 + 3u] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 3u));
+        set f.c[*s4 + 4u] = @itoi(u16, Simd$[u32, 4u]::extract(sub_v, 0u));
+        set f.c[*s4 + 5u] = @itoi(u16, Simd$[u32, 4u]::extract(sub_v, 1u));
+        set f.c[*s4 + 6u] = @itoi(u16, Simd$[u32, 4u]::extract(sub_v, 2u));
+        set f.c[*s4 + 7u] = @itoi(u16, Simd$[u32, 4u]::extract(sub_v, 3u));
+        set s4 = *s4 + 8u;
+    }
+
+    // len == 2 layer
+    let s2 = @var(0u);
+    while (*s2 < 256u) {
+        let zeta = *(MLKEM_ZETAS[*idx]);
+        set idx = *idx + 1u;
+        let t0 = mlkem_mul(zeta, *(f.c[*s2 + 2u]));
+        let f0 = *(f.c[*s2]);
+        set f.c[*s2 + 2u] = mlkem_sub(f0, t0);
+        set f.c[*s2] = mlkem_add(f0, t0);
+
+        let t1 = mlkem_mul(zeta, *(f.c[*s2 + 3u]));
+        let f1 = *(f.c[*s2 + 1u]);
+        set f.c[*s2 + 3u] = mlkem_sub(f1, t1);
+        set f.c[*s2 + 1u] = mlkem_add(f1, t1);
+        set s2 = *s2 + 4u;
     }
 }
 
 @internal
 func mlkem_inv_ntt(f: &MlKemPoly) {
     let idx = @var(127u);
-    let len = @var(2u);
+
+    // len == 2 layer
+    let s2 = @var(0u);
+    while (*s2 < 256u) {
+        let zeta = *(MLKEM_ZETAS[*idx]);
+        set idx = *idx - 1u;
+        let a0 = *(f.c[*s2]);
+        let b0 = *(f.c[*s2 + 2u]);
+        set f.c[*s2] = mlkem_add(a0, b0);
+        set f.c[*s2 + 2u] = mlkem_mul(zeta, mlkem_sub(b0, a0));
+
+        let a1 = *(f.c[*s2 + 1u]);
+        let b1 = *(f.c[*s2 + 3u]);
+        set f.c[*s2 + 1u] = mlkem_add(a1, b1);
+        set f.c[*s2 + 3u] = mlkem_mul(zeta, mlkem_sub(b1, a1));
+        set s2 = *s2 + 4u;
+    }
+
+    // len == 4 layer: 4-wide SIMD butterflies
+    let s4 = @var(0u);
+    while (*s4 < 256u) {
+        let vz = Simd$[u32, 4u]::splat(@itoi(u32, *(MLKEM_ZETAS[*idx])));
+        set idx = *idx - 1u;
+        let lo_v = Simd$[u32, 4u]::from_array([4u]u32{
+            @itoi(u32, *(f.c[*s4])),
+            @itoi(u32, *(f.c[*s4 + 1u])),
+            @itoi(u32, *(f.c[*s4 + 2u])),
+            @itoi(u32, *(f.c[*s4 + 3u])),
+        });
+        let hi_v = Simd$[u32, 4u]::from_array([4u]u32{
+            @itoi(u32, *(f.c[*s4 + 4u])),
+            @itoi(u32, *(f.c[*s4 + 5u])),
+            @itoi(u32, *(f.c[*s4 + 6u])),
+            @itoi(u32, *(f.c[*s4 + 7u])),
+        });
+        let add_v = mlkem_add_u32x4(lo_v, hi_v);
+        let mul_v = mlkem_mul_u32x4(vz, mlkem_sub_u32x4(hi_v, lo_v));
+        set f.c[*s4] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 0u));
+        set f.c[*s4 + 1u] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 1u));
+        set f.c[*s4 + 2u] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 2u));
+        set f.c[*s4 + 3u] = @itoi(u16, Simd$[u32, 4u]::extract(add_v, 3u));
+        set f.c[*s4 + 4u] = @itoi(u16, Simd$[u32, 4u]::extract(mul_v, 0u));
+        set f.c[*s4 + 5u] = @itoi(u16, Simd$[u32, 4u]::extract(mul_v, 1u));
+        set f.c[*s4 + 6u] = @itoi(u16, Simd$[u32, 4u]::extract(mul_v, 2u));
+        set f.c[*s4 + 7u] = @itoi(u16, Simd$[u32, 4u]::extract(mul_v, 3u));
+        set s4 = *s4 + 8u;
+    }
+
+    // len == 8..128 layers: 8-wide SIMD butterflies
+    let len = @var(8u);
     while (*len <= 128u) {
         let start = @var(0u);
         while (*start < 256u) {
-            let zeta = MLKEM_ZETAS[*idx];
+            let vz = Simd$[u32, 8u]::splat(@itoi(u32, *(MLKEM_ZETAS[*idx])));
             set idx = *idx - 1u;
             let j = @var(*start);
             let end = *start + *len;
             while (*j < end) {
-                let t = *(f.c[*j]);
-                let fj_len = *(f.c[*j + *len]);
-                set f.c[*j] = mlkem_add(t, fj_len);
-                set f.c[*j + *len] = mlkem_mul(zeta, mlkem_sub(fj_len, t));
-                set j = *j + 1u;
+                let lo_v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j]));
+                let hi_v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j + *len]));
+                let add_v = mlkem_add_u32x8(lo_v, hi_v);
+                let mul_v = mlkem_mul_u32x8(vz, mlkem_sub_u32x8(hi_v, lo_v));
+                Simd$[u16, 8u]::unaligned_store(f.c[*j], Simd$[u32, 8u]::cast$[u16](add_v));
+                Simd$[u16, 8u]::unaligned_store(f.c[*j + *len], Simd$[u32, 8u]::cast$[u16](mul_v));
+                set j = *j + 8u;
             }
             set start = *start + (*len << 1u);
         }
         set len = *len << 1u;
     }
+
+    let inv128 = Simd$[u32, 8u]::splat(3303_u32);
     let j = @var(0u);
     while (*j < 256u) {
-        set f.c[*j] = mlkem_mul(*(f.c[*j]), 3303_u16);
-        set j = *j + 1u;
+        let v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j]));
+        Simd$[u16, 8u]::unaligned_store(f.c[*j], Simd$[u32, 8u]::cast$[u16](mlkem_mul_u32x8(v, inv128)));
+        set j = *j + 8u;
     }
 }
 
@@ -421,17 +624,34 @@ func mlkem_inv_ntt(f: &MlKemPoly) {
 func mlkem_mul_ntt_acc(acc: &MlKemPoly, a: &readonly MlKemPoly, b: &readonly MlKemPoly) {
     let i = @var(0u);
     while (*i < 128u) {
-        let gamma = MLKEM_GAMMAS[*i];
         let p = *i << 1u;
-        let a0 = *(a.c[p]);
-        let a1 = *(a.c[p + 1u]);
-        let b0 = *(b.c[p]);
-        let b1 = *(b.c[p + 1u]);
-        let c0 = mlkem_add(mlkem_mul(a0, b0), mlkem_mul(mlkem_mul(a1, b1), gamma));
-        let c1 = mlkem_add(mlkem_mul(a0, b1), mlkem_mul(a1, b0));
-        set acc.c[p] = mlkem_add(*(acc.c[p]), c0);
-        set acc.c[p + 1u] = mlkem_add(*(acc.c[p + 1u]), c1);
-        set i = *i + 1u;
+        let va0 = Simd$[u16, 8u]::unaligned_load(a.c[p]);
+        let va1 = Simd$[u16, 8u]::unaligned_load(a.c[p + 8u]);
+        let vb0 = Simd$[u16, 8u]::unaligned_load(b.c[p]);
+        let vb1 = Simd$[u16, 8u]::unaligned_load(b.c[p + 8u]);
+
+        let a0 = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::deinterleave_even(va0, va1));
+        let a1 = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::deinterleave_odd(va0, va1));
+        let b0 = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::deinterleave_even(vb0, vb1));
+        let b1 = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::deinterleave_odd(vb0, vb1));
+        let g = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(MLKEM_GAMMAS[*i]));
+
+        let c0 = mlkem_add_u32x8(
+            mlkem_mul_u32x8(a0, b0),
+            mlkem_mul_u32x8(mlkem_mul_u32x8(a1, b1), g)
+        );
+        let c1 = mlkem_add_u32x8(mlkem_mul_u32x8(a0, b1), mlkem_mul_u32x8(a1, b0));
+
+        let c0_i16 = Simd$[u32, 8u]::cast$[i16](c0);
+        let c1_i16 = Simd$[u32, 8u]::cast$[i16](c1);
+        let p0 = Simd$[i16, 8u]::interleave_low(c0_i16, c1_i16);
+        let p1 = Simd$[i16, 8u]::interleave_high(c0_i16, c1_i16);
+
+        let acc0 = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, acc.c[p]));
+        let acc1 = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, acc.c[p + 8u]));
+        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, acc.c[p]), mlkem_add_i16x8(acc0, p0));
+        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, acc.c[p + 8u]), mlkem_add_i16x8(acc1, p1));
+        set i = *i + 8u;
     }
 }
 
@@ -729,6 +949,8 @@ func mlkem_kpke_encrypt(
     secure_zero$[[4u]MlKemPoly](y_hat);
     secure_zero$[[4u]MlKemPoly](e1);
     secure_zero$[MlKemPoly](e2);
+    secure_zero$[MlKemPoly](u_i);
+    secure_zero$[MlKemPoly](v);
     secure_zero$[MlKemPoly](mu);
     return true;
 }
@@ -865,6 +1087,7 @@ func mlkem_decaps_core(
     Shake256::update(j_xof, View$[u8]{ data = ct, len = ct_len });
     let k_bar = @var_uninit([32u]u8);
     Shake256::squeeze(j_xof, Slice$[u8]::from_array$[32u](k_bar));
+    secure_zero$[Shake256](j_xof);
 
     // Re-encrypt and perform constant-time implicit rejection
     let ct_prime = @var_uninit([1568u]u8);
@@ -876,11 +1099,8 @@ func mlkem_decaps_core(
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let eq = ct_equal(View$[u8]{ data = ct, len = ct_len }, View$[u8]{ data = ct_prime[0u], len = ct_len });
-    let i = @var(0u);
-    while (*i < 32u) {
-        set ss_out[*i] = ct_select_u8(eq, *(k_prime[*i]), *(k_bar[*i]));
-        set i = *i + 1u;
-    }
+    Memory::copy_bytes(ss_out[0u], k_bar[0u], 32u);
+    ct_copy_if(eq, Slice$[u8]::from_array$[32u](ss_out), View$[u8]::from_array$[32u](k_prime));
 
     secure_zero$[[32u]u8](m_prime);
     secure_zero$[[32u]u8](k_prime);

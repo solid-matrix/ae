@@ -107,7 +107,7 @@ func linux_child_is_executable_file(cpath: &readonly u8): Result$[bool, Error] {
         return Result$[bool, Error]::Ok{ false };
     }
     let ft = @itoi(u32, *(stx.stx_mode)) & linux::S_IFMT;
-    if (ft == linux::S_IFDIR) {
+    if (ft != linux::S_IFREG) {
         return Result$[bool, Error]::Ok{ false };
     }
     return Result$[bool, Error]::Ok{ true };
@@ -117,6 +117,7 @@ func linux_child_is_executable_file(cpath: &readonly u8): Result$[bool, Error] {
 func linux_child_resolve_program(
     program: String,
     env_opt: Option$[View$[EnvEntry]],
+    cwd_opt: Option$[String],
     dst: &Buffer
 ): Status$[Error] {
     // Program with '/' is executed directly without PATH lookup.
@@ -161,6 +162,11 @@ func linux_child_resolve_program(
         return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotFound) };
     }
 
+    let probe_buf = @var(Buffer::new(Page::allocator()));
+    defer {
+        Buffer::destroy(probe_buf);
+    }
+
     let saw_eacces = @var(false);
     let pos = @var(0u);
     while (*pos <= p.len) {
@@ -172,6 +178,7 @@ func linux_child_resolve_program(
 
         Buffer::clear(dst);
         let seg_len = *seg_end - seg_start;
+        let is_rel_seg = @var(true);
         if (seg_len == 0u) {
             let s1 = Buffer::push_string(dst, "./");
             if (s1 is Status$[Error]::Err) {
@@ -179,6 +186,9 @@ func linux_child_resolve_program(
             }
         } else {
             let dir = String::sub(p, seg_start, seg_len);
+            if (*String::at(dir, 0u) == 47_u8) {
+                set is_rel_seg = false;
+            }
             let s1 = Buffer::push_string(dst, dir);
             if (s1 is Status$[Error]::Err) {
                 return s1;
@@ -199,7 +209,28 @@ func linux_child_resolve_program(
             return s4;
         }
 
-        let chk = linux_child_is_executable_file(Buffer::as_view(dst).data);
+        let probe_ptr = @var(Buffer::as_view(dst).data);
+        if (*is_rel_seg && cwd_opt is Option$[String]::Some) {
+            let cwd = cwd_opt as Option$[String]::Some;
+            Buffer::clear(probe_buf);
+            let p1 = Buffer::push_string(probe_buf, cwd);
+            if (p1 is Status$[Error]::Err) {
+                return p1;
+            }
+            if (cwd.len > 0u && *String::at(cwd, cwd.len - 1u) != 47_u8) {
+                let p2 = Buffer::push_byte(probe_buf, 47_u8);
+                if (p2 is Status$[Error]::Err) {
+                    return p2;
+                }
+            }
+            let p3 = Buffer::push_view(probe_buf, Buffer::as_view(dst));
+            if (p3 is Status$[Error]::Err) {
+                return p3;
+            }
+            set probe_ptr = Buffer::as_view(probe_buf).data;
+        }
+
+        let chk = linux_child_is_executable_file(*probe_ptr);
         if (chk is Result$[bool, Error]::Ok) {
             if (chk as Result$[bool, Error]::Ok) {
                 return Status$[Error]::Ok;
@@ -275,7 +306,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
     defer {
         Buffer::destroy(exec_buf);
     }
-    let r_st = linux_child_resolve_program(options.program, options.env, exec_buf);
+    let r_st = linux_child_resolve_program(options.program, options.env, options.current_dir, exec_buf);
     if (r_st is Status$[Error]::Err) {
         return Result$[OsChild, Error]::Err{ r_st as Status$[Error]::Err };
     }

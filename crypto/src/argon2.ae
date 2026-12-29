@@ -42,34 +42,63 @@ struct Argon2;
 struct Argon2id;
 
 @internal
-func argon2_f_mul(a: u64, b: u64): u64 {
-    let lo_a = a & 0xFFFF_FFFF_u64;
-    let lo_b = b & 0xFFFF_FFFF_u64;
-    return a + b + 2_u64 * (lo_a * lo_b);
+func argon2_rotr_u64x4(v: Simd$[u64, 4u], k: usize): Simd$[u64, 4u] {
+    return Simd$[u64, 4u]::bit_or(
+        Simd$[u64, 4u]::shift_right(v, k),
+        Simd$[u64, 4u]::shift_left(v, 64u - k)
+    );
 }
 
 @internal
-func argon2_gb(v: &[16u]u64, a: usize, b: usize, c: usize, d: usize) {
-    set v[a] = argon2_f_mul(*(v[a]), *(v[b]));
-    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 32u);
-    set v[c] = argon2_f_mul(*(v[c]), *(v[d]));
-    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 24u);
-    set v[a] = argon2_f_mul(*(v[a]), *(v[b]));
-    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 16u);
-    set v[c] = argon2_f_mul(*(v[c]), *(v[d]));
-    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 63u);
+func argon2_f_mul_vec(a: Simd$[u64, 4u], b: Simd$[u64, 4u]): Simd$[u64, 4u] {
+    let mask32 = Simd$[u64, 4u]::splat(0xFFFF_FFFF_u64);
+    let lo_a = Simd$[u64, 4u]::bit_and(a, mask32);
+    let lo_b = Simd$[u64, 4u]::bit_and(b, mask32);
+    let prod2 = Simd$[u64, 4u]::shift_left(Simd$[u64, 4u]::mul(lo_a, lo_b), 1u);
+    return Simd$[u64, 4u]::add(Simd$[u64, 4u]::add(a, b), prod2);
 }
 
 @internal
-func argon2_perm_p(v: &[16u]u64) {
-    argon2_gb(v, 0u, 4u, 8u, 12u);
-    argon2_gb(v, 1u, 5u, 9u, 13u);
-    argon2_gb(v, 2u, 6u, 10u, 14u);
-    argon2_gb(v, 3u, 7u, 11u, 15u);
-    argon2_gb(v, 0u, 5u, 10u, 15u);
-    argon2_gb(v, 1u, 6u, 11u, 12u);
-    argon2_gb(v, 2u, 7u, 8u, 13u);
-    argon2_gb(v, 3u, 4u, 9u, 14u);
+func argon2_perm_p_ptr(v: &u64) {
+    let r0 = @var(Simd$[u64, 4u]::unaligned_load(v));
+    let r1 = @var(Simd$[u64, 4u]::unaligned_load(@offset(v, 4i)));
+    let r2 = @var(Simd$[u64, 4u]::unaligned_load(@offset(v, 8i)));
+    let r3 = @var(Simd$[u64, 4u]::unaligned_load(@offset(v, 12i)));
+
+    // Column GB (all 4 columns in parallel)
+    set r0 = argon2_f_mul_vec(*r0, *r1);
+    set r3 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 32u);
+    set r2 = argon2_f_mul_vec(*r2, *r3);
+    set r1 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 24u);
+    set r0 = argon2_f_mul_vec(*r0, *r1);
+    set r3 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 16u);
+    set r2 = argon2_f_mul_vec(*r2, *r3);
+    set r1 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 63u);
+
+    // Diagonalize
+    set r1 = Simd$[u64, 4u]::rotate_left$[1u](*r1);
+    set r2 = Simd$[u64, 4u]::rotate_left$[2u](*r2);
+    set r3 = Simd$[u64, 4u]::rotate_left$[3u](*r3);
+
+    // Diagonal GB
+    set r0 = argon2_f_mul_vec(*r0, *r1);
+    set r3 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 32u);
+    set r2 = argon2_f_mul_vec(*r2, *r3);
+    set r1 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 24u);
+    set r0 = argon2_f_mul_vec(*r0, *r1);
+    set r3 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 16u);
+    set r2 = argon2_f_mul_vec(*r2, *r3);
+    set r1 = argon2_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 63u);
+
+    // Undiagonalize
+    set r1 = Simd$[u64, 4u]::rotate_left$[3u](*r1);
+    set r2 = Simd$[u64, 4u]::rotate_left$[2u](*r2);
+    set r3 = Simd$[u64, 4u]::rotate_left$[1u](*r3);
+
+    Simd$[u64, 4u]::unaligned_store(v, *r0);
+    Simd$[u64, 4u]::unaligned_store(@offset(v, 4i), *r1);
+    Simd$[u64, 4u]::unaligned_store(@offset(v, 8i), *r2);
+    Simd$[u64, 4u]::unaligned_store(@offset(v, 12i), *r3);
 }
 
 @internal
@@ -78,32 +107,25 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
     let q = @var_uninit([128u]u64);
     let i = @var(0u);
     while (*i < 128u) {
-        let rv = *@offset(x, @itoi(isize, *i)) ^ *@offset(y, @itoi(isize, *i));
-        set r[*i] = rv;
-        set q[*i] = rv;
-        set i = *i + 1u;
+        let off = @itoi(isize, *i);
+        let rv = Simd$[u64, 4u]::bit_xor(
+            Simd$[u64, 4u]::unaligned_load(@offset(x, off)),
+            Simd$[u64, 4u]::unaligned_load(@offset(y, off))
+        );
+        Simd$[u64, 4u]::unaligned_store(r[*i], rv);
+        Simd$[u64, 4u]::unaligned_store(q[*i], rv);
+        set i = *i + 4u;
     }
 
-    // Apply P row-wise (8 rows of 16 u64s)
-    let tmp = @var_uninit([16u]u64);
+    // Apply P row-wise directly in place (8 rows of 16 u64s)
     let row = @var(0u);
     while (*row < 8u) {
-        let base = *row * 16u;
-        let k = @var(0u);
-        while (*k < 16u) {
-            set tmp[*k] = *(q[base + *k]);
-            set k = *k + 1u;
-        }
-        argon2_perm_p(tmp);
-        set k = 0u;
-        while (*k < 16u) {
-            set q[base + *k] = *(tmp[*k]);
-            set k = *k + 1u;
-        }
+        argon2_perm_p_ptr(q[*row * 16u]);
         set row = *row + 1u;
     }
 
     // Apply P column-wise (8 columns of 8 pairs of u64s)
+    let tmp = @var_uninit([16u]u64);
     let col = @var(0u);
     while (*col < 8u) {
         let k = @var(0u);
@@ -113,7 +135,7 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
             set tmp[*k * 2u + 1u] = *(q[idx + 1u]);
             set k = *k + 1u;
         }
-        argon2_perm_p(tmp);
+        argon2_perm_p_ptr(tmp[0u]);
         set k = 0u;
         while (*k < 8u) {
             let idx = *k * 16u + *col * 2u;
@@ -128,13 +150,19 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
     if (with_xor) {
         while (*i < 128u) {
             let dp = @offset(dst, @itoi(isize, *i));
-            set dp = *dp ^ *(r[*i]) ^ *(q[*i]);
-            set i = *i + 1u;
+            let dv = Simd$[u64, 4u]::unaligned_load(dp);
+            let rv = Simd$[u64, 4u]::unaligned_load(r[*i]);
+            let qv = Simd$[u64, 4u]::unaligned_load(q[*i]);
+            Simd$[u64, 4u]::unaligned_store(dp, Simd$[u64, 4u]::bit_xor(Simd$[u64, 4u]::bit_xor(dv, rv), qv));
+            set i = *i + 4u;
         }
     } else {
         while (*i < 128u) {
-            set @offset(dst, @itoi(isize, *i)) = *(r[*i]) ^ *(q[*i]);
-            set i = *i + 1u;
+            let dp = @offset(dst, @itoi(isize, *i));
+            let rv = Simd$[u64, 4u]::unaligned_load(r[*i]);
+            let qv = Simd$[u64, 4u]::unaligned_load(q[*i]);
+            Simd$[u64, 4u]::unaligned_store(dp, Simd$[u64, 4u]::bit_xor(rv, qv));
+            set i = *i + 4u;
         }
     }
     secure_zero$[[128u]u64](r);
@@ -254,7 +282,7 @@ func argon2_index_alpha(
     if (pass != 0_u32 && slice != 3_u32) {
         set start_pos = (slice + 1_u32) * seg_len;
     }
-    return (*start_pos + rel_pos) % lane_len;
+    return @itoi(u32, (@itoi(u64, *start_pos) + @itoi(u64, rel_pos)) % @itoi(u64, lane_len));
 }
 
 /// 使用 Argon2（RFC 9106 v1.3，支持 Argon2d/Argon2i/Argon2id）派生密钥写入 `dst`（长度须 `>= 4` 字节）。

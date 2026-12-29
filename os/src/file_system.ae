@@ -112,7 +112,11 @@ func fs_remove_dir_all_rec(
         }
         let need_sep = dir_len > 0u && !fs_is_path_sep(*Buffer::at(path_buf, Buffer::len(path_buf) - 1u));
         if (need_sep) {
-            let st_sep = Buffer::push_byte(path_buf, 47_u8); // '/'
+            let sep = @var(47_u8); // '/'
+            if (@target_os("windows")) {
+                set sep = 92_u8; // '\'
+            }
+            let st_sep = Buffer::push_byte(path_buf, *sep);
             if (st_sep is Status$[Error]::Err) {
                 set loop_err = Option$[Error]::Some{ st_sep as Status$[Error]::Err };
                 break;
@@ -279,13 +283,13 @@ func FileSystem::create_dir_all(path: String): Status$[Error] {
         return Status$[Error]::Ok;
     }
     let err0 = st0 as Status$[Error]::Err;
-    if (err0.kind == ErrorKind::AlreadyExists) {
+    if (err0.kind != ErrorKind::NotFound) {
         if (fs_is_directory(path)) {
             return Status$[Error]::Ok;
         }
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotDirectory) };
-    }
-    if (err0.kind != ErrorKind::NotFound) {
+        if (err0.kind == ErrorKind::AlreadyExists) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotDirectory) };
+        }
         return Status$[Error]::Err{ err0 };
     }
 
@@ -300,9 +304,12 @@ func FileSystem::create_dir_all(path: String): Status$[Error] {
             let st = os_fs_create_dir(prefix);
             if (st is Status$[Error]::Err) {
                 let err = st as Status$[Error]::Err;
-                if (err.kind == ErrorKind::AlreadyExists) {
+                if (err.kind == ErrorKind::AlreadyExists || err.kind == ErrorKind::PermissionDenied || err.kind == ErrorKind::ReadOnly) {
                     if (!fs_is_directory(prefix)) {
-                        return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotDirectory) };
+                        if (err.kind == ErrorKind::AlreadyExists) {
+                            return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotDirectory) };
+                        }
+                        return Status$[Error]::Err{ err };
                     }
                 } else {
                     return Status$[Error]::Err{ err };

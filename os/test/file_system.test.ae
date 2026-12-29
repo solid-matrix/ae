@@ -672,4 +672,38 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     );
     testing::assert(String::end_with(new_cwd, "cwd_sub"), @location());
     testing::assert(String::start_with(Buffer::as_string(new_cwd_buf), "CWD="), @location());
+
+    // Regression: create_dir_all on existing dirs / root paths and long ASCII + Unicode paths.
+    testing::assert_status_ok$[Error](FileSystem::create_dir_all(sub_dir), @location());
+    if (@target_os("windows")) {
+        testing::assert_status_ok$[Error](FileSystem::create_dir_all("C:\\"), @location());
+    } else {
+        testing::assert_status_ok$[Error](FileSystem::create_dir_all("/"), @location());
+    }
+
+    let long_dir = join_path(
+        pbuf,
+        root,
+        "simd_ascii_0123456789abcdef_0123456789abcdef_dir"
+    );
+    testing::assert_status_ok$[Error](FileSystem::create_dir_all(long_dir), @location());
+    let long_file = join_path(
+        pbuf,
+        long_dir,
+        "simd_ascii_file_0123456789abcdef_0123456789abcdef.txt"
+    );
+    testing::assert_status_ok$[Error](
+        FileSystem::write_all(long_file, String::as_view("ok")),
+        @location()
+    );
+    let rbuf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(rbuf);
+    }
+    let read_len = testing::assert_ok$[usize, Error](
+        FileSystem::read_all(long_file, rbuf),
+        @location()
+    );
+    testing::assert_eq_fmt$[usize](read_len, 2u, @location());
+    testing::assert_str_eq(Buffer::as_string(rbuf), "ok", @location());
 }

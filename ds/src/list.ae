@@ -31,6 +31,15 @@ func list_grow_to$[T](l: &List$[T], target_cap: usize): Status$[Error] {
     let cur_len = *(l.item_len);
     let alloc = *(l.alloc);
     if (cur_cap > 0u) {
+        if (cur_len == cur_cap) {
+            let r = Allocator::realloc$[T](alloc, *(l.data), cur_cap, target_cap);
+            if (r is Result$[&T, Error]::Err) {
+                return Status$[Error]::Err{ r as Result$[&T, Error]::Err };
+            }
+            set l.data = r as Result$[&T, Error]::Ok;
+            set l.item_cap = target_cap;
+            return Status$[Error]::Ok;
+        }
         if (Allocator::resize$[T](alloc, *(l.data), cur_cap, target_cap)) {
             set l.item_cap = target_cap;
             return Status$[Error]::Ok;

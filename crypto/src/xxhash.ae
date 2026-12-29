@@ -273,6 +273,18 @@ func XxHash32::make(): XxHash32 {
     return XxHash32::with_seed(0_u32);
 }
 
+@internal
+func xxh32_round_vec(acc: Simd$[u32, 4u], input: Simd$[u32, 4u]): Simd$[u32, 4u] {
+    let vp1 = Simd$[u32, 4u]::splat(XXH_PRIME32_1);
+    let vp2 = Simd$[u32, 4u]::splat(XXH_PRIME32_2);
+    let s = Simd$[u32, 4u]::add(acc, Simd$[u32, 4u]::mul(input, vp2));
+    let rot = Simd$[u32, 4u]::bit_or(
+        Simd$[u32, 4u]::shift_left(s, 13u),
+        Simd$[u32, 4u]::shift_right(s, 19u)
+    );
+    return Simd$[u32, 4u]::mul(rot, vp1);
+}
+
 /// 向 XXH32 追加字节数据。
 @public
 func XxHash32::update(h: &XxHash32, data: View$[u8]) {
@@ -288,20 +300,27 @@ func XxHash32::update(h: &XxHash32, data: View$[u8]) {
         set h.buf_len = cur + take;
         set offset = take;
         if (*(h.buf_len) == 16u) {
-            set h.v1 = xxh32_round(*(h.v1), load_le_u32(h.buf[0u]));
-            set h.v2 = xxh32_round(*(h.v2), load_le_u32(h.buf[4u]));
-            set h.v3 = xxh32_round(*(h.v3), load_le_u32(h.buf[8u]));
-            set h.v4 = xxh32_round(*(h.v4), load_le_u32(h.buf[12u]));
+            let v = Simd$[u32, 4u]::from_array([4u]u32{ *(h.v1), *(h.v2), *(h.v3), *(h.v4) });
+            let inp = Simd$[u32, 4u]::unaligned_load(@bitcast(&readonly u32, h.buf[0u]));
+            let next = xxh32_round_vec(v, inp);
+            set h.v1 = Simd$[u32, 4u]::extract(next, 0u);
+            set h.v2 = Simd$[u32, 4u]::extract(next, 1u);
+            set h.v3 = Simd$[u32, 4u]::extract(next, 2u);
+            set h.v4 = Simd$[u32, 4u]::extract(next, 3u);
             set h.buf_len = 0u;
         }
     }
-    while (data.len - *offset >= 16u) {
-        let p = @offset(data.data, @itoi(isize, *offset));
-        set h.v1 = xxh32_round(*(h.v1), load_le_u32(p));
-        set h.v2 = xxh32_round(*(h.v2), load_le_u32(@offset(p, 4i)));
-        set h.v3 = xxh32_round(*(h.v3), load_le_u32(@offset(p, 8i)));
-        set h.v4 = xxh32_round(*(h.v4), load_le_u32(@offset(p, 12i)));
-        set offset = *offset + 16u;
+    if (data.len - *offset >= 16u) {
+        let v = @var(Simd$[u32, 4u]::from_array([4u]u32{ *(h.v1), *(h.v2), *(h.v3), *(h.v4) }));
+        while (data.len - *offset >= 16u) {
+            let inp = Simd$[u32, 4u]::unaligned_load(@bitcast(&readonly u32, @offset(data.data, @itoi(isize, *offset))));
+            set v = xxh32_round_vec(*v, inp);
+            set offset = *offset + 16u;
+        }
+        set h.v1 = Simd$[u32, 4u]::extract(*v, 0u);
+        set h.v2 = Simd$[u32, 4u]::extract(*v, 1u);
+        set h.v3 = Simd$[u32, 4u]::extract(*v, 2u);
+        set h.v4 = Simd$[u32, 4u]::extract(*v, 3u);
     }
     let rem = data.len - *offset;
     if (rem > 0u) {
@@ -509,7 +528,7 @@ func XxHash64::hash(data: View$[u8]): u64 {
 }
 
 // =========================================================================
-// XXH3 internal core (64-bit & 128-bit, powered by u64::mul_high)
+// XXH3 internal core (64-bit & 128-bit, powered by Intrinsics::mul_high_u64)
 // =========================================================================
 
 @internal
@@ -522,13 +541,13 @@ struct Xxh128Pair {
 func xxh3_mul128(lhs: u64, rhs: u64): Xxh128Pair {
     return Xxh128Pair{
         lo = lhs * rhs,
-        hi = u64::mul_high(lhs, rhs),
+        hi = Intrinsics::mul_high_u64(lhs, rhs),
     };
 }
 
 @internal
 func xxh3_mul128_fold64(lhs: u64, rhs: u64): u64 {
-    return (lhs * rhs) ^ u64::mul_high(lhs, rhs);
+    return (lhs * rhs) ^ Intrinsics::mul_high_u64(lhs, rhs);
 }
 
 @internal
@@ -567,28 +586,42 @@ func xxh3_init_secret_from_seed(dst: &[192u]u8, seed: u64) {
 }
 
 @internal
+func xxh3_acc_4lanes(acc_ptr: &u64, stripe: &readonly u8, secret: &readonly u8) {
+    let mask32 = Simd$[u64, 4u]::splat(0xFFFF_FFFF_u64);
+    let acc_v = Simd$[u64, 4u]::unaligned_load(acc_ptr);
+    let data_v = Simd$[u64, 4u]::unaligned_load(@bitcast(&readonly u64, stripe));
+    let key_v = Simd$[u64, 4u]::unaligned_load(@bitcast(&readonly u64, secret));
+    let dk = Simd$[u64, 4u]::bit_xor(data_v, key_v);
+    let odd = Simd$[u64, 4u]::deinterleave_odd(data_v, data_v);
+    let even = Simd$[u64, 4u]::deinterleave_even(data_v, data_v);
+    let swapped = Simd$[u64, 4u]::interleave_low(odd, even);
+    let prod = Simd$[u64, 4u]::mul(
+        Simd$[u64, 4u]::bit_and(dk, mask32),
+        Simd$[u64, 4u]::shift_right(dk, 32u)
+    );
+    let out_v = Simd$[u64, 4u]::add(Simd$[u64, 4u]::add(acc_v, swapped), prod);
+    Simd$[u64, 4u]::unaligned_store(acc_ptr, out_v);
+}
+
+@internal
 func xxh3_accumulate_512(acc: &[8u]u64, stripe: &readonly u8, secret: &readonly u8) {
-    let i = @var(0u);
-    while (*i < 8u) {
-        let data_val = load_le_u64(@offset(stripe, @itoi(isize, *i * 8u)));
-        let data_key = data_val ^ load_le_u64(@offset(secret, @itoi(isize, *i * 8u)));
-        set acc[*i ^ 1u] = *(acc[*i ^ 1u]) + data_val;
-        let lo32 = data_key & 0xFFFF_FFFF_u64;
-        let hi32 = data_key >> 32u;
-        set acc[*i] = *(acc[*i]) + lo32 * hi32;
-        set i = *i + 1u;
-    }
+    xxh3_acc_4lanes(acc[0u], stripe, secret);
+    xxh3_acc_4lanes(acc[4u], @offset(stripe, 32i), @offset(secret, 32i));
 }
 
 @internal
 func xxh3_scramble_acc(acc: &[8u]u64, secret: &readonly u8) {
-    let i = @var(0u);
-    while (*i < 8u) {
-        let key = load_le_u64(@offset(secret, @itoi(isize, *i * 8u)));
-        let v = *(acc[*i]);
-        set acc[*i] = ((v ^ (v >> 47u)) ^ key) * @itoi(u64, XXH_PRIME32_1);
-        set i = *i + 1u;
-    }
+    let p32 = Simd$[u64, 4u]::splat(@itoi(u64, XXH_PRIME32_1));
+
+    let v0 = Simd$[u64, 4u]::unaligned_load(acc[0u]);
+    let k0 = Simd$[u64, 4u]::unaligned_load(@bitcast(&readonly u64, secret));
+    let m0 = Simd$[u64, 4u]::bit_xor(Simd$[u64, 4u]::bit_xor(v0, Simd$[u64, 4u]::shift_right(v0, 47u)), k0);
+    Simd$[u64, 4u]::unaligned_store(acc[0u], Simd$[u64, 4u]::mul(m0, p32));
+
+    let v1 = Simd$[u64, 4u]::unaligned_load(acc[4u]);
+    let k1 = Simd$[u64, 4u]::unaligned_load(@bitcast(&readonly u64, @offset(secret, 32i)));
+    let m1 = Simd$[u64, 4u]::bit_xor(Simd$[u64, 4u]::bit_xor(v1, Simd$[u64, 4u]::shift_right(v1, 47u)), k1);
+    Simd$[u64, 4u]::unaligned_store(acc[4u], Simd$[u64, 4u]::mul(m1, p32));
 }
 
 @internal
@@ -929,7 +962,7 @@ func xxh3_state_finalize_long(st: &readonly Xxh3State): [8u]u64 {
 // Public XxHash3 (64-bit) & XxHash3_128 (128-bit)
 // =========================================================================
 
-/// XXH3 64 位高速非密码学流式哈希器（基于 `u64::mul_high` 硬件加速）。
+/// XXH3 64 位高速非密码学流式哈希器（基于 `Intrinsics::mul_high_u64` 硬件加速）。
 @public
 struct XxHash3 {
     @internal st: Xxh3State,

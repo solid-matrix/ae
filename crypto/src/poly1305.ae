@@ -1,4 +1,4 @@
-// Poly1305 one-time authenticator (RFC 8439), constant-time radix-2^44 using u64::mul_high.
+// Poly1305 one-time authenticator (RFC 8439), constant-time radix-2^44 using Intrinsics::mul_high_u64.
 
 /// Poly1305 一次性消息认证码状态（RFC 8439）。
 ///
@@ -34,7 +34,7 @@ struct PolyU128 {
 @internal
 func poly_mul_add(acc: PolyU128, a: u64, b: u64): PolyU128 {
     let p_lo = a * b;
-    let p_hi = u64::mul_high(a, b);
+    let p_hi = Intrinsics::mul_high_u64(a, b);
     let lo = acc.lo + p_lo;
     let carry = @itoi(u64, @bitcast(u8, lo < acc.lo));
     return PolyU128{

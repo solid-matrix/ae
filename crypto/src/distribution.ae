@@ -9,7 +9,7 @@ func sample_standard_normal_f64(rng: &Random): f64 {
         let v = 2.0_f64 * f64::random(rng) - 1.0_f64;
         let s = u * u + v * v;
         if (s > 0.0_f64 && s < 1.0_f64) {
-            let factor = f64::sqrt(-2.0_f64 * math::ln_f64(s) / s);
+            let factor = math::sqrt_f64(-2.0_f64 * math::ln_f64(s) / s);
             return u * factor;
         }
     }
@@ -258,12 +258,12 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
     }
     let large = large_res as Result$[&usize, Error]::Ok;
 
-    let scale = @itof(f64, n) / (*total);
+    let n_f = @itof(f64, n);
     let small_len = @var(0u);
     let large_len = @var(0u);
     set i = 0u;
     while (*i < n) {
-        let s = *@offset(weights.data, @itoi(isize, *i)) * scale;
+        let s = (*@offset(weights.data, @itoi(isize, *i)) / (*total)) * n_f;
         set @offset(scaled, @itoi(isize, *i)) = s;
         if (s < 1.0_f64) {
             set @offset(small, @itoi(isize, *small_len)) = *i;

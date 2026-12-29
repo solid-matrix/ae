@@ -4,7 +4,7 @@
 
 `ae/math` 是 aelang 官方纯算法数学库，零操作系统依赖、零外部 `libm` 符号依赖，跨 Windows / Linux / macOS 输出一致的 IEEE 754 数值结果。
 
-- 平方根 `sqrt_f64` / `sqrt_f32` 直接转发至 `core` 硬件 `@intrinsic`（`f64::sqrt` / `f32::sqrt`），其余函数均以纯 aelang 位运算与高精度数值算法实现。
+- `sqrt`、`fma`、`mul_add`、`floor`、`ceil`、`trunc`、`round_even` 直接转发至 `core` 的 `Intrinsics` 硬件原语（无对应硬件指令时由编译器透明回退至纯 aelang 精确软件实现），其余函数均以纯 aelang 位运算与高精度数值算法实现。
 - 命名遵循按类型显式后缀约定（`*_f64`、`*_f32`、`*_u64`、`*_u32`、`*_usize`、`*_i64`、`*_i32`、`*_isize`）。
 - 取整、浮点分解/缩放、余数、`fma` 与 `next_after`/`next_up`/`next_down` 为精确 IEEE 754 实现（0 ULP 误差）；超越函数与特殊函数（指对数、三角与半周期 `sinpi`/`cospi`、反三角、双曲、幂、立方根、`erf`/`erfc`、`lgamma`/`tgamma`）均完整处理 `±0.0`、`±Inf`、`NaN` 与次正规数边界。
 
@@ -185,6 +185,8 @@
 | [`midpoint_usize`](#midpoint_usize) | 无溢出计算 `a` 与 `b` 的中点（当 `a + b` 为奇数时向 `a` 方向取整）。 |
 | [`modf_f32`](#modf_f32) | 将 `x` 拆分为整数部分与小数部分，两者均保留 `x` 的符号。 对 `±Inf` 返回 `{ integral = x, fractional = ±0.0 }`；对 `NaN` 返回 `{ NaN, NaN }`。 |
 | [`modf_f64`](#modf_f64) | 将 `x` 拆分为整数部分与小数部分，两者均保留 `x` 的符号。 对 `±Inf` 返回 `{ integral = x, fractional = ±0.0 }`；对 `NaN` 返回 `{ NaN, NaN }`。 |
+| [`mul_add_f32`](#mul_add_f32) | 宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。 |
+| [`mul_add_f64`](#mul_add_f64) | 宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。 |
 | [`next_after_f32`](#next_after_f32) | 返回从 `from` 朝 `to` 方向的下一个可表示 `f32` 浮点数（0 ULP）。 |
 | [`next_after_f64`](#next_after_f64) | 返回从 `from` 朝 `to` 方向的下一个可表示 `f64` 浮点数（0 ULP）。 |
 | [`next_down_f32`](#next_down_f32) | 返回严格小于 `x` 的最大可表示 `f32` 浮点数（IEEE 754 `nextDown`；`-Inf` 返回 `-Inf`，`NaN` 返回 `NaN`）。 |
@@ -219,8 +221,8 @@
 | [`sinh_f64`](#sinh_f64) | 计算双曲正弦 `sinh(x) = (e^x - e^-x) / 2`（保留 `±0.0` 符号，临界区无中间上溢）。 |
 | [`sinpi_f32`](#sinpi_f32) | 计算精确半周期正弦 `sin(π * x)`（对任意整数严格返回 `±0.0`）。 |
 | [`sinpi_f64`](#sinpi_f64) | 计算精确半周期正弦 `sin(π * x)`（对任意整数 `n` 严格返回与 `n` 同号的 `±0.0`，无 π 截断误差）。 |
-| [`sqrt_f32`](#sqrt_f32) | 计算 `x` 的平方根（直接调用硬件指令 `f32::sqrt`，遵循 IEEE 754 0.5 ULP 精确舍入）。 |
-| [`sqrt_f64`](#sqrt_f64) | 计算 `x` 的平方根（直接调用硬件指令 `f64::sqrt`，遵循 IEEE 754 0.5 ULP 精确舍入）。 |
+| [`sqrt_f32`](#sqrt_f32) | 计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f32`，遵循 IEEE 754 0.5 ULP 精确舍入）。 |
+| [`sqrt_f64`](#sqrt_f64) | 计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f64`，遵循 IEEE 754 0.5 ULP 精确舍入）。 |
 | [`tan_f32`](#tan_f32) | 计算正切 `tan(x)`（`x` 为弧度）。 |
 | [`tan_f64`](#tan_f64) | 计算正切 `tan(x)`（`x` 为弧度）。 |
 | [`tanh_f32`](#tanh_f32) | 计算双曲正切 `tanh(x)`。 |
@@ -1786,6 +1788,24 @@ func modf_f64(x: f64): ModfF64
 将 `x` 拆分为整数部分与小数部分，两者均保留 `x` 的符号。
 对 `±Inf` 返回 `{ integral = x, fractional = ±0.0 }`；对 `NaN` 返回 `{ NaN, NaN }`。
 
+### `mul_add_f32`
+
+```ae
+@public
+func mul_add_f32(a: f32, b: f32, c: f32): f32
+```
+
+宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。
+
+### `mul_add_f64`
+
+```ae
+@public
+func mul_add_f64(a: f64, b: f64, c: f64): f64
+```
+
+宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。
+
 ### `next_after_f32`
 
 ```ae
@@ -2108,7 +2128,7 @@ func sinpi_f64(x: f64): f64
 func sqrt_f32(x: f32): f32
 ```
 
-计算 `x` 的平方根（直接调用硬件指令 `f32::sqrt`，遵循 IEEE 754 0.5 ULP 精确舍入）。
+计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f32`，遵循 IEEE 754 0.5 ULP 精确舍入）。
 
 ### `sqrt_f64`
 
@@ -2117,7 +2137,7 @@ func sqrt_f32(x: f32): f32
 func sqrt_f64(x: f64): f64
 ```
 
-计算 `x` 的平方根（直接调用硬件指令 `f64::sqrt`，遵循 IEEE 754 0.5 ULP 精确舍入）。
+计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f64`，遵循 IEEE 754 0.5 ULP 精确舍入）。
 
 ### `tan_f32`
 

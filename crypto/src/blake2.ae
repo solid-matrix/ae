@@ -68,15 +68,11 @@ let Blake2b::BLOCK_SIZE: usize = 128u;
 let Blake2b::MAX_KEY_SIZE: usize = 64u;
 
 @internal
-func blake2b_g(v: &[16u]u64, a: usize, b: usize, c: usize, d: usize, x: u64, y: u64) {
-    set v[a] = *(v[a]) + *(v[b]) + x;
-    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 32u);
-    set v[c] = *(v[c]) + *(v[d]);
-    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 24u);
-    set v[a] = *(v[a]) + *(v[b]) + y;
-    set v[d] = u64::rotate_right(*(v[d]) ^ *(v[a]), 16u);
-    set v[c] = *(v[c]) + *(v[d]);
-    set v[b] = u64::rotate_right(*(v[b]) ^ *(v[c]), 63u);
+func blake2b_rotr_u64x4(v: Simd$[u64, 4u], k: usize): Simd$[u64, 4u] {
+    return Simd$[u64, 4u]::bit_or(
+        Simd$[u64, 4u]::shift_right(v, k),
+        Simd$[u64, 4u]::shift_left(v, 64u - k)
+    );
 }
 
 @internal
@@ -88,38 +84,87 @@ func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
         set i = *i + 1u;
     }
 
-    let v = @var_uninit([16u]u64);
-    set i = 0u;
-    while (*i < 8u) {
-        set v[*i] = *(s.h[*i]);
-        set v[*i + 8u] = *(BLAKE2B_IV[*i]);
-        set i = *i + 1u;
-    }
-    set v[12u] = *(v[12u]) ^ *(s.t0);
-    set v[13u] = *(v[13u]) ^ *(s.t1);
+    let h0 = Simd$[u64, 4u]::unaligned_load(s.h[0u]);
+    let h1 = Simd$[u64, 4u]::unaligned_load(s.h[4u]);
+    let r0 = @var(h0);
+    let r1 = @var(h1);
+    let r2 = @var(Simd$[u64, 4u]::unaligned_load(BLAKE2B_IV[0u]));
+    let f0 = @var(0_u64);
     if (is_last) {
-        set v[14u] = ~(*(v[14u]));
+        set f0 = 0xFFFF_FFFF_FFFF_FFFF_u64;
     }
+    let r3 = @var(Simd$[u64, 4u]::from_array([4u]u64{
+        *(BLAKE2B_IV[4u]) ^ *(s.t0),
+        *(BLAKE2B_IV[5u]) ^ *(s.t1),
+        *(BLAKE2B_IV[6u]) ^ *f0,
+        *(BLAKE2B_IV[7u]),
+    }));
 
     let r = @var(0u);
     while (*r < 12u) {
         let sig = BLAKE2_SIGMA[*r];
-        blake2b_g(v, 0u, 4u, 8u, 12u, *(m[@itoi(usize, *(sig[0u]))]), *(m[@itoi(usize, *(sig[1u]))]));
-        blake2b_g(v, 1u, 5u, 9u, 13u, *(m[@itoi(usize, *(sig[2u]))]), *(m[@itoi(usize, *(sig[3u]))]));
-        blake2b_g(v, 2u, 6u, 10u, 14u, *(m[@itoi(usize, *(sig[4u]))]), *(m[@itoi(usize, *(sig[5u]))]));
-        blake2b_g(v, 3u, 7u, 11u, 15u, *(m[@itoi(usize, *(sig[6u]))]), *(m[@itoi(usize, *(sig[7u]))]));
-        blake2b_g(v, 0u, 5u, 10u, 15u, *(m[@itoi(usize, *(sig[8u]))]), *(m[@itoi(usize, *(sig[9u]))]));
-        blake2b_g(v, 1u, 6u, 11u, 12u, *(m[@itoi(usize, *(sig[10u]))]), *(m[@itoi(usize, *(sig[11u]))]));
-        blake2b_g(v, 2u, 7u, 8u, 13u, *(m[@itoi(usize, *(sig[12u]))]), *(m[@itoi(usize, *(sig[13u]))]));
-        blake2b_g(v, 3u, 4u, 9u, 14u, *(m[@itoi(usize, *(sig[14u]))]), *(m[@itoi(usize, *(sig[15u]))]));
+        let mx0 = Simd$[u64, 4u]::from_array([4u]u64{
+            *(m[@itoi(usize, *(sig[0u]))]),
+            *(m[@itoi(usize, *(sig[2u]))]),
+            *(m[@itoi(usize, *(sig[4u]))]),
+            *(m[@itoi(usize, *(sig[6u]))]),
+        });
+        let my0 = Simd$[u64, 4u]::from_array([4u]u64{
+            *(m[@itoi(usize, *(sig[1u]))]),
+            *(m[@itoi(usize, *(sig[3u]))]),
+            *(m[@itoi(usize, *(sig[5u]))]),
+            *(m[@itoi(usize, *(sig[7u]))]),
+        });
+
+        // Column step
+        set r0 = Simd$[u64, 4u]::add(Simd$[u64, 4u]::add(*r0, *r1), mx0);
+        set r3 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 32u);
+        set r2 = Simd$[u64, 4u]::add(*r2, *r3);
+        set r1 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 24u);
+        set r0 = Simd$[u64, 4u]::add(Simd$[u64, 4u]::add(*r0, *r1), my0);
+        set r3 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u64, 4u]::add(*r2, *r3);
+        set r1 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 63u);
+
+        // Diagonalize
+        set r1 = Simd$[u64, 4u]::rotate_left$[1u](*r1);
+        set r2 = Simd$[u64, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u64, 4u]::rotate_left$[3u](*r3);
+
+        let mx1 = Simd$[u64, 4u]::from_array([4u]u64{
+            *(m[@itoi(usize, *(sig[8u]))]),
+            *(m[@itoi(usize, *(sig[10u]))]),
+            *(m[@itoi(usize, *(sig[12u]))]),
+            *(m[@itoi(usize, *(sig[14u]))]),
+        });
+        let my1 = Simd$[u64, 4u]::from_array([4u]u64{
+            *(m[@itoi(usize, *(sig[9u]))]),
+            *(m[@itoi(usize, *(sig[11u]))]),
+            *(m[@itoi(usize, *(sig[13u]))]),
+            *(m[@itoi(usize, *(sig[15u]))]),
+        });
+
+        // Diagonal step
+        set r0 = Simd$[u64, 4u]::add(Simd$[u64, 4u]::add(*r0, *r1), mx1);
+        set r3 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 32u);
+        set r2 = Simd$[u64, 4u]::add(*r2, *r3);
+        set r1 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 24u);
+        set r0 = Simd$[u64, 4u]::add(Simd$[u64, 4u]::add(*r0, *r1), my1);
+        set r3 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u64, 4u]::add(*r2, *r3);
+        set r1 = blake2b_rotr_u64x4(Simd$[u64, 4u]::bit_xor(*r1, *r2), 63u);
+
+        // Undiagonalize
+        set r1 = Simd$[u64, 4u]::rotate_left$[3u](*r1);
+        set r2 = Simd$[u64, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u64, 4u]::rotate_left$[1u](*r3);
+
         set r = *r + 1u;
     }
 
-    set i = 0u;
-    while (*i < 8u) {
-        set s.h[*i] = *(s.h[*i]) ^ *(v[*i]) ^ *(v[*i + 8u]);
-        set i = *i + 1u;
-    }
+    Simd$[u64, 4u]::unaligned_store(s.h[0u], Simd$[u64, 4u]::bit_xor(h0, Simd$[u64, 4u]::bit_xor(*r0, *r2)));
+    Simd$[u64, 4u]::unaligned_store(s.h[4u], Simd$[u64, 4u]::bit_xor(h1, Simd$[u64, 4u]::bit_xor(*r1, *r3)));
+    secure_zero$[[16u]u64](m);
 }
 
 @internal
@@ -177,21 +222,37 @@ func Blake2b::update(s: &Blake2b, data: View$[u8]) {
         return;
     }
     let offset = @var(0u);
-    while (*offset < data.len) {
+    if (*(s.buf_len) > 0u) {
         if (*(s.buf_len) == 128u) {
             blake2b_inc_counter(s, 128_u64);
             blake2b_compress(s, s.buf[0u], false);
             set s.buf_len = 0u;
+        } else {
+            let take = usize::min(128u - *(s.buf_len), data.len);
+            Memory::copy_bytes(
+                @offset(s.buf[0u], @itoi(isize, *(s.buf_len))),
+                data.data,
+                take
+            );
+            set s.buf_len = *(s.buf_len) + take;
+            set offset = take;
+            if (*offset < data.len) {
+                blake2b_inc_counter(s, 128_u64);
+                blake2b_compress(s, s.buf[0u], false);
+                set s.buf_len = 0u;
+            }
         }
-        let avail = 128u - *(s.buf_len);
-        let take = usize::min(avail, data.len - *offset);
-        Memory::copy_bytes(
-            @offset(s.buf[0u], @itoi(isize, *(s.buf_len))),
-            @offset(data.data, @itoi(isize, *offset)),
-            take
-        );
-        set s.buf_len = *(s.buf_len) + take;
-        set offset = *offset + take;
+    }
+    // Zero-copy bulk compression: always keep the final 1..=128 bytes buffered for is_last.
+    while (data.len - *offset > 128u) {
+        blake2b_inc_counter(s, 128_u64);
+        blake2b_compress(s, @offset(data.data, @itoi(isize, *offset)), false);
+        set offset = *offset + 128u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(s.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set s.buf_len = rem;
     }
 }
 
@@ -286,15 +347,11 @@ let Blake2s::BLOCK_SIZE: usize = 64u;
 let Blake2s::MAX_KEY_SIZE: usize = 32u;
 
 @internal
-func blake2s_g(v: &[16u]u32, a: usize, b: usize, c: usize, d: usize, x: u32, y: u32) {
-    set v[a] = *(v[a]) + *(v[b]) + x;
-    set v[d] = u32::rotate_right(*(v[d]) ^ *(v[a]), 16u);
-    set v[c] = *(v[c]) + *(v[d]);
-    set v[b] = u32::rotate_right(*(v[b]) ^ *(v[c]), 12u);
-    set v[a] = *(v[a]) + *(v[b]) + y;
-    set v[d] = u32::rotate_right(*(v[d]) ^ *(v[a]), 8u);
-    set v[c] = *(v[c]) + *(v[d]);
-    set v[b] = u32::rotate_right(*(v[b]) ^ *(v[c]), 7u);
+func blake2s_rotr_u32x4(v: Simd$[u32, 4u], k: usize): Simd$[u32, 4u] {
+    return Simd$[u32, 4u]::bit_or(
+        Simd$[u32, 4u]::shift_right(v, k),
+        Simd$[u32, 4u]::shift_left(v, 32u - k)
+    );
 }
 
 @internal
@@ -306,38 +363,87 @@ func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
         set i = *i + 1u;
     }
 
-    let v = @var_uninit([16u]u32);
-    set i = 0u;
-    while (*i < 8u) {
-        set v[*i] = *(s.h[*i]);
-        set v[*i + 8u] = *(BLAKE2S_IV[*i]);
-        set i = *i + 1u;
-    }
-    set v[12u] = *(v[12u]) ^ *(s.t0);
-    set v[13u] = *(v[13u]) ^ *(s.t1);
+    let h0 = Simd$[u32, 4u]::unaligned_load(s.h[0u]);
+    let h1 = Simd$[u32, 4u]::unaligned_load(s.h[4u]);
+    let r0 = @var(h0);
+    let r1 = @var(h1);
+    let r2 = @var(Simd$[u32, 4u]::unaligned_load(BLAKE2S_IV[0u]));
+    let f0 = @var(0_u32);
     if (is_last) {
-        set v[14u] = ~(*(v[14u]));
+        set f0 = 0xFFFF_FFFF_u32;
     }
+    let r3 = @var(Simd$[u32, 4u]::from_array([4u]u32{
+        *(BLAKE2S_IV[4u]) ^ *(s.t0),
+        *(BLAKE2S_IV[5u]) ^ *(s.t1),
+        *(BLAKE2S_IV[6u]) ^ *f0,
+        *(BLAKE2S_IV[7u]),
+    }));
 
     let r = @var(0u);
     while (*r < 10u) {
         let sig = BLAKE2_SIGMA[*r];
-        blake2s_g(v, 0u, 4u, 8u, 12u, *(m[@itoi(usize, *(sig[0u]))]), *(m[@itoi(usize, *(sig[1u]))]));
-        blake2s_g(v, 1u, 5u, 9u, 13u, *(m[@itoi(usize, *(sig[2u]))]), *(m[@itoi(usize, *(sig[3u]))]));
-        blake2s_g(v, 2u, 6u, 10u, 14u, *(m[@itoi(usize, *(sig[4u]))]), *(m[@itoi(usize, *(sig[5u]))]));
-        blake2s_g(v, 3u, 7u, 11u, 15u, *(m[@itoi(usize, *(sig[6u]))]), *(m[@itoi(usize, *(sig[7u]))]));
-        blake2s_g(v, 0u, 5u, 10u, 15u, *(m[@itoi(usize, *(sig[8u]))]), *(m[@itoi(usize, *(sig[9u]))]));
-        blake2s_g(v, 1u, 6u, 11u, 12u, *(m[@itoi(usize, *(sig[10u]))]), *(m[@itoi(usize, *(sig[11u]))]));
-        blake2s_g(v, 2u, 7u, 8u, 13u, *(m[@itoi(usize, *(sig[12u]))]), *(m[@itoi(usize, *(sig[13u]))]));
-        blake2s_g(v, 3u, 4u, 9u, 14u, *(m[@itoi(usize, *(sig[14u]))]), *(m[@itoi(usize, *(sig[15u]))]));
+        let mx0 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(m[@itoi(usize, *(sig[0u]))]),
+            *(m[@itoi(usize, *(sig[2u]))]),
+            *(m[@itoi(usize, *(sig[4u]))]),
+            *(m[@itoi(usize, *(sig[6u]))]),
+        });
+        let my0 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(m[@itoi(usize, *(sig[1u]))]),
+            *(m[@itoi(usize, *(sig[3u]))]),
+            *(m[@itoi(usize, *(sig[5u]))]),
+            *(m[@itoi(usize, *(sig[7u]))]),
+        });
+
+        // Column step
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), mx0);
+        set r3 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 12u);
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), my0);
+        set r3 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 8u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 7u);
+
+        // Diagonalize
+        set r1 = Simd$[u32, 4u]::rotate_left$[1u](*r1);
+        set r2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u32, 4u]::rotate_left$[3u](*r3);
+
+        let mx1 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(m[@itoi(usize, *(sig[8u]))]),
+            *(m[@itoi(usize, *(sig[10u]))]),
+            *(m[@itoi(usize, *(sig[12u]))]),
+            *(m[@itoi(usize, *(sig[14u]))]),
+        });
+        let my1 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(m[@itoi(usize, *(sig[9u]))]),
+            *(m[@itoi(usize, *(sig[11u]))]),
+            *(m[@itoi(usize, *(sig[13u]))]),
+            *(m[@itoi(usize, *(sig[15u]))]),
+        });
+
+        // Diagonal step
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), mx1);
+        set r3 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 12u);
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), my1);
+        set r3 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 8u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake2s_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 7u);
+
+        // Undiagonalize
+        set r1 = Simd$[u32, 4u]::rotate_left$[3u](*r1);
+        set r2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u32, 4u]::rotate_left$[1u](*r3);
+
         set r = *r + 1u;
     }
 
-    set i = 0u;
-    while (*i < 8u) {
-        set s.h[*i] = *(s.h[*i]) ^ *(v[*i]) ^ *(v[*i + 8u]);
-        set i = *i + 1u;
-    }
+    Simd$[u32, 4u]::unaligned_store(s.h[0u], Simd$[u32, 4u]::bit_xor(h0, Simd$[u32, 4u]::bit_xor(*r0, *r2)));
+    Simd$[u32, 4u]::unaligned_store(s.h[4u], Simd$[u32, 4u]::bit_xor(h1, Simd$[u32, 4u]::bit_xor(*r1, *r3)));
+    secure_zero$[[16u]u32](m);
 }
 
 @internal
@@ -395,21 +501,37 @@ func Blake2s::update(s: &Blake2s, data: View$[u8]) {
         return;
     }
     let offset = @var(0u);
-    while (*offset < data.len) {
+    if (*(s.buf_len) > 0u) {
         if (*(s.buf_len) == 64u) {
             blake2s_inc_counter(s, 64_u32);
             blake2s_compress(s, s.buf[0u], false);
             set s.buf_len = 0u;
+        } else {
+            let take = usize::min(64u - *(s.buf_len), data.len);
+            Memory::copy_bytes(
+                @offset(s.buf[0u], @itoi(isize, *(s.buf_len))),
+                data.data,
+                take
+            );
+            set s.buf_len = *(s.buf_len) + take;
+            set offset = take;
+            if (*offset < data.len) {
+                blake2s_inc_counter(s, 64_u32);
+                blake2s_compress(s, s.buf[0u], false);
+                set s.buf_len = 0u;
+            }
         }
-        let avail = 64u - *(s.buf_len);
-        let take = usize::min(avail, data.len - *offset);
-        Memory::copy_bytes(
-            @offset(s.buf[0u], @itoi(isize, *(s.buf_len))),
-            @offset(data.data, @itoi(isize, *offset)),
-            take
-        );
-        set s.buf_len = *(s.buf_len) + take;
-        set offset = *offset + take;
+    }
+    // Zero-copy bulk compression: always keep the final 1..=64 bytes buffered for is_last.
+    while (data.len - *offset > 64u) {
+        blake2s_inc_counter(s, 64_u32);
+        blake2s_compress(s, @offset(data.data, @itoi(isize, *offset)), false);
+        set offset = *offset + 64u;
+    }
+    let rem = data.len - *offset;
+    if (rem > 0u) {
+        Memory::copy_bytes(s.buf[0u], @offset(data.data, @itoi(isize, *offset)), rem);
+        set s.buf_len = rem;
     }
 }
 
