@@ -258,6 +258,15 @@ func macos_error_message(code_u: u32): String {
     if (code == EIO) {
         return "EIO";
     }
+    if (code == ENXIO) {
+        return "ENXIO";
+    }
+    if (code == E2BIG) {
+        return "E2BIG";
+    }
+    if (code == ENOEXEC) {
+        return "ENOEXEC";
+    }
     if (code == EBADF) {
         return "EBADF";
     }
@@ -285,6 +294,9 @@ func macos_error_message(code_u: u32): String {
     if (code == EXDEV) {
         return "EXDEV";
     }
+    if (code == ENODEV) {
+        return "ENODEV";
+    }
     if (code == ENOTDIR) {
         return "ENOTDIR";
     }
@@ -303,6 +315,12 @@ func macos_error_message(code_u: u32): String {
     if (code == ENOTTY) {
         return "ENOTTY";
     }
+    if (code == ETXTBSY) {
+        return "ETXTBSY";
+    }
+    if (code == EFBIG) {
+        return "EFBIG";
+    }
     if (code == ENOSPC) {
         return "ENOSPC";
     }
@@ -312,8 +330,14 @@ func macos_error_message(code_u: u32): String {
     if (code == EROFS) {
         return "EROFS";
     }
+    if (code == EMLINK) {
+        return "EMLINK";
+    }
     if (code == EPIPE) {
         return "EPIPE";
+    }
+    if (code == EDOM) {
+        return "EDOM";
     }
     if (code == ERANGE) {
         return "ERANGE";
@@ -323,6 +347,9 @@ func macos_error_message(code_u: u32): String {
     }
     if (code == EINPROGRESS) {
         return "EINPROGRESS";
+    }
+    if (code == EALREADY) {
+        return "EALREADY";
     }
     if (code == ENOTSUP) {
         return "ENOTSUP";
@@ -363,6 +390,9 @@ func macos_error_message(code_u: u32): String {
     if (code == ENOTEMPTY) {
         return "ENOTEMPTY";
     }
+    if (code == ENOLCK) {
+        return "ENOLCK";
+    }
     if (code == ENOSYS) {
         return "ENOSYS";
     }
@@ -380,7 +410,19 @@ func macos_error_message(code_u: u32): String {
 
 @public
 func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
-    return Error::format_parts(w, "macos", kind, macos_error_message(code));
+    let msg = macos_error_message(code);
+    if (msg.len != 0u || code == 0_u32) {
+        return Error::format_parts(w, "macos", kind, msg);
+    }
+    let st1 = Error::format_parts(w, "macos", kind, "");
+    if (st1 is Status$[Error]::Err) {
+        return st1;
+    }
+    let st2 = Writer::write_string(w, ": errno ");
+    if (st2 is Status$[Error]::Err) {
+        return st2;
+    }
+    return u32::format(w, code, "");
 }
 
 @public

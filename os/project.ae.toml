@@ -46,3 +46,12 @@ select = [
     { files = "macos/*.aarch64.ae", when = { os = "macos", arch = "aarch64" } },
     { files = "macos/*.x86_64.ae",  when = { os = "macos", arch = "x86_64" } },
 ]
+
+[test]
+dir = "test"
+select = [
+    { files = ["*.test.ae", "!*.windows.test.ae", "!*.linux.test.ae", "!*.macos.test.ae"] },
+    { files = "*.windows.test.ae", when = { os = "windows" } },
+    { files = "*.linux.test.ae",   when = { os = "linux" } },
+    { files = "*.macos.test.ae",   when = { os = "macos" } },
+]

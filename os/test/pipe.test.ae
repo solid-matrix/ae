@@ -139,3 +139,25 @@ func test_pipe_as_reader_and_as_writer() {
     }
     testing::assert_str_eq(Buffer::as_string(out), "line-one\nline-two\n", @location());
 }
+
+@test
+func test_pipe_broken_pipe_write_returns_error_not_crash() {
+    let pipe = @var(testing::assert_ok$[Pipe, Error](Pipe::open(), @location()));
+    defer {
+        let _st = Pipe::close(pipe);
+    }
+
+    // Close the read end while keeping the write end open; writing must return BrokenPipe
+    // cleanly on all platforms without terminating the process via SIGPIPE on Unix.
+    testing::assert_status_ok$[Error](Pipe::shutdown_read(pipe), @location());
+    let _e1 = testing::assert_err_kind$[usize](
+        Pipe::write(pipe, String::as_view("broken-pipe-probe")),
+        ErrorKind::BrokenPipe,
+        @location()
+    );
+    let _e2 = testing::assert_status_err_kind(
+        Pipe::write_all(pipe, String::as_view("broken-pipe-probe-all")),
+        ErrorKind::BrokenPipe,
+        @location()
+    );
+}

@@ -22,7 +22,7 @@ func os_dylib_is_valid(inner: &readonly OsDynamicLibrary): bool {
 @internal
 func os_dylib_open(path: String): Result$[OsDynamicLibrary, Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return Result$[OsDynamicLibrary, Error]::Err{ st as Status$[Error]::Err };
     }

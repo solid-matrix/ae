@@ -1,6 +1,36 @@
 // Linux POSIX pipe2(O_CLOEXEC) backend for Pipe.
 
 @internal
+let g_linux_sigpipe_once: &Once = @static(Once::INIT);
+
+@internal
+let g_linux_sigpipe_ignored: &u32 = @static(0_u32);
+
+@internal
+func linux_init_sigpipe_ignore(_ctx: &Opaque) {
+    let prev = linux::signal(linux::SIGPIPE, linux::SIG_IGN);
+    if (prev == linux::SIG_DFL) {
+        Atomic::store_release$[u32](g_linux_sigpipe_ignored, 1_u32);
+    } else if (prev != linux::SIG_IGN && prev != linux::SIG_ERR) {
+        // Preserve a custom caller-installed SIGPIPE handler.
+        let _restore = linux::signal(linux::SIGPIPE, prev);
+    }
+}
+
+@internal
+func linux_ensure_sigpipe_ignored() {
+    if (Once::is_completed(g_linux_sigpipe_once)) {
+        return;
+    }
+    Once::call_raw(g_linux_sigpipe_once, linux_init_sigpipe_ignore, @null(&Opaque));
+}
+
+@internal
+func linux_sigpipe_was_ignored_by_os(): bool {
+    return Atomic::load_acquire$[u32](g_linux_sigpipe_ignored) != 0_u32;
+}
+
+@internal
 struct OsPipe {
     read_fd: i32,
     write_fd: i32,
@@ -30,6 +60,7 @@ func os_pipe_open(): Result$[OsPipe, Error] {
     if (linux::pipe2(fds, linux::O_CLOEXEC) != 0_i32) {
         return Result$[OsPipe, Error]::Err{ linux::last_error() };
     }
+    linux_ensure_sigpipe_ignored();
     return Result$[OsPipe, Error]::Ok{
         OsPipe{ read_fd = *fds[0u], write_fd = *fds[1u] },
     };
@@ -84,6 +115,7 @@ func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize, Error] {
 
 @internal
 func os_pipe_write(inner: &OsPipe, src: View$[u8]): Result$[usize, Error] {
+    linux_ensure_sigpipe_ignored();
     let chunk = @var(src.len);
     if (*chunk > LINUX_MAX_IO_CHUNK) {
         set chunk = LINUX_MAX_IO_CHUNK;

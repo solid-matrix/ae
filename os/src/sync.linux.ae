@@ -11,11 +11,23 @@ struct OsRwLock {
 }
 
 @internal
+let LINUX_COND_UNINIT: u32 = 0_u32;
+
+@internal
+let LINUX_COND_INITING: u32 = 1_u32;
+
+@internal
+let LINUX_COND_READY: u32 = 2_u32;
+
+@internal
 struct OsCondition {
+    state: u32,
     raw: linux::PthreadCond,
 }
 
 // On Linux (glibc & musl across all architectures), PTHREAD_*_INITIALIZER is all zeros.
+// OsCondition lazily initializes its pthread_cond_t with CLOCK_MONOTONIC on first wait while
+// keeping Condition::INIT 100% all-zero for @static(Condition::INIT) with zero .init_array.
 @internal
 let OS_MUTEX_INIT: OsMutex = OsMutex{ raw = @zeroed(linux::PthreadMutex) };
 
@@ -23,7 +35,10 @@ let OS_MUTEX_INIT: OsMutex = OsMutex{ raw = @zeroed(linux::PthreadMutex) };
 let OS_RWLOCK_INIT: OsRwLock = OsRwLock{ raw = @zeroed(linux::PthreadRwLock) };
 
 @internal
-let OS_CONDITION_INIT: OsCondition = OsCondition{ raw = @zeroed(linux::PthreadCond) };
+let OS_CONDITION_INIT: OsCondition = OsCondition{
+    state = LINUX_COND_UNINIT,
+    raw = @zeroed(linux::PthreadCond),
+};
 
 @internal
 func os_mutex_destroy(inner: &OsMutex) {
@@ -99,12 +114,49 @@ func os_rwlock_unlock_write(inner: &OsRwLock) {
 }
 
 @internal
+func linux_condition_ensure_init(cv: &OsCondition) {
+    if (Atomic::load_acquire$[u32](cv.state) == LINUX_COND_READY) {
+        return;
+    }
+    let cas = Atomic::cas_acq_rel_acquire$[u32](cv.state, LINUX_COND_UNINIT, LINUX_COND_INITING);
+    if (cas is Status$[u32]::Ok) {
+        let attr = @var(@zeroed(linux::PthreadCondAttr));
+        let rc1 = linux::pthread_condattr_init(attr);
+        if (rc1 != 0_i32) {
+            Atomic::store_release$[u32](cv.state, LINUX_COND_UNINIT);
+            trap_error("Condition::init", linux::error_from_code(rc1));
+        }
+        let rc2 = linux::pthread_condattr_setclock(attr, linux::CLOCK_MONOTONIC);
+        if (rc2 != 0_i32) {
+            let _d = linux::pthread_condattr_destroy(attr);
+            Atomic::store_release$[u32](cv.state, LINUX_COND_UNINIT);
+            trap_error("Condition::init", linux::error_from_code(rc2));
+        }
+        let rc3 = linux::pthread_cond_init(cv.raw, @bitcast(&readonly Opaque, attr));
+        let _d = linux::pthread_condattr_destroy(attr);
+        if (rc3 != 0_i32) {
+            Atomic::store_release$[u32](cv.state, LINUX_COND_UNINIT);
+            trap_error("Condition::init", linux::error_from_code(rc3));
+        }
+        Atomic::store_release$[u32](cv.state, LINUX_COND_READY);
+        return;
+    }
+    while (Atomic::load_acquire$[u32](cv.state) != LINUX_COND_READY) {
+        Atomic::spin_loop();
+    }
+}
+
+@internal
 func os_condition_destroy(inner: &OsCondition) {
-    let _rc = linux::pthread_cond_destroy(inner.raw);
+    if (Atomic::load_acquire$[u32](inner.state) == LINUX_COND_READY) {
+        let _rc = linux::pthread_cond_destroy(inner.raw);
+        Atomic::store_release$[u32](inner.state, LINUX_COND_UNINIT);
+    }
 }
 
 @internal
 func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
+    linux_condition_ensure_init(cv);
     let rc = linux::pthread_cond_wait(cv.raw, m.raw);
     if (rc != 0_i32 && rc != linux::EINTR) {
         trap_error("Condition::wait", linux::error_from_code(rc));
@@ -113,8 +165,9 @@ func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
 
 @internal
 func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status$[Error] {
+    linux_condition_ensure_init(cv);
     let now_ts = @var(@zeroed(linux::Timespec));
-    if (linux::clock_gettime(linux::CLOCK_REALTIME, now_ts) != 0_i32) {
+    if (linux::clock_gettime(linux::CLOCK_MONOTONIC, now_ts) != 0_i32) {
         return Status$[Error]::Err{ linux::last_error() };
     }
     let now_s = linux::timespec_secs(*now_ts);
@@ -157,6 +210,13 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
 
 @internal
 func os_condition_notify_one(cv: &OsCondition) {
+    let st = Atomic::load_acquire$[u32](cv.state);
+    if (st == LINUX_COND_UNINIT) {
+        return;
+    }
+    while (Atomic::load_acquire$[u32](cv.state) != LINUX_COND_READY) {
+        Atomic::spin_loop();
+    }
     let rc = linux::pthread_cond_signal(cv.raw);
     if (rc != 0_i32) {
         trap_error("Condition::notify_one", linux::error_from_code(rc));
@@ -165,6 +225,13 @@ func os_condition_notify_one(cv: &OsCondition) {
 
 @internal
 func os_condition_notify_all(cv: &OsCondition) {
+    let st = Atomic::load_acquire$[u32](cv.state);
+    if (st == LINUX_COND_UNINIT) {
+        return;
+    }
+    while (Atomic::load_acquire$[u32](cv.state) != LINUX_COND_READY) {
+        Atomic::spin_loop();
+    }
     let rc = linux::pthread_cond_broadcast(cv.raw);
     if (rc != 0_i32) {
         trap_error("Condition::notify_all", linux::error_from_code(rc));

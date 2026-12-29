@@ -143,13 +143,31 @@ func macos_child_resolve_program(
             set idx = *idx + 1u;
         }
     }
+    let path_env_buf = @var(Buffer::new(Page::allocator()));
+    defer {
+        Buffer::destroy(path_env_buf);
+    }
     if (!(*has_custom_path)) {
+        let found_env_path = @var(false);
+        let copy_err = @var(Option$[Error]::None);
+        RwLock::lock_read(g_posix_env_lock);
         let raw_path = macos::getenv(MACOS_PATH_ENV_CSTR[0u]);
         if (raw_path != @null(&readonly u8)) {
+            set found_env_path = true;
             let raw_len = macos_cstr_len(raw_path);
             if (raw_len > 0u) {
-                set path_str = String{ data = raw_path, len = raw_len };
+                let st_p = Buffer::push_view(path_env_buf, View$[u8]{ data = raw_path, len = raw_len });
+                if (st_p is Status$[Error]::Err) {
+                    set copy_err = Option$[Error]::Some{ st_p as Status$[Error]::Err };
+                }
             }
+        }
+        RwLock::unlock_read(g_posix_env_lock);
+        if (*copy_err is Option$[Error]::Some) {
+            return Status$[Error]::Err{ *copy_err as Option$[Error]::Some };
+        }
+        if (*found_env_path) {
+            set path_str = Buffer::as_string(path_env_buf);
         } else {
             set path_str = "/usr/bin:/bin";
         }
@@ -374,6 +392,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         }
     }
 
+    let inherit_env = !(options.env is Option$[View$[EnvEntry]]::Some);
     let envp = @var(MACOS_EMPTY_ENVP[0u]);
     if (options.env is Option$[View$[EnvEntry]]::Some) {
         let entries = options.env as Option$[View$[EnvEntry]]::Some;
@@ -427,14 +446,6 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
             }
             set @offset(ep, @itoi(isize, entries.len)) = @null(&readonly u8);
             set envp = ep;
-        }
-    } else {
-        let ep_ptr = macos::_NSGetEnviron();
-        if (ep_ptr != @null(& & &u8)) {
-            let cur_env = *ep_ptr;
-            if (cur_env != @null(& &u8)) {
-                set envp = @bitcast(&readonly &readonly u8, cur_env);
-            }
         }
     }
 
@@ -554,7 +565,20 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         let _ce = Pipe::close(err_pipe);
     }
 
+    if (inherit_env) {
+        RwLock::lock_read(g_posix_env_lock);
+        let ep_ptr = macos::_NSGetEnviron();
+        if (ep_ptr != @null(& & &u8)) {
+            let cur_env = *ep_ptr;
+            if (cur_env != @null(& &u8)) {
+                set envp = @bitcast(&readonly &readonly u8, cur_env);
+            }
+        }
+    }
     let pid = macos::fork();
+    if (pid != 0_i32 && inherit_env) {
+        RwLock::unlock_read(g_posix_env_lock);
+    }
     if (pid < 0_i32) {
         return Result$[OsChild, Error]::Err{ macos::last_error() };
     }
@@ -603,6 +627,13 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         macos_child_dup_stdio_slot(*src_in, macos::STDIN_FILENO, *err_wr);
         macos_child_dup_stdio_slot(*src_out, macos::STDOUT_FILENO, *err_wr);
         macos_child_dup_stdio_slot(*src_err, macos::STDERR_FILENO, *err_wr);
+
+        if (*src_out >= 0_i32) {
+            let _ns_out = macos::fcntl(macos::STDOUT_FILENO, macos::F_SETNOSIGPIPE, 0i);
+        }
+        if (*src_err >= 0_i32) {
+            let _ns_err = macos::fcntl(macos::STDERR_FILENO, macos::F_SETNOSIGPIPE, 0i);
+        }
 
         if (*cwd_ptr != @null(&readonly u8)) {
             if (macos::chdir(*cwd_ptr) != 0_i32) {

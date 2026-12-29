@@ -447,3 +447,110 @@ func test_once_static_and_concurrent_race() {
     testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](TEST_STATIC_ONCE_RUNS), 1_u32, @location());
     testing::assert_eq_fmt$[u64](*TEST_STATIC_ONCE_VAL, 0xDEAD_BEEF_u64, @location());
 }
+
+@internal
+struct TestLazyCondCtx {
+    lock: Mutex,
+    cond: Condition,
+    timed_out_count: u32,
+    signaled: bool,
+}
+
+@internal
+func test_lazy_cond_timeout_racer(ctx: &TestLazyCondCtx) {
+    let deadline = Instant::checked_add(Instant::now(), Duration::from_milliseconds(20_u64));
+    Mutex::lock(ctx.lock);
+    while (true) {
+        let rem = @var(Duration::from_milliseconds(20_u64));
+        if (deadline is Result$[Instant, Error]::Ok) {
+            let left = Instant::duration_since(deadline as Result$[Instant, Error]::Ok, Instant::now());
+            if (left is Result$[Duration, Error]::Ok) {
+                set rem = left as Result$[Duration, Error]::Ok;
+            } else {
+                set rem = Duration::zero();
+            }
+        }
+        let st = Condition::wait_for(ctx.cond, ctx.lock, *rem);
+        if (st is Status$[Error]::Err) {
+            if ((st as Status$[Error]::Err).kind == ErrorKind::TimedOut) {
+                let _old = Atomic::fetch_add_relaxed$[u32](ctx.timed_out_count, 1_u32);
+            }
+            break;
+        }
+        // Spurious wakeup (valid per POSIX & Win32 SRW CV): loop until deadline expires.
+    }
+    Mutex::unlock(ctx.lock);
+}
+
+@internal
+func test_lazy_cond_waker(ctx: &TestLazyCondCtx) {
+    Thread::sleep(Duration::from_milliseconds(15_u64));
+    Mutex::lock(ctx.lock);
+    set ctx.signaled = true;
+    Condition::notify_one(ctx.cond);
+    Mutex::unlock(ctx.lock);
+}
+
+@test
+func test_condition_uninit_notify_destroy_and_concurrent_wait_for() {
+    // 1. notify_one / notify_all / destroy on a Condition never waited on must be safe no-ops.
+    let unused_cv = @var(Condition::new());
+    Condition::notify_one(unused_cv);
+    Condition::notify_all(unused_cv);
+    Condition::destroy(unused_cv);
+
+    // 2. Concurrent first-use lazy initialization on wait_for (Linux CLOCK_MONOTONIC init race).
+    let race = @var(TestLazyCondCtx{
+        lock = Mutex::new(),
+        cond = Condition::new(),
+        timed_out_count = 0_u32,
+        signaled = false,
+    });
+    defer {
+        Condition::destroy(race.cond);
+        Mutex::destroy(race.lock);
+    }
+    let racers = @var_uninit([4u]Thread);
+    let i = @var(0u);
+    while (*i < 4u) {
+        set racers[*i] = testing::assert_ok$[Thread, Error](
+            Thread::spawn$[TestLazyCondCtx](test_lazy_cond_timeout_racer, race),
+            @location()
+        );
+        set i = *i + 1u;
+    }
+    let j = @var(0u);
+    while (*j < 4u) {
+        testing::assert_status_ok$[Error](Thread::join(racers[*j]), @location());
+        set j = *j + 1u;
+    }
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](race.timed_out_count), 4_u32, @location());
+
+    // 3. wait_for wakes early when notified before a long timeout expires.
+    let wake = @var(TestLazyCondCtx{
+        lock = Mutex::new(),
+        cond = Condition::new(),
+        timed_out_count = 0_u32,
+        signaled = false,
+    });
+    defer {
+        Condition::destroy(wake.cond);
+        Mutex::destroy(wake.lock);
+    }
+    let before = Instant::now();
+    let waker = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[TestLazyCondCtx](test_lazy_cond_waker, wake),
+        @location()
+    ));
+    Mutex::lock(wake.lock);
+    while (!(*(wake.signaled))) {
+        testing::assert_status_ok$[Error](
+            Condition::wait_for(wake.cond, wake.lock, Duration::from_seconds(5_u64)),
+            @location()
+        );
+    }
+    Mutex::unlock(wake.lock);
+    testing::assert_status_ok$[Error](Thread::join(waker), @location());
+    let elapsed = Instant::elapsed(before);
+    testing::assert(Duration::to_milliseconds(elapsed) < 2_000_u64, @location());
+}

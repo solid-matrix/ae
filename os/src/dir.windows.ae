@@ -47,7 +47,7 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 func os_dir_open(path: String): Result$[OsDir, Error] {
     // Verify path exists and is a directory so regular files reliably return NotDirectory.
     let wp_check = @var(win_wide_path_empty());
-    let st_chk = win_wide_path_init(wp_check, path, "");
+    let st_chk = win_wide_fs_path_init(wp_check, path, "");
     if (st_chk is Status$[Error]::Err) {
         return Result$[OsDir, Error]::Err{ st_chk as Status$[Error]::Err };
     }
@@ -69,7 +69,7 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
         set suffix = "*";
     }
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, *suffix);
+    let st = win_wide_fs_path_init(wp, path, *suffix);
     if (st is Status$[Error]::Err) {
         return Result$[OsDir, Error]::Err{ st as Status$[Error]::Err };
     }

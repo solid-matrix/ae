@@ -65,6 +65,15 @@ func pthread_rwlock_trywrlock(rwlock: &PthreadRwLock) cdecl: i32;
 @public @import(libpthread, "pthread_rwlock_unlock")
 func pthread_rwlock_unlock(rwlock: &PthreadRwLock) cdecl: i32;
 
+@public @import(libpthread, "pthread_condattr_init")
+func pthread_condattr_init(attr: &writeonly PthreadCondAttr) cdecl: i32;
+
+@public @import(libpthread, "pthread_condattr_destroy")
+func pthread_condattr_destroy(attr: &PthreadCondAttr) cdecl: i32;
+
+@public @import(libpthread, "pthread_condattr_setclock")
+func pthread_condattr_setclock(attr: &PthreadCondAttr, clock_id: i32) cdecl: i32;
+
 @public @import(libpthread, "pthread_cond_init")
 func pthread_cond_init(cond: &writeonly PthreadCond, attr: &readonly Opaque) cdecl: i32;
 

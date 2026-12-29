@@ -20,7 +20,7 @@ func os_file_open(
     create: FileCreate
 ): Result$[OsFile, Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return Result$[OsFile, Error]::Err{ st as Status$[Error]::Err };
     }
