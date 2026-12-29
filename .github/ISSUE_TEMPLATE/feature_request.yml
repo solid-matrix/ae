@@ -1,0 +1,16 @@
+name: Feature Request
+description: Suggest an API addition or improvement to an `ae/*` library
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation & Use Case
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API & Contracts
+    validations:
+      required: true
