@@ -1,0 +1,58 @@
+// Windows Win32 backend for Process (exit, id, exe_path).
+
+@internal
+let WIN_EXE_STACK_CAP: usize = 512u;
+
+@internal
+let WIN_EXE_MAX_CAP: usize = 65536u;
+
+@internal
+func os_process_exit(code: i32): never {
+    windows::ExitProcess(@bitcast(u32, code));
+}
+
+@internal
+func os_process_id(): u32 {
+    return windows::GetCurrentProcessId();
+}
+
+@internal
+func os_process_exe_path(dst: &Buffer): Status$[Error] {
+    let stack_w = @var_uninit([512u]u16);
+    let n = windows::GetModuleFileNameW(
+        @null(&Opaque),
+        stack_w[0u],
+        @itoi(u32, WIN_EXE_STACK_CAP)
+    );
+    if (n == 0_u32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    if (@itoi(usize, n) < WIN_EXE_STACK_CAP) {
+        return win_utf16_append_to_buffer(stack_w[0u], @itoi(usize, n), dst);
+    }
+
+    let cap = @var(2048u);
+    while (*cap <= WIN_EXE_MAX_CAP) {
+        let cur_cap = *cap;
+        let alloc_res = Allocator::alloc$[u16](Page::allocator(), cur_cap);
+        if (alloc_res is Result$[&u16, Error]::Err) {
+            return Status$[Error]::Err{ alloc_res as Result$[&u16, Error]::Err };
+        }
+        let ptr = alloc_res as Result$[&u16, Error]::Ok;
+        let n2 = windows::GetModuleFileNameW(@null(&Opaque), ptr, @itoi(u32, cur_cap));
+        if (n2 == 0_u32) {
+            let err = windows::last_error();
+            Allocator::free$[u16](Page::allocator(), ptr, cur_cap);
+            return Status$[Error]::Err{ err };
+        }
+        if (@itoi(usize, n2) < cur_cap) {
+            let st = win_utf16_append_to_buffer(ptr, @itoi(usize, n2), dst);
+            Allocator::free$[u16](Page::allocator(), ptr, cur_cap);
+            return st;
+        }
+        Allocator::free$[u16](Page::allocator(), ptr, cur_cap);
+        set cap = cur_cap * 2u;
+    }
+
+    return Status$[Error]::Err{ Error::from_kind(ErrorKind::NameTooLong) };
+}

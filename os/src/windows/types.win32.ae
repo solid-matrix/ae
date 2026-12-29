@@ -1,0 +1,12 @@
+// 32-bit Windows (x86) specific ABI layout: sizeof = 28, align = 4.
+
+@public
+struct MemoryBasicInformation {
+    base_address: &Opaque,
+    allocation_base: &Opaque,
+    allocation_protect: u32,
+    region_size: usize,
+    state: u32,
+    protect: u32,
+    mem_type: u32,
+}

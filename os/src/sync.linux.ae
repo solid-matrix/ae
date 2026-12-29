@@ -1,0 +1,172 @@
+// Linux POSIX pthread backend for Mutex, RwLock, and Condition.
+
+@internal
+struct OsMutex {
+    raw: linux::PthreadMutex,
+}
+
+@internal
+struct OsRwLock {
+    raw: linux::PthreadRwLock,
+}
+
+@internal
+struct OsCondition {
+    raw: linux::PthreadCond,
+}
+
+// On Linux (glibc & musl across all architectures), PTHREAD_*_INITIALIZER is all zeros.
+@internal
+let OS_MUTEX_INIT: OsMutex = OsMutex{ raw = @zeroed(linux::PthreadMutex) };
+
+@internal
+let OS_RWLOCK_INIT: OsRwLock = OsRwLock{ raw = @zeroed(linux::PthreadRwLock) };
+
+@internal
+let OS_CONDITION_INIT: OsCondition = OsCondition{ raw = @zeroed(linux::PthreadCond) };
+
+@internal
+func os_mutex_destroy(inner: &OsMutex) {
+    let _rc = linux::pthread_mutex_destroy(inner.raw);
+}
+
+@internal
+func os_mutex_lock(inner: &OsMutex) {
+    let rc = linux::pthread_mutex_lock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("Mutex::lock", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_mutex_try_lock(inner: &OsMutex): bool {
+    return linux::pthread_mutex_trylock(inner.raw) == 0_i32;
+}
+
+@internal
+func os_mutex_unlock(inner: &OsMutex) {
+    let rc = linux::pthread_mutex_unlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("Mutex::unlock", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_destroy(inner: &OsRwLock) {
+    let _rc = linux::pthread_rwlock_destroy(inner.raw);
+}
+
+@internal
+func os_rwlock_lock_read(inner: &OsRwLock) {
+    let rc = linux::pthread_rwlock_rdlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::lock_read", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_try_lock_read(inner: &OsRwLock): bool {
+    return linux::pthread_rwlock_tryrdlock(inner.raw) == 0_i32;
+}
+
+@internal
+func os_rwlock_unlock_read(inner: &OsRwLock) {
+    let rc = linux::pthread_rwlock_unlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::unlock_read", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_lock_write(inner: &OsRwLock) {
+    let rc = linux::pthread_rwlock_wrlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::lock_write", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_try_lock_write(inner: &OsRwLock): bool {
+    return linux::pthread_rwlock_trywrlock(inner.raw) == 0_i32;
+}
+
+@internal
+func os_rwlock_unlock_write(inner: &OsRwLock) {
+    let rc = linux::pthread_rwlock_unlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::unlock_write", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_condition_destroy(inner: &OsCondition) {
+    let _rc = linux::pthread_cond_destroy(inner.raw);
+}
+
+@internal
+func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
+    let rc = linux::pthread_cond_wait(cv.raw, m.raw);
+    if (rc != 0_i32 && rc != linux::EINTR) {
+        trap_error("Condition::wait", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status$[Error] {
+    let now_ts = @var(@zeroed(linux::Timespec));
+    if (linux::clock_gettime(linux::CLOCK_REALTIME, now_ts) != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    let now_s = linux::timespec_secs(*now_ts);
+    let now_n = linux::timespec_nanos(*now_ts);
+
+    let add_s = Duration::seconds(timeout);
+    let add_n = Duration::subsecond_nanoseconds(timeout);
+
+    let total_n = @var(@itoi(u64, now_n) + @itoi(u64, add_n));
+    let carry = @var(0_u64);
+    if (*total_n >= 1_000_000_000_u64) {
+        set total_n = *total_n - 1_000_000_000_u64;
+        set carry = 1_u64;
+    }
+
+    let max_s = linux::TIMESPEC_MAX_SECS;
+    let abs_s = @var(max_s);
+    let abs_n = @var(999_999_999_u32);
+    if (now_s >= 0_i64) {
+        let base_s = @itoi(u64, now_s);
+        if (add_s <= max_s - base_s) {
+            let s1 = base_s + add_s;
+            if (*carry <= max_s - s1) {
+                set abs_s = s1 + *carry;
+                set abs_n = @itoi(u32, *total_n);
+            }
+        }
+    }
+
+    let abstime = @var(linux::timespec_from_parts(@itoi(i64, *abs_s), *abs_n));
+    let rc = linux::pthread_cond_timedwait(cv.raw, m.raw, abstime);
+    if (rc == 0_i32 || rc == linux::EINTR) {
+        return Status$[Error]::Ok;
+    }
+    if (rc == linux::ETIMEDOUT) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+    }
+    return Status$[Error]::Err{ linux::error_from_code(rc) };
+}
+
+@internal
+func os_condition_notify_one(cv: &OsCondition) {
+    let rc = linux::pthread_cond_signal(cv.raw);
+    if (rc != 0_i32) {
+        trap_error("Condition::notify_one", linux::error_from_code(rc));
+    }
+}
+
+@internal
+func os_condition_notify_all(cv: &OsCondition) {
+    let rc = linux::pthread_cond_broadcast(cv.raw);
+    if (rc != 0_i32) {
+        trap_error("Condition::notify_all", linux::error_from_code(rc));
+    }
+}

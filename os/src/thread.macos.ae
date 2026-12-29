@@ -1,0 +1,134 @@
+// macOS (Darwin) pthread / nanosleep / sched_yield / sysconf backend for Thread.
+
+@internal
+let MACOS_TIMESPEC_MAX_SECS: u64 = @itoi(u64, i64::MAX);
+
+@internal
+struct OsThread {
+    id: usize,
+    valid: bool,
+}
+
+@internal
+func os_thread_is_valid(inner: &readonly OsThread): bool {
+    return *(inner.valid);
+}
+
+@internal
+func macos_thread_trampoline(raw: &Opaque) cdecl: &Opaque {
+    let start = @bitcast(&ThreadStart, raw);
+    let entry_fn = *(start.entry);
+    let user_ctx = *(start.ctx);
+    Atomic::store_release$[u32](start.ready, 1_u32);
+    entry_fn(user_ctx);
+    return @null(&Opaque);
+}
+
+@internal
+func os_thread_spawn(
+    stack_size: usize,
+    entry: &func(&Opaque),
+    ctx: &Opaque
+): Result$[OsThread, Error] {
+    let attr = @var(@zeroed(macos::PthreadAttr));
+    let has_attr = @var(false);
+    defer {
+        if (*has_attr) {
+            let _d = macos::pthread_attr_destroy(attr);
+        }
+    }
+
+    let attr_ptr = @var(@null(&readonly macos::PthreadAttr));
+    if (stack_size > 0u) {
+        let irc = macos::pthread_attr_init(attr);
+        if (irc != 0_i32) {
+            return Result$[OsThread, Error]::Err{ macos::error_from_code(irc) };
+        }
+        set has_attr = true;
+        let src = macos::pthread_attr_setstacksize(attr, stack_size);
+        if (src != 0_i32) {
+            return Result$[OsThread, Error]::Err{ macos::error_from_code(src) };
+        }
+        set attr_ptr = attr;
+    }
+
+    let start = @var(ThreadStart{
+        entry = entry,
+        ctx = ctx,
+        ready = 0_u32,
+    });
+    let tid = @var(0u);
+    let rc = macos::pthread_create(tid, *attr_ptr, macos_thread_trampoline, @bitcast(&Opaque, start));
+    if (rc != 0_i32) {
+        return Result$[OsThread, Error]::Err{ macos::error_from_code(rc) };
+    }
+    thread_wait_handshake(start);
+    return Result$[OsThread, Error]::Ok{ OsThread{ id = *tid, valid = true } };
+}
+
+@internal
+func os_thread_join(inner: &OsThread): Status$[Error] {
+    let tid = *(inner.id);
+    set inner.valid = false;
+    set inner.id = 0u;
+    let retval = @var(@null(&Opaque));
+    let rc = macos::pthread_join(tid, retval);
+    if (rc != 0_i32) {
+        return Status$[Error]::Err{ macos::error_from_code(rc) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_thread_sleep(duration: Duration) {
+    let secs = @var(Duration::seconds(duration));
+    let nanos = @var(Duration::subsecond_nanoseconds(duration));
+
+    while (*secs > 0_u64 || *nanos > 0_u32) {
+        let chunk_s = u64::min(*secs, MACOS_TIMESPEC_MAX_SECS);
+        let chunk_n = @var(0_u32);
+        if (*secs == chunk_s) {
+            set chunk_n = *nanos;
+            set nanos = 0_u32;
+        }
+        set secs = *secs - chunk_s;
+
+        let req = @var(
+            macos::Timespec{
+                tv_sec = @itoi(i64, chunk_s),
+                tv_nsec = @itoi(i64, *chunk_n),
+            }
+        );
+        let rem = @var(@zeroed(macos::Timespec));
+        while (true) {
+            let rc = macos::nanosleep(req, rem);
+            if (rc == 0_i32) {
+                break;
+            }
+            if (macos::get_errno() == macos::EINTR) {
+                set req = *rem;
+                continue;
+            }
+            break;
+        }
+    }
+}
+
+@internal
+func os_thread_yield() {
+    let _rc = macos::sched_yield();
+}
+
+@internal
+func os_thread_current_id(): u64 {
+    return @itoi(u64, macos::pthread_self());
+}
+
+@internal
+func os_thread_cpu_count(): usize {
+    let n = macos::sysconf(macos::_SC_NPROCESSORS_ONLN);
+    if (n <= 0i) {
+        return 1u;
+    }
+    return @itoi(usize, n);
+}

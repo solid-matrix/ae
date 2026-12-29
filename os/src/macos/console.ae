@@ -1,0 +1,10 @@
+// macOS (Darwin) TTY detection and terminal ioctl APIs.
+
+@public
+let TIOCGWINSZ: usize = 0x4008_7468u;
+
+@public @import(libSystem, "isatty")
+func isatty(fd: i32) cdecl: i32;
+
+@public @import(libSystem, "ioctl")
+func ioctl(fd: i32, request: usize, arg: &Opaque) cdecl: i32;

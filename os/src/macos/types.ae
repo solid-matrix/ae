@@ -1,0 +1,76 @@
+// Core macOS (Darwin 64-bit) ABI structures (identical on aarch64 and x86_64 $INODE64).
+
+@public
+struct Timespec {
+    tv_sec: i64,
+    tv_nsec: i64,
+}
+
+// 64-bit Darwin struct stat (__DARWIN_STRUCT_STAT64): sizeof = 144, align = 8.
+@public
+struct Stat {
+    st_dev: i32,
+    st_mode: u16,
+    st_nlink: u16,
+    st_ino: u64,
+    st_uid: u32,
+    st_gid: u32,
+    st_rdev: i32,
+    st_atimespec: Timespec,
+    st_mtimespec: Timespec,
+    st_ctimespec: Timespec,
+    st_birthtimespec: Timespec,
+    st_size: i64,
+    st_blocks: i64,
+    st_blksize: i32,
+    st_flags: u32,
+    st_gen: u32,
+    st_lspare: i32,
+    st_qspare: [2u]i64,
+}
+
+// 64-bit Darwin struct dirent (__DARWIN_STRUCT_DIRENTRY): sizeof = 1048, align = 8.
+@public
+struct Dirent {
+    d_ino: u64,
+    d_seekoff: u64,
+    d_reclen: u16,
+    d_namlen: u16,
+    d_type: u8,
+    d_name: [1024u]u8,
+}
+
+@public
+struct Winsize {
+    ws_row: u16,
+    ws_col: u16,
+    ws_xpixel: u16,
+    ws_ypixel: u16,
+}
+
+@public
+struct MachTimebaseInfo {
+    numer: u32,
+    denom: u32,
+}
+
+// 64-bit Darwin pthread opaque storage (64 / 200 / 48 / 64 bytes, align = 8).
+@public
+struct PthreadMutex {
+    raw: [8u]usize,
+}
+
+@public
+struct PthreadRwLock {
+    raw: [25u]usize,
+}
+
+@public
+struct PthreadCond {
+    raw: [6u]usize,
+}
+
+@public
+struct PthreadAttr {
+    raw: [8u]usize,
+}

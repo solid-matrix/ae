@@ -1,0 +1,1131 @@
+// Windows Win32 CreateProcessW + overlapped named-pipe capture backend for Child.
+
+@internal
+let WIN_CAP_PIPE_SEQ: &u64 = @static(0_u64);
+
+// L"NUL\0"
+@internal
+let WIN_NUL_WIDE: &readonly [4u]u16 = @const([4u]u16{ 78_u16, 85_u16, 76_u16, 0_u16 });
+
+// Empty double-NUL Unicode environment block
+@internal
+let WIN_EMPTY_ENV_WIDE: &readonly [2u]u16 = @const([2u]u16{ 0_u16, 0_u16 });
+
+@internal
+struct OsChild {
+    process_handle: &Opaque,
+    pid: u32,
+    stdin_pipe: Pipe,
+    stdout_pipe: Pipe,
+    stderr_pipe: Pipe,
+}
+
+@internal
+func os_child_is_valid(inner: &readonly OsChild): bool {
+    return os_pipe_handle_valid(*(inner.process_handle));
+}
+
+@internal
+func os_child_id(inner: &readonly OsChild): u32 {
+    if (!os_child_is_valid(inner)) {
+        return 0_u32;
+    }
+    return *(inner.pid);
+}
+
+@internal
+func os_child_stdin(inner: &OsChild): Option$[&Pipe] {
+    if (!Pipe::is_writable(inner.stdin_pipe)) {
+        return Option$[&Pipe]::None;
+    }
+    return Option$[&Pipe]::Some{ inner.stdin_pipe };
+}
+
+@internal
+func os_child_stdout(inner: &OsChild): Option$[&Pipe] {
+    if (!Pipe::is_readable(inner.stdout_pipe)) {
+        return Option$[&Pipe]::None;
+    }
+    return Option$[&Pipe]::Some{ inner.stdout_pipe };
+}
+
+@internal
+func os_child_stderr(inner: &OsChild): Option$[&Pipe] {
+    if (!Pipe::is_readable(inner.stderr_pipe)) {
+        return Option$[&Pipe]::None;
+    }
+    return Option$[&Pipe]::Some{ inner.stderr_pipe };
+}
+
+@internal
+func win_child_close_all(inner: &OsChild) {
+    let h = *(inner.process_handle);
+    set inner.process_handle = windows::INVALID_HANDLE_VALUE;
+    set inner.pid = 0_u32;
+    let _s1 = Pipe::close(inner.stdin_pipe);
+    let _s2 = Pipe::close(inner.stdout_pipe);
+    let _s3 = Pipe::close(inner.stderr_pipe);
+    if (os_pipe_handle_valid(h)) {
+        let _ch = windows::CloseHandle(h);
+    }
+}
+
+@internal
+func win_wide_path_mut_ptr(wp: &WinWidePath): &u16 {
+    if (*(wp.heap_ptr) != @null(&u16)) {
+        return *(wp.heap_ptr);
+    }
+    return wp.stack_buf[0u];
+}
+
+// =========================================================================
+// MSVC command-line quoting (exact inverse of process.windows.ae parser)
+// =========================================================================
+
+@internal
+func win_str_has_ws(s: String): bool {
+    let i = @var(0u);
+    while (*i < s.len) {
+        let b = *String::at(s, *i);
+        if (b == 32_u8 || b == 9_u8) {
+            return true;
+        }
+        set i = *i + 1u;
+    }
+    return false;
+}
+
+@internal
+func win_arg_needs_quotes(arg: String): bool {
+    if (arg.len == 0u) {
+        return true;
+    }
+    let i = @var(0u);
+    while (*i < arg.len) {
+        let b = *String::at(arg, *i);
+        if (b == 32_u8 || b == 9_u8 || b == 34_u8) {
+            return true;
+        }
+        set i = *i + 1u;
+    }
+    return false;
+}
+
+@internal
+func win_push_backslashes(dst: &Buffer, count: usize): Status$[Error] {
+    let k = @var(0u);
+    while (*k < count) {
+        let st = Buffer::push_byte(dst, 92_u8);
+        if (st is Status$[Error]::Err) {
+            return st;
+        }
+        set k = *k + 1u;
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func win_append_quoted_arg(dst: &Buffer, arg: String): Status$[Error] {
+    if (!win_arg_needs_quotes(arg)) {
+        return Buffer::push_string(dst, arg);
+    }
+    let s0 = Buffer::push_byte(dst, 34_u8);
+    if (s0 is Status$[Error]::Err) {
+        return s0;
+    }
+    let bs = @var(0u);
+    let i = @var(0u);
+    while (*i < arg.len) {
+        let b = *String::at(arg, *i);
+        if (b == 92_u8) {
+            set bs = *bs + 1u;
+        } else if (b == 34_u8) {
+            let sb = win_push_backslashes(dst, *bs * 2u + 1u);
+            if (sb is Status$[Error]::Err) {
+                return sb;
+            }
+            let sq = Buffer::push_byte(dst, 34_u8);
+            if (sq is Status$[Error]::Err) {
+                return sq;
+            }
+            set bs = 0u;
+        } else {
+            if (*bs > 0u) {
+                let sb = win_push_backslashes(dst, *bs);
+                if (sb is Status$[Error]::Err) {
+                    return sb;
+                }
+                set bs = 0u;
+            }
+            let sc = Buffer::push_byte(dst, b);
+            if (sc is Status$[Error]::Err) {
+                return sc;
+            }
+        }
+        set i = *i + 1u;
+    }
+    if (*bs > 0u) {
+        let sb = win_push_backslashes(dst, *bs * 2u);
+        if (sb is Status$[Error]::Err) {
+            return sb;
+        }
+    }
+    return Buffer::push_byte(dst, 34_u8);
+}
+
+@internal
+func win_build_command_line(
+    program: String,
+    args: View$[String],
+    dst_utf8: &Buffer
+): Status$[Error] {
+    // Windows filenames cannot contain '"'; reject to prevent argv[0] ambiguity.
+    if (Memory::find_byte(program.data, program.len, 34_u8) is Option$[usize]::Some) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    if (win_str_has_ws(program)) {
+        let s1 = Buffer::push_byte(dst_utf8, 34_u8);
+        if (s1 is Status$[Error]::Err) {
+            return s1;
+        }
+        let s2 = Buffer::push_string(dst_utf8, program);
+        if (s2 is Status$[Error]::Err) {
+            return s2;
+        }
+        let s3 = Buffer::push_byte(dst_utf8, 34_u8);
+        if (s3 is Status$[Error]::Err) {
+            return s3;
+        }
+    } else {
+        let s1 = Buffer::push_string(dst_utf8, program);
+        if (s1 is Status$[Error]::Err) {
+            return s1;
+        }
+    }
+
+    let i = @var(0u);
+    while (*i < args.len) {
+        let sp = Buffer::push_byte(dst_utf8, 32_u8);
+        if (sp is Status$[Error]::Err) {
+            return sp;
+        }
+        let sa = win_append_quoted_arg(dst_utf8, *View$[String]::at(args, *i));
+        if (sa is Status$[Error]::Err) {
+            return sa;
+        }
+        set i = *i + 1u;
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Windows sorted Unicode environment block builder
+// =========================================================================
+
+@internal
+func win_ascii_upper(b: u8): u8 {
+    if (b >= 97_u8 && b <= 122_u8) {
+        return b - 32_u8;
+    }
+    return b;
+}
+
+@internal
+func win_env_name_less_ci(a: String, b: String): bool {
+    let min_len = usize::min(a.len, b.len);
+    let i = @var(0u);
+    while (*i < min_len) {
+        let ca = win_ascii_upper(*String::at(a, *i));
+        let cb = win_ascii_upper(*String::at(b, *i));
+        if (ca != cb) {
+            return ca < cb;
+        }
+        set i = *i + 1u;
+    }
+    return a.len < b.len;
+}
+
+@internal
+struct WinEnvBlock {
+    ptr: &u16,
+    cap: usize,
+}
+
+@internal
+func win_env_block_empty(): WinEnvBlock {
+    return WinEnvBlock{ ptr = @null(&u16), cap = 0u };
+}
+
+@internal
+func win_env_block_destroy(blk: &WinEnvBlock) {
+    if (*(blk.ptr) != @null(&u16)) {
+        Allocator::free$[u16](Page::allocator(), *(blk.ptr), *(blk.cap));
+        set blk.ptr = @null(&u16);
+        set blk.cap = 0u;
+    }
+}
+
+@internal
+func win_utf8_wide_len(s: String): Result$[usize, Error] {
+    if (s.len == 0u) {
+        return Result$[usize, Error]::Ok{ 0u };
+    }
+    if (s.len > @itoi(usize, i32::MAX)) {
+        return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let n = windows::MultiByteToWideChar(
+        WIN_CP_UTF8,
+        windows::MB_ERR_INVALID_CHARS,
+        s.data,
+        @itoi(i32, s.len),
+        @null(&u16),
+        0_i32
+    );
+    if (n <= 0_i32) {
+        return Result$[usize, Error]::Err{ windows::last_error() };
+    }
+    return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+}
+
+@internal
+func win_utf8_encode_wide(s: String, dst: &u16, dst_cap: usize): Result$[usize, Error] {
+    if (s.len == 0u) {
+        return Result$[usize, Error]::Ok{ 0u };
+    }
+    let n = windows::MultiByteToWideChar(
+        WIN_CP_UTF8,
+        windows::MB_ERR_INVALID_CHARS,
+        s.data,
+        @itoi(i32, s.len),
+        dst,
+        @itoi(i32, dst_cap)
+    );
+    if (n <= 0_i32) {
+        return Result$[usize, Error]::Err{ windows::last_error() };
+    }
+    return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+}
+
+@internal
+func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[Error] {
+    if (entries.len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    let page_alloc = Page::allocator();
+    let order_res = Allocator::alloc$[usize](page_alloc, entries.len);
+    if (order_res is Result$[&usize, Error]::Err) {
+        return Status$[Error]::Err{ order_res as Result$[&usize, Error]::Err };
+    }
+    let order = order_res as Result$[&usize, Error]::Ok;
+    defer {
+        Allocator::free$[usize](page_alloc, order, entries.len);
+    }
+
+    // Insertion-sort entry indices by ASCII case-insensitive name order (required by Win32).
+    let i = @var(0u);
+    while (*i < entries.len) {
+        let key_idx = *i;
+        let key_name = (*View$[EnvEntry]::at(entries, key_idx)).name;
+        let pos = @var(*i);
+        while (*pos > 0u) {
+            let prev_idx = *@offset(order, @itoi(isize, *pos - 1u));
+            let prev_name = (*View$[EnvEntry]::at(entries, prev_idx)).name;
+            if (!win_env_name_less_ci(key_name, prev_name)) {
+                break;
+            }
+            set @offset(order, @itoi(isize, *pos)) = prev_idx;
+            set pos = *pos - 1u;
+        }
+        set @offset(order, @itoi(isize, *pos)) = key_idx;
+        set i = *i + 1u;
+    }
+
+    // Pass 1: total UTF-16 code units including '=' and '\0' per entry + final '\0'.
+    let total = @var(1u);
+    let k = @var(0u);
+    while (*k < entries.len) {
+        let e = *View$[EnvEntry]::at(entries, *@offset(order, @itoi(isize, *k)));
+        let nl = win_utf8_wide_len(e.name);
+        if (nl is Result$[usize, Error]::Err) {
+            return Status$[Error]::Err{ nl as Result$[usize, Error]::Err };
+        }
+        let vl = win_utf8_wide_len(e.value);
+        if (vl is Result$[usize, Error]::Err) {
+            return Status$[Error]::Err{ vl as Result$[usize, Error]::Err };
+        }
+        let s1 = usize::checked_add(*total, nl as Result$[usize, Error]::Ok);
+        if (s1 is Result$[usize, Error]::Err) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+        }
+        let s2 = usize::checked_add(s1 as Result$[usize, Error]::Ok, vl as Result$[usize, Error]::Ok);
+        if (s2 is Result$[usize, Error]::Err) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+        }
+        let s3 = usize::checked_add(s2 as Result$[usize, Error]::Ok, 2u);
+        if (s3 is Result$[usize, Error]::Err) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+        }
+        set total = s3 as Result$[usize, Error]::Ok;
+        set k = *k + 1u;
+    }
+
+    let mem_res = Allocator::alloc$[u16](page_alloc, *total);
+    if (mem_res is Result$[&u16, Error]::Err) {
+        return Status$[Error]::Err{ mem_res as Result$[&u16, Error]::Err };
+    }
+    let mem = mem_res as Result$[&u16, Error]::Ok;
+    set out.ptr = mem;
+    set out.cap = *total;
+
+    // Pass 2: encode each `NAME=VALUE\0` entry.
+    let pos = @var(0u);
+    let m = @var(0u);
+    while (*m < entries.len) {
+        let e = *View$[EnvEntry]::at(entries, *@offset(order, @itoi(isize, *m)));
+        let nw = win_utf8_encode_wide(e.name, @offset(mem, @itoi(isize, *pos)), *total - *pos);
+        if (nw is Result$[usize, Error]::Err) {
+            win_env_block_destroy(out);
+            return Status$[Error]::Err{ nw as Result$[usize, Error]::Err };
+        }
+        set pos = *pos + (nw as Result$[usize, Error]::Ok);
+        set @offset(mem, @itoi(isize, *pos)) = 0x003D_u16; // '='
+        set pos = *pos + 1u;
+        if (e.value.len > 0u) {
+            let vw = win_utf8_encode_wide(e.value, @offset(mem, @itoi(isize, *pos)), *total - *pos);
+            if (vw is Result$[usize, Error]::Err) {
+                win_env_block_destroy(out);
+                return Status$[Error]::Err{ vw as Result$[usize, Error]::Err };
+            }
+            set pos = *pos + (vw as Result$[usize, Error]::Ok);
+        }
+        set @offset(mem, @itoi(isize, *pos)) = 0_u16;
+        set pos = *pos + 1u;
+        set m = *m + 1u;
+    }
+    set @offset(mem, @itoi(isize, *pos)) = 0_u16;
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Windows handle inheritance & shared CreateProcessW core
+// =========================================================================
+
+@internal
+func win_dup_inheritable(src: &Opaque): Result$[&Opaque, Error] {
+    let cur = windows::GetCurrentProcess();
+    let dup = @var(windows::INVALID_HANDLE_VALUE);
+    let ok = windows::DuplicateHandle(
+        cur,
+        src,
+        cur,
+        dup,
+        0_u32,
+        windows::TRUE,
+        windows::DUPLICATE_SAME_ACCESS
+    );
+    if (ok == 0_i32) {
+        return Result$[&Opaque, Error]::Err{ windows::last_error() };
+    }
+    return Result$[&Opaque, Error]::Ok{ *dup };
+}
+
+@internal
+func win_open_nul_inheritable(for_write: bool): Result$[&Opaque, Error] {
+    let sa = @var(windows::SecurityAttributes{
+        length = @itoi(u32, @sizeof(windows::SecurityAttributes)),
+        security_descriptor = @null(&Opaque),
+        inherit_handle = windows::TRUE,
+    });
+    let access = @var(windows::GENERIC_READ);
+    if (for_write) {
+        set access = windows::GENERIC_WRITE;
+    }
+    let h = windows::CreateFileW(
+        WIN_NUL_WIDE[0u],
+        *access,
+        windows::FILE_SHARE_READ | windows::FILE_SHARE_WRITE,
+        sa,
+        windows::OPEN_EXISTING,
+        windows::FILE_ATTRIBUTE_NORMAL,
+        @null(&Opaque)
+    );
+    if (!os_pipe_handle_valid(h)) {
+        return Result$[&Opaque, Error]::Err{ windows::last_error() };
+    }
+    return Result$[&Opaque, Error]::Ok{ h };
+}
+
+@internal
+struct WinStdioHandle {
+    handle: &Opaque,
+    close_after_spawn: bool,
+}
+
+@internal
+func win_prepare_stdio_handle(
+    io: ChildIo,
+    std_id: u32,
+    is_stdin: bool,
+    owned_pipe: &Pipe
+): Result$[WinStdioHandle, Error] {
+    if (io is ChildIo::Inherit) {
+        let h = windows::GetStdHandle(std_id);
+        if (!os_pipe_handle_valid(h)) {
+            return Result$[WinStdioHandle, Error]::Ok{
+                WinStdioHandle{ handle = @null(&Opaque), close_after_spawn = false },
+            };
+        }
+        let dup_res = win_dup_inheritable(h);
+        if (dup_res is Result$[&Opaque, Error]::Ok) {
+            return Result$[WinStdioHandle, Error]::Ok{
+                WinStdioHandle{
+                    handle = dup_res as Result$[&Opaque, Error]::Ok,
+                    close_after_spawn = true,
+                },
+            };
+        }
+        return Result$[WinStdioHandle, Error]::Ok{
+            WinStdioHandle{ handle = h, close_after_spawn = false },
+        };
+    }
+    if (io is ChildIo::Null) {
+        let nr = win_open_nul_inheritable(!is_stdin);
+        if (nr is Result$[&Opaque, Error]::Err) {
+            return Result$[WinStdioHandle, Error]::Err{ nr as Result$[&Opaque, Error]::Err };
+        }
+        return Result$[WinStdioHandle, Error]::Ok{
+            WinStdioHandle{
+                handle = nr as Result$[&Opaque, Error]::Ok,
+                close_after_spawn = true,
+            },
+        };
+    }
+    if (io is ChildIo::Piped) {
+        let pr = Pipe::open();
+        if (pr is Result$[Pipe, Error]::Err) {
+            return Result$[WinStdioHandle, Error]::Err{ pr as Result$[Pipe, Error]::Err };
+        }
+        set owned_pipe = pr as Result$[Pipe, Error]::Ok;
+        let child_end = @var(*(owned_pipe.inner.write_handle));
+        if (is_stdin) {
+            set child_end = *(owned_pipe.inner.read_handle);
+        }
+        if (windows::SetHandleInformation(*child_end, windows::HANDLE_FLAG_INHERIT, windows::HANDLE_FLAG_INHERIT) == 0_i32) {
+            let err = windows::last_error();
+            let _cp = Pipe::close(owned_pipe);
+            return Result$[WinStdioHandle, Error]::Err{ err };
+        }
+        return Result$[WinStdioHandle, Error]::Ok{
+            WinStdioHandle{ handle = *child_end, close_after_spawn = false },
+        };
+    }
+    if (io is ChildIo::File) {
+        let f = io as ChildIo::File;
+        let dup_res = win_dup_inheritable(*(f.inner.handle));
+        if (dup_res is Result$[&Opaque, Error]::Err) {
+            return Result$[WinStdioHandle, Error]::Err{ dup_res as Result$[&Opaque, Error]::Err };
+        }
+        return Result$[WinStdioHandle, Error]::Ok{
+            WinStdioHandle{
+                handle = dup_res as Result$[&Opaque, Error]::Ok,
+                close_after_spawn = true,
+            },
+        };
+    }
+    // ChildIo::Pipe
+    let p = io as ChildIo::Pipe;
+    let src = @var(*(p.inner.write_handle));
+    if (is_stdin) {
+        set src = *(p.inner.read_handle);
+    }
+    let dup_res = win_dup_inheritable(*src);
+    if (dup_res is Result$[&Opaque, Error]::Err) {
+        return Result$[WinStdioHandle, Error]::Err{ dup_res as Result$[&Opaque, Error]::Err };
+    }
+    return Result$[WinStdioHandle, Error]::Ok{
+        WinStdioHandle{
+            handle = dup_res as Result$[&Opaque, Error]::Ok,
+            close_after_spawn = true,
+        },
+    };
+}
+
+@internal
+func win_spawn_core(
+    options: ChildOptions,
+    ext_out_handle: &Opaque,
+    ext_err_handle: &Opaque
+): Result$[OsChild, Error] {
+    let page_alloc = Page::allocator();
+
+    // 1. Build quoted UTF-8 command line then convert to mutable UTF-16.
+    let cmd_utf8 = @var(Buffer::new(page_alloc));
+    defer {
+        Buffer::destroy(cmd_utf8);
+    }
+    let cst = win_build_command_line(options.program, options.args, cmd_utf8);
+    if (cst is Status$[Error]::Err) {
+        return Result$[OsChild, Error]::Err{ cst as Status$[Error]::Err };
+    }
+    let cmd_w = @var(win_wide_path_empty());
+    let wst = win_wide_path_init(cmd_w, Buffer::as_string(cmd_utf8), "");
+    if (wst is Status$[Error]::Err) {
+        return Result$[OsChild, Error]::Err{ wst as Status$[Error]::Err };
+    }
+    defer {
+        win_wide_path_destroy(cmd_w);
+    }
+
+    // 2. Optional working directory UTF-16.
+    let cwd_w = @var(win_wide_path_empty());
+    let cwd_ptr = @var(@null(&readonly u16));
+    defer {
+        win_wide_path_destroy(cwd_w);
+    }
+    if (options.current_dir is Option$[String]::Some) {
+        let st_cwd = win_wide_path_init(cwd_w, options.current_dir as Option$[String]::Some, "");
+        if (st_cwd is Status$[Error]::Err) {
+            return Result$[OsChild, Error]::Err{ st_cwd as Status$[Error]::Err };
+        }
+        set cwd_ptr = win_wide_path_ptr(cwd_w);
+    }
+
+    // 3. Optional Unicode environment block.
+    let env_blk = @var(win_env_block_empty());
+    defer {
+        win_env_block_destroy(env_blk);
+    }
+    let env_ptr = @var(@null(&readonly Opaque));
+    let flags = @var(0_u32);
+    if (options.env is Option$[View$[EnvEntry]]::Some) {
+        let entries = options.env as Option$[View$[EnvEntry]]::Some;
+        set flags = *flags | windows::CREATE_UNICODE_ENVIRONMENT;
+        if (entries.len == 0u) {
+            set env_ptr = @bitcast(&readonly Opaque, WIN_EMPTY_ENV_WIDE[0u]);
+        } else {
+            let est = win_build_env_block(entries, env_blk);
+            if (est is Status$[Error]::Err) {
+                return Result$[OsChild, Error]::Err{ est as Status$[Error]::Err };
+            }
+            set env_ptr = @bitcast(&readonly Opaque, *(env_blk.ptr));
+        }
+    }
+
+    // 4. Prepare stdin / stdout / stderr handles.
+    let stdin_pipe = @var(pipe_empty());
+    let stdout_pipe = @var(pipe_empty());
+    let stderr_pipe = @var(pipe_empty());
+    let succeeded = @var(false);
+    defer {
+        if (!(*succeeded)) {
+            let _c1 = Pipe::close(stdin_pipe);
+            let _c2 = Pipe::close(stdout_pipe);
+            let _c3 = Pipe::close(stderr_pipe);
+        }
+    }
+
+    let in_res = win_prepare_stdio_handle(options.stdin, windows::STD_INPUT_HANDLE, true, stdin_pipe);
+    if (in_res is Result$[WinStdioHandle, Error]::Err) {
+        return Result$[OsChild, Error]::Err{ in_res as Result$[WinStdioHandle, Error]::Err };
+    }
+    let in_h = in_res as Result$[WinStdioHandle, Error]::Ok;
+    defer {
+        if (in_h.close_after_spawn && os_pipe_handle_valid(in_h.handle)) {
+            let _c = windows::CloseHandle(in_h.handle);
+        }
+    }
+
+    let out_h = @var(WinStdioHandle{ handle = ext_out_handle, close_after_spawn = false });
+    if (!os_pipe_handle_valid(ext_out_handle)) {
+        let out_res = win_prepare_stdio_handle(options.stdout, windows::STD_OUTPUT_HANDLE, false, stdout_pipe);
+        if (out_res is Result$[WinStdioHandle, Error]::Err) {
+            return Result$[OsChild, Error]::Err{ out_res as Result$[WinStdioHandle, Error]::Err };
+        }
+        set out_h = out_res as Result$[WinStdioHandle, Error]::Ok;
+    }
+    defer {
+        if ((*(out_h.close_after_spawn)) && os_pipe_handle_valid(*(out_h.handle))) {
+            let _c = windows::CloseHandle(*(out_h.handle));
+        }
+    }
+
+    let err_h = @var(WinStdioHandle{ handle = ext_err_handle, close_after_spawn = false });
+    if (!os_pipe_handle_valid(ext_err_handle)) {
+        let err_res = win_prepare_stdio_handle(options.stderr, windows::STD_ERROR_HANDLE, false, stderr_pipe);
+        if (err_res is Result$[WinStdioHandle, Error]::Err) {
+            return Result$[OsChild, Error]::Err{ err_res as Result$[WinStdioHandle, Error]::Err };
+        }
+        set err_h = err_res as Result$[WinStdioHandle, Error]::Ok;
+    }
+    defer {
+        if ((*(err_h.close_after_spawn)) && os_pipe_handle_valid(*(err_h.handle))) {
+            let _c = windows::CloseHandle(*(err_h.handle));
+        }
+    }
+
+    let si = @var(@zeroed(windows::StartupInfoW));
+    set si.cb = @itoi(u32, @sizeof(windows::StartupInfoW));
+    set si.flags = windows::STARTF_USESTDHANDLES;
+    set si.std_input = in_h.handle;
+    set si.std_output = *(out_h.handle);
+    set si.std_error = *(err_h.handle);
+
+    let pi = @var(@zeroed(windows::ProcessInformation));
+    let ok = windows::CreateProcessW(
+        @null(&readonly u16),
+        win_wide_path_mut_ptr(cmd_w),
+        @null(&readonly windows::SecurityAttributes),
+        @null(&readonly windows::SecurityAttributes),
+        windows::TRUE,
+        *flags,
+        *env_ptr,
+        *cwd_ptr,
+        si,
+        pi
+    );
+    if (ok == 0_i32) {
+        return Result$[OsChild, Error]::Err{ windows::last_error() };
+    }
+
+    // Close primary thread handle and child-side pipe ends in parent immediately.
+    let _ct = windows::CloseHandle(*(pi.thread));
+    let _s1 = Pipe::shutdown_read(stdin_pipe);
+    let _s2 = Pipe::shutdown_write(stdout_pipe);
+    let _s3 = Pipe::shutdown_write(stderr_pipe);
+
+    set succeeded = true;
+    return Result$[OsChild, Error]::Ok{
+        OsChild{
+            process_handle = *(pi.process),
+            pid = *(pi.process_id),
+            stdin_pipe = *stdin_pipe,
+            stdout_pipe = *stdout_pipe,
+            stderr_pipe = *stderr_pipe,
+        },
+    };
+}
+
+@internal
+func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
+    return win_spawn_core(options, windows::INVALID_HANDLE_VALUE, windows::INVALID_HANDLE_VALUE);
+}
+
+@internal
+func os_child_join(inner: &OsChild): Result$[ExitStatus, Error] {
+    let h = *(inner.process_handle);
+    let wait_rc = windows::WaitForSingleObject(h, windows::INFINITE);
+    if (wait_rc != windows::WAIT_OBJECT_0) {
+        let err = windows::last_error();
+        win_child_close_all(inner);
+        return Result$[ExitStatus, Error]::Err{ err };
+    }
+    let code = @var(0_u32);
+    if (windows::GetExitCodeProcess(h, code) == 0_i32) {
+        let err = windows::last_error();
+        win_child_close_all(inner);
+        return Result$[ExitStatus, Error]::Err{ err };
+    }
+    win_child_close_all(inner);
+    return Result$[ExitStatus, Error]::Ok{
+        ExitStatus::Exited{ @bitcast(i32, *code) },
+    };
+}
+
+@internal
+func os_child_try_join(inner: &OsChild): Result$[Option$[ExitStatus], Error] {
+    let h = *(inner.process_handle);
+    let wait_rc = windows::WaitForSingleObject(h, 0_u32);
+    if (wait_rc == windows::WAIT_TIMEOUT) {
+        return Result$[Option$[ExitStatus], Error]::Ok{ Option$[ExitStatus]::None };
+    }
+    if (wait_rc != windows::WAIT_OBJECT_0) {
+        return Result$[Option$[ExitStatus], Error]::Err{ windows::last_error() };
+    }
+    let code = @var(0_u32);
+    if (windows::GetExitCodeProcess(h, code) == 0_i32) {
+        let err = windows::last_error();
+        win_child_close_all(inner);
+        return Result$[Option$[ExitStatus], Error]::Err{ err };
+    }
+    win_child_close_all(inner);
+    return Result$[Option$[ExitStatus], Error]::Ok{
+        Option$[ExitStatus]::Some{ ExitStatus::Exited{ @bitcast(i32, *code) } },
+    };
+}
+
+@internal
+func os_child_kill(inner: &OsChild): Status$[Error] {
+    let h = *(inner.process_handle);
+    if (windows::TerminateProcess(h, 1_u32) == 0_i32) {
+        let code = windows::GetLastError();
+        if (code == windows::ERROR_ACCESS_DENIED && windows::WaitForSingleObject(h, 0_u32) == windows::WAIT_OBJECT_0) {
+            return Status$[Error]::Ok;
+        }
+        return Status$[Error]::Err{ windows::error_from_code(code) };
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Windows single-threaded deadlock-free Child::capture_output
+// =========================================================================
+
+@internal
+struct WinCapturePipe {
+    server_read: &Opaque,
+    client_write: &Opaque,
+}
+
+@internal
+func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe, Error] {
+    let pid = windows::GetCurrentProcessId();
+    let attempt = @var(0u);
+    while (*attempt < 16u) {
+        set attempt = *attempt + 1u;
+        let seq = Atomic::fetch_add_relaxed$[u64](WIN_CAP_PIPE_SEQ, 1_u64);
+
+        let name_raw = @var_uninit([128u]u8);
+        let w = @var(Writer::from_slice(Slice$[u8]::from_array$[128u](name_raw)));
+        let _w0 = Writer::write_string(w, "\\\\.\\pipe\\ae-os-cap-");
+        let _w1 = u32::format(w, pid, "");
+        let _w2 = Writer::write_string(w, "-");
+        let _w3 = u64::format(w, seq, "");
+        let _w4 = Writer::write_string(w, "-");
+        let _w5 = u32::format(w, slot, "");
+
+        let name_w = @var(win_wide_path_empty());
+        let nst = win_wide_path_init(name_w, Writer::buffered_string(w), "");
+        if (nst is Status$[Error]::Err) {
+            return Result$[WinCapturePipe, Error]::Err{ nst as Status$[Error]::Err };
+        }
+        defer {
+            win_wide_path_destroy(name_w);
+        }
+
+        let server = windows::CreateNamedPipeW(
+            win_wide_path_ptr(name_w),
+            windows::PIPE_ACCESS_INBOUND
+                | windows::FILE_FLAG_OVERLAPPED
+                | windows::FILE_FLAG_FIRST_PIPE_INSTANCE,
+            windows::PIPE_TYPE_BYTE
+                | windows::PIPE_READMODE_BYTE
+                | windows::PIPE_WAIT
+                | windows::PIPE_REJECT_REMOTE_CLIENTS,
+            1_u32,
+            0_u32,
+            65536_u32,
+            0_u32,
+            @null(&readonly windows::SecurityAttributes)
+        );
+        if (!os_pipe_handle_valid(server)) {
+            let code = windows::GetLastError();
+            if (code == windows::ERROR_ACCESS_DENIED || code == windows::ERROR_PIPE_BUSY) {
+                continue;
+            }
+            return Result$[WinCapturePipe, Error]::Err{ windows::error_from_code(code) };
+        }
+
+        let sa = @var(windows::SecurityAttributes{
+            length = @itoi(u32, @sizeof(windows::SecurityAttributes)),
+            security_descriptor = @null(&Opaque),
+            inherit_handle = windows::TRUE,
+        });
+        let client = windows::CreateFileW(
+            win_wide_path_ptr(name_w),
+            windows::GENERIC_WRITE,
+            0_u32,
+            sa,
+            windows::OPEN_EXISTING,
+            windows::FILE_ATTRIBUTE_NORMAL,
+            @null(&Opaque)
+        );
+        if (!os_pipe_handle_valid(client)) {
+            let err = windows::last_error();
+            let _cs = windows::CloseHandle(server);
+            return Result$[WinCapturePipe, Error]::Err{ err };
+        }
+
+        return Result$[WinCapturePipe, Error]::Ok{
+            WinCapturePipe{ server_read = server, client_write = client },
+        };
+    }
+
+    return Result$[WinCapturePipe, Error]::Err{ Error::from_kind(ErrorKind::AlreadyExists) };
+}
+
+@internal
+func win_capture_issue_reads(
+    handle: &Opaque,
+    event_h: &Opaque,
+    ov: &windows::Overlapped,
+    buf: Slice$[u8],
+    dst: &Buffer,
+    pending: &bool,
+    done: &bool
+): Status$[Error] {
+    while (!(*done) && !(*pending)) {
+        set ov = @zeroed(windows::Overlapped);
+        set ov.event = event_h;
+        let got = @var(0_u32);
+        let ok = windows::ReadFile(handle, buf.data, @itoi(u32, buf.len), got, ov);
+        if (ok != 0_i32) {
+            let n = @itoi(usize, *got);
+            if (n == 0u) {
+                set done = true;
+                return Status$[Error]::Ok;
+            }
+            let st = Buffer::push_view(dst, View$[u8]{ data = buf.data, len = n });
+            if (st is Status$[Error]::Err) {
+                return st;
+            }
+            continue;
+        }
+        let code = windows::GetLastError();
+        if (code == windows::ERROR_IO_PENDING) {
+            set pending = true;
+            return Status$[Error]::Ok;
+        }
+        if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
+            set done = true;
+            return Status$[Error]::Ok;
+        }
+        return Status$[Error]::Err{ windows::error_from_code(code) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func win_capture_complete_read(
+    handle: &Opaque,
+    ov: &windows::Overlapped,
+    buf: Slice$[u8],
+    dst: &Buffer,
+    pending: &bool,
+    done: &bool
+): Status$[Error] {
+    set pending = false;
+    let got = @var(0_u32);
+    let ok = windows::GetOverlappedResult(handle, ov, got, windows::TRUE);
+    if (ok == 0_i32) {
+        let code = windows::GetLastError();
+        if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
+            set done = true;
+            return Status$[Error]::Ok;
+        }
+        return Status$[Error]::Err{ windows::error_from_code(code) };
+    }
+    let n = @itoi(usize, *got);
+    if (n == 0u) {
+        set done = true;
+        return Status$[Error]::Ok;
+    }
+    return Buffer::push_view(dst, View$[u8]{ data = buf.data, len = n });
+}
+
+@internal
+func win_cancel_pending_read(handle: &Opaque, ov: &windows::Overlapped, pending: &bool) {
+    if (*pending) {
+        let _c = windows::CancelIoEx(handle, ov);
+        let dummy = @var(0_u32);
+        let _w = windows::GetOverlappedResult(handle, ov, dummy, windows::TRUE);
+        set pending = false;
+    }
+}
+
+@internal
+func os_child_capture_output(
+    options: ChildOptions,
+    stdout: &Buffer,
+    stderr: &Buffer
+): Result$[ExitStatus, Error] {
+    let out_pair_res = win_create_capture_pipe(0_u32);
+    if (out_pair_res is Result$[WinCapturePipe, Error]::Err) {
+        return Result$[ExitStatus, Error]::Err{ out_pair_res as Result$[WinCapturePipe, Error]::Err };
+    }
+    let out_pair = @var(out_pair_res as Result$[WinCapturePipe, Error]::Ok);
+    defer {
+        if (os_pipe_handle_valid(*(out_pair.server_read))) {
+            let _c = windows::CloseHandle(*(out_pair.server_read));
+        }
+        if (os_pipe_handle_valid(*(out_pair.client_write))) {
+            let _c = windows::CloseHandle(*(out_pair.client_write));
+        }
+    }
+
+    let err_pair_res = win_create_capture_pipe(1_u32);
+    if (err_pair_res is Result$[WinCapturePipe, Error]::Err) {
+        return Result$[ExitStatus, Error]::Err{ err_pair_res as Result$[WinCapturePipe, Error]::Err };
+    }
+    let err_pair = @var(err_pair_res as Result$[WinCapturePipe, Error]::Ok);
+    defer {
+        if (os_pipe_handle_valid(*(err_pair.server_read))) {
+            let _c = windows::CloseHandle(*(err_pair.server_read));
+        }
+        if (os_pipe_handle_valid(*(err_pair.client_write))) {
+            let _c = windows::CloseHandle(*(err_pair.client_write));
+        }
+    }
+
+    let ev_out = windows::CreateEventW(
+        @null(&readonly windows::SecurityAttributes),
+        windows::TRUE,
+        windows::FALSE,
+        @null(&readonly u16)
+    );
+    if (!os_pipe_handle_valid(ev_out)) {
+        return Result$[ExitStatus, Error]::Err{ windows::last_error() };
+    }
+    defer {
+        let _ce = windows::CloseHandle(ev_out);
+    }
+
+    let ev_err = windows::CreateEventW(
+        @null(&readonly windows::SecurityAttributes),
+        windows::TRUE,
+        windows::FALSE,
+        @null(&readonly u16)
+    );
+    if (!os_pipe_handle_valid(ev_err)) {
+        return Result$[ExitStatus, Error]::Err{ windows::last_error() };
+    }
+    defer {
+        let _ce = windows::CloseHandle(ev_err);
+    }
+
+    let spawn_res = win_spawn_core(options, *(out_pair.client_write), *(err_pair.client_write));
+    // Close client write ends in parent immediately regardless of spawn outcome.
+    let _co = windows::CloseHandle(*(out_pair.client_write));
+    set out_pair.client_write = windows::INVALID_HANDLE_VALUE;
+    let _ce2 = windows::CloseHandle(*(err_pair.client_write));
+    set err_pair.client_write = windows::INVALID_HANDLE_VALUE;
+
+    if (spawn_res is Result$[OsChild, Error]::Err) {
+        return Result$[ExitStatus, Error]::Err{ spawn_res as Result$[OsChild, Error]::Err };
+    }
+    let child = @var(Child{ inner = spawn_res as Result$[OsChild, Error]::Ok });
+    defer {
+        if (Child::is_valid(child)) {
+            let _k = Child::kill(child);
+            let _j = Child::join(child);
+        }
+    }
+
+    let out_buf = @var_uninit([4096u]u8);
+    let err_buf = @var_uninit([4096u]u8);
+    let out_slice = Slice$[u8]::from_array$[4096u](out_buf);
+    let err_slice = Slice$[u8]::from_array$[4096u](err_buf);
+
+    let ov_out = @var(@zeroed(windows::Overlapped));
+    let ov_err = @var(@zeroed(windows::Overlapped));
+    let out_pending = @var(false);
+    let err_pending = @var(false);
+    let out_done = @var(false);
+    let err_done = @var(false);
+
+    // Ensure any in-flight overlapped reads are cancelled before stack buffers leave scope.
+    defer {
+        win_cancel_pending_read(*(out_pair.server_read), ov_out, out_pending);
+        win_cancel_pending_read(*(err_pair.server_read), ov_err, err_pending);
+    }
+
+    let st0 = win_capture_issue_reads(
+        *(out_pair.server_read),
+        ev_out,
+        ov_out,
+        out_slice,
+        stdout,
+        out_pending,
+        out_done
+    );
+    if (st0 is Status$[Error]::Err) {
+        return Result$[ExitStatus, Error]::Err{ st0 as Status$[Error]::Err };
+    }
+    let st1 = win_capture_issue_reads(
+        *(err_pair.server_read),
+        ev_err,
+        ov_err,
+        err_slice,
+        stderr,
+        err_pending,
+        err_done
+    );
+    if (st1 is Status$[Error]::Err) {
+        return Result$[ExitStatus, Error]::Err{ st1 as Status$[Error]::Err };
+    }
+
+    while (!(*out_done) || !(*err_done)) {
+        let handles = @var([2u]&Opaque{ @null(&Opaque), @null(&Opaque) });
+        let slots = @var([2u]u8{ 0_u8, 0_u8 });
+        let n_wait = @var(0_u32);
+        if (*out_pending) {
+            set handles[@itoi(usize, *n_wait)] = ev_out;
+            set slots[@itoi(usize, *n_wait)] = 0_u8;
+            set n_wait = *n_wait + 1_u32;
+        }
+        if (*err_pending) {
+            set handles[@itoi(usize, *n_wait)] = ev_err;
+            set slots[@itoi(usize, *n_wait)] = 1_u8;
+            set n_wait = *n_wait + 1_u32;
+        }
+        if (*n_wait == 0_u32) {
+            break;
+        }
+
+        let rc = windows::WaitForMultipleObjects(*n_wait, handles[0u], windows::FALSE, windows::INFINITE);
+        if (rc == windows::WAIT_FAILED || rc >= *n_wait) {
+            return Result$[ExitStatus, Error]::Err{ windows::last_error() };
+        }
+        let which = *slots[@itoi(usize, rc)];
+        if (which == 0_u8) {
+            let cs = win_capture_complete_read(
+                *(out_pair.server_read),
+                ov_out,
+                out_slice,
+                stdout,
+                out_pending,
+                out_done
+            );
+            if (cs is Status$[Error]::Err) {
+                return Result$[ExitStatus, Error]::Err{ cs as Status$[Error]::Err };
+            }
+            let is_st = win_capture_issue_reads(
+                *(out_pair.server_read),
+                ev_out,
+                ov_out,
+                out_slice,
+                stdout,
+                out_pending,
+                out_done
+            );
+            if (is_st is Status$[Error]::Err) {
+                return Result$[ExitStatus, Error]::Err{ is_st as Status$[Error]::Err };
+            }
+        } else {
+            let cs = win_capture_complete_read(
+                *(err_pair.server_read),
+                ov_err,
+                err_slice,
+                stderr,
+                err_pending,
+                err_done
+            );
+            if (cs is Status$[Error]::Err) {
+                return Result$[ExitStatus, Error]::Err{ cs as Status$[Error]::Err };
+            }
+            let is_st = win_capture_issue_reads(
+                *(err_pair.server_read),
+                ev_err,
+                ov_err,
+                err_slice,
+                stderr,
+                err_pending,
+                err_done
+            );
+            if (is_st is Status$[Error]::Err) {
+                return Result$[ExitStatus, Error]::Err{ is_st as Status$[Error]::Err };
+            }
+        }
+    }
+
+    return Child::join(child);
+}

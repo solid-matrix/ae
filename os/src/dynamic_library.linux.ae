@@ -1,0 +1,106 @@
+// Linux POSIX dlopen / dlsym / dlclose backend for DynamicLibrary.
+
+@internal
+let OS_DYLIB_FILE_PREFIX: String = "lib";
+
+@internal
+let OS_DYLIB_FILE_EXTENSION: String = ".so";
+
+@internal
+struct OsDynamicLibrary {
+    handle: &Opaque,
+}
+
+@internal
+func os_dylib_is_valid(inner: &readonly OsDynamicLibrary): bool {
+    return *(inner.handle) != @null(&Opaque);
+}
+
+@internal
+func linux_dylib_classify_open_error(
+    path: String,
+    cpath: &readonly u8,
+    msg_ptr: &readonly u8
+): Error {
+    if (msg_ptr != @null(&readonly u8)) {
+        let msg = String::from_cstring(msg_ptr);
+        if (String::contain(msg, "not supported") || String::contain(msg, "Not supported")) {
+            return Error::from_kind(ErrorKind::Unsupported);
+        }
+        if (String::contain(msg, "Permission denied")) {
+            return Error::from_kind(ErrorKind::PermissionDenied);
+        }
+        if (String::contain(msg, "No such file") || String::contain(msg, "cannot open shared object")) {
+            return Error::from_kind(ErrorKind::NotFound);
+        }
+    }
+    if (Memory::find_byte(path.data, path.len, 47_u8) is Option$[usize]::Some) {
+        if (linux::access(cpath, linux::F_OK) != 0_i32) {
+            return linux::last_error();
+        }
+    }
+    return Error::from_kind(ErrorKind::InvalidData);
+}
+
+@internal
+func os_dylib_open(path: String): Result$[OsDynamicLibrary, Error] {
+    let cp = @var(linux_cpath_empty());
+    let cst = linux_cpath_init(cp, path);
+    if (cst is Status$[Error]::Err) {
+        return Result$[OsDynamicLibrary, Error]::Err{ cst as Status$[Error]::Err };
+    }
+    defer {
+        linux_cpath_destroy(cp);
+    }
+
+    let cpath = linux_cpath_ptr(cp);
+    let _clear = linux::dlerror();
+    let h = linux::dlopen(cpath, linux::RTLD_NOW | linux::RTLD_LOCAL);
+    if (h == @null(&Opaque)) {
+        let err_msg = linux::dlerror();
+        return Result$[OsDynamicLibrary, Error]::Err{
+            linux_dylib_classify_open_error(path, cpath, err_msg),
+        };
+    }
+    return Result$[OsDynamicLibrary, Error]::Ok{ OsDynamicLibrary{ handle = h } };
+}
+
+@internal
+func os_dylib_close(inner: &OsDynamicLibrary): Status$[Error] {
+    let h = *(inner.handle);
+    set inner.handle = @null(&Opaque);
+    if (h == @null(&Opaque)) {
+        return Status$[Error]::Ok;
+    }
+    let _clear = linux::dlerror();
+    if (linux::dlclose(h) != 0_i32) {
+        let _msg = linux::dlerror();
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidHandle) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_dylib_get_symbol_raw(
+    inner: &readonly OsDynamicLibrary,
+    name: String
+): Result$[&Opaque, Error] {
+    let cp = @var(linux_cpath_empty());
+    let cst = linux_cpath_init(cp, name);
+    if (cst is Status$[Error]::Err) {
+        return Result$[&Opaque, Error]::Err{ cst as Status$[Error]::Err };
+    }
+    defer {
+        linux_cpath_destroy(cp);
+    }
+
+    let _clear = linux::dlerror();
+    let sym = linux::dlsym(*(inner.handle), linux_cpath_ptr(cp));
+    if (sym == @null(&Opaque)) {
+        let err_msg = linux::dlerror();
+        if (err_msg != @null(&readonly u8)) {
+            return Result$[&Opaque, Error]::Err{ Error::from_kind(ErrorKind::NotFound) };
+        }
+    }
+    return Result$[&Opaque, Error]::Ok{ sym };
+}

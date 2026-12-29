@@ -1,0 +1,110 @@
+// Linux process lifecycle, environment, working directory, signals, and dynamic library APIs.
+
+@public
+let WNOHANG: i32 = 1_i32;
+@public
+let WUNTRACED: i32 = 2_i32;
+@public
+let WCONTINUED: i32 = 8_i32;
+
+@public
+let SIGHUP: i32 = 1_i32;
+@public
+let SIGINT: i32 = 2_i32;
+@public
+let SIGQUIT: i32 = 3_i32;
+@public
+let SIGKILL: i32 = 9_i32;
+@public
+let SIGPIPE: i32 = 13_i32;
+@public
+let SIGTERM: i32 = 15_i32;
+
+@public
+let RTLD_LAZY: i32 = 0x0001_i32;
+@public
+let RTLD_NOW: i32 = 0x0002_i32;
+@public
+let RTLD_LOCAL: i32 = 0x0000_i32;
+@public
+let RTLD_GLOBAL: i32 = 0x0100_i32;
+@public
+let RTLD_NOLOAD: i32 = 0x0004_i32;
+@public
+let RTLD_NODELETE: i32 = 0x1000_i32;
+
+@public
+func WIFEXITED(status: i32): bool {
+    return (status & 0x7F_i32) == 0_i32;
+}
+
+@public
+func WEXITSTATUS(status: i32): i32 {
+    return (status >> 8u) & 0xFF_i32;
+}
+
+@public
+func WIFSIGNALED(status: i32): bool {
+    let sig = status & 0x7F_i32;
+    return sig != 0_i32 && sig != 0x7F_i32;
+}
+
+@public
+func WTERMSIG(status: i32): i32 {
+    return status & 0x7F_i32;
+}
+
+@public @import(libc, "_exit")
+func _exit(status: i32) cdecl: never;
+
+@public @import(libc, "getpid")
+func getpid() cdecl: i32;
+
+@public @import(libc, "getppid")
+func getppid() cdecl: i32;
+
+@public @import(libc, "getcwd")
+func getcwd(buf: &u8, size: usize) cdecl: &u8;
+
+@public @import(libc, "chdir")
+func chdir(path: &readonly u8) cdecl: i32;
+
+@public @import(libc, "getenv")
+func getenv(name: &readonly u8) cdecl: &readonly u8;
+
+@public @import(libc, "setenv")
+func setenv(name: &readonly u8, value: &readonly u8, overwrite: i32) cdecl: i32;
+
+@public @import(libc, "unsetenv")
+func unsetenv(name: &readonly u8) cdecl: i32;
+
+@public @import(libc, "environ")
+let environ: & & &u8;
+
+@public @import(libc, "fork")
+func fork() cdecl: i32;
+
+@public @import(libc, "execve")
+func execve(
+    pathname: &readonly u8,
+    argv: &readonly &readonly u8,
+    envp: &readonly &readonly u8
+) cdecl: i32;
+
+@public @import(libc, "waitpid")
+func waitpid(pid: i32, wstatus: &writeonly i32, options: i32) cdecl: i32;
+
+@public @import(libc, "kill")
+func kill(pid: i32, sig: i32) cdecl: i32;
+
+@public @import(libdl, "dlopen")
+func dlopen(filename: &readonly u8, flags: i32) cdecl: &Opaque;
+
+@public @import(libdl, "dlsym")
+func dlsym(handle: &Opaque, symbol: &readonly u8) cdecl: &Opaque;
+
+@public @import(libdl, "dlclose")
+func dlclose(handle: &Opaque) cdecl: i32;
+
+@public @import(libdl, "dlerror")
+func dlerror() cdecl: &readonly u8;

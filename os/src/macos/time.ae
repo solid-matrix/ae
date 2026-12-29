@@ -1,0 +1,22 @@
+// macOS (Darwin) POSIX and Mach high-resolution clock and sleep APIs.
+
+@public
+let CLOCK_REALTIME: i32 = 0_i32;
+@public
+let CLOCK_MONOTONIC_RAW: i32 = 4_i32;
+@public
+let CLOCK_MONOTONIC: i32 = 6_i32;
+@public
+let CLOCK_UPTIME_RAW: i32 = 8_i32;
+
+@public @import(libSystem, "clock_gettime")
+func clock_gettime(clock_id: i32, tp: &writeonly Timespec) cdecl: i32;
+
+@public @import(libSystem, "nanosleep")
+func nanosleep(req: &readonly Timespec, rem: &Timespec) cdecl: i32;
+
+@public @import(libSystem, "mach_absolute_time")
+func mach_absolute_time() cdecl: u64;
+
+@public @import(libSystem, "mach_timebase_info")
+func mach_timebase_info(info: &writeonly MachTimebaseInfo) cdecl: i32;

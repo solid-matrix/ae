@@ -1,0 +1,238 @@
+// Win32 file, directory, path, and enumeration APIs.
+
+// Access rights
+@public
+let GENERIC_READ: u32 = 0x8000_0000_u32;
+@public
+let GENERIC_WRITE: u32 = 0x4000_0000_u32;
+@public
+let GENERIC_EXECUTE: u32 = 0x2000_0000_u32;
+@public
+let GENERIC_ALL: u32 = 0x1000_0000_u32;
+@public
+let FILE_APPEND_DATA: u32 = 0x0000_0004_u32;
+@public
+let FILE_READ_ATTRIBUTES: u32 = 0x0000_0080_u32;
+@public
+let SYNCHRONIZE: u32 = 0x0010_0000_u32;
+
+// Share modes
+@public
+let FILE_SHARE_NONE: u32 = 0x0000_0000_u32;
+@public
+let FILE_SHARE_READ: u32 = 0x0000_0001_u32;
+@public
+let FILE_SHARE_WRITE: u32 = 0x0000_0002_u32;
+@public
+let FILE_SHARE_DELETE: u32 = 0x0000_0004_u32;
+
+// Creation dispositions
+@public
+let CREATE_NEW: u32 = 1_u32;
+@public
+let CREATE_ALWAYS: u32 = 2_u32;
+@public
+let OPEN_EXISTING: u32 = 3_u32;
+@public
+let OPEN_ALWAYS: u32 = 4_u32;
+@public
+let TRUNCATE_EXISTING: u32 = 5_u32;
+
+// File attributes and flags
+@public
+let FILE_ATTRIBUTE_READONLY: u32 = 0x0000_0001_u32;
+@public
+let FILE_ATTRIBUTE_HIDDEN: u32 = 0x0000_0002_u32;
+@public
+let FILE_ATTRIBUTE_SYSTEM: u32 = 0x0000_0004_u32;
+@public
+let FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010_u32;
+@public
+let FILE_ATTRIBUTE_ARCHIVE: u32 = 0x0000_0020_u32;
+@public
+let FILE_ATTRIBUTE_NORMAL: u32 = 0x0000_0080_u32;
+@public
+let FILE_ATTRIBUTE_TEMPORARY: u32 = 0x0000_0100_u32;
+@public
+let FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400_u32;
+
+@public
+let FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000_u32;
+@public
+let FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000_u32;
+@public
+let FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000_u32;
+@public
+let FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000_u32;
+@public
+let FILE_FLAG_RANDOM_ACCESS: u32 = 0x1000_0000_u32;
+@public
+let FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000_u32;
+@public
+let FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000_u32;
+@public
+let FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000_u32;
+
+// Seek origins
+@public
+let FILE_BEGIN: u32 = 0_u32;
+@public
+let FILE_CURRENT: u32 = 1_u32;
+@public
+let FILE_END: u32 = 2_u32;
+
+// MoveFileEx flags
+@public
+let MOVEFILE_REPLACE_EXISTING: u32 = 0x0000_0001_u32;
+@public
+let MOVEFILE_COPY_ALLOWED: u32 = 0x0000_0002_u32;
+@public
+let MOVEFILE_WRITE_THROUGH: u32 = 0x0000_0008_u32;
+
+// GetFileAttributesEx info level
+@public
+let GET_FILE_EX_INFO_STANDARD: i32 = 0_i32;
+
+// CreateSymbolicLinkW flags
+@public
+let SYMBOLIC_LINK_FLAG_DIRECTORY: u32 = 0x0000_0001_u32;
+@public
+let SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE: u32 = 0x0000_0002_u32;
+
+// GetFinalPathNameByHandle flags
+@public
+let FILE_NAME_NORMALIZED: u32 = 0x0_u32;
+@public
+let VOLUME_NAME_DOS: u32 = 0x0_u32;
+
+@public @import(kernel32, "CreateFileW")
+func CreateFileW(
+    file_name: &readonly u16,
+    desired_access: u32,
+    share_mode: u32,
+    security_attributes: &readonly SecurityAttributes,
+    creation_disposition: u32,
+    flags_and_attributes: u32,
+    template_file: &Opaque
+) system: &Opaque;
+
+@public @import(kernel32, "ReadFile")
+func ReadFile(
+    file: &Opaque,
+    buffer: &u8,
+    bytes_to_read: u32,
+    bytes_read: &writeonly u32,
+    overlapped: &Overlapped
+) system: i32;
+
+@public @import(kernel32, "WriteFile")
+func WriteFile(
+    file: &Opaque,
+    buffer: &readonly u8,
+    bytes_to_write: u32,
+    bytes_written: &writeonly u32,
+    overlapped: &Overlapped
+) system: i32;
+
+@public @import(kernel32, "FlushFileBuffers")
+func FlushFileBuffers(file: &Opaque) system: i32;
+
+@public @import(kernel32, "SetFilePointerEx")
+func SetFilePointerEx(
+    file: &Opaque,
+    distance_to_move: i64,
+    new_file_pointer: &writeonly i64,
+    move_method: u32
+) system: i32;
+
+@public @import(kernel32, "SetEndOfFile")
+func SetEndOfFile(file: &Opaque) system: i32;
+
+@public @import(kernel32, "GetFileSizeEx")
+func GetFileSizeEx(file: &Opaque, file_size: &writeonly i64) system: i32;
+
+@public @import(kernel32, "GetFileInformationByHandle")
+func GetFileInformationByHandle(
+    file: &Opaque,
+    info: &writeonly ByHandleFileInformation
+) system: i32;
+
+@public @import(kernel32, "GetFileAttributesW")
+func GetFileAttributesW(file_name: &readonly u16) system: u32;
+
+@public @import(kernel32, "GetFileAttributesExW")
+func GetFileAttributesExW(
+    file_name: &readonly u16,
+    info_level: i32,
+    file_info: &writeonly Win32FileAttributeData
+) system: i32;
+
+@public @import(kernel32, "SetFileAttributesW")
+func SetFileAttributesW(file_name: &readonly u16, file_attributes: u32) system: i32;
+
+@public @import(kernel32, "DeleteFileW")
+func DeleteFileW(file_name: &readonly u16) system: i32;
+
+@public @import(kernel32, "CopyFileW")
+func CopyFileW(
+    existing_file_name: &readonly u16,
+    new_file_name: &readonly u16,
+    fail_if_exists: i32
+) system: i32;
+
+@public @import(kernel32, "MoveFileExW")
+func MoveFileExW(
+    existing_file_name: &readonly u16,
+    new_file_name: &readonly u16,
+    flags: u32
+) system: i32;
+
+@public @import(kernel32, "CreateDirectoryW")
+func CreateDirectoryW(
+    path_name: &readonly u16,
+    security_attributes: &readonly SecurityAttributes
+) system: i32;
+
+@public @import(kernel32, "RemoveDirectoryW")
+func RemoveDirectoryW(path_name: &readonly u16) system: i32;
+
+@public @import(kernel32, "FindFirstFileW")
+func FindFirstFileW(
+    file_name: &readonly u16,
+    find_file_data: &writeonly Win32FindDataW
+) system: &Opaque;
+
+@public @import(kernel32, "FindNextFileW")
+func FindNextFileW(
+    find_file: &Opaque,
+    find_file_data: &writeonly Win32FindDataW
+) system: i32;
+
+@public @import(kernel32, "FindClose")
+func FindClose(find_file: &Opaque) system: i32;
+
+@public @import(kernel32, "GetFullPathNameW")
+func GetFullPathNameW(
+    file_name: &readonly u16,
+    buffer_length: u32,
+    buffer: &u16,
+    file_part: &writeonly &u16
+) system: u32;
+
+@public @import(kernel32, "GetFinalPathNameByHandleW")
+func GetFinalPathNameByHandleW(
+    file: &Opaque,
+    file_path: &u16,
+    file_path_len: u32,
+    flags: u32
+) system: u32;
+
+@public @import(kernel32, "GetTempPathW")
+func GetTempPathW(buffer_length: u32, buffer: &u16) system: u32;
+
+@public @import(kernel32, "CreateSymbolicLinkW")
+func CreateSymbolicLinkW(
+    symlink_file_name: &readonly u16,
+    target_file_name: &readonly u16,
+    flags: u32
+) system: u8;

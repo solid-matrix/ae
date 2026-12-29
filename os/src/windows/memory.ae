@@ -1,0 +1,123 @@
+// Win32 virtual memory, system info, and process heap APIs.
+
+@public
+let MEM_COMMIT: u32 = 0x0000_1000_u32;
+@public
+let MEM_RESERVE: u32 = 0x0000_2000_u32;
+@public
+let MEM_DECOMMIT: u32 = 0x0000_4000_u32;
+@public
+let MEM_RELEASE: u32 = 0x0000_8000_u32;
+@public
+let MEM_FREE: u32 = 0x0001_0000_u32;
+@public
+let MEM_PRIVATE: u32 = 0x0002_0000_u32;
+
+@public
+let PAGE_NOACCESS: u32 = 0x01_u32;
+@public
+let PAGE_READONLY: u32 = 0x02_u32;
+@public
+let PAGE_READWRITE: u32 = 0x04_u32;
+@public
+let PAGE_WRITECOPY: u32 = 0x08_u32;
+@public
+let PAGE_EXECUTE: u32 = 0x10_u32;
+@public
+let PAGE_EXECUTE_READ: u32 = 0x20_u32;
+@public
+let PAGE_EXECUTE_READWRITE: u32 = 0x40_u32;
+@public
+let PAGE_GUARD: u32 = 0x100_u32;
+
+@public
+let HEAP_NO_SERIALIZE: u32 = 0x0000_0001_u32;
+@public
+let HEAP_ZERO_MEMORY: u32 = 0x0000_0008_u32;
+@public
+let HEAP_REALLOC_IN_PLACE_ONLY: u32 = 0x0000_0010_u32;
+
+@public
+let FILE_MAP_COPY: u32 = 0x0000_0001_u32;
+@public
+let FILE_MAP_WRITE: u32 = 0x0000_0002_u32;
+@public
+let FILE_MAP_READ: u32 = 0x0000_0004_u32;
+@public
+let FILE_MAP_ALL_ACCESS: u32 = 0x000F_001F_u32;
+
+@public @import(kernel32, "VirtualAlloc")
+func VirtualAlloc(
+    address: &Opaque,
+    size: usize,
+    allocation_type: u32,
+    protect: u32
+) system: &Opaque;
+
+@public @import(kernel32, "VirtualFree")
+func VirtualFree(
+    address: &Opaque,
+    size: usize,
+    free_type: u32
+) system: i32;
+
+@public @import(kernel32, "VirtualProtect")
+func VirtualProtect(
+    address: &Opaque,
+    size: usize,
+    new_protect: u32,
+    old_protect: &writeonly u32
+) system: i32;
+
+@public @import(kernel32, "VirtualQuery")
+func VirtualQuery(
+    address: &readonly Opaque,
+    buffer: &writeonly MemoryBasicInformation,
+    length: usize
+) system: usize;
+
+@public @import(kernel32, "GetSystemInfo")
+func GetSystemInfo(system_info: &writeonly SystemInfo) system;
+
+@public @import(kernel32, "GetNativeSystemInfo")
+func GetNativeSystemInfo(system_info: &writeonly SystemInfo) system;
+
+@public @import(kernel32, "GetProcessHeap")
+func GetProcessHeap() system: &Opaque;
+
+@public @import(kernel32, "HeapAlloc")
+func HeapAlloc(heap: &Opaque, flags: u32, bytes: usize) system: &Opaque;
+
+@public @import(kernel32, "HeapReAlloc")
+func HeapReAlloc(heap: &Opaque, flags: u32, mem: &Opaque, bytes: usize) system: &Opaque;
+
+@public @import(kernel32, "HeapFree")
+func HeapFree(heap: &Opaque, flags: u32, mem: &Opaque) system: i32;
+
+@public @import(kernel32, "HeapSize")
+func HeapSize(heap: &Opaque, flags: u32, mem: &readonly Opaque) system: usize;
+
+@public @import(kernel32, "CreateFileMappingW")
+func CreateFileMappingW(
+    file: &Opaque,
+    file_mapping_attributes: &readonly SecurityAttributes,
+    protect: u32,
+    maximum_size_high: u32,
+    maximum_size_low: u32,
+    name: &readonly u16
+) system: &Opaque;
+
+@public @import(kernel32, "MapViewOfFile")
+func MapViewOfFile(
+    file_mapping_object: &Opaque,
+    desired_access: u32,
+    file_offset_high: u32,
+    file_offset_low: u32,
+    number_of_bytes_to_map: usize
+) system: &Opaque;
+
+@public @import(kernel32, "UnmapViewOfFile")
+func UnmapViewOfFile(base_address: &readonly Opaque) system: i32;
+
+@public @import(kernel32, "FlushViewOfFile")
+func FlushViewOfFile(base_address: &readonly Opaque, number_of_bytes_to_flush: usize) system: i32;

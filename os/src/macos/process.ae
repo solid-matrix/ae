@@ -1,0 +1,118 @@
+// macOS (Darwin) process lifecycle, environment, args/exe path, signals, and dynamic library APIs.
+
+@public
+let WNOHANG: i32 = 1_i32;
+@public
+let WUNTRACED: i32 = 2_i32;
+
+@public
+let SIGHUP: i32 = 1_i32;
+@public
+let SIGINT: i32 = 2_i32;
+@public
+let SIGQUIT: i32 = 3_i32;
+@public
+let SIGKILL: i32 = 9_i32;
+@public
+let SIGPIPE: i32 = 13_i32;
+@public
+let SIGTERM: i32 = 15_i32;
+
+// Darwin <dlfcn.h> RTLD_* values
+@public
+let RTLD_LAZY: i32 = 0x0001_i32;
+@public
+let RTLD_NOW: i32 = 0x0002_i32;
+@public
+let RTLD_LOCAL: i32 = 0x0004_i32;
+@public
+let RTLD_GLOBAL: i32 = 0x0008_i32;
+@public
+let RTLD_NOLOAD: i32 = 0x0010_i32;
+@public
+let RTLD_NODELETE: i32 = 0x0080_i32;
+
+@public
+func WIFEXITED(status: i32): bool {
+    return (status & 0x7F_i32) == 0_i32;
+}
+
+@public
+func WEXITSTATUS(status: i32): i32 {
+    return (status >> 8u) & 0xFF_i32;
+}
+
+@public
+func WIFSIGNALED(status: i32): bool {
+    let sig = status & 0x7F_i32;
+    return sig != 0_i32 && sig != 0x7F_i32;
+}
+
+@public
+func WTERMSIG(status: i32): i32 {
+    return status & 0x7F_i32;
+}
+
+@public @import(libSystem, "_exit")
+func _exit(status: i32) cdecl: never;
+
+@public @import(libSystem, "getpid")
+func getpid() cdecl: i32;
+
+@public @import(libSystem, "getppid")
+func getppid() cdecl: i32;
+
+@public @import(libSystem, "getcwd")
+func getcwd(buf: &u8, size: usize) cdecl: &u8;
+
+@public @import(libSystem, "chdir")
+func chdir(path: &readonly u8) cdecl: i32;
+
+@public @import(libSystem, "getenv")
+func getenv(name: &readonly u8) cdecl: &readonly u8;
+
+@public @import(libSystem, "setenv")
+func setenv(name: &readonly u8, value: &readonly u8, overwrite: i32) cdecl: i32;
+
+@public @import(libSystem, "unsetenv")
+func unsetenv(name: &readonly u8) cdecl: i32;
+
+@public @import(libSystem, "_NSGetEnviron")
+func _NSGetEnviron() cdecl: & & &u8;
+
+@public @import(libSystem, "_NSGetArgc")
+func _NSGetArgc() cdecl: &i32;
+
+@public @import(libSystem, "_NSGetArgv")
+func _NSGetArgv() cdecl: & & &u8;
+
+@public @import(libSystem, "_NSGetExecutablePath")
+func _NSGetExecutablePath(buf: &u8, bufsize: &u32) cdecl: i32;
+
+@public @import(libSystem, "fork")
+func fork() cdecl: i32;
+
+@public @import(libSystem, "execve")
+func execve(
+    pathname: &readonly u8,
+    argv: &readonly &readonly u8,
+    envp: &readonly &readonly u8
+) cdecl: i32;
+
+@public @import(libSystem, "waitpid")
+func waitpid(pid: i32, wstatus: &writeonly i32, options: i32) cdecl: i32;
+
+@public @import(libSystem, "kill")
+func kill(pid: i32, sig: i32) cdecl: i32;
+
+@public @import(libSystem, "dlopen")
+func dlopen(filename: &readonly u8, flags: i32) cdecl: &Opaque;
+
+@public @import(libSystem, "dlsym")
+func dlsym(handle: &Opaque, symbol: &readonly u8) cdecl: &Opaque;
+
+@public @import(libSystem, "dlclose")
+func dlclose(handle: &Opaque) cdecl: i32;
+
+@public @import(libSystem, "dlerror")
+func dlerror() cdecl: &readonly u8;

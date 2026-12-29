@@ -1,0 +1,177 @@
+// macOS (Darwin) file, directory, symlink, and permission APIs (stat/opendir/readdir in arch.*.ae).
+
+// Open flags (<sys/fcntl.h> Darwin values)
+@public
+let O_RDONLY: i32 = 0x0000_0000_i32;
+@public
+let O_WRONLY: i32 = 0x0000_0001_i32;
+@public
+let O_RDWR: i32 = 0x0000_0002_i32;
+@public
+let O_ACCMODE: i32 = 0x0000_0003_i32;
+@public
+let O_NONBLOCK: i32 = 0x0000_0004_i32;
+@public
+let O_APPEND: i32 = 0x0000_0008_i32;
+@public
+let O_SYNC: i32 = 0x0000_0080_i32;
+@public
+let O_NOFOLLOW: i32 = 0x0000_0100_i32;
+@public
+let O_CREAT: i32 = 0x0000_0200_i32;
+@public
+let O_TRUNC: i32 = 0x0000_0400_i32;
+@public
+let O_EXCL: i32 = 0x0000_0800_i32;
+@public
+let O_NOCTTY: i32 = 0x0002_0000_i32;
+@public
+let O_DIRECTORY: i32 = 0x0010_0000_i32;
+@public
+let O_CLOEXEC: i32 = 0x0100_0000_i32;
+
+// Seek origins
+@public
+let SEEK_SET: i32 = 0_i32;
+@public
+let SEEK_CUR: i32 = 1_i32;
+@public
+let SEEK_END: i32 = 2_i32;
+
+// *at() directory fd & flags (Darwin values)
+@public
+let AT_FDCWD: i32 = -2_i32;
+@public
+let AT_SYMLINK_NOFOLLOW: i32 = 0x0020_i32;
+@public
+let AT_SYMLINK_FOLLOW: i32 = 0x0040_i32;
+@public
+let AT_REMOVEDIR: i32 = 0x0080_i32;
+
+// File mode types & permissions
+@public
+let S_IFMT: u32 = 0o170000_u32;
+@public
+let S_IFIFO: u32 = 0o010000_u32;
+@public
+let S_IFCHR: u32 = 0o020000_u32;
+@public
+let S_IFDIR: u32 = 0o040000_u32;
+@public
+let S_IFBLK: u32 = 0o060000_u32;
+@public
+let S_IFREG: u32 = 0o100000_u32;
+@public
+let S_IFLNK: u32 = 0o120000_u32;
+@public
+let S_IFSOCK: u32 = 0o140000_u32;
+
+@public
+let S_IRUSR: u32 = 0o0400_u32;
+@public
+let S_IWUSR: u32 = 0o0200_u32;
+@public
+let S_IXUSR: u32 = 0o0100_u32;
+@public
+let S_IRGRP: u32 = 0o0040_u32;
+@public
+let S_IWGRP: u32 = 0o0020_u32;
+@public
+let S_IXGRP: u32 = 0o0010_u32;
+@public
+let S_IROTH: u32 = 0o0004_u32;
+@public
+let S_IWOTH: u32 = 0o0002_u32;
+@public
+let S_IXOTH: u32 = 0o0001_u32;
+
+// Directory entry types (Dirent.d_type)
+@public
+let DT_UNKNOWN: u8 = 0_u8;
+@public
+let DT_FIFO: u8 = 1_u8;
+@public
+let DT_CHR: u8 = 2_u8;
+@public
+let DT_DIR: u8 = 4_u8;
+@public
+let DT_BLK: u8 = 6_u8;
+@public
+let DT_REG: u8 = 8_u8;
+@public
+let DT_LNK: u8 = 10_u8;
+@public
+let DT_SOCK: u8 = 12_u8;
+
+// access() modes
+@public
+let F_OK: i32 = 0_i32;
+@public
+let X_OK: i32 = 1_i32;
+@public
+let W_OK: i32 = 2_i32;
+@public
+let R_OK: i32 = 4_i32;
+
+@public @import(libSystem, "open")
+func open(path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
+
+@public @import(libSystem, "openat")
+func openat(dirfd: i32, path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
+
+@public @import(libSystem, "read")
+func read(fd: i32, buf: &u8, count: usize) cdecl: isize;
+
+@public @import(libSystem, "write")
+func write(fd: i32, buf: &readonly u8, count: usize) cdecl: isize;
+
+@public @import(libSystem, "pread")
+func pread(fd: i32, buf: &u8, count: usize, offset: i64) cdecl: isize;
+
+@public @import(libSystem, "pwrite")
+func pwrite(fd: i32, buf: &readonly u8, count: usize, offset: i64) cdecl: isize;
+
+@public @import(libSystem, "lseek")
+func lseek(fd: i32, offset: i64, whence: i32) cdecl: i64;
+
+@public @import(libSystem, "ftruncate")
+func ftruncate(fd: i32, length: i64) cdecl: i32;
+
+@public @import(libSystem, "fsync")
+func fsync(fd: i32) cdecl: i32;
+
+@public @import(libSystem, "unlink")
+func unlink(pathname: &readonly u8) cdecl: i32;
+
+@public @import(libSystem, "rmdir")
+func rmdir(pathname: &readonly u8) cdecl: i32;
+
+@public @import(libSystem, "mkdir")
+func mkdir(pathname: &readonly u8, mode: u32) cdecl: i32;
+
+@public @import(libSystem, "rename")
+func rename(oldpath: &readonly u8, newpath: &readonly u8) cdecl: i32;
+
+@public @import(libSystem, "symlink")
+func symlink(target: &readonly u8, linkpath: &readonly u8) cdecl: i32;
+
+@public @import(libSystem, "readlink")
+func readlink(pathname: &readonly u8, buf: &u8, bufsiz: usize) cdecl: isize;
+
+@public @import(libSystem, "realpath")
+func realpath(path: &readonly u8, resolved_path: &u8) cdecl: &u8;
+
+@public @import(libSystem, "chmod")
+func chmod(pathname: &readonly u8, mode: u32) cdecl: i32;
+
+@public @import(libSystem, "fchmod")
+func fchmod(fd: i32, mode: u32) cdecl: i32;
+
+@public @import(libSystem, "access")
+func access(pathname: &readonly u8, mode: i32) cdecl: i32;
+
+@public @import(libSystem, "closedir")
+func closedir(dirp: &Opaque) cdecl: i32;
+
+@public @import(libSystem, "dirfd")
+func dirfd(dirp: &Opaque) cdecl: i32;

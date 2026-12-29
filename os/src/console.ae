@@ -1,0 +1,170 @@
+// Cross-platform standard streams and terminal capabilities (Console, ConsoleSize).
+
+@public
+variant Console: u8 {
+    Stdin,
+    Stdout,
+    Stderr,
+}
+
+@public
+struct ConsoleSize {
+    columns: u16,
+    rows: u16,
+}
+
+@public
+func ConsoleSize::equal(left: ConsoleSize, right: ConsoleSize): bool {
+    return left.columns == right.columns && left.rows == right.rows;
+}
+
+@public
+func Console::equal(left: Console, right: Console): bool {
+    if (left is Console::Stdin) {
+        return right is Console::Stdin;
+    }
+    if (left is Console::Stdout) {
+        return right is Console::Stdout;
+    }
+    return right is Console::Stderr;
+}
+
+@public
+func Console::format(w: &Writer, stream: Console, spec: String): Status$[Error] {
+    if (spec.len != 0u) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidFormat) };
+    }
+    if (stream is Console::Stdin) {
+        return Writer::write_string(w, "stdin");
+    }
+    if (stream is Console::Stdout) {
+        return Writer::write_string(w, "stdout");
+    }
+    return Writer::write_string(w, "stderr");
+}
+
+// =========================================================================
+// Terminal capabilities
+// =========================================================================
+
+@public
+func Console::is_terminal(stream: Console): bool {
+    return os_console_is_terminal(stream);
+}
+
+@public
+func Console::enable_vt(stream: Console): Status$[Error] {
+    return os_console_enable_vt(stream);
+}
+
+@public
+func Console::size(stream: Console): Result$[ConsoleSize, Error] {
+    if (stream is Console::Stdin) {
+        return Result$[ConsoleSize, Error]::Err{ Error::from_kind(ErrorKind::Unsupported) };
+    }
+    return os_console_size(stream);
+}
+
+// =========================================================================
+// Direct unbuffered text output & stdin reading
+// =========================================================================
+
+@public
+func Console::print(s: String): Status$[Error] {
+    return os_console_write_all(Console::Stdout, String::as_view(s));
+}
+
+@public
+func Console::println(s: String): Status$[Error] {
+    if (s.len > 0u) {
+        let st = os_console_write_all(Console::Stdout, String::as_view(s));
+        if (st is Status$[Error]::Err) {
+            return st;
+        }
+    }
+    return os_console_write_all(Console::Stdout, String::as_view("\n"));
+}
+
+@public
+func Console::eprint(s: String): Status$[Error] {
+    return os_console_write_all(Console::Stderr, String::as_view(s));
+}
+
+@public
+func Console::eprintln(s: String): Status$[Error] {
+    if (s.len > 0u) {
+        let st = os_console_write_all(Console::Stderr, String::as_view(s));
+        if (st is Status$[Error]::Err) {
+            return st;
+        }
+    }
+    return os_console_write_all(Console::Stderr, String::as_view("\n"));
+}
+
+@public
+func Console::read(dst: Slice$[u8]): Result$[usize, Error] {
+    if (dst.len == 0u) {
+        return Result$[usize, Error]::Ok{ 0u };
+    }
+    return os_console_read(dst);
+}
+
+@public
+func Console::read_line(dst: &Buffer): Result$[String, Error] {
+    let start_len = Buffer::len(dst);
+    let one = @var_uninit([1u]u8);
+    let one_slice = Slice$[u8]::from_array$[1u](one);
+
+    while (true) {
+        let res = os_console_read(one_slice);
+        if (res is Result$[usize, Error]::Err) {
+            Buffer::truncate(dst, start_len);
+            return Result$[String, Error]::Err{ res as Result$[usize, Error]::Err };
+        }
+        let n = res as Result$[usize, Error]::Ok;
+        if (n == 0u) {
+            if (Buffer::len(dst) == start_len) {
+                return Result$[String, Error]::Err{ Error::from_kind(ErrorKind::EndOfStream) };
+            }
+            break;
+        }
+        let b = *(one[0u]);
+        if (b == 10_u8) { // '\n'
+            let cur_len = Buffer::len(dst);
+            if (cur_len > start_len && *Buffer::at(dst, cur_len - 1u) == 13_u8) { // '\r'
+                Buffer::truncate(dst, cur_len - 1u);
+            }
+            break;
+        }
+        let pst = Buffer::push_byte(dst, b);
+        if (pst is Status$[Error]::Err) {
+            Buffer::truncate(dst, start_len);
+            return Result$[String, Error]::Err{ pst as Status$[Error]::Err };
+        }
+    }
+    return Result$[String, Error]::Ok{ fs_buffer_tail_string(dst, start_len) };
+}
+
+// =========================================================================
+// Buffered Reader / Writer projections (zero global buffer, debt = 0)
+// =========================================================================
+
+@internal
+func console_reader_fill(ctx: &Opaque, dst: Slice$[u8]): Result$[usize, Error] {
+    return Console::read(dst);
+}
+
+@public
+func Console::as_stdin_reader(buffer: Slice$[u8]): Reader {
+    return Reader::make(@null(&Opaque), console_reader_fill, buffer);
+}
+
+@public
+func Console::as_stdout_writer(buffer: Slice$[u8]): Writer {
+    return os_console_writer(Console::Stdout, buffer);
+}
+
+@public
+func Console::as_stderr_writer(buffer: Slice$[u8]): Writer {
+    return os_console_writer(Console::Stderr, buffer);
+}

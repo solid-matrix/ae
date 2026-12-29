@@ -1,0 +1,92 @@
+// Windows backend for Clock (GetSystemTimePreciseAsFileTime) and Instant (QPC).
+
+@internal
+let g_qpc_freq: &u64 = @static(0_u64);
+
+@internal
+let WIN_EPOCH_DIFF_SECS: i64 = 11_644_473_600_i64;
+
+@internal
+let WIN_TICKS_PER_SEC: u64 = 10_000_000_u64;
+
+@internal
+let WIN_NANOS_PER_SEC_U64: u64 = 1_000_000_000_u64;
+
+// u64::MAX / 1_000_000_000: below this frequency, (rem * 1e9) never overflows u64.
+@internal
+let WIN_QPC_FAST_FREQ_LIMIT: u64 = 18_446_744_073_u64;
+
+@internal
+func os_qpc_frequency(): u64 {
+    let cached = Atomic::load_relaxed$[u64](g_qpc_freq);
+    if (cached != 0_u64) {
+        return cached;
+    }
+    let raw_freq = @var(0_i64);
+    let ok = windows::QueryPerformanceFrequency(raw_freq);
+    if (ok == 0_i32) {
+        trap_error("Instant::now", windows::last_error());
+    }
+    if (*raw_freq <= 0_i64) {
+        trap("Instant::now: non-positive performance counter frequency");
+    }
+    let freq = @itoi(u64, *raw_freq);
+    Atomic::store_relaxed$[u64](g_qpc_freq, freq);
+    return freq;
+}
+
+@internal
+func os_qpc_rem_to_nanos(rem: u64, freq: u64): u32 {
+    if (freq <= WIN_QPC_FAST_FREQ_LIMIT) {
+        return @itoi(u32, (rem * WIN_NANOS_PER_SEC_U64) / freq);
+    }
+    // Exact 128-bit division of (rem * 1e9) by freq when freq > 18.4 GHz (rem < freq).
+    let hi = u64::mul_high(rem, WIN_NANOS_PER_SEC_U64);
+    let lo = rem * WIN_NANOS_PER_SEC_U64;
+    let q = @var(0_u64);
+    let r = @var(hi);
+    let bit = @var(64u);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+        let cur = (lo >> *bit) & 1_u64;
+        let carry = (*r >> 63u) != 0_u64;
+        set r = (*r << 1u) | cur;
+        if (carry || *r >= freq) {
+            set r = *r - freq;
+            set q = *q | (1_u64 << *bit);
+        }
+    }
+    return @itoi(u32, *q);
+}
+
+@internal
+func os_clock_now(): Time {
+    let ft = @var(@zeroed(windows::FileTime));
+    windows::GetSystemTimePreciseAsFileTime(ft);
+    let ticks = (@itoi(u64, *(ft.high_date_time)) << 32u) | @itoi(u64, *(ft.low_date_time));
+    let total_secs = ticks / WIN_TICKS_PER_SEC;
+    let unix_secs = @itoi(i64, total_secs) - WIN_EPOCH_DIFF_SECS;
+    let nanos = @itoi(u32, (ticks % WIN_TICKS_PER_SEC) * 100_u64);
+    return Time::from_unix(unix_secs, nanos);
+}
+
+@internal
+func os_instant_now(): Instant {
+    let freq = os_qpc_frequency();
+    let raw_cnt = @var(0_i64);
+    let ok = windows::QueryPerformanceCounter(raw_cnt);
+    if (ok == 0_i32) {
+        trap_error("Instant::now", windows::last_error());
+    }
+    if (*raw_cnt < 0_i64) {
+        trap("Instant::now: negative performance counter");
+    }
+    let ticks = @itoi(u64, *raw_cnt);
+    let secs = ticks / freq;
+    let rem = ticks % freq;
+    let nanos = os_qpc_rem_to_nanos(rem, freq);
+    return Instant{
+        secs_val = secs,
+        nanos_val = nanos,
+    };
+}

@@ -1,0 +1,192 @@
+// macOS (Darwin) pthread backend for Mutex, RwLock, and Condition.
+
+@internal
+struct OsMutex {
+    raw: macos::PthreadMutex,
+}
+
+@internal
+struct OsRwLock {
+    raw: macos::PthreadRwLock,
+}
+
+@internal
+struct OsCondition {
+    raw: macos::PthreadCond,
+}
+
+// Apple Darwin 64-bit <pthread/pthread_impl.h> static initializer signatures:
+//   _PTHREAD_MUTEX_SIG_init  = 0x32AAABA7
+//   _PTHREAD_RWLOCK_SIG_init = 0x2DA8B3B4
+//   _PTHREAD_COND_SIG_init   = 0x3CB0B1BB
+@internal
+let OS_MUTEX_INIT: OsMutex = OsMutex{
+    raw = macos::PthreadMutex{
+        raw = [8u]usize{ 0x32AA_ABA7u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
+    },
+};
+
+@internal
+let OS_RWLOCK_INIT: OsRwLock = OsRwLock{
+    raw = macos::PthreadRwLock{
+        raw = [25u]usize{
+            0x2DA8_B3B4u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+            0u,
+        },
+    },
+};
+
+@internal
+let OS_CONDITION_INIT: OsCondition = OsCondition{
+    raw = macos::PthreadCond{
+        raw = [6u]usize{ 0x3CB0_B1BBu, 0u, 0u, 0u, 0u, 0u },
+    },
+};
+
+@internal
+func os_mutex_destroy(inner: &OsMutex) {
+    let _rc = macos::pthread_mutex_destroy(inner.raw);
+}
+
+@internal
+func os_mutex_lock(inner: &OsMutex) {
+    let rc = macos::pthread_mutex_lock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("Mutex::lock", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_mutex_try_lock(inner: &OsMutex): bool {
+    return macos::pthread_mutex_trylock(inner.raw) == 0_i32;
+}
+
+@internal
+func os_mutex_unlock(inner: &OsMutex) {
+    let rc = macos::pthread_mutex_unlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("Mutex::unlock", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_destroy(inner: &OsRwLock) {
+    let _rc = macos::pthread_rwlock_destroy(inner.raw);
+}
+
+@internal
+func os_rwlock_lock_read(inner: &OsRwLock) {
+    let rc = macos::pthread_rwlock_rdlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::lock_read", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_try_lock_read(inner: &OsRwLock): bool {
+    return macos::pthread_rwlock_tryrdlock(inner.raw) == 0_i32;
+}
+
+@internal
+func os_rwlock_unlock_read(inner: &OsRwLock) {
+    let rc = macos::pthread_rwlock_unlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::unlock_read", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_lock_write(inner: &OsRwLock) {
+    let rc = macos::pthread_rwlock_wrlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::lock_write", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_rwlock_try_lock_write(inner: &OsRwLock): bool {
+    return macos::pthread_rwlock_trywrlock(inner.raw) == 0_i32;
+}
+
+@internal
+func os_rwlock_unlock_write(inner: &OsRwLock) {
+    let rc = macos::pthread_rwlock_unlock(inner.raw);
+    if (rc != 0_i32) {
+        trap_error("RwLock::unlock_write", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_condition_destroy(inner: &OsCondition) {
+    let _rc = macos::pthread_cond_destroy(inner.raw);
+}
+
+@internal
+func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
+    let rc = macos::pthread_cond_wait(cv.raw, m.raw);
+    if (rc != 0_i32 && rc != macos::EINTR) {
+        trap_error("Condition::wait", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status$[Error] {
+    let secs = @var(Duration::seconds(timeout));
+    let nanos = @var(Duration::subsecond_nanoseconds(timeout));
+    let max_s = @itoi(u64, i64::MAX);
+    if (*secs > max_s) {
+        set secs = max_s;
+        set nanos = 999_999_999_u32;
+    }
+    let rel = @var(macos::Timespec{
+        tv_sec = @itoi(i64, *secs),
+        tv_nsec = @itoi(i64, *nanos),
+    });
+    let rc = macos::pthread_cond_timedwait_relative_np(cv.raw, m.raw, rel);
+    if (rc == 0_i32 || rc == macos::EINTR) {
+        return Status$[Error]::Ok;
+    }
+    if (rc == macos::ETIMEDOUT) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+    }
+    return Status$[Error]::Err{ macos::error_from_code(rc) };
+}
+
+@internal
+func os_condition_notify_one(cv: &OsCondition) {
+    let rc = macos::pthread_cond_signal(cv.raw);
+    if (rc != 0_i32) {
+        trap_error("Condition::notify_one", macos::error_from_code(rc));
+    }
+}
+
+@internal
+func os_condition_notify_all(cv: &OsCondition) {
+    let rc = macos::pthread_cond_broadcast(cv.raw);
+    if (rc != 0_i32) {
+        trap_error("Condition::notify_all", macos::error_from_code(rc));
+    }
+}

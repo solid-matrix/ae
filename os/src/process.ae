@@ -1,0 +1,29 @@
+// Cross-platform current process control, identity, and executable image path (Process).
+
+/// 无状态当前进程命名空间（退出、进程 ID、当前可执行文件路径）。
+@public
+struct Process;
+
+/// 以指定退出码立即终止当前进程（不执行 `defer` 或 C `atexit` 回调）。
+@public
+func Process::exit(code: i32): never {
+    os_process_exit(code);
+}
+
+/// 返回当前进程 ID。
+@public
+func Process::id(): u32 {
+    return os_process_id();
+}
+
+/// 获取当前可执行文件的路径，追加写入 `dst` 并返回新增切片；出错时回滚 `dst`。
+@public
+func Process::exe_path(dst: &Buffer): Result$[String, Error] {
+    let start_len = Buffer::len(dst);
+    let st = os_process_exe_path(dst);
+    if (st is Status$[Error]::Err) {
+        Buffer::truncate(dst, start_len);
+        return Result$[String, Error]::Err{ st as Status$[Error]::Err };
+    }
+    return Result$[String, Error]::Ok{ fs_buffer_tail_string(dst, start_len) };
+}

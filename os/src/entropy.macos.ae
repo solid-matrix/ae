@@ -1,0 +1,7 @@
+// macOS (Darwin) arc4random_buf backend for Entropy::fill.
+
+@internal
+func os_entropy_fill(dst: Slice$[u8]): Status$[Error] {
+    macos::arc4random_buf(@bitcast(&Opaque, dst.data), dst.len);
+    return Status$[Error]::Ok;
+}

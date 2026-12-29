@@ -1,0 +1,330 @@
+// Cross-platform subprocess spawning, lifecycle management, and deadlock-free output capture
+// (ExitStatus, ChildIo, ChildOptions, Child).
+
+/// 子进程退出状态（区分正常退出码与 POSIX 终止信号）。
+@public
+variant ExitStatus: u8 {
+    Exited: i32,
+    Signaled: i32,
+}
+
+/// 子进程单个标准流的重定向方式（`File` 与 `Pipe` 为纯借用，不夺取所有权）。
+@public
+variant ChildIo: u8 {
+    Inherit,
+    Null,
+    Piped,
+    File: &readonly File,
+    Pipe: &readonly Pipe,
+}
+
+/// 子进程派生配置（零隐式堆分配的纯值/视图结构体）。
+@public
+struct ChildOptions {
+    program: String,
+    args: View$[String],
+    current_dir: Option$[String],
+    env: Option$[View$[EnvEntry]],
+    stdin: ChildIo,
+    stdout: ChildIo,
+    stderr: ChildIo,
+}
+
+/// 拥有型子进程句柄（严格遵循 `spawn` <-> `join` 线性对偶）。
+///
+/// ## Ownership
+/// 由 `Child::spawn` 或 `Child::spawn_with_options` 派生，须通过 `Child::join`（或成功的 `Child::try_join`）
+/// 回收进程并释放全部关联管道与 OS 句柄，杜绝僵尸进程与句柄泄漏。
+@public
+struct Child {
+    @internal inner: OsChild,
+}
+
+// =========================================================================
+// ExitStatus contracts & helpers
+// =========================================================================
+
+/// 判断子进程是否以退出码 `0` 正常退出。
+@public
+func ExitStatus::is_success(status: ExitStatus): bool {
+    if (status is ExitStatus::Exited) {
+        return (status as ExitStatus::Exited) == 0_i32;
+    }
+    return false;
+}
+
+/// 若子进程正常退出则返回退出码，否则返回 `Option::None`。
+@public
+func ExitStatus::code(status: ExitStatus): Option$[i32] {
+    if (status is ExitStatus::Exited) {
+        return Option$[i32]::Some{ status as ExitStatus::Exited };
+    }
+    return Option$[i32]::None;
+}
+
+/// 若子进程因信号终止则返回信号编号，否则返回 `Option::None`。
+@public
+func ExitStatus::signal(status: ExitStatus): Option$[i32] {
+    if (status is ExitStatus::Signaled) {
+        return Option$[i32]::Some{ status as ExitStatus::Signaled };
+    }
+    return Option$[i32]::None;
+}
+
+/// 比较两个退出状态是否相等。
+@public
+func ExitStatus::equal(left: ExitStatus, right: ExitStatus): bool {
+    if (left is ExitStatus::Exited && right is ExitStatus::Exited) {
+        return (left as ExitStatus::Exited) == (right as ExitStatus::Exited);
+    }
+    if (left is ExitStatus::Signaled && right is ExitStatus::Signaled) {
+        return (left as ExitStatus::Signaled) == (right as ExitStatus::Signaled);
+    }
+    return false;
+}
+
+/// 格式化退出状态（`exited(0)` 或 `signaled(9)`）；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
+@public
+func ExitStatus::format(w: &Writer, status: ExitStatus, spec: String): Status$[Error] {
+    if (spec.len != 0u) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidFormat) };
+    }
+    if (status is ExitStatus::Exited) {
+        let s1 = Writer::write_string(w, "exited(");
+        if (s1 is Status$[Error]::Err) {
+            return s1;
+        }
+        let s2 = i32::format(w, status as ExitStatus::Exited, "");
+        if (s2 is Status$[Error]::Err) {
+            return s2;
+        }
+        return Writer::write_string(w, ")");
+    }
+    let s1 = Writer::write_string(w, "signaled(");
+    if (s1 is Status$[Error]::Err) {
+        return s1;
+    }
+    let s2 = i32::format(w, status as ExitStatus::Signaled, "");
+    if (s2 is Status$[Error]::Err) {
+        return s2;
+    }
+    return Writer::write_string(w, ")");
+}
+
+// =========================================================================
+// ChildOptions constructor & validation
+// =========================================================================
+
+/// 以指定可执行程序名与参数列表构造默认配置（继承工作目录、环境变量与全部标准流）。
+@public
+func ChildOptions::with_command(program: String, args: View$[String]): ChildOptions {
+    return ChildOptions{
+        program = program,
+        args = args,
+        current_dir = Option$[String]::None,
+        env = Option$[View$[EnvEntry]]::None,
+        stdin = ChildIo::Inherit,
+        stdout = ChildIo::Inherit,
+        stderr = ChildIo::Inherit,
+    };
+}
+
+@internal
+func child_validate_io(io: ChildIo, is_stdin: bool): Status$[Error] {
+    if (io is ChildIo::File) {
+        let f = io as ChildIo::File;
+        if (f == @null(&readonly File) || !File::is_valid(f)) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        }
+        return Status$[Error]::Ok;
+    }
+    if (io is ChildIo::Pipe) {
+        let p = io as ChildIo::Pipe;
+        if (p == @null(&readonly Pipe)) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        }
+        if (is_stdin) {
+            if (!Pipe::is_readable(p)) {
+                return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+            }
+        } else {
+            if (!Pipe::is_writable(p)) {
+                return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+            }
+        }
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func child_validate_options(options: ChildOptions): Status$[Error] {
+    if (options.program.len == 0u) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    if (Memory::find_byte(options.program.data, options.program.len, 0_u8) is Option$[usize]::Some) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let i = @var(0u);
+    while (*i < options.args.len) {
+        let arg = *View$[String]::at(options.args, *i);
+        if (arg.len > 0u && Memory::find_byte(arg.data, arg.len, 0_u8) is Option$[usize]::Some) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        }
+        set i = *i + 1u;
+    }
+    if (options.current_dir is Option$[String]::Some) {
+        let dir = options.current_dir as Option$[String]::Some;
+        if (dir.len == 0u || Memory::find_byte(dir.data, dir.len, 0_u8) is Option$[usize]::Some) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        }
+    }
+    if (options.env is Option$[View$[EnvEntry]]::Some) {
+        let entries = options.env as Option$[View$[EnvEntry]]::Some;
+        let j = @var(0u);
+        while (*j < entries.len) {
+            let e = *View$[EnvEntry]::at(entries, *j);
+            if (!env_name_valid(e.name) || !env_value_valid(e.value)) {
+                return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+            }
+            set j = *j + 1u;
+        }
+    }
+    let st_in = child_validate_io(options.stdin, true);
+    if (st_in is Status$[Error]::Err) {
+        return st_in;
+    }
+    let st_out = child_validate_io(options.stdout, false);
+    if (st_out is Status$[Error]::Err) {
+        return st_out;
+    }
+    return child_validate_io(options.stderr, false);
+}
+
+// =========================================================================
+// Child lifecycle (spawn <-> join) & control
+// =========================================================================
+
+/// 以默认配置派生子进程（继承当前工作目录、环境变量与全部标准流）。
+@public
+func Child::spawn(program: String, args: View$[String]): Result$[Child, Error] {
+    return Child::spawn_with_options(ChildOptions::with_command(program, args));
+}
+
+/// 按完整配置 `options` 派生子进程（绝不隐式经 Shell 解析）。
+@public
+func Child::spawn_with_options(options: ChildOptions): Result$[Child, Error] {
+    let vst = child_validate_options(options);
+    if (vst is Status$[Error]::Err) {
+        return Result$[Child, Error]::Err{ vst as Status$[Error]::Err };
+    }
+    let res = os_child_spawn(options);
+    if (res is Result$[OsChild, Error]::Err) {
+        return Result$[Child, Error]::Err{ res as Result$[OsChild, Error]::Err };
+    }
+    return Result$[Child, Error]::Ok{
+        Child{ inner = res as Result$[OsChild, Error]::Ok },
+    };
+}
+
+/// 阻塞等待子进程退出、回收内核进程条目并释放全部管道与 OS 句柄（`-1` 湮灭）。
+@public
+func Child::join(child: &Child): Result$[ExitStatus, Error] {
+    if (!Child::is_valid(child)) {
+        return Result$[ExitStatus, Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+    }
+    return os_child_join(child.inner);
+}
+
+/// 非阻塞尝试汇合子进程：仍在运行返回 `Ok(Option::None)`（句柄保持有效）；
+/// 已退出则回收进程与全部句柄并返回 `Ok(Option::Some{ status })`（`-1` 湮灭）。
+@public
+func Child::try_join(child: &Child): Result$[Option$[ExitStatus], Error] {
+    if (!Child::is_valid(child)) {
+        return Result$[Option$[ExitStatus], Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+    }
+    return os_child_try_join(child.inner);
+}
+
+/// 判断子进程句柄是否仍有效（尚未经 `join` 或成功的 `try_join` 回收）。
+@public
+func Child::is_valid(child: &readonly Child): bool {
+    return os_child_is_valid(child.inner);
+}
+
+/// 返回子进程 ID；已回收的句柄返回 `0`。
+@public
+func Child::id(child: &readonly Child): u32 {
+    return os_child_id(child.inner);
+}
+
+/// 强制终止子进程（Windows `TerminateProcess` / POSIX `SIGKILL`）；终止后仍须调用 `Child::join` 回收。
+@public
+func Child::kill(child: &Child): Status$[Error] {
+    if (!Child::is_valid(child)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+    }
+    return os_child_kill(child.inner);
+}
+
+/// 借出子进程的标准输入写端管道（仅当以 `ChildIo::Piped` 创建且写端未关闭时返回 `Some`）。
+@public
+func Child::stdin(child: &Child): Option$[&Pipe] {
+    if (!Child::is_valid(child)) {
+        return Option$[&Pipe]::None;
+    }
+    return os_child_stdin(child.inner);
+}
+
+/// 借出子进程的标准输出读端管道（仅当以 `ChildIo::Piped` 创建且读端未关闭时返回 `Some`）。
+@public
+func Child::stdout(child: &Child): Option$[&Pipe] {
+    if (!Child::is_valid(child)) {
+        return Option$[&Pipe]::None;
+    }
+    return os_child_stdout(child.inner);
+}
+
+/// 借出子进程的标准错误读端管道（仅当以 `ChildIo::Piped` 创建且读端未关闭时返回 `Some`）。
+@public
+func Child::stderr(child: &Child): Option$[&Pipe] {
+    if (!Child::is_valid(child)) {
+        return Option$[&Pipe]::None;
+    }
+    return os_child_stderr(child.inner);
+}
+
+/// 一站式单线程无死锁捕获子进程的标准输出与标准错误（`0` 债务）。
+///
+/// 始终捕获子进程的 `stdout` 与 `stderr` 并追加写入对应缓冲（忽略 `options.stdout` / `options.stderr`，
+/// 保留 `program`、`args`、`current_dir`、`env` 与 `stdin` 配置）；出错时自动终止回收并回滚两缓冲。
+@public
+func Child::capture_output(
+    options: ChildOptions,
+    stdout: &Buffer,
+    stderr: &Buffer
+): Result$[ExitStatus, Error] {
+    if (options.stdin is ChildIo::Piped) {
+        return Result$[ExitStatus, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let eff = ChildOptions{
+        program = options.program,
+        args = options.args,
+        current_dir = options.current_dir,
+        env = options.env,
+        stdin = options.stdin,
+        stdout = ChildIo::Piped,
+        stderr = ChildIo::Piped,
+    };
+    let vst = child_validate_options(eff);
+    if (vst is Status$[Error]::Err) {
+        return Result$[ExitStatus, Error]::Err{ vst as Status$[Error]::Err };
+    }
+    let out_start = Buffer::len(stdout);
+    let err_start = Buffer::len(stderr);
+    let res = os_child_capture_output(eff, stdout, stderr);
+    if (res is Result$[ExitStatus, Error]::Err) {
+        Buffer::truncate(stderr, err_start);
+        Buffer::truncate(stdout, out_start);
+    }
+    return res;
+}

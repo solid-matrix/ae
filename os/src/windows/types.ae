@@ -1,0 +1,167 @@
+// Core Win32 ABI fundamental constants and architecture-neutral structures.
+
+@public
+let FALSE: i32 = 0_i32;
+@public
+let TRUE: i32 = 1_i32;
+
+@public
+let INVALID_HANDLE_VALUE: &Opaque = @bitcast(&Opaque, ~0u);
+@public
+let INVALID_FILE_ATTRIBUTES: u32 = 0xFFFF_FFFF_u32;
+@public
+let INVALID_SET_FILE_POINTER: u32 = 0xFFFF_FFFF_u32;
+@public
+let INFINITE: u32 = 0xFFFF_FFFF_u32;
+@public
+let MAX_PATH: usize = 260u;
+
+@public
+struct FileTime {
+    low_date_time: u32,
+    high_date_time: u32,
+}
+
+@public
+struct SystemTime {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+}
+
+@public
+struct SecurityAttributes {
+    length: u32,
+    security_descriptor: &Opaque,
+    inherit_handle: i32,
+}
+
+@public
+struct Overlapped {
+    internal: usize,
+    internal_high: usize,
+    offset: u32,
+    offset_high: u32,
+    event: &Opaque,
+}
+
+@public
+struct ByHandleFileInformation {
+    file_attributes: u32,
+    creation_time: FileTime,
+    last_access_time: FileTime,
+    last_write_time: FileTime,
+    volume_serial_number: u32,
+    file_size_high: u32,
+    file_size_low: u32,
+    number_of_links: u32,
+    file_index_high: u32,
+    file_index_low: u32,
+}
+
+@public
+struct Win32FileAttributeData {
+    file_attributes: u32,
+    creation_time: FileTime,
+    last_access_time: FileTime,
+    last_write_time: FileTime,
+    file_size_high: u32,
+    file_size_low: u32,
+}
+
+@public
+struct Win32FindDataW {
+    file_attributes: u32,
+    creation_time: FileTime,
+    last_access_time: FileTime,
+    last_write_time: FileTime,
+    file_size_high: u32,
+    file_size_low: u32,
+    reserved0: u32,
+    reserved1: u32,
+    file_name: [260u]u16,
+    alternate_file_name: [14u]u16,
+}
+
+@public
+struct SystemInfo {
+    processor_architecture: u16,
+    reserved: u16,
+    page_size: u32,
+    minimum_application_address: &Opaque,
+    maximum_application_address: &Opaque,
+    active_processor_mask: usize,
+    number_of_processors: u32,
+    processor_type: u32,
+    allocation_granularity: u32,
+    processor_level: u16,
+    processor_revision: u16,
+}
+
+@public
+struct StartupInfoW {
+    cb: u32,
+    reserved: &u16,
+    desktop: &u16,
+    title: &u16,
+    x: u32,
+    y: u32,
+    x_size: u32,
+    y_size: u32,
+    x_count_chars: u32,
+    y_count_chars: u32,
+    fill_attribute: u32,
+    flags: u32,
+    show_window: u16,
+    cb_reserved2: u16,
+    reserved2: &u8,
+    std_input: &Opaque,
+    std_output: &Opaque,
+    std_error: &Opaque,
+}
+
+@public
+struct ProcessInformation {
+    process: &Opaque,
+    thread: &Opaque,
+    process_id: u32,
+    thread_id: u32,
+}
+
+@public
+struct SrwLock {
+    ptr: &Opaque,
+}
+
+@public
+struct ConditionVariable {
+    ptr: &Opaque,
+}
+
+@public
+struct Coord {
+    x: i16,
+    y: i16,
+}
+
+@public
+struct SmallRect {
+    left: i16,
+    top: i16,
+    right: i16,
+    bottom: i16,
+}
+
+@public
+struct ConsoleScreenBufferInfo {
+    size: Coord,
+    cursor_position: Coord,
+    attributes: u16,
+    window: SmallRect,
+    maximum_window_size: Coord,
+}

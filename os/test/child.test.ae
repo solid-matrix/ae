@@ -1,0 +1,419 @@
+// Tests for os::ExitStatus, os::ChildIo, os::ChildOptions, and os::Child.
+
+@internal
+func test_child_shell_options(script: String, arg_slot: &[2u]String): ChildOptions {
+    if (@target_os("windows")) {
+        set arg_slot[0u] = "/c";
+        set arg_slot[1u] = script;
+        return ChildOptions::with_command("cmd.exe", View$[String]::from_array$[2u](arg_slot));
+    }
+    set arg_slot[0u] = "-c";
+    set arg_slot[1u] = script;
+    return ChildOptions::with_command("/bin/sh", View$[String]::from_array$[2u](arg_slot));
+}
+
+@test
+func test_exit_status_and_option_validation() {
+    let ok_st = ExitStatus::Exited{ 0_i32 };
+    let err_st = ExitStatus::Exited{ 42_i32 };
+    let sig_st = ExitStatus::Signaled{ 9_i32 };
+
+    testing::assert(ExitStatus::is_success(ok_st), @location());
+    testing::assert(!ExitStatus::is_success(err_st), @location());
+    testing::assert(!ExitStatus::is_success(sig_st), @location());
+
+    testing::assert(ExitStatus::equal(ok_st, ExitStatus::Exited{ 0_i32 }), @location());
+    testing::assert(!ExitStatus::equal(ok_st, err_st), @location());
+    testing::assert(!ExitStatus::equal(ok_st, sig_st), @location());
+    testing::assert(ExitStatus::equal(sig_st, ExitStatus::Signaled{ 9_i32 }), @location());
+
+    let c1 = ExitStatus::code(err_st);
+    testing::assert(c1 is Option$[i32]::Some, @location());
+    testing::assert_eq_fmt$[i32](c1 as Option$[i32]::Some, 42_i32, @location());
+    testing::assert(ExitStatus::signal(err_st) is Option$[i32]::None, @location());
+
+    let s1 = ExitStatus::signal(sig_st);
+    testing::assert(s1 is Option$[i32]::Some, @location());
+    testing::assert_eq_fmt$[i32](s1 as Option$[i32]::Some, 9_i32, @location());
+    testing::assert(ExitStatus::code(sig_st) is Option$[i32]::None, @location());
+
+    let raw = @var_uninit([32u]u8);
+    let slice = Slice$[u8]::from_array$[32u](raw);
+    let w = @var(Writer::from_slice(slice));
+    testing::assert_status_ok$[Error](ExitStatus::format(w, err_st, ""), @location());
+    testing::assert_str_eq(Writer::buffered_string(w), "exited(42)", @location());
+
+    set w = Writer::from_slice(slice);
+    testing::assert_status_ok$[Error](ExitStatus::format(w, sig_st, ""), @location());
+    testing::assert_str_eq(Writer::buffered_string(w), "signaled(9)", @location());
+
+    let _bad_fmt = testing::assert_status_err_kind(
+        ExitStatus::format(w, ok_st, "x"),
+        ErrorKind::InvalidFormat,
+        @location()
+    );
+
+    // Invalid option validation.
+    let _e1 = testing::assert_err_kind$[Child](
+        Child::spawn("", View$[String]::empty()),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _nf = testing::assert_err_kind$[Child](
+        Child::spawn("__ae_os_no_such_program_xyz_98765__", View$[String]::empty()),
+        ErrorKind::NotFound,
+        @location()
+    );
+
+    // Closed Pipe passed to ChildIo::Pipe is rejected with Closed.
+    let closed_pipe = @var(testing::assert_ok$[Pipe, Error](Pipe::open(), @location()));
+    testing::assert_status_ok$[Error](Pipe::close(closed_pipe), @location());
+    let bad_opts = @var(ChildOptions::with_command("cmd.exe", View$[String]::empty()));
+    set bad_opts.stdout = ChildIo::Pipe{ closed_pipe };
+    let _e2 = testing::assert_err_kind$[Child](
+        Child::spawn_with_options(*bad_opts),
+        ErrorKind::Closed,
+        @location()
+    );
+
+    // capture_output rejects ChildIo::Piped on stdin.
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let out_b = @var(Buffer::new(Heap::as_allocator(heap)));
+    let err_b = @var(Buffer::new(Heap::as_allocator(heap)));
+    defer {
+        Buffer::destroy(out_b);
+        Buffer::destroy(err_b);
+    }
+    let bad_cap = @var(ChildOptions::with_command("cmd.exe", View$[String]::empty()));
+    set bad_cap.stdin = ChildIo::Piped;
+    let _e3 = testing::assert_err_kind$[ExitStatus](
+        Child::capture_output(*bad_cap, out_b, err_b),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+}
+
+@test
+func test_child_spawn_exit_codes_current_dir_and_env() {
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let alloc = Heap::as_allocator(heap);
+
+    // 1. Exit code 0 and non-zero exit code 42.
+    let args0 = @var([2u]String{ "", "" });
+    let opts0 = @var(test_child_shell_options("exit 0", args0));
+    set opts0.stdin = ChildIo::Null;
+    set opts0.stdout = ChildIo::Null;
+    set opts0.stderr = ChildIo::Null;
+    let c0 = @var(testing::assert_ok$[Child, Error](Child::spawn_with_options(*opts0), @location()));
+    testing::assert(Child::is_valid(c0), @location());
+    testing::assert(Child::id(c0) > 0_u32, @location());
+    let st0 = testing::assert_ok$[ExitStatus, Error](Child::join(c0), @location());
+    testing::assert(ExitStatus::is_success(st0), @location());
+    testing::assert(!Child::is_valid(c0), @location());
+    testing::assert_eq_fmt$[u32](Child::id(c0), 0_u32, @location());
+    let _rejoin = testing::assert_err_kind$[ExitStatus](Child::join(c0), ErrorKind::Closed, @location());
+
+    let args42 = @var([2u]String{ "", "" });
+    let opts42 = @var(test_child_shell_options("exit 42", args42));
+    set opts42.stdin = ChildIo::Null;
+    set opts42.stdout = ChildIo::Null;
+    set opts42.stderr = ChildIo::Null;
+    let c42 = @var(testing::assert_ok$[Child, Error](Child::spawn_with_options(*opts42), @location()));
+    let st42 = testing::assert_ok$[ExitStatus, Error](Child::join(c42), @location());
+    testing::assert(ExitStatus::equal(st42, ExitStatus::Exited{ 42_i32 }), @location());
+
+    // 2. Custom current_dir & custom env verified via capture_output.
+    let tmp_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(tmp_buf);
+    }
+    let tmp_root = testing::assert_ok$[String, Error](Env::temp_dir(tmp_buf), @location());
+    let dir_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(dir_buf);
+    }
+    let dw = @var(Buffer::as_writer(dir_buf));
+    testing::assert_status_ok$[Error](Writer::write_string(dw, tmp_root), @location());
+    testing::assert_status_ok$[Error](Writer::write_string(dw, "/ae_os_child_dir_"), @location());
+    testing::assert_status_ok$[Error](u32::format(dw, Process::id(), ""), @location());
+    let sub_dir = Buffer::as_string(dir_buf);
+    let _rm_pre = FileSystem::remove_dir_all(sub_dir);
+    testing::assert_status_ok$[Error](FileSystem::create_dir_all(sub_dir), @location());
+    defer {
+        let _rm = FileSystem::remove_dir_all(sub_dir);
+    }
+
+    let env_items = @var([3u]EnvEntry{
+        EnvEntry{ name = "AE_CHILD_Z_KEY", value = "hello-child-env" },
+        EnvEntry{ name = "AE_CHILD_A_KEY", value = "sorted-ok" },
+        EnvEntry{ name = "PATH", value = "/usr/bin:/bin" },
+    });
+    let env_view = @var(View$[EnvEntry]::from_array$[3u](env_items));
+    let win_path_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(win_path_buf);
+    }
+    if (@target_os("windows")) {
+        // Keep SystemRoot / PATH so cmd.exe starts reliably with custom env on Windows.
+        let p_res = Env::get("PATH", win_path_buf);
+        if (p_res is Result$[String, Error]::Ok) {
+            set env_items[2u] = EnvEntry{ name = "PATH", value = p_res as Result$[String, Error]::Ok };
+        }
+        set env_view = View$[EnvEntry]::from_array$[3u](env_items);
+    }
+
+    let env_args = @var([2u]String{ "", "" });
+    let env_script = @var("printf '%s|%s|%s' \"$AE_CHILD_A_KEY\" \"$AE_CHILD_Z_KEY\" \"$PWD\"");
+    if (@target_os("windows")) {
+        set env_script = "echo %AE_CHILD_A_KEY%^|%AE_CHILD_Z_KEY%^|%CD%";
+    }
+    let env_opts = @var(test_child_shell_options(*env_script, env_args));
+    set env_opts.current_dir = Option$[String]::Some{ sub_dir };
+    set env_opts.env = Option$[View$[EnvEntry]]::Some{ *env_view };
+    set env_opts.stdin = ChildIo::Null;
+
+    let out_buf = @var(Buffer::new(alloc));
+    let err_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(out_buf);
+        Buffer::destroy(err_buf);
+    }
+    let st_env = testing::assert_ok$[ExitStatus, Error](
+        Child::capture_output(*env_opts, out_buf, err_buf),
+        @location()
+    );
+    testing::assert(ExitStatus::is_success(st_env), @location());
+    let out_str = Buffer::as_string(out_buf);
+    testing::assert(String::contain(out_str, "sorted-ok|hello-child-env|"), @location());
+    testing::assert(String::contain(out_str, "ae_os_child_dir_"), @location());
+}
+
+@test
+func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let alloc = Heap::as_allocator(heap);
+
+    // 1. Interactive stdin -> child -> stdout via ChildIo::Piped.
+    let echo_opts = @var(ChildOptions::with_command("cat", View$[String]::empty()));
+    let win_find_args = @var([1u]String{ "^" });
+    if (@target_os("windows")) {
+        set echo_opts = ChildOptions::with_command("findstr.exe", View$[String]::from_array$[1u](win_find_args));
+    }
+    set echo_opts.stdin = ChildIo::Piped;
+    set echo_opts.stdout = ChildIo::Piped;
+    set echo_opts.stderr = ChildIo::Null;
+
+    let c1 = @var(testing::assert_ok$[Child, Error](Child::spawn_with_options(*echo_opts), @location()));
+    defer {
+        if (Child::is_valid(c1)) {
+            let _k = Child::kill(c1);
+            let _j = Child::join(c1);
+        }
+    }
+    let in_opt = Child::stdin(c1);
+    let out_opt = Child::stdout(c1);
+    testing::assert(in_opt is Option$[&Pipe]::Some, @location());
+    testing::assert(out_opt is Option$[&Pipe]::Some, @location());
+    testing::assert(Child::stderr(c1) is Option$[&Pipe]::None, @location());
+
+    let in_pipe = in_opt as Option$[&Pipe]::Some;
+    let out_pipe = out_opt as Option$[&Pipe]::Some;
+    testing::assert_status_ok$[Error](
+        Pipe::write_all(in_pipe, String::as_view("alpha-line\nbeta-line\n")),
+        @location()
+    );
+    testing::assert_status_ok$[Error](Pipe::shutdown_write(in_pipe), @location());
+    testing::assert(Child::stdin(c1) is Option$[&Pipe]::None, @location());
+
+    let cap1 = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(cap1);
+    }
+    let _n1 = testing::assert_ok$[usize, Error](Pipe::read_all(out_pipe, cap1), @location());
+    let st1 = testing::assert_ok$[ExitStatus, Error](Child::join(c1), @location());
+    testing::assert(ExitStatus::is_success(st1), @location());
+    testing::assert(String::contain(Buffer::as_string(cap1), "alpha-line"), @location());
+    testing::assert(String::contain(Buffer::as_string(cap1), "beta-line"), @location());
+
+    // 2. Borrowed File redirection: BOTH stdout and stderr -> SAME File (2>&1, zero ownership transfer).
+    let tmp_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(tmp_buf);
+    }
+    let tmp_root = testing::assert_ok$[String, Error](Env::temp_dir(tmp_buf), @location());
+    let log_path_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(log_path_buf);
+    }
+    let lw = @var(Buffer::as_writer(log_path_buf));
+    testing::assert_status_ok$[Error](Writer::write_string(lw, tmp_root), @location());
+    testing::assert_status_ok$[Error](Writer::write_string(lw, "/ae_os_child_log_"), @location());
+    testing::assert_status_ok$[Error](u32::format(lw, Process::id(), ""), @location());
+    testing::assert_status_ok$[Error](Writer::write_string(lw, ".txt"), @location());
+    let log_path = Buffer::as_string(log_path_buf);
+    defer {
+        let _rm = FileSystem::remove_file(log_path);
+    }
+
+    let log_file = @var(testing::assert_ok$[File, Error](
+        File::open(log_path, FileAccess::ReadWrite, FileCreate::CreateTruncate),
+        @location()
+    ));
+    defer {
+        let _cf = File::close(log_file);
+    }
+    let sh_args = @var([2u]String{ "", "" });
+    let sh_script = @var("echo FROM_OUT; echo FROM_ERR >&2");
+    if (@target_os("windows")) {
+        set sh_script = "echo FROM_OUT& echo FROM_ERR>&2";
+    }
+    let file_opts = @var(test_child_shell_options(*sh_script, sh_args));
+    set file_opts.stdin = ChildIo::Null;
+    set file_opts.stdout = ChildIo::File{ log_file };
+    set file_opts.stderr = ChildIo::File{ log_file };
+
+    let c2 = @var(testing::assert_ok$[Child, Error](Child::spawn_with_options(*file_opts), @location()));
+    let st2 = testing::assert_ok$[ExitStatus, Error](Child::join(c2), @location());
+    testing::assert(ExitStatus::is_success(st2), @location());
+    testing::assert(File::is_valid(log_file), @location());
+
+    let log_content = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(log_content);
+    }
+    let _rlog = testing::assert_ok$[usize, Error](FileSystem::read_all(log_path, log_content), @location());
+    let log_str = Buffer::as_string(log_content);
+    testing::assert(String::contain(log_str, "FROM_OUT"), @location());
+    testing::assert(String::contain(log_str, "FROM_ERR"), @location());
+
+    // 3. External Pipe linking two child processes: prod | cons.
+    let link = @var(testing::assert_ok$[Pipe, Error](Pipe::open(), @location()));
+    defer {
+        let _cl = Pipe::close(link);
+    }
+    let prod_args = @var([2u]String{ "", "" });
+    let prod_opts = @var(test_child_shell_options("echo PIPELINE_OK_123", prod_args));
+    set prod_opts.stdin = ChildIo::Null;
+    set prod_opts.stdout = ChildIo::Pipe{ link };
+    set prod_opts.stderr = ChildIo::Null;
+
+    let cons_opts = @var(ChildOptions::with_command("cat", View$[String]::empty()));
+    if (@target_os("windows")) {
+        set cons_opts = ChildOptions::with_command("findstr.exe", View$[String]::from_array$[1u](win_find_args));
+    }
+    set cons_opts.stdin = ChildIo::Pipe{ link };
+    set cons_opts.stdout = ChildIo::Piped;
+    set cons_opts.stderr = ChildIo::Null;
+
+    let prod = @var(testing::assert_ok$[Child, Error](Child::spawn_with_options(*prod_opts), @location()));
+    defer {
+        if (Child::is_valid(prod)) {
+            let _k = Child::kill(prod);
+            let _j = Child::join(prod);
+        }
+    }
+    let cons = @var(testing::assert_ok$[Child, Error](Child::spawn_with_options(*cons_opts), @location()));
+    defer {
+        if (Child::is_valid(cons)) {
+            let _k = Child::kill(cons);
+            let _j = Child::join(cons);
+        }
+    }
+    // Parent closes both ends of external link pipe so consumer observes EOF when producer exits.
+    testing::assert_status_ok$[Error](Pipe::close(link), @location());
+
+    let pipe_out = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(pipe_out);
+    }
+    let cons_stdout = Child::stdout(cons) as Option$[&Pipe]::Some;
+    let _np = testing::assert_ok$[usize, Error](Pipe::read_all(cons_stdout, pipe_out), @location());
+    testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus, Error](Child::join(prod), @location())), @location());
+    testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus, Error](Child::join(cons), @location())), @location());
+    testing::assert(String::contain(Buffer::as_string(pipe_out), "PIPELINE_OK_123"), @location());
+}
+
+@test
+func test_child_try_join_and_kill() {
+    let win_args = @var([3u]String{ "-n", "30", "127.0.0.1" });
+    let posix_args = @var([1u]String{ "30" });
+    let opts = @var(ChildOptions::with_command("sleep", View$[String]::from_array$[1u](posix_args)));
+    if (@target_os("windows")) {
+        set opts = ChildOptions::with_command("ping.exe", View$[String]::from_array$[3u](win_args));
+    }
+    set opts.stdin = ChildIo::Null;
+    set opts.stdout = ChildIo::Null;
+    set opts.stderr = ChildIo::Null;
+
+    let child = @var(testing::assert_ok$[Child, Error](Child::spawn_with_options(*opts), @location()));
+    defer {
+        if (Child::is_valid(child)) {
+            let _k = Child::kill(child);
+            let _j = Child::join(child);
+        }
+    }
+
+    // Still running: try_join returns Ok(None) without invalidating handle.
+    let probe = testing::assert_ok$[Option$[ExitStatus], Error](Child::try_join(child), @location());
+    testing::assert(probe is Option$[ExitStatus]::None, @location());
+    testing::assert(Child::is_valid(child), @location());
+
+    // Kill and join.
+    testing::assert_status_ok$[Error](Child::kill(child), @location());
+    let status = testing::assert_ok$[ExitStatus, Error](Child::join(child), @location());
+    testing::assert(!Child::is_valid(child), @location());
+    if (@target_os("windows")) {
+        testing::assert(!ExitStatus::is_success(status), @location());
+    } else {
+        testing::assert(status is ExitStatus::Signaled, @location());
+        testing::assert_eq_fmt$[i32](status as ExitStatus::Signaled, 9_i32, @location());
+    }
+}
+
+@test
+func test_child_capture_output_deadlock_free_large_streams() {
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let alloc = Heap::as_allocator(heap);
+
+    let out_buf = @var(Buffer::new(alloc));
+    let err_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(out_buf);
+        Buffer::destroy(err_buf);
+    }
+
+    // Write > 100 KiB to BOTH stdout AND stderr (> OS 64 KiB pipe buffer).
+    // Sequential draining would deadlock; multiplexed capture_output must finish cleanly.
+    let args = @var([2u]String{ "", "" });
+    let script = @var("i=0; while [ $i -lt 2000 ]; do echo OUT-0123456789-0123456789-0123456789-0123456789-0123456789; echo ERR-0123456789-0123456789-0123456789-0123456789-0123456789 >&2; i=$((i+1)); done");
+    if (@target_os("windows")) {
+        set script = "for /L %i in (1,1,2000) do @(echo OUT-0123456789-0123456789-0123456789-0123456789-0123456789& echo ERR-0123456789-0123456789-0123456789-0123456789-0123456789>&2)";
+    }
+    let opts = @var(test_child_shell_options(*script, args));
+    set opts.stdin = ChildIo::Null;
+
+    testing::assert_status_ok$[Error](Buffer::push_string(out_buf, "H:"), @location());
+    testing::assert_status_ok$[Error](Buffer::push_string(err_buf, "E:"), @location());
+
+    let st = testing::assert_ok$[ExitStatus, Error](
+        Child::capture_output(*opts, out_buf, err_buf),
+        @location()
+    );
+    testing::assert(ExitStatus::is_success(st), @location());
+    testing::assert(Buffer::len(out_buf) > 100_000u, @location());
+    testing::assert(Buffer::len(err_buf) > 100_000u, @location());
+    testing::assert(String::start_with(Buffer::as_string(out_buf), "H:OUT-"), @location());
+    testing::assert(String::start_with(Buffer::as_string(err_buf), "E:ERR-"), @location());
+}

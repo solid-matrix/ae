@@ -1,0 +1,25 @@
+// Cross-platform OS CSPRNG entropy source (Entropy::fill and stateless Entropy::random).
+
+@public
+struct Entropy;
+
+@internal
+func entropy_random_fill(ctx: &Opaque, dst: Slice$[u8]) {
+    let st = Entropy::fill(dst);
+    if (st is Status$[Error]::Err) {
+        trap_error("Entropy::random", st as Status$[Error]::Err);
+    }
+}
+
+@public
+func Entropy::fill(dst: Slice$[u8]): Status$[Error] {
+    if (dst.len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    return os_entropy_fill(dst);
+}
+
+@public
+func Entropy::random(): Random {
+    return Random::make(@null(&Opaque), entropy_random_fill);
+}

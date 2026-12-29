@@ -1,0 +1,19 @@
+// macOS aarch64 (Apple Silicon) 64-bit inode entry points (no $INODE64 suffix).
+
+@public @import(libSystem, "stat")
+func stat(path: &readonly u8, buf: &writeonly Stat) cdecl: i32;
+
+@public @import(libSystem, "fstat")
+func fstat(fd: i32, buf: &writeonly Stat) cdecl: i32;
+
+@public @import(libSystem, "lstat")
+func lstat(path: &readonly u8, buf: &writeonly Stat) cdecl: i32;
+
+@public @import(libSystem, "fstatat")
+func fstatat(dirfd: i32, path: &readonly u8, buf: &writeonly Stat, flags: i32) cdecl: i32;
+
+@public @import(libSystem, "opendir")
+func opendir(name: &readonly u8) cdecl: &Opaque;
+
+@public @import(libSystem, "readdir")
+func readdir(dirp: &Opaque) cdecl: &Dirent;

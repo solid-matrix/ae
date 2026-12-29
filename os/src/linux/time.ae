@@ -1,0 +1,14 @@
+// Linux POSIX clock IDs (clock_gettime and nanosleep are declared in arch_*.ae).
+
+@public
+let CLOCK_REALTIME: i32 = 0_i32;
+@public
+let CLOCK_MONOTONIC: i32 = 1_i32;
+@public
+let CLOCK_PROCESS_CPUTIME_ID: i32 = 2_i32;
+@public
+let CLOCK_THREAD_CPUTIME_ID: i32 = 3_i32;
+@public
+let CLOCK_MONOTONIC_RAW: i32 = 4_i32;
+@public
+let CLOCK_BOOTTIME: i32 = 7_i32;

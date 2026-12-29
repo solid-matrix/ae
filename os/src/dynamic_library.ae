@@ -1,0 +1,108 @@
+// Cross-platform runtime dynamic library loader (DynamicLibrary).
+
+/// 拥有型动态链接库句柄（严格遵循 `open` <-> `close` 线性对偶）。
+///
+/// ## Ownership
+/// 由 `DynamicLibrary::open` 加载，使用完毕须调用 `DynamicLibrary::close` 卸载并释放句柄；销毁操作幂等。
+/// 经 `get_symbol` / `get_symbol_raw` 取得的符号引用生命周期绑定于 `DynamicLibrary` 保持打开期间，
+/// 调用 `close` 卸载库后不得再访问或调用已取出的符号引用。
+@public
+struct DynamicLibrary {
+    @internal inner: OsDynamicLibrary,
+}
+
+/// 当前平台的动态库默认文件名前缀（Windows 为 `""`，Linux 与 macOS 为 `"lib"`）。
+@public
+let DynamicLibrary::FILE_PREFIX: String = OS_DYLIB_FILE_PREFIX;
+
+/// 当前平台的动态库默认文件扩展名（Windows 为 `".dll"`，Linux 为 `".so"`，macOS 为 `".dylib"`）。
+@public
+let DynamicLibrary::FILE_EXTENSION: String = OS_DYLIB_FILE_EXTENSION;
+
+@internal
+func dylib_validate_symbol_name(name: String): Status$[Error] {
+    if (name.len == 0u) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    if (Memory::find_byte(name.data, name.len, 0_u8) is Option$[usize]::Some) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Lifecycle (open <-> close)
+// =========================================================================
+
+/// 按路径或系统库名加载动态链接库（POSIX 默认 `RTLD_NOW | RTLD_LOCAL`；Windows 自动规范化 `/`）。
+@public
+func DynamicLibrary::open(path: String): Result$[DynamicLibrary, Error] {
+    let pv = fs_validate_path(path);
+    if (pv is Status$[Error]::Err) {
+        return Result$[DynamicLibrary, Error]::Err{ pv as Status$[Error]::Err };
+    }
+    let res = os_dylib_open(path);
+    if (res is Result$[OsDynamicLibrary, Error]::Err) {
+        return Result$[DynamicLibrary, Error]::Err{ res as Result$[OsDynamicLibrary, Error]::Err };
+    }
+    return Result$[DynamicLibrary, Error]::Ok{
+        DynamicLibrary{ inner = res as Result$[OsDynamicLibrary, Error]::Ok },
+    };
+}
+
+/// 卸载动态链接库并置空句柄（幂等）。
+@public
+func DynamicLibrary::close(lib: &DynamicLibrary): Status$[Error] {
+    if (!DynamicLibrary::is_valid(lib)) {
+        return Status$[Error]::Ok;
+    }
+    return os_dylib_close(lib.inner);
+}
+
+/// 判断动态库句柄是否处于有效已打开状态。
+@public
+func DynamicLibrary::is_valid(lib: &readonly DynamicLibrary): bool {
+    return os_dylib_is_valid(lib.inner);
+}
+
+// =========================================================================
+// Symbol lookup
+// =========================================================================
+
+/// 查询动态库是否导出名为 `name` 的符号；句柄无效或符号名非法时返回 `false`。
+@public
+func DynamicLibrary::has_symbol(lib: &readonly DynamicLibrary, name: String): bool {
+    let res = DynamicLibrary::get_symbol_raw(lib, name);
+    return res is Result$[&Opaque, Error]::Ok;
+}
+
+/// 按名称查找动态库导出的无类型裸符号地址。
+@public
+func DynamicLibrary::get_symbol_raw(
+    lib: &readonly DynamicLibrary,
+    name: String
+): Result$[&Opaque, Error] {
+    if (!DynamicLibrary::is_valid(lib)) {
+        return Result$[&Opaque, Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+    }
+    let nv = dylib_validate_symbol_name(name);
+    if (nv is Status$[Error]::Err) {
+        return Result$[&Opaque, Error]::Err{ nv as Status$[Error]::Err };
+    }
+    return os_dylib_get_symbol_raw(lib.inner, name);
+}
+
+/// 按名称查找动态库导出符号并显式转换为目标函数引用或数据引用 `T`。
+@public
+func DynamicLibrary::get_symbol$[T](
+    lib: &readonly DynamicLibrary,
+    name: String
+): Result$[T, Error]
+    require (@is_ref(T))
+{
+    let res = DynamicLibrary::get_symbol_raw(lib, name);
+    if (res is Result$[&Opaque, Error]::Err) {
+        return Result$[T, Error]::Err{ res as Result$[&Opaque, Error]::Err };
+    }
+    return Result$[T, Error]::Ok{ @bitcast(T, res as Result$[&Opaque, Error]::Ok) };
+}

@@ -1,0 +1,212 @@
+// Linux POSIX file descriptor backend for File.
+
+@internal
+let LINUX_MAX_IO_CHUNK: usize = 0x7FFF_F000u;
+
+@internal
+struct OsFile {
+    fd: i32,
+}
+
+@internal
+func os_file_is_valid(inner: OsFile): bool {
+    return inner.fd >= 0_i32;
+}
+
+@internal
+func os_file_open(
+    path: String,
+    access: FileAccess,
+    create: FileCreate
+): Result$[OsFile, Error] {
+    let cp = @var(linux_cpath_empty());
+    let st = linux_cpath_init(cp, path);
+    if (st is Status$[Error]::Err) {
+        return Result$[OsFile, Error]::Err{ st as Status$[Error]::Err };
+    }
+    defer {
+        linux_cpath_destroy(cp);
+    }
+
+    let flags = @var(linux::O_CLOEXEC);
+    if (access == FileAccess::Read) {
+        set flags = *flags | linux::O_RDONLY;
+    } else if (access == FileAccess::Write) {
+        set flags = *flags | linux::O_WRONLY;
+    } else if (access == FileAccess::ReadWrite) {
+        set flags = *flags | linux::O_RDWR;
+    } else if (access == FileAccess::Append) {
+        set flags = *flags | linux::O_WRONLY | linux::O_APPEND;
+    } else {
+        set flags = *flags | linux::O_RDWR | linux::O_APPEND;
+    }
+
+    if (create == FileCreate::OpenOrCreate) {
+        set flags = *flags | linux::O_CREAT;
+    } else if (create == FileCreate::CreateTruncate) {
+        set flags = *flags | linux::O_CREAT | linux::O_TRUNC;
+    } else if (create == FileCreate::CreateNew) {
+        set flags = *flags | linux::O_CREAT | linux::O_EXCL;
+    }
+
+    while (true) {
+        let fd = linux::open(linux_cpath_ptr(cp), *flags, 0o666_u32);
+        if (fd >= 0_i32) {
+            return Result$[OsFile, Error]::Ok{ OsFile{ fd = fd } };
+        }
+        let err = linux::get_errno();
+        if (err == linux::EINTR) {
+            continue;
+        }
+        return Result$[OsFile, Error]::Err{ linux::error_from_code(err) };
+    }
+    return Result$[OsFile, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+}
+
+@internal
+func os_file_close(inner: &OsFile): Status$[Error] {
+    let fd = *(inner.fd);
+    set inner.fd = -1_i32;
+    if (fd < 0_i32) {
+        return Status$[Error]::Ok;
+    }
+    if (linux::close(fd) != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_file_read(inner: OsFile, dst: Slice$[u8]): Result$[usize, Error] {
+    let chunk = usize::min(dst.len, LINUX_MAX_IO_CHUNK);
+    while (true) {
+        let n = linux::read(inner.fd, dst.data, chunk);
+        if (n >= 0i) {
+            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+        }
+        let err = linux::get_errno();
+        if (err == linux::EINTR) {
+            continue;
+        }
+        return Result$[usize, Error]::Err{ linux::error_from_code(err) };
+    }
+    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+}
+
+@internal
+func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize, Error] {
+    let chunk = usize::min(data.len, LINUX_MAX_IO_CHUNK);
+    while (true) {
+        let n = linux::write(inner.fd, data.data, chunk);
+        if (n >= 0i) {
+            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+        }
+        let err = linux::get_errno();
+        if (err == linux::EINTR) {
+            continue;
+        }
+        return Result$[usize, Error]::Err{ linux::error_from_code(err) };
+    }
+    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+}
+
+@internal
+func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64, Error] {
+    let offset = @var(0_i64);
+    let whence = @var(linux::SEEK_SET);
+    if (pos is SeekPos::Start) {
+        set offset = @itoi(i64, pos as SeekPos::Start);
+        set whence = linux::SEEK_SET;
+    } else if (pos is SeekPos::Current) {
+        set offset = pos as SeekPos::Current;
+        set whence = linux::SEEK_CUR;
+    } else {
+        set offset = pos as SeekPos::End;
+        set whence = linux::SEEK_END;
+    }
+    let out = linux::lseek(inner.fd, *offset, *whence);
+    if (out < 0_i64) {
+        return Result$[u64, Error]::Err{ linux::last_error() };
+    }
+    return Result$[u64, Error]::Ok{ @itoi(u64, out) };
+}
+
+@internal
+func os_file_statx(inner: OsFile, stx: &writeonly linux::Statx): Status$[Error] {
+    let rc = linux::statx(
+        inner.fd,
+        LINUX_EMPTY_CSTR[0u],
+        linux::AT_EMPTY_PATH,
+        linux::STATX_BASIC_STATS | linux::STATX_BTIME,
+        stx
+    );
+    if (rc != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_file_size(inner: OsFile): Result$[u64, Error] {
+    let stx = @var(@zeroed(linux::Statx));
+    let st = os_file_statx(inner, stx);
+    if (st is Status$[Error]::Err) {
+        return Result$[u64, Error]::Err{ st as Status$[Error]::Err };
+    }
+    return Result$[u64, Error]::Ok{ *(stx.stx_size) };
+}
+
+@internal
+func os_file_set_size(inner: OsFile, size: u64): Status$[Error] {
+    while (true) {
+        if (linux::ftruncate(inner.fd, @itoi(i64, size)) == 0_i32) {
+            return Status$[Error]::Ok;
+        }
+        let err = linux::get_errno();
+        if (err == linux::EINTR) {
+            continue;
+        }
+        return Status$[Error]::Err{ linux::error_from_code(err) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_file_sync(inner: OsFile): Status$[Error] {
+    while (true) {
+        if (linux::fsync(inner.fd) == 0_i32) {
+            return Status$[Error]::Ok;
+        }
+        let err = linux::get_errno();
+        if (err == linux::EINTR) {
+            continue;
+        }
+        return Status$[Error]::Err{ linux::error_from_code(err) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_file_sync_data(inner: OsFile): Status$[Error] {
+    while (true) {
+        if (linux::fdatasync(inner.fd) == 0_i32) {
+            return Status$[Error]::Ok;
+        }
+        let err = linux::get_errno();
+        if (err == linux::EINTR) {
+            continue;
+        }
+        return Status$[Error]::Err{ linux::error_from_code(err) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_file_meta(inner: OsFile): Result$[FileMeta, Error] {
+    let stx = @var(@zeroed(linux::Statx));
+    let st = os_file_statx(inner, stx);
+    if (st is Status$[Error]::Err) {
+        return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
+    }
+    return Result$[FileMeta, Error]::Ok{ linux_meta_from_statx(stx) };
+}

@@ -1,0 +1,101 @@
+// macOS (Darwin) opendir / readdir / closedir backend for Dir (with DT_UNKNOWN fstatat fallback).
+
+@internal
+struct OsDir {
+    dirp: &Opaque,
+}
+
+@internal
+func os_dir_is_valid(inner: &readonly OsDir): bool {
+    return *(inner.dirp) != @null(&Opaque);
+}
+
+@internal
+func os_dir_open(path: String): Result$[OsDir, Error] {
+    let cp = @var(macos_cpath_empty());
+    let st = macos_cpath_init(cp, path);
+    if (st is Status$[Error]::Err) {
+        return Result$[OsDir, Error]::Err{ st as Status$[Error]::Err };
+    }
+    defer {
+        macos_cpath_destroy(cp);
+    }
+    let dirp = macos::opendir(macos_cpath_ptr(cp));
+    if (dirp == @null(&Opaque)) {
+        return Result$[OsDir, Error]::Err{ macos::last_error() };
+    }
+    let dfd = macos::dirfd(dirp);
+    if (dfd >= 0_i32) {
+        let _rc = macos::fcntl(dfd, macos::F_SETFD, @itoi(isize, macos::FD_CLOEXEC));
+    }
+    return Result$[OsDir, Error]::Ok{ OsDir{ dirp = dirp } };
+}
+
+@internal
+func macos_dirent_kind(dirp: &Opaque, ent: &readonly macos::Dirent): FileKind {
+    let dt = *(ent.d_type);
+    if (dt == macos::DT_REG) {
+        return FileKind::File;
+    }
+    if (dt == macos::DT_DIR) {
+        return FileKind::Directory;
+    }
+    if (dt == macos::DT_LNK) {
+        return FileKind::Symlink;
+    }
+    if (dt != macos::DT_UNKNOWN) {
+        return FileKind::Other;
+    }
+    let dfd = macos::dirfd(dirp);
+    if (dfd < 0_i32) {
+        return FileKind::Other;
+    }
+    let st = @var(@zeroed(macos::Stat));
+    if (macos::fstatat(dfd, ent.d_name[0u], st, macos::AT_SYMLINK_NOFOLLOW) != 0_i32) {
+        return FileKind::Other;
+    }
+    return macos_file_kind_from_mode(@itoi(u32, *(st.st_mode)));
+}
+
+@internal
+func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
+    let dirp = *(inner.dirp);
+    while (true) {
+        macos::set_errno(0_i32);
+        let ent = macos::readdir(dirp);
+        if (ent == @null(&macos::Dirent)) {
+            let err = macos::get_errno();
+            if (err == 0_i32) {
+                return Result$[FileKind, Error]::Err{ Error::from_kind(ErrorKind::EndOfStream) };
+            }
+            return Result$[FileKind, Error]::Err{ macos::error_from_code(err) };
+        }
+        let name_ptr = ent.d_name[0u];
+        let name_len = @itoi(usize, *(ent.d_namlen));
+        if (name_len == 1u && *name_ptr == 46_u8) {
+            continue;
+        }
+        if (name_len == 2u && *name_ptr == 46_u8 && *@offset(name_ptr, 1i) == 46_u8) {
+            continue;
+        }
+        let st = Buffer::push_view(dst, View$[u8]{ data = name_ptr, len = name_len });
+        if (st is Status$[Error]::Err) {
+            return Result$[FileKind, Error]::Err{ st as Status$[Error]::Err };
+        }
+        return Result$[FileKind, Error]::Ok{ macos_dirent_kind(dirp, ent) };
+    }
+    return Result$[FileKind, Error]::Err{ Error::from_kind(ErrorKind::EndOfStream) };
+}
+
+@internal
+func os_dir_close(inner: &OsDir): Status$[Error] {
+    let dirp = *(inner.dirp);
+    set inner.dirp = @null(&Opaque);
+    if (dirp == @null(&Opaque)) {
+        return Status$[Error]::Ok;
+    }
+    if (macos::closedir(dirp) != 0_i32) {
+        return Status$[Error]::Err{ macos::last_error() };
+    }
+    return Status$[Error]::Ok;
+}

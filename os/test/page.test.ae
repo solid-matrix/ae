@@ -1,0 +1,336 @@
+// Tests for PageProtect, Page, and VirtualRegion.
+
+@test
+func test_page_protect_equal_and_format() {
+    testing::assert(PageProtect::equal(PageProtect::None, PageProtect::None), @location());
+    testing::assert(!PageProtect::equal(PageProtect::Read, PageProtect::ReadWrite), @location());
+
+    let raw = @var_uninit([64u]u8);
+    let buf_slice = Slice$[u8]::from_array$[64u](raw);
+    let w = @var(Writer::from_slice(buf_slice));
+
+    testing::assert_status_ok$[Error](PageProtect::format(w, PageProtect::None, ""), @location());
+    testing::assert_str_eq(Writer::buffered_string(w), "none", @location());
+
+    set w = Writer::from_slice(buf_slice);
+    testing::assert_status_ok$[Error](PageProtect::format(w, PageProtect::Read, ""), @location());
+    testing::assert_str_eq(Writer::buffered_string(w), "read", @location());
+
+    set w = Writer::from_slice(buf_slice);
+    testing::assert_status_ok$[Error](
+        PageProtect::format(w, PageProtect::ReadWrite, ""),
+        @location()
+    );
+    testing::assert_str_eq(Writer::buffered_string(w), "read_write", @location());
+
+    set w = Writer::from_slice(buf_slice);
+    testing::assert_status_ok$[Error](
+        PageProtect::format(w, PageProtect::ReadExec, ""),
+        @location()
+    );
+    testing::assert_str_eq(Writer::buffered_string(w), "read_exec", @location());
+
+    let _err = testing::assert_status_err_kind(
+        PageProtect::format(w, PageProtect::Read, "x"),
+        ErrorKind::InvalidFormat,
+        @location()
+    );
+}
+
+@test
+func test_page_size_and_granularity() {
+    let ps = Page::size();
+    let ag = Page::granularity();
+    testing::assert(usize::is_power_of_two(ps), @location());
+    testing::assert(usize::is_power_of_two(ag), @location());
+    testing::assert(ps >= 4096u, @location());
+    testing::assert(ag >= ps, @location());
+    testing::assert_eq_fmt$[usize](Page::size(), ps, @location());
+    testing::assert_eq_fmt$[usize](Page::granularity(), ag, @location());
+}
+
+@test
+func test_page_allocator_basic_and_overaligned() {
+    let alloc = Page::allocator();
+    let ps = Page::size();
+
+    // Fresh OS pages must be zero-initialized for alloc_raw_zeroed.
+    let p1 = testing::assert_ok$[&u8, Error](
+        Allocator::alloc_raw_zeroed(alloc, ps + 123u, 8u),
+        @location()
+    );
+    let i = @var(0u);
+    while (*i < ps + 123u) {
+        testing::assert_eq_fmt$[u8](*@offset(p1, @itoi(isize, *i)), 0_u8, @location());
+        set i = *i + 1u;
+    }
+    Memory::fill_bytes(p1, 0x5A_u8, ps + 123u);
+    testing::assert_eq_fmt$[u8](*p1, 0x5A_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p1, @itoi(isize, ps + 122u)), 0x5A_u8, @location());
+    Allocator::free_raw(alloc, p1, ps + 123u, 8u);
+
+    // Over-aligned allocations exceeding both page_size (4 KiB) and Windows granularity (64 KiB).
+    let aligns = [4u]usize{ ps, 65536u, 131072u, 262144u };
+    let idx = @var(0u);
+    while (*idx < 4u) {
+        let al = aligns[*idx];
+        let req_len = ps * 3u + 17u;
+        let ptr = testing::assert_ok$[&u8, Error](
+            Allocator::alloc_raw(alloc, req_len, al),
+            @location()
+        );
+        testing::assert(Memory::is_aligned(@bitcast(usize, ptr), al), @location());
+        Memory::fill_bytes(ptr, 0xC3_u8, req_len);
+        testing::assert_eq_fmt$[u8](*ptr, 0xC3_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(ptr, @itoi(isize, req_len - 1u)), 0xC3_u8, @location());
+
+        // Realloc growing across pages must preserve both data and over-alignment.
+        let grown_len = ps * 10u + 33u;
+        let ptr2 = testing::assert_ok$[&u8, Error](
+            Allocator::realloc_raw(alloc, ptr, req_len, grown_len, al),
+            @location()
+        );
+        testing::assert(Memory::is_aligned(@bitcast(usize, ptr2), al), @location());
+        testing::assert_eq_fmt$[u8](*ptr2, 0xC3_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(ptr2, @itoi(isize, req_len - 1u)), 0xC3_u8, @location());
+        Allocator::free_raw(alloc, ptr2, grown_len, al);
+        set idx = *idx + 1u;
+    }
+}
+
+@test
+func test_page_allocator_resize_remap_and_buffer() {
+    let alloc = Page::allocator();
+    let ps = Page::size();
+
+    let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, ps * 2u, 16u), @location());
+    Memory::fill_bytes(p, 0x33_u8, ps * 2u);
+
+    // Same-page resize succeeds in place.
+    testing::assert(Allocator::resize_raw(alloc, p, ps * 2u, ps + 100u, 16u), @location());
+    testing::assert_eq_fmt$[u8](*@offset(p, @itoi(isize, ps + 99u)), 0x33_u8, @location());
+
+    // Cross-page in-place grow must fail (preserving old block).
+    testing::assert(!Allocator::resize_raw(alloc, p, ps + 100u, ps * 4u, 16u), @location());
+    testing::assert_eq_fmt$[u8](*p, 0x33_u8, @location());
+
+    // Cross-page shrink succeeds in place.
+    testing::assert(Allocator::resize_raw(alloc, p, ps + 100u, 512u, 16u), @location());
+    testing::assert_eq_fmt$[u8](*@offset(p, 511i), 0x33_u8, @location());
+
+    // Realloc growing across pages (uses mremap on Linux, copy fallback on Windows/macOS).
+    let p2 = testing::assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p, 512u, ps * 8u, 16u),
+        @location()
+    );
+    testing::assert_eq_fmt$[u8](*p2, 0x33_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p2, 511i), 0x33_u8, @location());
+    Allocator::free_raw(alloc, p2, ps * 8u, 16u);
+
+    // Buffer backed directly by Page::allocator().
+    let buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(buf);
+    }
+    let chunk = @var_uninit([1024u]u8);
+    Slice$[u8]::fill(Slice$[u8]::from_array$[1024u](chunk), 0x77_u8);
+    let v = View$[u8]::from_array$[1024u](chunk);
+    let k = @var(0u);
+    while (*k < 160u) {
+        testing::assert_status_ok$[Error](Buffer::push_view(buf, v), @location());
+        set k = *k + 1u;
+    }
+    testing::assert_eq_fmt$[usize](Buffer::len(buf), 163840u, @location());
+    testing::assert_eq_fmt$[u8](*Buffer::at(buf, 0u), 0x77_u8, @location());
+    testing::assert_eq_fmt$[u8](*Buffer::at(buf, 163839u), 0x77_u8, @location());
+}
+
+@test
+func test_virtual_region_lifecycle_and_decommit_zeroes() {
+    let ps = Page::size();
+    let ag = Page::granularity();
+
+    // Reserve rounds up to granularity.
+    let reg = @var(testing::assert_ok$[VirtualRegion, Error](VirtualRegion::reserve(1u), @location()));
+    defer {
+        let _st = VirtualRegion::unreserve(reg);
+    }
+    testing::assert(VirtualRegion::is_valid(reg), @location());
+    testing::assert_eq_fmt$[usize](VirtualRegion::len(reg), ag, @location());
+
+    // Commit first page as ReadWrite, write pattern, inspect via as_view.
+    testing::assert_status_ok$[Error](
+        VirtualRegion::commit(reg, 0u, ps, PageProtect::ReadWrite),
+        @location()
+    );
+    let s = VirtualRegion::as_slice(reg, 0u, ps);
+    Slice$[u8]::fill(s, 0xA5_u8);
+    let v = VirtualRegion::as_view(reg, 0u, ps);
+    testing::assert_eq_fmt$[u8](*View$[u8]::at(v, 0u), 0xA5_u8, @location());
+    testing::assert_eq_fmt$[u8](*View$[u8]::at(v, ps - 1u), 0xA5_u8, @location());
+
+    // Non-page-aligned sub-range as_view / as_slice works within committed region.
+    let sub_s = VirtualRegion::as_slice(reg, 17u, 100u);
+    testing::assert_eq_fmt$[usize](sub_s.len, 100u, @location());
+    testing::assert_eq_fmt$[u8](*Slice$[u8]::at(sub_s, 99u), 0xA5_u8, @location());
+
+    // Protect Read -> still readable, then ReadWrite -> writable again.
+    testing::assert_status_ok$[Error](
+        VirtualRegion::protect(reg, 0u, ps, PageProtect::Read),
+        @location()
+    );
+    testing::assert_eq_fmt$[u8](
+        *View$[u8]::at(VirtualRegion::as_view(reg, 0u, ps), 42u),
+        0xA5_u8,
+        @location()
+    );
+    testing::assert_status_ok$[Error](
+        VirtualRegion::protect(reg, 0u, ps, PageProtect::ReadWrite),
+        @location()
+    );
+    set Slice$[u8]::at(VirtualRegion::as_slice(reg, 0u, ps), 42u) = 0x5A_u8;
+    testing::assert_eq_fmt$[u8](
+        *View$[u8]::at(VirtualRegion::as_view(reg, 0u, ps), 42u),
+        0x5A_u8,
+        @location()
+    );
+
+    // Decommit + re-commit must guarantee freshly zeroed page across all OSes.
+    testing::assert_status_ok$[Error](VirtualRegion::decommit(reg, 0u, ps), @location());
+    testing::assert_status_ok$[Error](
+        VirtualRegion::commit(reg, 0u, ps, PageProtect::ReadWrite),
+        @location()
+    );
+    let v_zero = VirtualRegion::as_view(reg, 0u, ps);
+    let i = @var(0u);
+    while (*i < ps) {
+        testing::assert_eq_fmt$[u8](*View$[u8]::at(v_zero, *i), 0_u8, @location());
+        set i = *i + 1u;
+    }
+
+    // Zero-length ops at valid aligned offset (including end) are no-ops.
+    testing::assert_status_ok$[Error](
+        VirtualRegion::commit(reg, ag, 0u, PageProtect::ReadWrite),
+        @location()
+    );
+    testing::assert_status_ok$[Error](VirtualRegion::decommit(reg, ag, 0u), @location());
+    testing::assert_status_ok$[Error](
+        VirtualRegion::protect(reg, ag, 0u, PageProtect::None),
+        @location()
+    );
+    testing::assert_eq_fmt$[usize](VirtualRegion::as_view(reg, ag, 0u).len, 0u, @location());
+    testing::assert_eq_fmt$[usize](VirtualRegion::as_slice(reg, ag, 0u).len, 0u, @location());
+
+    // Unreserve invalidates region and is idempotent.
+    testing::assert_status_ok$[Error](VirtualRegion::unreserve(reg), @location());
+    testing::assert(!VirtualRegion::is_valid(reg), @location());
+    testing::assert_eq_fmt$[usize](VirtualRegion::len(reg), 0u, @location());
+    testing::assert_status_ok$[Error](VirtualRegion::unreserve(reg), @location());
+}
+
+@test
+func test_virtual_region_error_validation() {
+    let ps = Page::size();
+
+    let _e1 = testing::assert_err_kind$[VirtualRegion](
+        VirtualRegion::reserve(0u),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _e2 = testing::assert_err_kind$[VirtualRegion](
+        VirtualRegion::reserve(usize::MAX),
+        ErrorKind::Overflow,
+        @location()
+    );
+
+    let reg = @var(
+        testing::assert_ok$[VirtualRegion, Error](VirtualRegion::reserve(ps * 4u), @location())
+    );
+    let total = VirtualRegion::len(reg);
+
+    // Commit with PageProtect::None is rejected for cross-platform determinism.
+    let _e3 = testing::assert_status_err_kind(
+        VirtualRegion::commit(reg, 0u, ps, PageProtect::None),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+
+    // Unaligned offset or len.
+    let _e4 = testing::assert_status_err_kind(
+        VirtualRegion::commit(reg, 1u, ps, PageProtect::ReadWrite),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _e5 = testing::assert_status_err_kind(
+        VirtualRegion::commit(reg, 0u, ps + 1u, PageProtect::ReadWrite),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _e6 = testing::assert_status_err_kind(
+        VirtualRegion::decommit(reg, 8u, ps),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _e7 = testing::assert_status_err_kind(
+        VirtualRegion::protect(reg, 0u, 8u, PageProtect::Read),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+
+    // Out-of-range and overflow.
+    let _e8 = testing::assert_status_err_kind(
+        VirtualRegion::commit(reg, total, ps, PageProtect::ReadWrite),
+        ErrorKind::OutOfRange,
+        @location()
+    );
+    let _e9 = testing::assert_status_err_kind(
+        VirtualRegion::commit(reg, total + ps, 0u, PageProtect::ReadWrite),
+        ErrorKind::OutOfRange,
+        @location()
+    );
+    let _e10 = testing::assert_status_err_kind(
+        VirtualRegion::decommit(reg, usize::MAX - ps + 1u, ps),
+        ErrorKind::OutOfRange,
+        @location()
+    );
+
+    // After unreserve, commit/decommit/protect return InvalidState.
+    testing::assert_status_ok$[Error](VirtualRegion::unreserve(reg), @location());
+    let _e11 = testing::assert_status_err_kind(
+        VirtualRegion::commit(reg, 0u, ps, PageProtect::ReadWrite),
+        ErrorKind::InvalidState,
+        @location()
+    );
+    let _e12 = testing::assert_status_err_kind(
+        VirtualRegion::decommit(reg, 0u, ps),
+        ErrorKind::InvalidState,
+        @location()
+    );
+    let _e13 = testing::assert_status_err_kind(
+        VirtualRegion::protect(reg, 0u, ps, PageProtect::Read),
+        ErrorKind::InvalidState,
+        @location()
+    );
+}
+
+@test @expect_trap("VirtualRegion::as_view: out of range")
+func test_virtual_region_as_view_oob_traps() {
+    let reg = @var(
+        testing::assert_ok$[VirtualRegion, Error](VirtualRegion::reserve(Page::size()), @location())
+    );
+    defer {
+        let _st = VirtualRegion::unreserve(reg);
+    }
+    let _v = VirtualRegion::as_view(reg, VirtualRegion::len(reg), 1u);
+}
+
+@test @expect_trap("VirtualRegion::as_slice: out of range")
+func test_virtual_region_as_slice_oob_traps() {
+    let reg = @var(
+        testing::assert_ok$[VirtualRegion, Error](VirtualRegion::reserve(Page::size()), @location())
+    );
+    defer {
+        let _st = VirtualRegion::unreserve(reg);
+    }
+    let _s = VirtualRegion::as_slice(reg, 1u, VirtualRegion::len(reg));
+}

@@ -1,0 +1,9 @@
+// Linux kernel CSPRNG getrandom(2) API.
+
+@public
+let GRND_NONBLOCK: u32 = 0x0001_u32;
+@public
+let GRND_RANDOM: u32 = 0x0002_u32;
+
+@public @import(libc, "getrandom")
+func getrandom(buf: &u8, buflen: usize, flags: u32) cdecl: isize;

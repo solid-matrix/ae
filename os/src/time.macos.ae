@@ -1,0 +1,28 @@
+// macOS (Darwin) backend for Clock (CLOCK_REALTIME) and Instant (CLOCK_MONOTONIC).
+
+@internal
+func os_clock_now(): Time {
+    let ts = @var(@zeroed(macos::Timespec));
+    let rc = macos::clock_gettime(macos::CLOCK_REALTIME, ts);
+    if (rc != 0_i32) {
+        trap_error("Clock::now", macos::last_error());
+    }
+    return Time::from_unix(*(ts.tv_sec), @itoi(u32, *(ts.tv_nsec)));
+}
+
+@internal
+func os_instant_now(): Instant {
+    let ts = @var(@zeroed(macos::Timespec));
+    let rc = macos::clock_gettime(macos::CLOCK_MONOTONIC, ts);
+    if (rc != 0_i32) {
+        trap_error("Instant::now", macos::last_error());
+    }
+    let secs = *(ts.tv_sec);
+    if (secs < 0_i64) {
+        trap("Instant::now: negative monotonic clock");
+    }
+    return Instant{
+        secs_val = @itoi(u64, secs),
+        nanos_val = @itoi(u32, *(ts.tv_nsec)),
+    };
+}

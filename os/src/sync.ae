@@ -1,0 +1,278 @@
+// Cross-platform synchronization primitives (Mutex, RwLock, Condition, Once).
+
+// =========================================================================
+// Mutex: mutual exclusion lock (lock <-> unlock, new <-> destroy, @static via INIT)
+// =========================================================================
+
+/// 互斥锁。
+///
+/// ## Ownership & Pinning
+/// - 可通过编译期常量 `Mutex::INIT` 用于 `@static(Mutex::INIT)` 全局静态初始化（零 `.init_array`）；
+/// - 局部或堆内构造使用 `Mutex::new` / `Mutex::destroy` 成对管理；
+/// - 首次调用 `lock` / `try_lock` 后对象须保持在固定内存地址，禁止按值移动或复制。
+@public
+struct Mutex {
+    @internal inner: OsMutex,
+}
+
+/// 互斥锁的编译期静态初值常量（可直接用于 `@static(Mutex::INIT)`）。
+@public
+let Mutex::INIT: Mutex = Mutex{ inner = OS_MUTEX_INIT };
+
+/// 构造一个未加锁的互斥锁（零堆分配、不失败）。
+@public
+func Mutex::new(): Mutex {
+    return Mutex::INIT;
+}
+
+/// 销毁互斥锁并归还底层 OS 同步资源（调用前须确保无线程持有或等待该锁）。
+@public
+func Mutex::destroy(m: &Mutex) {
+    os_mutex_destroy(m.inner);
+}
+
+/// 阻塞获取互斥锁（`+1`，须与 `Mutex::unlock` 成对使用）。
+@public
+func Mutex::lock(m: &Mutex) {
+    os_mutex_lock(m.inner);
+}
+
+/// 非阻塞尝试获取互斥锁；成功返回 `true`（须配对 `Mutex::unlock`），失败返回 `false`。
+@public
+func Mutex::try_lock(m: &Mutex): bool {
+    return os_mutex_try_lock(m.inner);
+}
+
+/// 释放当前线程持有的互斥锁（`-1`）。
+@public
+func Mutex::unlock(m: &Mutex) {
+    os_mutex_unlock(m.inner);
+}
+
+// =========================================================================
+// RwLock: reader-writer lock (lock_read/unlock_read, lock_write/unlock_write)
+// =========================================================================
+
+/// 读写锁（允许并发多读或独占单写）。
+///
+/// ## Ownership & Pinning
+/// - 可通过 `RwLock::INIT` 用于 `@static(RwLock::INIT)` 全局静态初始化；
+/// - 局部或堆内构造使用 `RwLock::new` / `RwLock::destroy` 成对管理；
+/// - 读锁须配对 `unlock_read`，写锁须配对 `unlock_write`；首次加锁后须保持地址固定。
+@public
+struct RwLock {
+    @internal inner: OsRwLock,
+}
+
+/// 读写锁的编译期静态初值常量（可直接用于 `@static(RwLock::INIT)`）。
+@public
+let RwLock::INIT: RwLock = RwLock{ inner = OS_RWLOCK_INIT };
+
+/// 构造一个未加锁的读写锁（零堆分配、不失败）。
+@public
+func RwLock::new(): RwLock {
+    return RwLock::INIT;
+}
+
+/// 销毁读写锁并归还底层 OS 同步资源。
+@public
+func RwLock::destroy(rw: &RwLock) {
+    os_rwlock_destroy(rw.inner);
+}
+
+/// 阻塞获取共享读锁（`+1`，须与 `RwLock::unlock_read` 成对使用）。
+@public
+func RwLock::lock_read(rw: &RwLock) {
+    os_rwlock_lock_read(rw.inner);
+}
+
+/// 非阻塞尝试获取共享读锁；成功返回 `true`（须配对 `RwLock::unlock_read`）。
+@public
+func RwLock::try_lock_read(rw: &RwLock): bool {
+    return os_rwlock_try_lock_read(rw.inner);
+}
+
+/// 释放当前线程持有的共享读锁（`-1`）。
+@public
+func RwLock::unlock_read(rw: &RwLock) {
+    os_rwlock_unlock_read(rw.inner);
+}
+
+/// 阻塞获取独占写锁（`+1`，须与 `RwLock::unlock_write` 成对使用）。
+@public
+func RwLock::lock_write(rw: &RwLock) {
+    os_rwlock_lock_write(rw.inner);
+}
+
+/// 非阻塞尝试获取独占写锁；成功返回 `true`（须配对 `RwLock::unlock_write`）。
+@public
+func RwLock::try_lock_write(rw: &RwLock): bool {
+    return os_rwlock_try_lock_write(rw.inner);
+}
+
+/// 释放当前线程持有的独占写锁（`-1`）。
+@public
+func RwLock::unlock_write(rw: &RwLock) {
+    os_rwlock_unlock_write(rw.inner);
+}
+
+// =========================================================================
+// Condition: condition variable paired with Mutex
+// =========================================================================
+
+/// 条件变量（须与 `Mutex` 配套使用，调用方须在循环中复检业务谓词以处理虚假唤醒）。
+///
+/// ## Ownership & Pinning
+/// - 可通过 `Condition::INIT` 用于 `@static(Condition::INIT)` 全局静态初始化；
+/// - 局部或堆内构造使用 `Condition::new` / `Condition::destroy` 成对管理；
+/// - 首次等待或唤醒后须保持地址固定。
+@public
+struct Condition {
+    @internal inner: OsCondition,
+}
+
+/// 条件变量的编译期静态初值常量（可直接用于 `@static(Condition::INIT)`）。
+@public
+let Condition::INIT: Condition = Condition{ inner = OS_CONDITION_INIT };
+
+/// 构造一个条件变量（零堆分配、不失败）。
+@public
+func Condition::new(): Condition {
+    return Condition::INIT;
+}
+
+/// 销毁条件变量并归还底层 OS 同步资源。
+@public
+func Condition::destroy(cv: &Condition) {
+    os_condition_destroy(cv.inner);
+}
+
+/// 原子释放 `mutex` 并阻塞等待通知；被唤醒后重新持有 `mutex` 返回。
+@public
+func Condition::wait(cv: &Condition, mutex: &Mutex) {
+    os_condition_wait(cv.inner, mutex.inner);
+}
+
+/// 带超时的条件等待：原子释放 `mutex` 并等待至多 `timeout`，返回前重新持有 `mutex`。
+///
+/// 被唤醒（含虚假唤醒）返回 `Status::Ok`，超时返回 `ErrorKind::TimedOut`。
+@public
+func Condition::wait_for(cv: &Condition, mutex: &Mutex, timeout: Duration): Status$[Error] {
+    if (Duration::is_zero(timeout)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+    }
+    return os_condition_wait_for(cv.inner, mutex.inner, timeout);
+}
+
+/// 唤醒至少一个正在等待该条件变量的线程。
+@public
+func Condition::notify_one(cv: &Condition) {
+    os_condition_notify_one(cv.inner);
+}
+
+/// 唤醒全部正在等待该条件变量的线程。
+@public
+func Condition::notify_all(cv: &Condition) {
+    os_condition_notify_all(cv.inner);
+}
+
+// =========================================================================
+// Once: thread-safe lazy one-time initialization (lock-free fast path)
+// =========================================================================
+
+@internal
+let ONCE_STATE_UNINIT: u32 = 0_u32;
+
+@internal
+let ONCE_STATE_RUNNING: u32 = 1_u32;
+
+@internal
+let ONCE_STATE_COMPLETE: u32 = 2_u32;
+
+/// 线程安全的一次性初始化同步原语（快路径单条原子加载，慢路径内核挂起等待）。
+///
+/// ## Ownership & Pinning
+/// - 可通过 `Once::INIT` 用于 `@static(Once::INIT)` 全局惰性初始化（零 `.init_array`）；
+/// - 局部或堆内构造使用 `Once::new` / `Once::destroy` 成对管理；
+/// - 首次调用后须保持地址固定。
+@public
+struct Once {
+    @internal state: u32,
+    @internal lock: Mutex,
+    @internal cond: Condition,
+}
+
+/// `Once` 的编译期静态初值常量（可直接用于 `@static(Once::INIT)`）。
+@public
+let Once::INIT: Once = Once{
+    state = ONCE_STATE_UNINIT,
+    lock = Mutex::INIT,
+    cond = Condition::INIT,
+};
+
+/// 构造一个未执行状态的 `Once`（零堆分配、不失败）。
+@public
+func Once::new(): Once {
+    return Once::INIT;
+}
+
+/// 销毁 `Once` 内部的同步原语（调用前须确保无线程正在执行或等待）。
+@public
+func Once::destroy(once: &Once) {
+    Condition::destroy(once.cond);
+    Mutex::destroy(once.lock);
+    set once.state = ONCE_STATE_UNINIT;
+}
+
+/// 查询一次性初始化是否已执行完成（`Acquire` 内存序，保证初始化副作用对调用方可见）。
+@public
+func Once::is_completed(once: &readonly Once): bool {
+    return Atomic::load_acquire$[u32](once.state) == ONCE_STATE_COMPLETE;
+}
+
+/// 无类型裸原语：保证 `init_fn(ctx)` 在全部并发调用者中精确执行一次，其余调用者阻塞至其完成。
+@public
+func Once::call_raw(once: &Once, init_fn: &func(&Opaque), ctx: &Opaque) {
+    if (Atomic::load_acquire$[u32](once.state) == ONCE_STATE_COMPLETE) {
+        return;
+    }
+    if (init_fn == @null(&func(&Opaque))) {
+        trap("Once::call_raw: invalid argument: requires non-null init_fn");
+    }
+
+    Mutex::lock(once.lock);
+    let cur = Atomic::load_acquire$[u32](once.state);
+    if (cur == ONCE_STATE_COMPLETE) {
+        Mutex::unlock(once.lock);
+        return;
+    }
+    if (cur == ONCE_STATE_RUNNING) {
+        while (Atomic::load_acquire$[u32](once.state) == ONCE_STATE_RUNNING) {
+            Condition::wait(once.cond, once.lock);
+        }
+        Mutex::unlock(once.lock);
+        return;
+    }
+
+    Atomic::store_release$[u32](once.state, ONCE_STATE_RUNNING);
+    Mutex::unlock(once.lock);
+
+    init_fn(ctx);
+
+    Mutex::lock(once.lock);
+    Atomic::store_release$[u32](once.state, ONCE_STATE_COMPLETE);
+    Condition::notify_all(once.cond);
+    Mutex::unlock(once.lock);
+}
+
+/// 类型安全封装：保证 `init_fn(ctx)` 在全部并发调用者中精确执行一次，其余调用者阻塞至其完成。
+@public
+func Once::call$[T](once: &Once, init_fn: &func(&T), ctx: &T) {
+    if (Atomic::load_acquire$[u32](once.state) == ONCE_STATE_COMPLETE) {
+        return;
+    }
+    if (init_fn == @null(&func(&T))) {
+        trap("Once::call: invalid argument: requires non-null init_fn");
+    }
+    Once::call_raw(once, @bitcast(&func(&Opaque), init_fn), @bitcast(&Opaque, ctx));
+}

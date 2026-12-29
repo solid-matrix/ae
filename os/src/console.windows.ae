@@ -1,0 +1,465 @@
+// Windows Win32 console and standard stream backend (zero-heap UTF-8 <-> UTF-16 streaming).
+
+@internal
+let WIN_CONSOLE_CHUNK_CAP: usize = 512u;
+
+// 5-byte zero-initialized .bss slot used ONLY when Windows interactive ReadConsoleW
+// produces a 2-4 byte UTF-8 character into a caller slice with < 4 bytes remaining.
+@internal
+let g_win_stdin_pending: &[4u]u8 = @static([4u]u8{ 0_u8, 0_u8, 0_u8, 0_u8 });
+
+@internal
+let g_win_stdin_pending_len: &u8 = @static(0_u8);
+
+@internal
+func win_std_handle(stream: Console): &Opaque {
+    if (stream is Console::Stdin) {
+        return windows::GetStdHandle(windows::STD_INPUT_HANDLE);
+    }
+    if (stream is Console::Stdout) {
+        return windows::GetStdHandle(windows::STD_OUTPUT_HANDLE);
+    }
+    return windows::GetStdHandle(windows::STD_ERROR_HANDLE);
+}
+
+@internal
+func win_handle_is_valid(h: &Opaque): bool {
+    return h != @null(&Opaque) && h != windows::INVALID_HANDLE_VALUE;
+}
+
+@internal
+func win_handle_is_terminal(h: &Opaque): bool {
+    if (!win_handle_is_valid(h)) {
+        return false;
+    }
+    if (windows::GetFileType(h) != windows::FILE_TYPE_CHAR) {
+        return false;
+    }
+    let mode = @var(0_u32);
+    return windows::GetConsoleMode(h, mode) != 0_i32;
+}
+
+@internal
+func os_console_is_terminal(stream: Console): bool {
+    return win_handle_is_terminal(win_std_handle(stream));
+}
+
+@internal
+func os_console_enable_vt(stream: Console): Status$[Error] {
+    let h = win_std_handle(stream);
+    if (!win_handle_is_terminal(h)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Unsupported) };
+    }
+    let mode = @var(0_u32);
+    if (windows::GetConsoleMode(h, mode) == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    let flag = @var(windows::ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    if (stream is Console::Stdin) {
+        set flag = windows::ENABLE_VIRTUAL_TERMINAL_INPUT;
+    }
+    if (windows::SetConsoleMode(h, *mode | *flag) == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_console_size(stream: Console): Result$[ConsoleSize, Error] {
+    let h = win_std_handle(stream);
+    if (!win_handle_is_terminal(h)) {
+        return Result$[ConsoleSize, Error]::Err{ Error::from_kind(ErrorKind::Unsupported) };
+    }
+    let info = @var(@zeroed(windows::ConsoleScreenBufferInfo));
+    if (windows::GetConsoleScreenBufferInfo(h, info) == 0_i32) {
+        return Result$[ConsoleSize, Error]::Err{ windows::last_error() };
+    }
+    let cols = *(info.window.right) - *(info.window.left) + 1_i16;
+    let rows = *(info.window.bottom) - *(info.window.top) + 1_i16;
+    if (cols <= 0_i16 || rows <= 0_i16) {
+        return Result$[ConsoleSize, Error]::Err{ Error::from_kind(ErrorKind::IoFailed) };
+    }
+    return Result$[ConsoleSize, Error]::Ok{
+        ConsoleSize{
+            columns = @itoi(u16, cols),
+            rows = @itoi(u16, rows),
+        },
+    };
+}
+
+// Returns the length of the prefix of `data` ending on a complete UTF-8 rune boundary,
+// holding back 1..3 trailing bytes only if they form a valid incomplete UTF-8 lead sequence.
+@internal
+func win_utf8_complete_prefix(data: View$[u8]): usize {
+    if (data.len == 0u) {
+        return 0u;
+    }
+    let last = *View$[u8]::at(data, data.len - 1u);
+    if (last < 0x80_u8) {
+        return data.len;
+    }
+    let back = @var(1u);
+    let max_back = usize::min(data.len, 4u);
+    while (*back < max_back && (*View$[u8]::at(data, data.len - *back) & 0xC0_u8) == 0x80_u8) {
+        set back = *back + 1u;
+    }
+    let start = data.len - *back;
+    let lead = *View$[u8]::at(data, start);
+    let expected = @var(1u);
+    if ((lead & 0xE0_u8) == 0xC0_u8) {
+        set expected = 2u;
+    } else if ((lead & 0xF0_u8) == 0xE0_u8) {
+        set expected = 3u;
+    } else if ((lead & 0xF8_u8) == 0xF0_u8) {
+        set expected = 4u;
+    }
+    if (*back < *expected) {
+        return start;
+    }
+    return data.len;
+}
+
+@internal
+func win_write_raw_all(h: &Opaque, data: View$[u8]): Status$[Error] {
+    let off = @var(0u);
+    while (*off < data.len) {
+        let chunk = usize::min(data.len - *off, WIN_MAX_IO_CHUNK);
+        let written = @var(0_u32);
+        let ok = windows::WriteFile(
+            h,
+            @offset(data.data, @itoi(isize, *off)),
+            @itoi(u32, chunk),
+            written,
+            @null(&windows::Overlapped)
+        );
+        if (ok == 0_i32) {
+            return Status$[Error]::Err{ windows::last_error() };
+        }
+        if (*written == 0_u32) {
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::WriteZero) };
+        }
+        set off = *off + @itoi(usize, *written);
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status$[Error] {
+    let wide = @var_uninit([512u]u16);
+    let off = @var(0u);
+    while (*off < data.len) {
+        let rem = data.len - *off;
+        let step = @var(usize::min(rem, WIN_CONSOLE_CHUNK_CAP));
+        if (*step < rem) {
+            let cut = win_utf8_complete_prefix(View$[u8]::sub(data, *off, *step));
+            if (cut > 0u) {
+                set step = cut;
+            }
+        }
+        // Any N UTF-8 bytes transcode to <= N UTF-16 code units, so wide[512] always fits.
+        let wlen = windows::MultiByteToWideChar(
+            windows::CP_UTF8,
+            0_u32,
+            @offset(data.data, @itoi(isize, *off)),
+            @itoi(i32, *step),
+            wide[0u],
+            512_i32
+        );
+        if (wlen <= 0_i32) {
+            return Status$[Error]::Err{ windows::last_error() };
+        }
+        let wtotal = @itoi(usize, wlen);
+        let woff = @var(0u);
+        while (*woff < wtotal) {
+            let written = @var(0_u32);
+            let ok = windows::WriteConsoleW(
+                h,
+                @offset(wide[0u], @itoi(isize, *woff)),
+                @itoi(u32, wtotal - *woff),
+                written,
+                @null(&Opaque)
+            );
+            if (ok == 0_i32) {
+                return Status$[Error]::Err{ windows::last_error() };
+            }
+            if (*written == 0_u32) {
+                return Status$[Error]::Err{ Error::from_kind(ErrorKind::WriteZero) };
+            }
+            set woff = *woff + @itoi(usize, *written);
+        }
+        set off = *off + *step;
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_console_write_all(stream: Console, data: View$[u8]): Status$[Error] {
+    if (data.len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    let h = win_std_handle(stream);
+    if (!win_handle_is_valid(h)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidHandle) };
+    }
+    if (win_handle_is_terminal(h)) {
+        return win_write_console_utf8(h, data);
+    }
+    return win_write_raw_all(h, data);
+}
+
+@internal
+func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Status$[Error] {
+    let h = win_std_handle(stream);
+    if (!win_handle_is_valid(h)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidHandle) };
+    }
+    if (!win_handle_is_terminal(h)) {
+        let pending = Writer::buffered(w);
+        if (pending.len > 0u) {
+            let st = win_write_raw_all(h, pending);
+            if (st is Status$[Error]::Err) {
+                return st;
+            }
+            Writer::clear(w);
+        }
+        if (data.len == 0u) {
+            return Status$[Error]::Ok;
+        }
+        if (data.len >= Writer::cap(w)) {
+            return win_write_raw_all(h, data);
+        }
+        return Writer::write(w, data);
+    }
+
+    // Interactive Windows Console path: preserve split multi-byte UTF-8 across buffer boundaries.
+    let pending = Writer::buffered(w);
+    if (data.len == 0u) {
+        if (pending.len > 0u) {
+            let st = win_write_console_utf8(h, pending);
+            if (st is Status$[Error]::Err) {
+                return st;
+            }
+            Writer::clear(w);
+        }
+        return Status$[Error]::Ok;
+    }
+
+    let rem_data = @var(data);
+    if (pending.len > 0u) {
+        let complete = win_utf8_complete_prefix(pending);
+        if (complete > 0u) {
+            let st = win_write_console_utf8(h, View$[u8]::sub(pending, 0u, complete));
+            if (st is Status$[Error]::Err) {
+                return st;
+            }
+            Writer::consume(w, complete);
+        }
+        let tail = Writer::buffered(w);
+        if (tail.len > 0u) {
+            let lead = *View$[u8]::at(tail, 0u);
+            let need = @var(1u);
+            if ((lead & 0xE0_u8) == 0xC0_u8) {
+                set need = 2u;
+            } else if ((lead & 0xF0_u8) == 0xE0_u8) {
+                set need = 3u;
+            } else if ((lead & 0xF8_u8) == 0xF0_u8) {
+                set need = 4u;
+            }
+            let missing = *need - tail.len;
+            if ((*rem_data).len < missing) {
+                // Still incomplete; keep accumulating in Writer buffer if space permits.
+                if (Writer::remaining(w) >= (*rem_data).len) {
+                    return Writer::write(w, *rem_data);
+                }
+            }
+            let take = usize::min(missing, (*rem_data).len);
+            let seq = @var_uninit([4u]u8);
+            Memory::copy_bytes(seq[0u], tail.data, tail.len);
+            Memory::copy_bytes(@offset(seq[0u], @itoi(isize, tail.len)), (*rem_data).data, take);
+            let st = win_write_console_utf8(
+                h,
+                View$[u8]{ data = seq[0u], len = tail.len + take }
+            );
+            if (st is Status$[Error]::Err) {
+                return st;
+            }
+            Writer::clear(w);
+            set rem_data = View$[u8]::sub(*rem_data, take, (*rem_data).len - take);
+        }
+    }
+
+    if ((*rem_data).len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    let cap = Writer::cap(w);
+    if (cap == 0u) {
+        return win_write_console_utf8(h, *rem_data);
+    }
+    if ((*rem_data).len >= cap) {
+        let complete = win_utf8_complete_prefix(*rem_data);
+        if (complete > 0u) {
+            let st = win_write_console_utf8(h, View$[u8]::sub(*rem_data, 0u, complete));
+            if (st is Status$[Error]::Err) {
+                return st;
+            }
+        }
+        let leftover = View$[u8]::sub(*rem_data, complete, (*rem_data).len - complete);
+        if (leftover.len > 0u) {
+            if (leftover.len <= cap) {
+                return Writer::write(w, leftover);
+            }
+            return win_write_console_utf8(h, leftover);
+        }
+        return Status$[Error]::Ok;
+    }
+    return Writer::write(w, *rem_data);
+}
+
+@internal
+func win_stdout_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error] {
+    return win_console_drain_impl(Console::Stdout, w, data);
+}
+
+@internal
+func win_stderr_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error] {
+    return win_console_drain_impl(Console::Stderr, w, data);
+}
+
+@internal
+func os_console_writer(stream: Console, buffer: Slice$[u8]): Writer {
+    if (stream is Console::Stderr) {
+        return Writer::make(@null(&Opaque), win_stderr_drain, buffer);
+    }
+    return Writer::make(@null(&Opaque), win_stdout_drain, buffer);
+}
+
+@internal
+func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
+    // Drain any pending UTF-8 tail bytes from a previous small-slice ReadConsoleW call.
+    let plen = @itoi(usize, *g_win_stdin_pending_len);
+    if (plen > 0u) {
+        let take = usize::min(dst.len, plen);
+        Memory::copy_bytes(dst.data, g_win_stdin_pending[0u], take);
+        let rem = plen - take;
+        if (rem > 0u) {
+            Memory::move_bytes(
+                g_win_stdin_pending[0u],
+                @offset(g_win_stdin_pending[0u], @itoi(isize, take)),
+                rem
+            );
+        }
+        set g_win_stdin_pending_len = @itoi(u8, rem);
+        return Result$[usize, Error]::Ok{ take };
+    }
+
+    let h = win_std_handle(Console::Stdin);
+    if (!win_handle_is_valid(h)) {
+        return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::InvalidHandle) };
+    }
+    if (!win_handle_is_terminal(h)) {
+        let chunk = usize::min(dst.len, WIN_MAX_IO_CHUNK);
+        let got = @var(0_u32);
+        let ok = windows::ReadFile(
+            h,
+            dst.data,
+            @itoi(u32, chunk),
+            got,
+            @null(&windows::Overlapped)
+        );
+        if (ok == 0_i32) {
+            let code = windows::GetLastError();
+            if (code == windows::ERROR_BROKEN_PIPE) {
+                return Result$[usize, Error]::Ok{ 0u };
+            }
+            return Result$[usize, Error]::Err{ windows::error_from_code(code) };
+        }
+        return Result$[usize, Error]::Ok{ @itoi(usize, *got) };
+    }
+
+    // Interactive Windows Console UTF-16 -> UTF-8 read (zero heap, handles surrogate pairs).
+    if (dst.len >= 4u) {
+        let wide = @var_uninit([257u]u16);
+        let max_units = usize::min(dst.len / 4u, 256u);
+        let got_units = @var(0_u32);
+        let ok = windows::ReadConsoleW(
+            h,
+            wide[0u],
+            @itoi(u32, max_units),
+            got_units,
+            @null(&Opaque)
+        );
+        if (ok == 0_i32) {
+            return Result$[usize, Error]::Err{ windows::last_error() };
+        }
+        if (*got_units == 0_u32) {
+            return Result$[usize, Error]::Ok{ 0u };
+        }
+        let units = @var(@itoi(usize, *got_units));
+        let last_u = *(wide[*units - 1u]);
+        if (last_u >= 0xD800_u16 && last_u <= 0xDBFF_u16) {
+            let lo_got = @var(0_u32);
+            if (windows::ReadConsoleW(h, wide[*units], 1_u32, lo_got, @null(&Opaque)) != 0_i32 && *lo_got == 1_u32) {
+                set units = *units + 1u;
+            }
+        }
+        let written = windows::WideCharToMultiByte(
+            windows::CP_UTF8,
+            0_u32,
+            wide[0u],
+            @itoi(i32, *units),
+            dst.data,
+            @itoi(i32, usize::min(dst.len, WIN_MAX_IO_CHUNK)),
+            @null(&readonly u8),
+            @null(&writeonly i32)
+        );
+        if (written < 0_i32) {
+            return Result$[usize, Error]::Err{ windows::last_error() };
+        }
+        return Result$[usize, Error]::Ok{ @itoi(usize, written) };
+    }
+
+    // Small caller slice (< 4 bytes): read 1 UTF-16 char (or surrogate pair), spill remainder to 4B slot.
+    let pair = @var_uninit([2u]u16);
+    let got1 = @var(0_u32);
+    if (windows::ReadConsoleW(h, pair[0u], 1_u32, got1, @null(&Opaque)) == 0_i32) {
+        return Result$[usize, Error]::Err{ windows::last_error() };
+    }
+    if (*got1 == 0_u32) {
+        return Result$[usize, Error]::Ok{ 0u };
+    }
+    let units = @var(1_i32);
+    let first_u = *(pair[0u]);
+    if (first_u >= 0xD800_u16 && first_u <= 0xDBFF_u16) {
+        let got2 = @var(0_u32);
+        if (windows::ReadConsoleW(h, pair[1u], 1_u32, got2, @null(&Opaque)) != 0_i32 && *got2 == 1_u32) {
+            set units = 2_i32;
+        }
+    }
+    let tmp = @var_uninit([4u]u8);
+    let n_utf8 = windows::WideCharToMultiByte(
+        windows::CP_UTF8,
+        0_u32,
+        pair[0u],
+        *units,
+        tmp[0u],
+        4_i32,
+        @null(&readonly u8),
+        @null(&writeonly i32)
+    );
+    if (n_utf8 <= 0_i32) {
+        return Result$[usize, Error]::Err{ windows::last_error() };
+    }
+    let total = @itoi(usize, n_utf8);
+    let take = usize::min(dst.len, total);
+    Memory::copy_bytes(dst.data, tmp[0u], take);
+    let rem = total - take;
+    if (rem > 0u) {
+        Memory::copy_bytes(
+            g_win_stdin_pending[0u],
+            @offset(tmp[0u], @itoi(isize, take)),
+            rem
+        );
+        set g_win_stdin_pending_len = @itoi(u8, rem);
+    }
+    return Result$[usize, Error]::Ok{ take };
+}

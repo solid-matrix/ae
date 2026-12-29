@@ -1,0 +1,10 @@
+// Linux TTY detection and terminal ioctl APIs.
+
+@public
+let TIOCGWINSZ: usize = 0x5413u;
+
+@public @import(libc, "isatty")
+func isatty(fd: i32) cdecl: i32;
+
+@public @import(libc, "ioctl")
+func ioctl(fd: i32, request: usize, arg: &Opaque) cdecl: i32;

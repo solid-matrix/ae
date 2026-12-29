@@ -1,0 +1,92 @@
+// Win32 thread, SRWLock, ConditionVariable, and Event synchronization APIs.
+
+@public
+let CREATE_SUSPENDED: u32 = 0x0000_0004_u32;
+@public
+let CONDITION_VARIABLE_LOCKMODE_SHARED: u32 = 0x1_u32;
+
+@public @import(kernel32, "CreateThread")
+func CreateThread(
+    thread_attributes: &readonly SecurityAttributes,
+    stack_size: usize,
+    start_address: &func(&Opaque) system: u32,
+    parameter: &Opaque,
+    creation_flags: u32,
+    thread_id: &writeonly u32
+) system: &Opaque;
+
+@public @import(kernel32, "ExitThread")
+func ExitThread(exit_code: u32) system: never;
+
+@public @import(kernel32, "GetCurrentThread")
+func GetCurrentThread() system: &Opaque;
+
+@public @import(kernel32, "GetCurrentThreadId")
+func GetCurrentThreadId() system: u32;
+
+@public @import(kernel32, "GetExitCodeThread")
+func GetExitCodeThread(thread: &Opaque, exit_code: &writeonly u32) system: i32;
+
+@public @import(kernel32, "SwitchToThread")
+func SwitchToThread() system: i32;
+
+@public @import(kernel32, "ResumeThread")
+func ResumeThread(thread: &Opaque) system: u32;
+
+@public @import(kernel32, "SuspendThread")
+func SuspendThread(thread: &Opaque) system: u32;
+
+// Slim Reader/Writer (SRW) Lock (zero-initialized valid, no destructor needed)
+@public @import(kernel32, "InitializeSRWLock")
+func InitializeSRWLock(srw_lock: &SrwLock) system;
+
+@public @import(kernel32, "AcquireSRWLockExclusive")
+func AcquireSRWLockExclusive(srw_lock: &SrwLock) system;
+
+@public @import(kernel32, "ReleaseSRWLockExclusive")
+func ReleaseSRWLockExclusive(srw_lock: &SrwLock) system;
+
+@public @import(kernel32, "TryAcquireSRWLockExclusive")
+func TryAcquireSRWLockExclusive(srw_lock: &SrwLock) system: u8;
+
+@public @import(kernel32, "AcquireSRWLockShared")
+func AcquireSRWLockShared(srw_lock: &SrwLock) system;
+
+@public @import(kernel32, "ReleaseSRWLockShared")
+func ReleaseSRWLockShared(srw_lock: &SrwLock) system;
+
+@public @import(kernel32, "TryAcquireSRWLockShared")
+func TryAcquireSRWLockShared(srw_lock: &SrwLock) system: u8;
+
+// Condition Variable (paired with SRWLock)
+@public @import(kernel32, "InitializeConditionVariable")
+func InitializeConditionVariable(cv: &ConditionVariable) system;
+
+@public @import(kernel32, "SleepConditionVariableSRW")
+func SleepConditionVariableSRW(
+    cv: &ConditionVariable,
+    srw_lock: &SrwLock,
+    milliseconds: u32,
+    flags: u32
+) system: i32;
+
+@public @import(kernel32, "WakeConditionVariable")
+func WakeConditionVariable(cv: &ConditionVariable) system;
+
+@public @import(kernel32, "WakeAllConditionVariable")
+func WakeAllConditionVariable(cv: &ConditionVariable) system;
+
+// Kernel Event object
+@public @import(kernel32, "CreateEventW")
+func CreateEventW(
+    event_attributes: &readonly SecurityAttributes,
+    manual_reset: i32,
+    initial_state: i32,
+    name: &readonly u16
+) system: &Opaque;
+
+@public @import(kernel32, "SetEvent")
+func SetEvent(event: &Opaque) system: i32;
+
+@public @import(kernel32, "ResetEvent")
+func ResetEvent(event: &Opaque) system: i32;

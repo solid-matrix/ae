@@ -1,0 +1,66 @@
+// Windows BCryptGenRandom backend for Entropy::fill (NTSTATUS error mapping, chunked u32 loop).
+
+@internal
+let WIN_ENTROPY_MAX_CHUNK: usize = 0x7FFF_FFFFu;
+
+@internal
+let NTSTATUS_INVALID_PARAMETER: u32 = 0xC000_000D_u32;
+
+@internal
+let NTSTATUS_NO_MEMORY: u32 = 0xC000_0017_u32;
+
+@internal
+let NTSTATUS_NOT_FOUND: u32 = 0xC000_0225_u32;
+
+@internal
+func ntstatus_message(code: u32): String {
+    if (code == NTSTATUS_INVALID_PARAMETER) {
+        return "STATUS_INVALID_PARAMETER";
+    }
+    if (code == NTSTATUS_NO_MEMORY) {
+        return "STATUS_NO_MEMORY";
+    }
+    if (code == NTSTATUS_NOT_FOUND) {
+        return "STATUS_NOT_FOUND";
+    }
+    return "NTSTATUS";
+}
+
+@internal
+func format_ntstatus_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
+    return Error::format_parts(w, "windows", kind, ntstatus_message(code));
+}
+
+@internal
+func error_from_ntstatus(status: i32): Error {
+    let code = @bitcast(u32, status);
+    let kind = @var(ErrorKind::Unavailable);
+    if (code == NTSTATUS_INVALID_PARAMETER) {
+        set kind = ErrorKind::InvalidArgument;
+    } else if (code == NTSTATUS_NO_MEMORY) {
+        set kind = ErrorKind::OutOfMemory;
+    } else if (code == NTSTATUS_NOT_FOUND) {
+        set kind = ErrorKind::NotFound;
+    }
+    return Error::make(format_ntstatus_error, *kind, code);
+}
+
+@internal
+func os_entropy_fill(dst: Slice$[u8]): Status$[Error] {
+    let offset = @var(0u);
+    while (*offset < dst.len) {
+        let rem = dst.len - *offset;
+        let chunk = usize::min(rem, WIN_ENTROPY_MAX_CHUNK);
+        let st = windows::BCryptGenRandom(
+            @null(&Opaque),
+            @offset(dst.data, @itoi(isize, *offset)),
+            @itoi(u32, chunk),
+            windows::BCRYPT_USE_SYSTEM_PREFERRED_RNG
+        );
+        if (st != windows::STATUS_SUCCESS) {
+            return Status$[Error]::Err{ error_from_ntstatus(st) };
+        }
+        set offset = *offset + chunk;
+    }
+    return Status$[Error]::Ok;
+}

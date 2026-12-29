@@ -1,0 +1,7 @@
+// macOS (Darwin) CSPRNG APIs (arc4random_buf and getentropy).
+
+@public @import(libSystem, "arc4random_buf")
+func arc4random_buf(buf: &Opaque, nbytes: usize) cdecl;
+
+@public @import(libSystem, "getentropy")
+func getentropy(buf: &Opaque, buflen: usize) cdecl: i32;

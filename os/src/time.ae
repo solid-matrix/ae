@@ -1,0 +1,134 @@
+// Cross-platform UTC wall clock (Clock) and monotonic timestamp (Instant).
+
+@internal
+let INSTANT_NANOS_PER_SEC_U32: u32 = 1_000_000_000_u32;
+
+// =========================================================================
+// Clock: stateless UTC wall-clock query returning core::Time
+// =========================================================================
+
+@public
+struct Clock;
+
+@public
+func Clock::now(): Time {
+    return os_clock_now();
+}
+
+// =========================================================================
+// Instant: monotonic timestamp (includes system suspend across Win/Linux/macOS)
+// =========================================================================
+
+@public
+struct Instant {
+    @internal secs_val: u64,
+    @internal nanos_val: u32,
+}
+
+@public
+func Instant::now(): Instant {
+    return os_instant_now();
+}
+
+@public
+func Instant::equal(left: Instant, right: Instant): bool {
+    return left.secs_val == right.secs_val && left.nanos_val == right.nanos_val;
+}
+
+@public
+func Instant::compare(left: Instant, right: Instant): Ordering {
+    return Ordering::then(
+        u64::compare(left.secs_val, right.secs_val),
+        u32::compare(left.nanos_val, right.nanos_val)
+    );
+}
+
+@public
+func Instant::hash(h: &Hasher, t: Instant) {
+    Hasher::write_u64(h, t.secs_val);
+    Hasher::write_u32(h, t.nanos_val);
+}
+
+@public
+func Instant::duration_since(later: Instant, earlier: Instant): Result$[Duration, Error] {
+    if (Instant::compare(later, earlier) is Ordering::Less) {
+        return Result$[Duration, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+    }
+    if (later.nanos_val >= earlier.nanos_val) {
+        return Result$[Duration, Error]::Ok{
+            Duration::make(later.secs_val - earlier.secs_val, later.nanos_val - earlier.nanos_val),
+        };
+    }
+    return Result$[Duration, Error]::Ok{
+        Duration::make(
+            later.secs_val - earlier.secs_val - 1_u64,
+            later.nanos_val + INSTANT_NANOS_PER_SEC_U32 - earlier.nanos_val
+        ),
+    };
+}
+
+@public
+func Instant::saturating_duration_since(later: Instant, earlier: Instant): Duration {
+    let res = Instant::duration_since(later, earlier);
+    if (res is Result$[Duration, Error]::Ok) {
+        return res as Result$[Duration, Error]::Ok;
+    }
+    return Duration::zero();
+}
+
+@public
+func Instant::elapsed(earlier: Instant): Duration {
+    return Instant::saturating_duration_since(Instant::now(), earlier);
+}
+
+@public
+func Instant::checked_add(t: Instant, d: Duration): Result$[Instant, Error] {
+    let n = @var(t.nanos_val + Duration::subsecond_nanoseconds(d));
+    let carry = @var(0_u64);
+    if (*n >= INSTANT_NANOS_PER_SEC_U32) {
+        set n = *n - INSTANT_NANOS_PER_SEC_U32;
+        set carry = 1_u64;
+    }
+    let s1 = u64::checked_add(t.secs_val, Duration::seconds(d));
+    if (s1 is Result$[u64, Error]::Err) {
+        return Result$[Instant, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+    }
+    let s2 = u64::checked_add(s1 as Result$[u64, Error]::Ok, *carry);
+    if (s2 is Result$[u64, Error]::Err) {
+        return Result$[Instant, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+    }
+    return Result$[Instant, Error]::Ok{
+        Instant{
+            secs_val = s2 as Result$[u64, Error]::Ok,
+            nanos_val = *n,
+        },
+    };
+}
+
+@public
+func Instant::checked_sub(t: Instant, d: Duration): Result$[Instant, Error] {
+    let d_secs = Duration::seconds(d);
+    let d_nanos = Duration::subsecond_nanoseconds(d);
+    let n = @var(0_u32);
+    let borrow = @var(0_u64);
+    if (t.nanos_val >= d_nanos) {
+        set n = t.nanos_val - d_nanos;
+    } else {
+        set n = t.nanos_val + INSTANT_NANOS_PER_SEC_U32 - d_nanos;
+        set borrow = 1_u64;
+    }
+    let s1 = u64::checked_sub(t.secs_val, d_secs);
+    if (s1 is Result$[u64, Error]::Err) {
+        return Result$[Instant, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+    }
+    let s2 = u64::checked_sub(s1 as Result$[u64, Error]::Ok, *borrow);
+    if (s2 is Result$[u64, Error]::Err) {
+        return Result$[Instant, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+    }
+    return Result$[Instant, Error]::Ok{
+        Instant{
+            secs_val = s2 as Result$[u64, Error]::Ok,
+            nanos_val = *n,
+        },
+    };
+}

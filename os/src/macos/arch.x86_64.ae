@@ -1,0 +1,19 @@
+// macOS x86_64 64-bit inode entry points ($INODE64 suffixed symbols in libSystem).
+
+@public @import(libSystem, "stat$INODE64")
+func stat(path: &readonly u8, buf: &writeonly Stat) cdecl: i32;
+
+@public @import(libSystem, "fstat$INODE64")
+func fstat(fd: i32, buf: &writeonly Stat) cdecl: i32;
+
+@public @import(libSystem, "lstat$INODE64")
+func lstat(path: &readonly u8, buf: &writeonly Stat) cdecl: i32;
+
+@public @import(libSystem, "fstatat$INODE64")
+func fstatat(dirfd: i32, path: &readonly u8, buf: &writeonly Stat, flags: i32) cdecl: i32;
+
+@public @import(libSystem, "opendir$INODE64")
+func opendir(name: &readonly u8) cdecl: &Opaque;
+
+@public @import(libSystem, "readdir$INODE64")
+func readdir(dirp: &Opaque) cdecl: &Dirent;

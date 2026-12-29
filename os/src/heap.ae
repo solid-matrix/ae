@@ -1,0 +1,700 @@
+// Owned, single-threaded, isolated general-purpose slab+large heap allocator (os::Heap).
+//
+// Design highlights:
+// - 19 semi-doubling size classes (16 B .. 8192 B) with O(1) bit-scan lookup.
+// - Power-of-two slab alignment (default max(64 KiB, Page::size())) + O(1) bitmask
+//   page header lookup (`addr & slab_mask`), zero per-object headers.
+// - Per-page local freelist + lazy bump initialization + Active/Full doubly-linked lists.
+// - Single-slab anti-thrashing cache, explicitly releaseable via `Heap::reclaim`.
+// - Large allocations tracked via an intrusive doubly-linked list (`HeapLargeNode`)
+//   with backing OP_REMAP forwarding (mremap zero-copy on Linux) and 100% deterministic
+//   reclamation in `Heap::destroy`.
+
+@internal
+struct HeapFreeNode {
+    next: &HeapFreeNode,
+}
+
+@internal
+struct HeapPage {
+    prev: &HeapPage,
+    next: &HeapPage,
+    free_head: &HeapFreeNode,
+    bump_off: usize,
+    bump_end: usize,
+    used: usize,
+    capacity: usize,
+    cls: usize,
+}
+
+@internal
+struct HeapLargeNode {
+    prev: &HeapLargeNode,
+    next: &HeapLargeNode,
+    total_cap: usize,
+    backing_align: usize,
+}
+
+// 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192
+@internal
+let HEAP_NUM_CLASSES: usize = 19u;
+
+@internal
+let HEAP_MAX_CLASS_SLOT: usize = 8192u;
+
+@internal
+let HEAP_DEFAULT_SLAB_BYTES: usize = 65536u;
+
+@internal
+let HEAP_MIN_SLAB_BYTES: usize = 4096u;
+
+@public
+struct Heap {
+    @internal backing_alloc: Allocator,
+    @internal active: [19u]&HeapPage,
+    @internal full: [19u]&HeapPage,
+    @internal cached_empty: &HeapPage,
+    @internal large_head: &HeapLargeNode,
+    @internal slab_bytes: usize,
+    @internal slab_mask: usize,
+    @internal num_enabled_classes: usize,
+    @internal alloc_count_val: usize,
+    @internal byte_count_val: usize,
+    @internal slab_count_val: usize,
+    @internal large_count_val: usize,
+}
+
+@internal
+func heap_slot_size(cls: usize): usize {
+    if (cls == 0u) {
+        return 16u;
+    }
+    let shift = (cls - 1u) >> 1u;
+    if ((cls & 1u) == 1u) {
+        return 24u << shift;
+    }
+    return 32u << shift;
+}
+
+@internal
+func heap_slot_align(cls: usize): usize {
+    if (cls == 0u) {
+        return 16u;
+    }
+    let shift = (cls - 1u) >> 1u;
+    if ((cls & 1u) == 1u) {
+        return 8u << shift;
+    }
+    return 32u << shift;
+}
+
+@internal
+func heap_class_for(h: &readonly Heap, len: usize, align: usize): Option$[usize] {
+    let req = usize::max(len, align);
+    if (req > HEAP_MAX_CLASS_SLOT) {
+        return Option$[usize]::None;
+    }
+    let cls = @var(0u);
+    if (req > 16u) {
+        let m = req - 1u;
+        let bits = @sizeof(usize) * 8u;
+        let msb = bits - 1u - @itoi(usize, usize::leading_zeros(m));
+        let half = (m >> (msb - 1u)) & 1u;
+        set cls = (msb - 4u) * 2u + 1u + half;
+    }
+    if ((*cls & 1u) == 1u) {
+        let s = heap_slot_size(*cls);
+        if ((s & (align - 1u)) != 0u) {
+            set cls = *cls + 1u;
+        }
+    }
+    if (*cls >= *(h.num_enabled_classes)) {
+        return Option$[usize]::None;
+    }
+    return Option$[usize]::Some{ *cls };
+}
+
+@internal
+func heap_page_push_front(head_slot: & &HeapPage, page: &HeapPage) {
+    let old_head = *head_slot;
+    set page.prev = @null(&HeapPage);
+    set page.next = old_head;
+    if (old_head != @null(&HeapPage)) {
+        set old_head.prev = page;
+    }
+    set head_slot = page;
+}
+
+@internal
+func heap_page_remove(head_slot: & &HeapPage, page: &HeapPage) {
+    let p = *(page.prev);
+    let n = *(page.next);
+    if (p != @null(&HeapPage)) {
+        set p.next = n;
+    } else {
+        set head_slot = n;
+    }
+    if (n != @null(&HeapPage)) {
+        set n.prev = p;
+    }
+    set page.prev = @null(&HeapPage);
+    set page.next = @null(&HeapPage);
+}
+
+@internal
+func heap_large_push_front(head_slot: & &HeapLargeNode, node: &HeapLargeNode) {
+    let old_head = *head_slot;
+    set node.prev = @null(&HeapLargeNode);
+    set node.next = old_head;
+    if (old_head != @null(&HeapLargeNode)) {
+        set old_head.prev = node;
+    }
+    set head_slot = node;
+}
+
+@internal
+func heap_large_remove(head_slot: & &HeapLargeNode, node: &HeapLargeNode) {
+    let p = *(node.prev);
+    let n = *(node.next);
+    if (p != @null(&HeapLargeNode)) {
+        set p.next = n;
+    } else {
+        set head_slot = n;
+    }
+    if (n != @null(&HeapLargeNode)) {
+        set n.prev = p;
+    }
+    set node.prev = @null(&HeapLargeNode);
+    set node.next = @null(&HeapLargeNode);
+}
+
+@internal
+func heap_large_payload_off(align: usize): Result$[usize, Error] {
+    return Memory::align_up(@sizeof(HeapLargeNode), align);
+}
+
+@internal
+func heap_large_alloc(h: &Heap, align: usize, len: usize, zeroed: bool): &u8 {
+    let off_res = heap_large_payload_off(align);
+    if (off_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let payload_off = off_res as Result$[usize, Error]::Ok;
+    let total_res = usize::checked_add(payload_off, len);
+    if (total_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let total_bytes = total_res as Result$[usize, Error]::Ok;
+    let ba = usize::max(@alignof(HeapLargeNode), align);
+
+    let res = @var(Result$[&u8, Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) });
+    if (zeroed) {
+        set res = Allocator::alloc_raw_zeroed(*(h.backing_alloc), total_bytes, ba);
+    } else {
+        set res = Allocator::alloc_raw(*(h.backing_alloc), total_bytes, ba);
+    }
+    if (*res is Result$[&u8, Error]::Err) {
+        return @null(&u8);
+    }
+    let raw = *res as Result$[&u8, Error]::Ok;
+    let node = @bitcast(&HeapLargeNode, raw);
+    set node.total_cap = total_bytes;
+    set node.backing_align = ba;
+    heap_large_push_front(h.large_head, node);
+    set h.large_count_val = *(h.large_count_val) + 1u;
+    set h.alloc_count_val = *(h.alloc_count_val) + 1u;
+    set h.byte_count_val = *(h.byte_count_val) + len;
+    return @offset(raw, @itoi(isize, payload_off));
+}
+
+@internal
+func heap_large_free(h: &Heap, old_ref: &u8, old_len: usize, align: usize) {
+    let off_res = heap_large_payload_off(align);
+    if (off_res is Result$[usize, Error]::Err) {
+        return;
+    }
+    let payload_off = off_res as Result$[usize, Error]::Ok;
+    let node_ptr = @offset(old_ref, -@itoi(isize, payload_off));
+    let node = @bitcast(&HeapLargeNode, node_ptr);
+    let cap = *(node.total_cap);
+    let ba = *(node.backing_align);
+    heap_large_remove(h.large_head, node);
+    set h.large_count_val = *(h.large_count_val) - 1u;
+    set h.alloc_count_val = *(h.alloc_count_val) - 1u;
+    set h.byte_count_val = *(h.byte_count_val) - old_len;
+    Allocator::free_raw(*(h.backing_alloc), node_ptr, cap, ba);
+}
+
+@internal
+func heap_large_resize(
+    h: &Heap,
+    old_ref: &u8,
+    old_len: usize,
+    align: usize,
+    new_len: usize
+): &u8 {
+    let off_res = heap_large_payload_off(align);
+    if (off_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let payload_off = off_res as Result$[usize, Error]::Ok;
+    let new_total_res = usize::checked_add(payload_off, new_len);
+    if (new_total_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let new_total = new_total_res as Result$[usize, Error]::Ok;
+    let node_ptr = @offset(old_ref, -@itoi(isize, payload_off));
+    let node = @bitcast(&HeapLargeNode, node_ptr);
+    let ok = Allocator::resize_raw(
+        *(h.backing_alloc),
+        node_ptr,
+        *(node.total_cap),
+        new_total,
+        *(node.backing_align)
+    );
+    if (!ok) {
+        return @null(&u8);
+    }
+    set node.total_cap = new_total;
+    set h.byte_count_val = *(h.byte_count_val) - old_len + new_len;
+    return old_ref;
+}
+
+@internal
+func heap_large_remap(
+    h: &Heap,
+    old_ref: &u8,
+    old_len: usize,
+    align: usize,
+    new_len: usize
+): &u8 {
+    let off_res = heap_large_payload_off(align);
+    if (off_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let payload_off = off_res as Result$[usize, Error]::Ok;
+    let new_total_res = usize::checked_add(payload_off, new_len);
+    if (new_total_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let new_total = new_total_res as Result$[usize, Error]::Ok;
+    let node_ptr = @offset(old_ref, -@itoi(isize, payload_off));
+    let node = @bitcast(&HeapLargeNode, node_ptr);
+    let old_cap = *(node.total_cap);
+    let ba = *(node.backing_align);
+
+    // Fast path: in-place resize without touching linked-list links.
+    if (Allocator::resize_raw(*(h.backing_alloc), node_ptr, old_cap, new_total, ba)) {
+        set node.total_cap = new_total;
+        set h.byte_count_val = *(h.byte_count_val) - old_len + new_len;
+        return old_ref;
+    }
+
+    // Relocatable path: unlink before backing realloc (e.g. Linux mremap), then re-link.
+    heap_large_remove(h.large_head, node);
+    let moved_res = Allocator::realloc_raw(*(h.backing_alloc), node_ptr, old_cap, new_total, ba);
+    if (moved_res is Result$[&u8, Error]::Err) {
+        heap_large_push_front(h.large_head, node);
+        return @null(&u8);
+    }
+    let moved_ptr = moved_res as Result$[&u8, Error]::Ok;
+    let moved_node = @bitcast(&HeapLargeNode, moved_ptr);
+    set moved_node.total_cap = new_total;
+    set moved_node.backing_align = ba;
+    heap_large_push_front(h.large_head, moved_node);
+    set h.byte_count_val = *(h.byte_count_val) - old_len + new_len;
+    return @offset(moved_ptr, @itoi(isize, payload_off));
+}
+
+@internal
+func heap_refill_class(h: &Heap, cls: usize): bool {
+    let slot_size = heap_slot_size(cls);
+    let slot_align = heap_slot_align(cls);
+    let off_res = Memory::align_up(@sizeof(HeapPage), slot_align);
+    if (off_res is Result$[usize, Error]::Err) {
+        return false;
+    }
+    let payload_off = off_res as Result$[usize, Error]::Ok;
+    let slab_bytes = *(h.slab_bytes);
+    if (payload_off >= slab_bytes) {
+        return false;
+    }
+    let cap = (slab_bytes - payload_off) / slot_size;
+    if (cap == 0u) {
+        return false;
+    }
+
+    let page = @var(*(h.cached_empty));
+    if (*page != @null(&HeapPage)) {
+        set h.cached_empty = @null(&HeapPage);
+    } else {
+        let raw_res = Allocator::alloc_raw(*(h.backing_alloc), slab_bytes, slab_bytes);
+        if (raw_res is Result$[&u8, Error]::Err) {
+            return false;
+        }
+        set page = @bitcast(&HeapPage, raw_res as Result$[&u8, Error]::Ok);
+        set h.slab_count_val = *(h.slab_count_val) + 1u;
+    }
+
+    let p = *page;
+    set p.prev = @null(&HeapPage);
+    set p.next = @null(&HeapPage);
+    set p.free_head = @null(&HeapFreeNode);
+    set p.bump_off = payload_off;
+    set p.bump_end = payload_off + cap * slot_size;
+    set p.used = 0u;
+    set p.capacity = cap;
+    set p.cls = cls;
+
+    heap_page_push_front(h.active[cls], p);
+    return true;
+}
+
+@internal
+func heap_alloc_impl(h: &Heap, align: usize, len: usize, zeroed: bool): &u8 {
+    let cls_opt = heap_class_for(h, len, align);
+    if (cls_opt is Option$[usize]::None) {
+        return heap_large_alloc(h, align, len, zeroed);
+    }
+
+    let cls = cls_opt as Option$[usize]::Some;
+    if (*(h.active[cls]) == @null(&HeapPage)) {
+        if (!heap_refill_class(h, cls)) {
+            return @null(&u8);
+        }
+    }
+    let page = *(h.active[cls]);
+    let ptr = @var(@null(&u8));
+    let fh = *(page.free_head);
+    if (fh != @null(&HeapFreeNode)) {
+        set page.free_head = *(fh.next);
+        set ptr = @bitcast(&u8, fh);
+    } else {
+        let off = *(page.bump_off);
+        set page.bump_off = off + heap_slot_size(cls);
+        set ptr = @offset(@bitcast(&u8, page), @itoi(isize, off));
+    }
+
+    let new_used = *(page.used) + 1u;
+    set page.used = new_used;
+    if (new_used == *(page.capacity)) {
+        heap_page_remove(h.active[cls], page);
+        heap_page_push_front(h.full[cls], page);
+    }
+
+    set h.alloc_count_val = *(h.alloc_count_val) + 1u;
+    set h.byte_count_val = *(h.byte_count_val) + len;
+
+    let out = *ptr;
+    if (zeroed) {
+        Memory::zero_bytes(out, len);
+    }
+    return out;
+}
+
+@internal
+func heap_resize_impl(
+    h: &Heap,
+    old_ref: &u8,
+    old_len: usize,
+    align: usize,
+    new_len: usize
+): &u8 {
+    let old_cls = heap_class_for(h, old_len, align);
+    let new_cls = heap_class_for(h, new_len, align);
+    if (old_cls is Option$[usize]::Some && new_cls is Option$[usize]::Some) {
+        if ((old_cls as Option$[usize]::Some) == (new_cls as Option$[usize]::Some)) {
+            set h.byte_count_val = *(h.byte_count_val) - old_len + new_len;
+            return old_ref;
+        }
+        return @null(&u8);
+    }
+    if (old_cls is Option$[usize]::None && new_cls is Option$[usize]::None) {
+        return heap_large_resize(h, old_ref, old_len, align, new_len);
+    }
+    return @null(&u8);
+}
+
+@internal
+func heap_remap_impl(
+    h: &Heap,
+    old_ref: &u8,
+    old_len: usize,
+    align: usize,
+    new_len: usize
+): &u8 {
+    let old_cls = heap_class_for(h, old_len, align);
+    let new_cls = heap_class_for(h, new_len, align);
+    if (old_cls is Option$[usize]::Some && new_cls is Option$[usize]::Some) {
+        if ((old_cls as Option$[usize]::Some) == (new_cls as Option$[usize]::Some)) {
+            set h.byte_count_val = *(h.byte_count_val) - old_len + new_len;
+            return old_ref;
+        }
+        return @null(&u8);
+    }
+    if (old_cls is Option$[usize]::None && new_cls is Option$[usize]::None) {
+        return heap_large_remap(h, old_ref, old_len, align, new_len);
+    }
+    return @null(&u8);
+}
+
+@internal
+func heap_free_impl(h: &Heap, old_ref: &u8, old_len: usize, align: usize) {
+    let cls_opt = heap_class_for(h, old_len, align);
+    if (cls_opt is Option$[usize]::None) {
+        heap_large_free(h, old_ref, old_len, align);
+        return;
+    }
+    let cls = cls_opt as Option$[usize]::Some;
+    let page_addr = @bitcast(usize, old_ref) & *(h.slab_mask);
+    let page = @bitcast(&HeapPage, page_addr);
+
+    let node = @bitcast(&HeapFreeNode, old_ref);
+    set node.next = *(page.free_head);
+    set page.free_head = node;
+
+    set h.alloc_count_val = *(h.alloc_count_val) - 1u;
+    set h.byte_count_val = *(h.byte_count_val) - old_len;
+
+    let was_full = *(page.used) == *(page.capacity);
+    let next_used = *(page.used) - 1u;
+    set page.used = next_used;
+
+    if (next_used == 0u) {
+        if (was_full) {
+            heap_page_remove(h.full[cls], page);
+        } else {
+            heap_page_remove(h.active[cls], page);
+        }
+        if (*(h.cached_empty) == @null(&HeapPage)) {
+            set h.cached_empty = page;
+        } else {
+            let slab_bytes = *(h.slab_bytes);
+            Allocator::free_raw(*(h.backing_alloc), @bitcast(&u8, page), slab_bytes, slab_bytes);
+            set h.slab_count_val = *(h.slab_count_val) - 1u;
+        }
+        return;
+    }
+    if (was_full) {
+        heap_page_remove(h.full[cls], page);
+        heap_page_push_front(h.active[cls], page);
+    }
+}
+
+@internal
+func heap_proc(
+    ctx: &Opaque,
+    op: u8,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let h = @bitcast(&Heap, ctx);
+    if (op == Allocator::OP_ALLOC) {
+        return heap_alloc_impl(h, align, new_len, false);
+    }
+    if (op == Allocator::OP_ALLOC_ZEROED) {
+        return heap_alloc_impl(h, align, new_len, true);
+    }
+    if (op == Allocator::OP_RESIZE) {
+        return heap_resize_impl(h, old_ref, old_len, align, new_len);
+    }
+    if (op == Allocator::OP_REMAP) {
+        return heap_remap_impl(h, old_ref, old_len, align, new_len);
+    }
+    if (op == Allocator::OP_FREE) {
+        heap_free_impl(h, old_ref, old_len, align);
+    }
+    return @null(&u8);
+}
+
+@internal
+func heap_free_page_list(backing: Allocator, head: &HeapPage, slab_bytes: usize) {
+    let cur = @var(head);
+    while (*cur != @null(&HeapPage)) {
+        let p = *cur;
+        let nxt = *(p.next);
+        Allocator::free_raw(backing, @bitcast(&u8, p), slab_bytes, slab_bytes);
+        set cur = nxt;
+    }
+}
+
+@internal
+func heap_init(alloc: Allocator, slab_size: usize): Heap {
+    let enabled = @var(0u);
+    let cls = @var(0u);
+    while (*cls < HEAP_NUM_CLASSES) {
+        let slot = heap_slot_size(*cls);
+        let sa = heap_slot_align(*cls);
+        let off_res = Memory::align_up(@sizeof(HeapPage), sa);
+        if (off_res is Result$[usize, Error]::Err) {
+            break;
+        }
+        let off = off_res as Result$[usize, Error]::Ok;
+        if (off >= slab_size || (slab_size - off) / slot < 2u) {
+            break;
+        }
+        set enabled = *cls + 1u;
+        set cls = *cls + 1u;
+    }
+    return Heap{
+        backing_alloc = alloc,
+        active = [19u]&HeapPage{
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+        },
+        full = [19u]&HeapPage{
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+            @null(&HeapPage),
+        },
+        cached_empty = @null(&HeapPage),
+        large_head = @null(&HeapLargeNode),
+        slab_bytes = slab_size,
+        slab_mask = ~(slab_size - 1u),
+        num_enabled_classes = *enabled,
+        alloc_count_val = 0u,
+        byte_count_val = 0u,
+        slab_count_val = 0u,
+        large_count_val = 0u,
+    };
+}
+
+// =========================================================================
+// Lifecycle
+// =========================================================================
+
+@public
+func Heap::new(): Heap {
+    let default_slab = usize::max(HEAP_DEFAULT_SLAB_BYTES, Page::size());
+    return heap_init(Page::allocator(), default_slab);
+}
+
+@public
+func Heap::new_with_backing(alloc: Allocator, slab_size: usize): Result$[Heap, Error] {
+    if (!usize::is_power_of_two(slab_size) || slab_size < HEAP_MIN_SLAB_BYTES) {
+        return Result$[Heap, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    return Result$[Heap, Error]::Ok{ heap_init(alloc, slab_size) };
+}
+
+@public
+func Heap::destroy(h: &Heap) {
+    let backing = *(h.backing_alloc);
+    let slab_bytes = *(h.slab_bytes);
+    let i = @var(0u);
+    while (*i < HEAP_NUM_CLASSES) {
+        heap_free_page_list(backing, *(h.active[*i]), slab_bytes);
+        heap_free_page_list(backing, *(h.full[*i]), slab_bytes);
+        set h.active[*i] = @null(&HeapPage);
+        set h.full[*i] = @null(&HeapPage);
+        set i = *i + 1u;
+    }
+    Heap::reclaim(h);
+    let cur_l = @var(*(h.large_head));
+    while (*cur_l != @null(&HeapLargeNode)) {
+        let node = *cur_l;
+        let nxt = *(node.next);
+        let cap = *(node.total_cap);
+        let ba = *(node.backing_align);
+        Allocator::free_raw(backing, @bitcast(&u8, node), cap, ba);
+        set cur_l = nxt;
+    }
+    set h.large_head = @null(&HeapLargeNode);
+    set h.alloc_count_val = 0u;
+    set h.byte_count_val = 0u;
+    set h.slab_count_val = 0u;
+    set h.large_count_val = 0u;
+}
+
+// =========================================================================
+// Allocator projection & reclamation
+// =========================================================================
+
+@public
+func Heap::as_allocator(h: &Heap): Allocator {
+    return Allocator::make(@bitcast(&Opaque, h), heap_proc);
+}
+
+@public
+func Heap::reclaim(h: &Heap) {
+    if (*(h.cached_empty) != @null(&HeapPage)) {
+        let slab_bytes = *(h.slab_bytes);
+        Allocator::free_raw(
+            *(h.backing_alloc),
+            @bitcast(&u8, *(h.cached_empty)),
+            slab_bytes,
+            slab_bytes
+        );
+        set h.cached_empty = @null(&HeapPage);
+        set h.slab_count_val = *(h.slab_count_val) - 1u;
+    }
+}
+
+// =========================================================================
+// Inspection
+// =========================================================================
+
+@public
+func Heap::backing(h: &readonly Heap): Allocator {
+    return *(h.backing_alloc);
+}
+
+@public
+func Heap::slab_size(h: &readonly Heap): usize {
+    return *(h.slab_bytes);
+}
+
+@public
+func Heap::live_alloc_count(h: &readonly Heap): usize {
+    return *(h.alloc_count_val);
+}
+
+@public
+func Heap::live_bytes(h: &readonly Heap): usize {
+    return *(h.byte_count_val);
+}
+
+@public
+func Heap::live_slab_count(h: &readonly Heap): usize {
+    return *(h.slab_count_val);
+}
+
+@public
+func Heap::live_large_count(h: &readonly Heap): usize {
+    return *(h.large_count_val);
+}

@@ -1,0 +1,87 @@
+// Win32 standard stream and console APIs.
+
+@public // (DWORD)-10
+let STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6_u32;
+@public // (DWORD)-11
+let STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5_u32;
+@public // (DWORD)-12
+let STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4_u32;
+
+@public
+let CP_UTF8: u32 = 65001_u32;
+
+@public
+let FILE_TYPE_UNKNOWN: u32 = 0x0000_u32;
+@public
+let FILE_TYPE_DISK: u32 = 0x0001_u32;
+@public
+let FILE_TYPE_CHAR: u32 = 0x0002_u32;
+@public
+let FILE_TYPE_PIPE: u32 = 0x0003_u32;
+
+@public
+let ENABLE_PROCESSED_INPUT: u32 = 0x0001_u32;
+@public
+let ENABLE_LINE_INPUT: u32 = 0x0002_u32;
+@public
+let ENABLE_ECHO_INPUT: u32 = 0x0004_u32;
+@public
+let ENABLE_VIRTUAL_TERMINAL_INPUT: u32 = 0x0200_u32;
+
+@public
+let ENABLE_PROCESSED_OUTPUT: u32 = 0x0001_u32;
+@public
+let ENABLE_WRAP_AT_EOL_OUTPUT: u32 = 0x0002_u32;
+@public
+let ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004_u32;
+
+@public @import(kernel32, "GetStdHandle")
+func GetStdHandle(std_handle: u32) system: &Opaque;
+
+@public @import(kernel32, "SetStdHandle")
+func SetStdHandle(std_handle: u32, handle: &Opaque) system: i32;
+
+@public @import(kernel32, "GetFileType")
+func GetFileType(file: &Opaque) system: u32;
+
+@public @import(kernel32, "GetConsoleMode")
+func GetConsoleMode(console_handle: &Opaque, mode: &writeonly u32) system: i32;
+
+@public @import(kernel32, "SetConsoleMode")
+func SetConsoleMode(console_handle: &Opaque, mode: u32) system: i32;
+
+@public @import(kernel32, "GetConsoleCP")
+func GetConsoleCP() system: u32;
+
+@public @import(kernel32, "GetConsoleOutputCP")
+func GetConsoleOutputCP() system: u32;
+
+@public @import(kernel32, "SetConsoleCP")
+func SetConsoleCP(code_page_id: u32) system: i32;
+
+@public @import(kernel32, "SetConsoleOutputCP")
+func SetConsoleOutputCP(code_page_id: u32) system: i32;
+
+@public @import(kernel32, "WriteConsoleW")
+func WriteConsoleW(
+    console_output: &Opaque,
+    buffer: &readonly u16,
+    chars_to_write: u32,
+    chars_written: &writeonly u32,
+    reserved: &Opaque
+) system: i32;
+
+@public @import(kernel32, "ReadConsoleW")
+func ReadConsoleW(
+    console_input: &Opaque,
+    buffer: &u16,
+    chars_to_read: u32,
+    chars_read: &writeonly u32,
+    input_control: &Opaque
+) system: i32;
+
+@public @import(kernel32, "GetConsoleScreenBufferInfo")
+func GetConsoleScreenBufferInfo(
+    console_output: &Opaque,
+    info: &writeonly ConsoleScreenBufferInfo
+) system: i32;

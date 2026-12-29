@@ -1,0 +1,28 @@
+// Win32 UTF-8 <-> UTF-16 string conversion APIs.
+
+@public
+let MB_ERR_INVALID_CHARS: u32 = 0x0000_0008_u32;
+@public
+let WC_ERR_INVALID_CHARS: u32 = 0x0000_0080_u32;
+
+@public @import(kernel32, "MultiByteToWideChar")
+func MultiByteToWideChar(
+    code_page: u32,
+    flags: u32,
+    multi_byte_str: &readonly u8,
+    multi_byte_len: i32,
+    wide_char_str: &u16,
+    wide_char_len: i32
+) system: i32;
+
+@public @import(kernel32, "WideCharToMultiByte")
+func WideCharToMultiByte(
+    code_page: u32,
+    flags: u32,
+    wide_char_str: &readonly u16,
+    wide_char_len: i32,
+    multi_byte_str: &u8,
+    multi_byte_len: i32,
+    default_char: &readonly u8,
+    used_default_char: &writeonly i32
+) system: i32;

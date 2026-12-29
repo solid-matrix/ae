@@ -1,0 +1,294 @@
+// Owned, single-threaded, contiguous virtual-memory bump allocator (os::VirtualArena).
+// Built purely on VirtualRegion and Page primitives (OS-independent).
+
+@internal
+let VIRTUAL_ARENA_MIN_DEFAULT_STEP: usize = 65536u;
+
+@public
+struct VirtualArena {
+    @internal region: VirtualRegion,
+    @internal committed_bytes: usize,
+    @internal pos: usize,
+    @internal dirty_end: usize,
+    @internal commit_step: usize,
+}
+
+@internal
+func virtual_arena_round_up_step(value: usize, step: usize, limit: usize): usize {
+    if (value == 0u) {
+        return 0u;
+    }
+    let rem = value % step;
+    if (rem == 0u) {
+        return usize::min(value, limit);
+    }
+    let add = step - rem;
+    if (add >= limit - value) {
+        return limit;
+    }
+    return value + add;
+}
+
+@internal
+func virtual_arena_ensure_committed(a: &VirtualArena, target_end: usize): bool {
+    let cur_comm = *(a.committed_bytes);
+    if (target_end <= cur_comm) {
+        return true;
+    }
+    let reserved = VirtualRegion::len(a.region);
+    if (target_end > reserved) {
+        return false;
+    }
+    let next_comm = virtual_arena_round_up_step(target_end, *(a.commit_step), reserved);
+    let st = VirtualRegion::commit(a.region, cur_comm, next_comm - cur_comm, PageProtect::ReadWrite);
+    if (st is Status$[Error]::Err) {
+        return false;
+    }
+    set a.committed_bytes = next_comm;
+    return true;
+}
+
+@internal
+func virtual_arena_alloc(a: &VirtualArena, align: usize, len: usize, zeroed: bool): &u8 {
+    if (!VirtualRegion::is_valid(a.region)) {
+        return @null(&u8);
+    }
+    let base = *(a.region.base);
+    let base_addr = @bitcast(usize, base);
+    let cur_addr = base_addr + *(a.pos);
+    let aligned_res = Memory::align_up(cur_addr, align);
+    if (aligned_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let rel_start = (aligned_res as Result$[usize, Error]::Ok) - base_addr;
+    let reserved = VirtualRegion::len(a.region);
+    if (rel_start > reserved || len > reserved - rel_start) {
+        return @null(&u8);
+    }
+    let rel_end = rel_start + len;
+    if (!virtual_arena_ensure_committed(a, rel_end)) {
+        return @null(&u8);
+    }
+    let slice = VirtualRegion::as_slice(a.region, rel_start, len);
+    if (zeroed) {
+        // Fresh OS pages >= dirty_end are guaranteed zero by the kernel;
+        // only zero the sub-range overlapping previously dirtied bytes.
+        let d_end = *(a.dirty_end);
+        if (rel_start < d_end) {
+            let z_end = usize::min(rel_end, d_end);
+            Memory::zero_bytes(slice.data, z_end - rel_start);
+        }
+    }
+    set a.pos = rel_end;
+    if (rel_end > *(a.dirty_end)) {
+        set a.dirty_end = rel_end;
+    }
+    return slice.data;
+}
+
+@internal
+func virtual_arena_is_last(
+    a: &readonly VirtualArena,
+    old_ref: &u8,
+    old_len: usize
+): bool {
+    if (!VirtualRegion::is_valid(a.region)) {
+        return false;
+    }
+    let base_addr = @bitcast(usize, *(a.region.base));
+    let mem_addr = @bitcast(usize, old_ref);
+    let cur_pos = *(a.pos);
+    return mem_addr >= base_addr
+        && mem_addr - base_addr <= cur_pos
+        && cur_pos - (mem_addr - base_addr) == old_len;
+}
+
+@internal
+func virtual_arena_resize(
+    a: &VirtualArena,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize
+): &u8 {
+    if (!VirtualRegion::is_valid(a.region)) {
+        return @null(&u8);
+    }
+    let base_addr = @bitcast(usize, *(a.region.base));
+    let mem_addr = @bitcast(usize, old_ref);
+    let is_last = virtual_arena_is_last(a, old_ref, old_len);
+    if (new_len <= old_len) {
+        if (is_last) {
+            set a.pos = (mem_addr - base_addr) + new_len;
+        }
+        return old_ref;
+    }
+    if (!is_last) {
+        return @null(&u8);
+    }
+    let rel_start = mem_addr - base_addr;
+    let reserved = VirtualRegion::len(a.region);
+    if (new_len > reserved - rel_start) {
+        return @null(&u8);
+    }
+    let rel_end = rel_start + new_len;
+    if (!virtual_arena_ensure_committed(a, rel_end)) {
+        return @null(&u8);
+    }
+    set a.pos = rel_end;
+    if (rel_end > *(a.dirty_end)) {
+        set a.dirty_end = rel_end;
+    }
+    return old_ref;
+}
+
+@internal
+func virtual_arena_free(a: &VirtualArena, old_ref: &u8, old_len: usize) {
+    if (virtual_arena_is_last(a, old_ref, old_len)) {
+        set a.pos = @bitcast(usize, old_ref) - @bitcast(usize, *(a.region.base));
+    }
+}
+
+@internal
+func virtual_arena_proc(
+    ctx: &Opaque,
+    op: u8,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let a = @bitcast(&VirtualArena, ctx);
+    if (op == Allocator::OP_ALLOC) {
+        return virtual_arena_alloc(a, align, new_len, false);
+    }
+    if (op == Allocator::OP_ALLOC_ZEROED) {
+        return virtual_arena_alloc(a, align, new_len, true);
+    }
+    if (op == Allocator::OP_RESIZE || op == Allocator::OP_REMAP) {
+        return virtual_arena_resize(a, old_ref, old_len, new_len);
+    }
+    if (op == Allocator::OP_FREE) {
+        virtual_arena_free(a, old_ref, old_len);
+    }
+    return @null(&u8);
+}
+
+// =========================================================================
+// Lifecycle
+// =========================================================================
+
+@public
+func VirtualArena::new(reserve_len: usize): Result$[VirtualArena, Error] {
+    let default_step = usize::max(VIRTUAL_ARENA_MIN_DEFAULT_STEP, Page::granularity());
+    return VirtualArena::new_with_step(reserve_len, default_step);
+}
+
+@public
+func VirtualArena::new_with_step(
+    reserve_len: usize,
+    commit_step: usize
+): Result$[VirtualArena, Error] {
+    if (reserve_len == 0u || commit_step == 0u) {
+        return Result$[VirtualArena, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let step_res = Memory::align_up(commit_step, Page::size());
+    if (step_res is Result$[usize, Error]::Err) {
+        return Result$[VirtualArena, Error]::Err{ step_res as Result$[usize, Error]::Err };
+    }
+    let reg_res = VirtualRegion::reserve(reserve_len);
+    if (reg_res is Result$[VirtualRegion, Error]::Err) {
+        return Result$[VirtualArena, Error]::Err{ reg_res as Result$[VirtualRegion, Error]::Err };
+    }
+    let reg = @var(reg_res as Result$[VirtualRegion, Error]::Ok);
+    let reserved = VirtualRegion::len(reg);
+    let eff_step = usize::min(step_res as Result$[usize, Error]::Ok, reserved);
+    return Result$[VirtualArena, Error]::Ok{
+        VirtualArena{
+            region = *reg,
+            committed_bytes = 0u,
+            pos = 0u,
+            dirty_end = 0u,
+            commit_step = eff_step,
+        },
+    };
+}
+
+@public
+func VirtualArena::destroy(a: &VirtualArena) {
+    let _st = VirtualRegion::unreserve(a.region);
+    set a.committed_bytes = 0u;
+    set a.pos = 0u;
+    set a.dirty_end = 0u;
+    set a.commit_step = 0u;
+}
+
+// =========================================================================
+// Allocator projection & cursor/page management
+// =========================================================================
+
+@public
+func VirtualArena::as_allocator(a: &VirtualArena): Allocator {
+    return Allocator::make(@bitcast(&Opaque, a), virtual_arena_proc);
+}
+
+@public
+func VirtualArena::reset(a: &VirtualArena) {
+    set a.pos = 0u;
+}
+
+@public
+func VirtualArena::rewind(a: &VirtualArena, pos: usize) {
+    if (pos > *(a.pos)) {
+        trap("VirtualArena::rewind: out of range: target exceeds current pos");
+    }
+    set a.pos = pos;
+}
+
+@public
+func VirtualArena::reclaim(a: &VirtualArena): Status$[Error] {
+    let cur_comm = *(a.committed_bytes);
+    if (!VirtualRegion::is_valid(a.region) || cur_comm == 0u) {
+        return Status$[Error]::Ok;
+    }
+    let keep_res = Memory::align_up(*(a.pos), Page::size());
+    if (keep_res is Result$[usize, Error]::Err) {
+        return Status$[Error]::Ok;
+    }
+    let keep = keep_res as Result$[usize, Error]::Ok;
+    if (keep >= cur_comm) {
+        return Status$[Error]::Ok;
+    }
+    let st = VirtualRegion::decommit(a.region, keep, cur_comm - keep);
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    set a.committed_bytes = keep;
+    if (*(a.dirty_end) > keep) {
+        set a.dirty_end = keep;
+    }
+    return Status$[Error]::Ok;
+}
+
+// =========================================================================
+// Inspection
+// =========================================================================
+
+@public
+func VirtualArena::used(a: &readonly VirtualArena): usize {
+    return *(a.pos);
+}
+
+@public
+func VirtualArena::reserved(a: &readonly VirtualArena): usize {
+    return VirtualRegion::len(a.region);
+}
+
+@public
+func VirtualArena::committed(a: &readonly VirtualArena): usize {
+    return *(a.committed_bytes);
+}
+
+@public
+func VirtualArena::remaining(a: &readonly VirtualArena): usize {
+    return VirtualRegion::len(a.region) - *(a.pos);
+}

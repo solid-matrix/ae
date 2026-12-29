@@ -1,0 +1,48 @@
+[project]
+name = "os"
+version = "0.1.4"
+
+[build]
+output = "ae_os"
+
+[dependency]
+select = [
+    { key = "testing", repo = "ae/testing", when = { test = true } },
+]
+
+[library]
+select = [
+    { key = "kernel32",   kind = "dynamic", system = "kernel32", when = { os = "windows" } },
+    { key = "bcrypt",     kind = "dynamic", system = "bcrypt",   when = { os = "windows" } },
+    { key = "libc",       kind = "dynamic", system = "c",        when = { os = "linux", abi = "gnu" } },
+    { key = "libpthread", kind = "dynamic", system = "pthread",  when = { os = "linux", abi = "gnu" } },
+    { key = "libdl",      kind = "dynamic", system = "dl",       when = { os = "linux", abi = "gnu" } },
+    { key = "libc",       kind = "static",  system = "c",        when = { os = "linux", abi = "musl" } },
+    { key = "libpthread", kind = "static",  system = "pthread",  when = { os = "linux", abi = "musl" } },
+    { key = "libdl",      kind = "static",  system = "dl",       when = { os = "linux", abi = "musl" } },
+    { key = "libSystem",  kind = "dynamic", system = "System",   when = { os = "macos" } },
+]
+
+[source]
+dir = "src"
+select = [
+    # Cross-platform modules enabled on all supported targets
+    { files = ["*.ae", "!*.windows.ae", "!*.linux.ae", "!*.macos.ae"] },
+
+    # Windows
+    { files = ["*.windows.ae", "windows/*.ae", "!windows/*.win32.ae", "!windows/*.win64.ae"], when = { os = "windows" } },
+    { files = "windows/*.win64.ae", when = { os = "windows", arch = ["x86_64", "aarch64"] } },
+    { files = "windows/*.win32.ae", when = { os = "windows", arch = "x86" } },
+
+    # Linux
+    { files = ["*.linux.ae", "linux/*.ae", "!linux/*.x86_64.ae", "!linux/*.aarch64.ae", "!linux/*.x86.gnu.ae", "!linux/*.x86.musl.ae"], when = { os = "linux" } },
+    { files = "linux/*.x86_64.ae",   when = { os = "linux", arch = "x86_64" } },
+    { files = "linux/*.aarch64.ae",  when = { os = "linux", arch = "aarch64" } },
+    { files = "linux/*.x86.gnu.ae",  when = { os = "linux", arch = "x86", abi = "gnu" } },
+    { files = "linux/*.x86.musl.ae", when = { os = "linux", arch = "x86", abi = "musl" } },
+
+    # macOS
+    { files = ["*.macos.ae", "macos/*.ae", "!macos/*.aarch64.ae", "!macos/*.x86_64.ae"], when = { os = "macos" } },
+    { files = "macos/*.aarch64.ae", when = { os = "macos", arch = "aarch64" } },
+    { files = "macos/*.x86_64.ae",  when = { os = "macos", arch = "x86_64" } },
+]

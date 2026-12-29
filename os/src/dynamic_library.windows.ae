@@ -1,0 +1,98 @@
+// Windows Win32 LoadLibraryW / GetProcAddress / FreeLibrary backend for DynamicLibrary.
+
+@internal
+let OS_DYLIB_FILE_PREFIX: String = "";
+
+@internal
+let OS_DYLIB_FILE_EXTENSION: String = ".dll";
+
+@internal
+let WIN_SYM_STACK_CAP: usize = 256u;
+
+@internal
+struct OsDynamicLibrary {
+    handle: &Opaque,
+}
+
+@internal
+func os_dylib_is_valid(inner: &readonly OsDynamicLibrary): bool {
+    return *(inner.handle) != @null(&Opaque);
+}
+
+@internal
+func os_dylib_open(path: String): Result$[OsDynamicLibrary, Error] {
+    let wp = @var(win_wide_path_empty());
+    let st = win_wide_path_init(wp, path, "");
+    if (st is Status$[Error]::Err) {
+        return Result$[OsDynamicLibrary, Error]::Err{ st as Status$[Error]::Err };
+    }
+    defer {
+        win_wide_path_destroy(wp);
+    }
+
+    // Normalize '/' -> '\' so cross-platform relative paths like "./plugins/foo.dll" work reliably.
+    let buf = win_wide_path_mut_ptr(wp);
+    let len = *(wp.len);
+    let i = @var(0u);
+    while (*i < len) {
+        let p = @offset(buf, @itoi(isize, *i));
+        if (*p == 0x002F_u16) {
+            set p = 0x005C_u16;
+        }
+        set i = *i + 1u;
+    }
+
+    let h = windows::LoadLibraryW(win_wide_path_ptr(wp));
+    if (h == @null(&Opaque)) {
+        return Result$[OsDynamicLibrary, Error]::Err{ windows::last_error() };
+    }
+    return Result$[OsDynamicLibrary, Error]::Ok{ OsDynamicLibrary{ handle = h } };
+}
+
+@internal
+func os_dylib_close(inner: &OsDynamicLibrary): Status$[Error] {
+    let h = *(inner.handle);
+    set inner.handle = @null(&Opaque);
+    if (h == @null(&Opaque)) {
+        return Status$[Error]::Ok;
+    }
+    if (windows::FreeLibrary(h) == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_dylib_get_symbol_raw(
+    inner: &readonly OsDynamicLibrary,
+    name: String
+): Result$[&Opaque, Error] {
+    let total = name.len + 1u;
+    if (total <= WIN_SYM_STACK_CAP) {
+        let stack = @var_uninit([256u]u8);
+        Memory::copy_bytes(stack[0u], name.data, name.len);
+        set @offset(stack[0u], @itoi(isize, name.len)) = 0_u8;
+        let ptr = windows::GetProcAddress(*(inner.handle), stack[0u]);
+        if (ptr == @null(&Opaque)) {
+            return Result$[&Opaque, Error]::Err{ windows::last_error() };
+        }
+        return Result$[&Opaque, Error]::Ok{ ptr };
+    }
+
+    let alloc_res = Allocator::alloc_raw(Page::allocator(), total, 1u);
+    if (alloc_res is Result$[&u8, Error]::Err) {
+        return Result$[&Opaque, Error]::Err{ alloc_res as Result$[&u8, Error]::Err };
+    }
+    let heap_buf = alloc_res as Result$[&u8, Error]::Ok;
+    defer {
+        Allocator::free_raw(Page::allocator(), heap_buf, total, 1u);
+    }
+    Memory::copy_bytes(heap_buf, name.data, name.len);
+    set @offset(heap_buf, @itoi(isize, name.len)) = 0_u8;
+
+    let ptr = windows::GetProcAddress(*(inner.handle), heap_buf);
+    if (ptr == @null(&Opaque)) {
+        return Result$[&Opaque, Error]::Err{ windows::last_error() };
+    }
+    return Result$[&Opaque, Error]::Ok{ ptr };
+}

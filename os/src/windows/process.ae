@@ -1,0 +1,89 @@
+// Win32 process, environment, working directory, and dynamic library APIs.
+
+@public
+let STARTF_USESHOWWINDOW: u32 = 0x0000_0001_u32;
+@public
+let STARTF_USESTDHANDLES: u32 = 0x0000_0100_u32;
+
+@public
+let CREATE_NEW_CONSOLE: u32 = 0x0000_0010_u32;
+@public
+let CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200_u32;
+@public
+let CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400_u32;
+@public
+let CREATE_NO_WINDOW: u32 = 0x0800_0000_u32;
+
+@public
+let STILL_ACTIVE: u32 = 259_u32;
+
+@public @import(kernel32, "ExitProcess")
+func ExitProcess(exit_code: u32) system: never;
+
+@public @import(kernel32, "TerminateProcess")
+func TerminateProcess(process: &Opaque, exit_code: u32) system: i32;
+
+@public @import(kernel32, "GetCurrentProcess")
+func GetCurrentProcess() system: &Opaque;
+
+@public @import(kernel32, "GetCurrentProcessId")
+func GetCurrentProcessId() system: u32;
+
+@public @import(kernel32, "GetExitCodeProcess")
+func GetExitCodeProcess(process: &Opaque, exit_code: &writeonly u32) system: i32;
+
+@public @import(kernel32, "CreateProcessW")
+func CreateProcessW(
+    application_name: &readonly u16,
+    command_line: &u16,
+    process_attributes: &readonly SecurityAttributes,
+    thread_attributes: &readonly SecurityAttributes,
+    inherit_handles: i32,
+    creation_flags: u32,
+    environment: &readonly Opaque,
+    current_directory: &readonly u16,
+    startup_info: &readonly StartupInfoW,
+    process_information: &writeonly ProcessInformation
+) system: i32;
+
+@public @import(kernel32, "GetCommandLineW")
+func GetCommandLineW() system: &readonly u16;
+
+@public @import(kernel32, "GetCommandLineA")
+func GetCommandLineA() system: &readonly u8;
+
+@public @import(kernel32, "GetCurrentDirectoryW")
+func GetCurrentDirectoryW(buffer_length: u32, buffer: &u16) system: u32;
+
+@public @import(kernel32, "SetCurrentDirectoryW")
+func SetCurrentDirectoryW(path_name: &readonly u16) system: i32;
+
+@public @import(kernel32, "GetModuleFileNameW")
+func GetModuleFileNameW(module: &Opaque, file_name: &u16, size: u32) system: u32;
+
+@public @import(kernel32, "GetModuleHandleW")
+func GetModuleHandleW(module_name: &readonly u16) system: &Opaque;
+
+@public @import(kernel32, "GetEnvironmentVariableW")
+func GetEnvironmentVariableW(name: &readonly u16, buffer: &u16, size: u32) system: u32;
+
+@public @import(kernel32, "SetEnvironmentVariableW")
+func SetEnvironmentVariableW(name: &readonly u16, value: &readonly u16) system: i32;
+
+@public @import(kernel32, "GetEnvironmentStringsW")
+func GetEnvironmentStringsW() system: &u16;
+
+@public @import(kernel32, "FreeEnvironmentStringsW")
+func FreeEnvironmentStringsW(penv: &u16) system: i32;
+
+@public @import(kernel32, "LoadLibraryW")
+func LoadLibraryW(lib_file_name: &readonly u16) system: &Opaque;
+
+@public @import(kernel32, "LoadLibraryExW")
+func LoadLibraryExW(lib_file_name: &readonly u16, file: &Opaque, flags: u32) system: &Opaque;
+
+@public @import(kernel32, "FreeLibrary")
+func FreeLibrary(lib_module: &Opaque) system: i32;
+
+@public @import(kernel32, "GetProcAddress")
+func GetProcAddress(module: &Opaque, proc_name: &readonly u8) system: &Opaque;

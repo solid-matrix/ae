@@ -1,0 +1,157 @@
+// Cross-platform OS thread primitives (ThreadOptions, Thread: spawn/join, sleep, yield, id, cpu_count).
+
+/// 线程派生配置（`stack_size == 0` 表示使用平台默认栈大小）。
+@public
+struct ThreadOptions {
+    stack_size: usize,
+}
+
+/// 拥有型操作系统线程句柄（严格遵循 `spawn` <-> `join` 线性对偶）。
+///
+/// ## Ownership
+/// 由 `Thread::spawn*` 派生，必须经 `Thread::join` 汇合回收并释放底层 OS 句柄；不提供 `detach`。
+@public
+struct Thread {
+    @internal inner: OsThread,
+}
+
+@internal
+struct ThreadStart {
+    entry: &func(&Opaque),
+    ctx: &Opaque,
+    ready: u32,
+}
+
+@internal
+func thread_wait_handshake(start: &ThreadStart) {
+    let spins = @var(0u);
+    while (Atomic::load_acquire$[u32](start.ready) == 0_u32) {
+        if (*spins < 64u) {
+            Atomic::spin_loop();
+            set spins = *spins + 1u;
+        } else {
+            os_thread_yield();
+        }
+    }
+}
+
+/// 以指定栈大小（字节，`0` 表示平台默认）构造线程配置。
+@public
+func ThreadOptions::with_stack_size(stack_size: usize): ThreadOptions {
+    return ThreadOptions{ stack_size = stack_size };
+}
+
+// =========================================================================
+// Current thread control & system queries (0 debt)
+// =========================================================================
+
+/// 使当前线程休眠至少 `duration`（`Duration::zero()` 为空操作）。
+@public
+func Thread::sleep(duration: Duration) {
+    if (Duration::is_zero(duration)) {
+        return;
+    }
+    os_thread_sleep(duration);
+}
+
+/// 使当前线程休眠直至单调时钟达到 `deadline`。
+@public
+func Thread::sleep_until(deadline: Instant) {
+    while (true) {
+        let now = Instant::now();
+        let rem_res = Instant::duration_since(deadline, now);
+        if (rem_res is Result$[Duration, Error]::Err) {
+            return;
+        }
+        let rem = rem_res as Result$[Duration, Error]::Ok;
+        if (Duration::is_zero(rem)) {
+            return;
+        }
+        Thread::sleep(rem);
+    }
+}
+
+/// 主动让出当前线程的剩余 CPU 时间片。
+@public
+func Thread::yield() {
+    os_thread_yield();
+}
+
+/// 返回当前线程在进程内唯一的非零标识。
+@public
+func Thread::current_id(): u64 {
+    return os_thread_current_id();
+}
+
+/// 返回当前系统可用的逻辑 CPU 核心数（保底至少返回 `1`）。
+@public
+func Thread::cpu_count(): usize {
+    return os_thread_cpu_count();
+}
+
+// =========================================================================
+// Lifecycle (spawn <-> join)
+// =========================================================================
+
+/// 按完整配置派生新线程（无类型裸原语，零堆分配，通过栈握手将 `(entry, ctx)` 交接给新线程）。
+@public
+func Thread::spawn_with_options_raw(
+    options: ThreadOptions,
+    entry: &func(&Opaque),
+    ctx: &Opaque
+): Result$[Thread, Error] {
+    if (entry == @null(&func(&Opaque))) {
+        return Result$[Thread, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let res = os_thread_spawn(options.stack_size, entry, ctx);
+    if (res is Result$[OsThread, Error]::Err) {
+        return Result$[Thread, Error]::Err{ res as Result$[OsThread, Error]::Err };
+    }
+    return Result$[Thread, Error]::Ok{
+        Thread{ inner = res as Result$[OsThread, Error]::Ok },
+    };
+}
+
+/// 以默认配置派生新线程（无类型裸原语）。
+@public
+func Thread::spawn_raw(entry: &func(&Opaque), ctx: &Opaque): Result$[Thread, Error] {
+    return Thread::spawn_with_options_raw(ThreadOptions{ stack_size = 0u }, entry, ctx);
+}
+
+/// 按完整配置派生类型安全的新线程（工作函数直接接收 `&T`，无需 `@bitcast`）。
+@public
+func Thread::spawn_with_options$[T](
+    options: ThreadOptions,
+    entry: &func(&T),
+    ctx: &T
+): Result$[Thread, Error] {
+    if (entry == @null(&func(&T))) {
+        return Result$[Thread, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    return Thread::spawn_with_options_raw(
+        options,
+        @bitcast(&func(&Opaque), entry),
+        @bitcast(&Opaque, ctx)
+    );
+}
+
+/// 以默认配置派生类型安全的新线程（工作函数直接接收 `&T`，无需 `@bitcast`）。
+@public
+func Thread::spawn$[T](entry: &func(&T), ctx: &T): Result$[Thread, Error] {
+    return Thread::spawn_with_options$[T](ThreadOptions{ stack_size = 0u }, entry, ctx);
+}
+
+/// 阻塞等待目标线程执行结束并释放底层 OS 线程句柄（`-1` 湮灭）。
+@public
+func Thread::join(thread: &Thread): Status$[Error] {
+    if (!Thread::is_valid(thread)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+    }
+    return os_thread_join(thread.inner);
+}
+
+/// 判断线程句柄是否仍有效（尚未经 `Thread::join` 回收）。
+@public
+func Thread::is_valid(thread: &readonly Thread): bool {
+    return os_thread_is_valid(thread.inner);
+}

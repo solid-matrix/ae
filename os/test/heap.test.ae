@@ -1,0 +1,413 @@
+// Tests for os::Heap.
+
+@internal
+struct CountingBacking {
+    inner: Allocator,
+    live_alloc_count: usize,
+    live_bytes: usize,
+    total_allocs: usize,
+    total_frees: usize,
+}
+
+@internal
+func counting_backing_proc(
+    ctx: &Opaque,
+    op: u8,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let cb = @bitcast(&CountingBacking, ctx);
+    let inner = *(cb.inner);
+    if (op == Allocator::OP_ALLOC) {
+        let res = Allocator::alloc_raw(inner, new_len, align);
+        if (res is Result$[&u8, Error]::Err) {
+            return @null(&u8);
+        }
+        set cb.live_alloc_count = *(cb.live_alloc_count) + 1u;
+        set cb.live_bytes = *(cb.live_bytes) + new_len;
+        set cb.total_allocs = *(cb.total_allocs) + 1u;
+        return res as Result$[&u8, Error]::Ok;
+    }
+    if (op == Allocator::OP_ALLOC_ZEROED) {
+        let res = Allocator::alloc_raw_zeroed(inner, new_len, align);
+        if (res is Result$[&u8, Error]::Err) {
+            return @null(&u8);
+        }
+        set cb.live_alloc_count = *(cb.live_alloc_count) + 1u;
+        set cb.live_bytes = *(cb.live_bytes) + new_len;
+        set cb.total_allocs = *(cb.total_allocs) + 1u;
+        return res as Result$[&u8, Error]::Ok;
+    }
+    if (op == Allocator::OP_RESIZE) {
+        if (Allocator::resize_raw(inner, old_ref, old_len, new_len, align)) {
+            set cb.live_bytes = *(cb.live_bytes) - old_len + new_len;
+            return old_ref;
+        }
+        return @null(&u8);
+    }
+    if (op == Allocator::OP_REMAP) {
+        let res = Allocator::realloc_raw(inner, old_ref, old_len, new_len, align);
+        if (res is Result$[&u8, Error]::Err) {
+            return @null(&u8);
+        }
+        set cb.live_bytes = *(cb.live_bytes) - old_len + new_len;
+        return res as Result$[&u8, Error]::Ok;
+    }
+    if (op == Allocator::OP_FREE) {
+        Allocator::free_raw(inner, old_ref, old_len, align);
+        set cb.live_alloc_count = *(cb.live_alloc_count) - 1u;
+        set cb.live_bytes = *(cb.live_bytes) - old_len;
+        set cb.total_frees = *(cb.total_frees) + 1u;
+    }
+    return @null(&u8);
+}
+
+@internal
+func counting_backing_as_allocator(cb: &CountingBacking): Allocator {
+    return Allocator::make(@bitcast(&Opaque, cb), counting_backing_proc);
+}
+
+@test
+func test_heap_new_and_validation() {
+    let h = @var(Heap::new());
+    defer {
+        Heap::destroy(h);
+    }
+
+    testing::assert_eq_fmt$[usize](Heap::slab_size(h), usize::max(65536u, Page::size()), @location());
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_slab_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
+
+    // Invalid slab sizes (0, below 4096, non-power-of-two).
+    let _e1 = testing::assert_err_kind$[Heap](
+        Heap::new_with_backing(Page::allocator(), 0u),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _e2 = testing::assert_err_kind$[Heap](
+        Heap::new_with_backing(Page::allocator(), 2048u),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _e3 = testing::assert_err_kind$[Heap](
+        Heap::new_with_backing(Page::allocator(), 6000u),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+
+    // Valid minimum 4096-byte slab size + Heap::backing inspection.
+    let h_min = @var(
+        testing::assert_ok$[Heap, Error](
+            Heap::new_with_backing(Page::allocator(), 4096u),
+            @location()
+        )
+    );
+    defer {
+        Heap::destroy(h_min);
+    }
+    testing::assert_eq_fmt$[usize](Heap::slab_size(h_min), 4096u, @location());
+    let back_p = testing::assert_ok$[&u8, Error](
+        Allocator::alloc_raw(Heap::backing(h_min), 64u, 8u),
+        @location()
+    );
+    Allocator::free_raw(Heap::backing(h_min), back_p, 64u, 8u);
+}
+
+@test
+func test_heap_all_size_classes_and_alignment() {
+    let h = @var(Heap::new());
+    defer {
+        Heap::destroy(h);
+    }
+    let alloc = Heap::as_allocator(h);
+
+    let sizes = [20u]usize{
+        1u,
+        16u,
+        17u,
+        24u,
+        25u,
+        32u,
+        48u,
+        64u,
+        96u,
+        128u,
+        192u,
+        256u,
+        384u,
+        512u,
+        768u,
+        1024u,
+        1536u,
+        2048u,
+        4096u,
+        8192u,
+    };
+    let ptrs = @var_uninit([20u]&u8);
+    let expected_bytes = @var(0u);
+
+    let i = @var(0u);
+    while (*i < 20u) {
+        let sz = sizes[*i];
+        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, sz, 8u), @location());
+        testing::assert(Memory::is_aligned(@bitcast(usize, p), 8u), @location());
+        Memory::fill_bytes(p, @itoi(u8, *i + 1u), sz);
+        set ptrs[*i] = p;
+        set expected_bytes = *expected_bytes + sz;
+        set i = *i + 1u;
+    }
+
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 20u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), *expected_bytes, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
+
+    // Verify no slot overlap and free all.
+    set i = 0u;
+    while (*i < 20u) {
+        let sz = sizes[*i];
+        let p = *(ptrs[*i]);
+        let tag = @itoi(u8, *i + 1u);
+        testing::assert_eq_fmt$[u8](*p, tag, @location());
+        testing::assert_eq_fmt$[u8](*@offset(p, @itoi(isize, sz - 1u)), tag, @location());
+        Allocator::free_raw(alloc, p, sz, 8u);
+        set i = *i + 1u;
+    }
+
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 0u, @location());
+    testing::assert(Heap::live_slab_count(h) <= 1u, @location());
+
+    Heap::reclaim(h);
+    testing::assert_eq_fmt$[usize](Heap::live_slab_count(h), 0u, @location());
+
+    // Odd size class bumped for alignment (e.g. len = 20, align = 64 -> must be 64-byte aligned).
+    let oa = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 20u, 64u), @location());
+    testing::assert(Memory::is_aligned(@bitcast(usize, oa), 64u), @location());
+    Allocator::free_raw(alloc, oa, 20u, 64u);
+
+    let oa2 = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 5000u, 4096u), @location());
+    testing::assert(Memory::is_aligned(@bitcast(usize, oa2), 4096u), @location());
+    Allocator::free_raw(alloc, oa2, 5000u, 4096u);
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 0u, @location());
+}
+
+@test
+func test_heap_slab_full_recycle_and_zeroed() {
+    let cb = @var(
+        CountingBacking{
+            inner = Page::allocator(),
+            live_alloc_count = 0u,
+            live_bytes = 0u,
+            total_allocs = 0u,
+            total_frees = 0u,
+        }
+    );
+    let h = @var(
+        testing::assert_ok$[Heap, Error](
+            Heap::new_with_backing(counting_backing_as_allocator(cb), 4096u),
+            @location()
+        )
+    );
+    defer {
+        Heap::destroy(h);
+    }
+    let alloc = Heap::as_allocator(h);
+
+    // Fill multiple 4 KiB slabs of 256-byte objects (each slab fits 15 slots -> 40 slots = 3 slabs).
+    let ptrs = @var_uninit([40u]&u8);
+    let i = @var(0u);
+    while (*i < 40u) {
+        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 256u, 16u), @location());
+        Memory::fill_bytes(p, 0xEE_u8, 256u);
+        set ptrs[*i] = p;
+        set i = *i + 1u;
+    }
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 40u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 40u * 256u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_slab_count(h), 3u, @location());
+
+    // Free all: excess empty slabs returned immediately, 1 cached.
+    set i = 0u;
+    while (*i < 40u) {
+        Allocator::free_raw(alloc, *(ptrs[*i]), 256u, 16u);
+        set i = *i + 1u;
+    }
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_slab_count(h), 1u, @location());
+
+    // Allocate zeroed from recycled dirty slab -> must be completely zeroed.
+    let z = testing::assert_ok$[&u8, Error](
+        Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
+        @location()
+    );
+    let j = @var(0u);
+    while (*j < 256u) {
+        testing::assert_eq_fmt$[u8](*@offset(z, @itoi(isize, *j)), 0_u8, @location());
+        set j = *j + 1u;
+    }
+    Allocator::free_raw(alloc, z, 256u, 16u);
+
+    Heap::reclaim(h);
+    testing::assert_eq_fmt$[usize](Heap::live_slab_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](*(cb.live_alloc_count), 0u, @location());
+    testing::assert_eq_fmt$[usize](*(cb.live_bytes), 0u, @location());
+}
+
+@test
+func test_heap_large_objects_and_cross_class_realloc() {
+    let cb = @var(
+        CountingBacking{
+            inner = Page::allocator(),
+            live_alloc_count = 0u,
+            live_bytes = 0u,
+            total_allocs = 0u,
+            total_frees = 0u,
+        }
+    );
+    let h = @var(
+        testing::assert_ok$[Heap, Error](
+            Heap::new_with_backing(counting_backing_as_allocator(cb), 65536u),
+            @location()
+        )
+    );
+    defer {
+        Heap::destroy(h);
+    }
+    let alloc = Heap::as_allocator(h);
+
+    // Small -> same small class realloc is O(1) in place (address unchanged).
+    let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 100u, 8u), @location());
+    Memory::fill_bytes(p, 0x42_u8, 100u);
+    let p_same = testing::assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p, 100u, 120u, 8u),
+        @location()
+    );
+    testing::assert_eq_fmt$[usize](@bitcast(usize, p_same), @bitcast(usize, p), @location());
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 1u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 120u, @location());
+
+    // Small -> larger small class.
+    let p_med = testing::assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p_same, 120u, 500u, 8u),
+        @location()
+    );
+    testing::assert_eq_fmt$[u8](*p_med, 0x42_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p_med, 99i), 0x42_u8, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 1u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 500u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
+
+    // Small -> large (> 8192 B).
+    let p_large = testing::assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p_med, 500u, 20000u, 8u),
+        @location()
+    );
+    testing::assert_eq_fmt$[u8](*p_large, 0x42_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p_large, 99i), 0x42_u8, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 1u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 20000u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 1u, @location());
+
+    // Add a second large object so linked-list relinking on remap is exercised with >1 nodes.
+    let p_large2 = testing::assert_ok$[&u8, Error](
+        Allocator::alloc_raw(alloc, 32768u, 128u),
+        @location()
+    );
+    testing::assert(Memory::is_aligned(@bitcast(usize, p_large2), 128u), @location());
+    Memory::fill_bytes(p_large2, 0x99_u8, 32768u);
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 2u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 52768u, @location());
+
+    // Large -> larger large (exercises backing OP_REMAP / mremap and relinking).
+    let p_huge = testing::assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p_large, 20000u, 150000u, 8u),
+        @location()
+    );
+    testing::assert_eq_fmt$[u8](*p_huge, 0x42_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p_huge, 99i), 0x42_u8, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 2u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 182768u, @location());
+
+    // Large -> small.
+    let p_back = testing::assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p_huge, 150000u, 64u, 8u),
+        @location()
+    );
+    testing::assert_eq_fmt$[u8](*p_back, 0x42_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p_back, 63i), 0x42_u8, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 1u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 2u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 32832u, @location());
+
+    // Second large node still intact.
+    testing::assert_eq_fmt$[u8](*p_large2, 0x99_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p_large2, 32767i), 0x99_u8, @location());
+
+    Allocator::free_raw(alloc, p_back, 64u, 8u);
+    Allocator::free_raw(alloc, p_large2, 32768u, 128u);
+    Heap::reclaim(h);
+
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_slab_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](*(cb.live_alloc_count), 0u, @location());
+    testing::assert_eq_fmt$[usize](*(cb.live_bytes), 0u, @location());
+}
+
+@test
+func test_heap_destroy_reclaims_all_unfreed_allocations() {
+    let cb = @var(
+        CountingBacking{
+            inner = Page::allocator(),
+            live_alloc_count = 0u,
+            live_bytes = 0u,
+            total_allocs = 0u,
+            total_frees = 0u,
+        }
+    );
+    let h = @var(
+        testing::assert_ok$[Heap, Error](
+            Heap::new_with_backing(counting_backing_as_allocator(cb), 65536u),
+            @location()
+        )
+    );
+    let alloc = Heap::as_allocator(h);
+
+    // Intentionally leak mixed small, medium, and large allocations + an unfreed Buffer.
+    let _a = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 8u), @location());
+    let _b = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 1024u, 16u), @location());
+    let _c = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 8192u, 64u), @location());
+    let _d = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 40000u, 32u), @location());
+    let _e = testing::assert_ok$[&u8, Error](
+        Allocator::alloc_raw(alloc, 120000u, 4096u),
+        @location()
+    );
+    let buf = @var(Buffer::new(alloc));
+    testing::assert_status_ok$[Error](
+        Buffer::push_string(buf, "heap deterministic cleanup"),
+        @location()
+    );
+
+    testing::assert(*(cb.live_alloc_count) > 0u, @location());
+    testing::assert(Heap::live_alloc_count(h) > 0u, @location());
+
+    // Heap::destroy MUST synchronously return 100% of backing allocations.
+    Heap::destroy(h);
+    testing::assert_eq_fmt$[usize](Heap::live_alloc_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_slab_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
+    testing::assert_eq_fmt$[usize](*(cb.live_alloc_count), 0u, @location());
+    testing::assert_eq_fmt$[usize](*(cb.live_bytes), 0u, @location());
+
+    // Second destroy is idempotent.
+    Heap::destroy(h);
+    testing::assert_eq_fmt$[usize](*(cb.live_alloc_count), 0u, @location());
+}

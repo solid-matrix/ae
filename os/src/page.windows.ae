@@ -1,0 +1,228 @@
+// Windows Win32 VirtualAlloc / VirtualFree / VirtualProtect backend for Page and VirtualRegion.
+
+@internal
+let g_cached_page_size: &usize = @static(0u);
+
+@internal
+let g_cached_page_granularity: &usize = @static(0u);
+
+@internal
+func win32_page_protect(prot: PageProtect): u32 {
+    if (prot == PageProtect::Read) {
+        return windows::PAGE_READONLY;
+    }
+    if (prot == PageProtect::ReadWrite) {
+        return windows::PAGE_READWRITE;
+    }
+    if (prot == PageProtect::ReadExec) {
+        return windows::PAGE_EXECUTE_READ;
+    }
+    return windows::PAGE_NOACCESS;
+}
+
+@internal
+func os_init_page_info() {
+    let info = @var(@zeroed(windows::SystemInfo));
+    windows::GetSystemInfo(info);
+    let ps = @var(@itoi(usize, *(info.page_size)));
+    let ag = @var(@itoi(usize, *(info.allocation_granularity)));
+    if (*ps == 0u || !usize::is_power_of_two(*ps)) {
+        set ps = 4096u;
+    }
+    if (*ag == 0u || !usize::is_power_of_two(*ag)) {
+        set ag = 65536u;
+    }
+    if (*ag < *ps) {
+        set ag = *ps;
+    }
+    Atomic::store_relaxed$[usize](g_cached_page_size, *ps);
+    Atomic::store_relaxed$[usize](g_cached_page_granularity, *ag);
+}
+
+@internal
+func os_page_size(): usize {
+    let v = Atomic::load_relaxed$[usize](g_cached_page_size);
+    if (v != 0u) {
+        return v;
+    }
+    os_init_page_info();
+    return Atomic::load_relaxed$[usize](g_cached_page_size);
+}
+
+@internal
+func os_page_granularity(): usize {
+    let v = Atomic::load_relaxed$[usize](g_cached_page_granularity);
+    if (v != 0u) {
+        return v;
+    }
+    os_init_page_info();
+    return Atomic::load_relaxed$[usize](g_cached_page_granularity);
+}
+
+@internal
+func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
+    let raw = windows::VirtualAlloc(
+        @null(&Opaque),
+        aligned_len,
+        windows::MEM_RESERVE,
+        windows::PAGE_NOACCESS
+    );
+    if (raw == @null(&Opaque)) {
+        return Result$[&u8, Error]::Err{ windows::last_error() };
+    }
+    return Result$[&u8, Error]::Ok{ @bitcast(&u8, raw) };
+}
+
+@internal
+func os_region_unreserve(base: &u8, len: usize): Status$[Error] {
+    let ok = windows::VirtualFree(@bitcast(&Opaque, base), 0u, windows::MEM_RELEASE);
+    if (ok == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+    let raw = windows::VirtualAlloc(
+        @bitcast(&Opaque, addr),
+        len,
+        windows::MEM_COMMIT,
+        win32_page_protect(protect)
+    );
+    if (raw == @null(&Opaque)) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
+    let ok = windows::VirtualFree(@bitcast(&Opaque, addr), len, windows::MEM_DECOMMIT);
+    if (ok == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+    let old_prot = @var(0_u32);
+    let ok = windows::VirtualProtect(
+        @bitcast(&Opaque, addr),
+        len,
+        win32_page_protect(protect),
+        old_prot
+    );
+    if (ok == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_page_alloc_overaligned(aligned_len: usize, align: usize): &u8 {
+    let probe_res = usize::checked_add(aligned_len, align);
+    if (probe_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let probe_len = probe_res as Result$[usize, Error]::Ok;
+
+    let attempt = @var(0u);
+    while (*attempt < 16u) {
+        let probe = windows::VirtualAlloc(
+            @null(&Opaque),
+            probe_len,
+            windows::MEM_RESERVE,
+            windows::PAGE_NOACCESS
+        );
+        if (probe == @null(&Opaque)) {
+            return @null(&u8);
+        }
+        let probe_addr = @bitcast(usize, probe);
+        let aligned_addr_res = Memory::align_up(probe_addr, align);
+        let _freed = windows::VirtualFree(probe, 0u, windows::MEM_RELEASE);
+        if (aligned_addr_res is Result$[usize, Error]::Err) {
+            return @null(&u8);
+        }
+        let candidate = @bitcast(&Opaque, aligned_addr_res as Result$[usize, Error]::Ok);
+        let raw = windows::VirtualAlloc(
+            candidate,
+            aligned_len,
+            windows::MEM_RESERVE | windows::MEM_COMMIT,
+            windows::PAGE_READWRITE
+        );
+        if (raw != @null(&Opaque)) {
+            return @bitcast(&u8, raw);
+        }
+        set attempt = *attempt + 1u;
+    }
+    return @null(&u8);
+}
+
+@internal
+func os_page_alloc_raw(len: usize, align: usize): &u8 {
+    let ps = os_page_size();
+    let aligned_res = Memory::align_up(len, ps);
+    if (aligned_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let aligned_len = aligned_res as Result$[usize, Error]::Ok;
+    if (align > os_page_granularity()) {
+        return os_page_alloc_overaligned(aligned_len, align);
+    }
+    let raw = windows::VirtualAlloc(
+        @null(&Opaque),
+        aligned_len,
+        windows::MEM_RESERVE | windows::MEM_COMMIT,
+        windows::PAGE_READWRITE
+    );
+    if (raw == @null(&Opaque)) {
+        return @null(&u8);
+    }
+    return @bitcast(&u8, raw);
+}
+
+@internal
+func os_page_resize_raw(
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let ps = os_page_size();
+    let old_aligned_res = Memory::align_up(old_len, ps);
+    let new_aligned_res = Memory::align_up(new_len, ps);
+    if (old_aligned_res is Result$[usize, Error]::Err || new_aligned_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let old_aligned = old_aligned_res as Result$[usize, Error]::Ok;
+    let new_aligned = new_aligned_res as Result$[usize, Error]::Ok;
+    if (new_aligned > old_aligned) {
+        return @null(&u8);
+    }
+    if (new_aligned < old_aligned) {
+        let tail = @offset(old_ref, @itoi(isize, new_aligned));
+        let _ok = windows::VirtualFree(
+            @bitcast(&Opaque, tail),
+            old_aligned - new_aligned,
+            windows::MEM_DECOMMIT
+        );
+    }
+    return old_ref;
+}
+
+@internal
+func os_page_remap_raw(
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    return os_page_resize_raw(old_ref, old_len, new_len, align);
+}
+
+@internal
+func os_page_free_raw(old_ref: &u8, old_len: usize, align: usize) {
+    let _ok = windows::VirtualFree(@bitcast(&Opaque, old_ref), 0u, windows::MEM_RELEASE);
+}

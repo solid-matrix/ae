@@ -1,0 +1,124 @@
+// Tests for os::DynamicLibrary (platform constants, validation, open/close, symbol lookup & call).
+
+@test
+func test_dynamic_library_constants_and_validation() {
+    if (@target_os("windows")) {
+        testing::assert_str_eq(DynamicLibrary::FILE_PREFIX, "", @location());
+        testing::assert_str_eq(DynamicLibrary::FILE_EXTENSION, ".dll", @location());
+    } else if (@target_os("linux")) {
+        testing::assert_str_eq(DynamicLibrary::FILE_PREFIX, "lib", @location());
+        testing::assert_str_eq(DynamicLibrary::FILE_EXTENSION, ".so", @location());
+    } else if (@target_os("macos")) {
+        testing::assert_str_eq(DynamicLibrary::FILE_PREFIX, "lib", @location());
+        testing::assert_str_eq(DynamicLibrary::FILE_EXTENSION, ".dylib", @location());
+    }
+
+    // Empty path and embedded NUL are rejected with InvalidArgument.
+    let _e1 = testing::assert_err_kind$[DynamicLibrary](
+        DynamicLibrary::open(""),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let nul_arr = @var([3u]u8{ 97_u8, 0_u8, 98_u8 });
+    let nul_path = String::from_view(View$[u8]::from_array$[3u](nul_arr));
+    let _e2 = testing::assert_err_kind$[DynamicLibrary](
+        DynamicLibrary::open(nul_path),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+
+    // Nonexistent library fails cleanly (Unsupported on static musl, NotFound elsewhere).
+    if (@target_abi("musl")) {
+        let _u = testing::assert_err_kind$[DynamicLibrary](
+            DynamicLibrary::open("./__ae_os_nonexistent_lib_98765__.so"),
+            ErrorKind::Unsupported,
+            @location()
+        );
+    } else {
+        let _nf = testing::assert_err_kind$[DynamicLibrary](
+            DynamicLibrary::open("./__ae_os_nonexistent_lib_98765__.bin"),
+            ErrorKind::NotFound,
+            @location()
+        );
+    }
+}
+
+@test
+func test_dynamic_library_open_symbol_call_and_close() {
+    if (@target_abi("musl")) {
+        // Static musl binaries do not support runtime dlopen; verify clean Unsupported error.
+        let _u = testing::assert_err_kind$[DynamicLibrary](
+            DynamicLibrary::open("libc.so.6"),
+            ErrorKind::Unsupported,
+            @location()
+        );
+        return;
+    }
+
+    let lib_name = @var("libc.so.6");
+    let sym_name = @var("getpid");
+    if (@target_os("windows")) {
+        set lib_name = "kernel32.dll";
+        set sym_name = "GetCurrentProcessId";
+    } else if (@target_os("macos")) {
+        set lib_name = "/usr/lib/libSystem.B.dylib";
+        set sym_name = "getpid";
+    }
+
+    let lib = @var(testing::assert_ok$[DynamicLibrary, Error](
+        DynamicLibrary::open(*lib_name),
+        @location()
+    ));
+    defer {
+        let _st = DynamicLibrary::close(lib);
+    }
+
+    testing::assert(DynamicLibrary::is_valid(lib), @location());
+    testing::assert(DynamicLibrary::has_symbol(lib, *sym_name), @location());
+    testing::assert(!DynamicLibrary::has_symbol(lib, "__ae_os_missing_symbol_xyz_999__"), @location());
+    testing::assert(!DynamicLibrary::has_symbol(lib, ""), @location());
+
+    // Raw symbol lookup + validation + NotFound.
+    let raw = testing::assert_ok$[&Opaque, Error](
+        DynamicLibrary::get_symbol_raw(lib, *sym_name),
+        @location()
+    );
+    testing::assert(raw != @null(&Opaque), @location());
+
+    let _bad_sym = testing::assert_err_kind$[&Opaque](
+        DynamicLibrary::get_symbol_raw(lib, ""),
+        ErrorKind::InvalidArgument,
+        @location()
+    );
+    let _miss = testing::assert_err_kind$[&Opaque](
+        DynamicLibrary::get_symbol_raw(lib, "__ae_os_missing_symbol_xyz_999__"),
+        ErrorKind::NotFound,
+        @location()
+    );
+
+    // Typed function-reference lookup and real cross-FFI invocation.
+    if (@target_os("windows")) {
+        let fn_pid = testing::assert_ok$[&func() system: u32, Error](
+            DynamicLibrary::get_symbol$[&func() system: u32](lib, "GetCurrentProcessId"),
+            @location()
+        );
+        testing::assert_eq_fmt$[u32](fn_pid(), Process::id(), @location());
+    } else {
+        let fn_pid = testing::assert_ok$[&func() cdecl: i32, Error](
+            DynamicLibrary::get_symbol$[&func() cdecl: i32](lib, "getpid"),
+            @location()
+        );
+        testing::assert_eq_fmt$[u32](@bitcast(u32, fn_pid()), Process::id(), @location());
+    }
+
+    // Close is idempotent and invalidates subsequent queries.
+    testing::assert_status_ok$[Error](DynamicLibrary::close(lib), @location());
+    testing::assert(!DynamicLibrary::is_valid(lib), @location());
+    testing::assert(!DynamicLibrary::has_symbol(lib, *sym_name), @location());
+    let _closed = testing::assert_err_kind$[&Opaque](
+        DynamicLibrary::get_symbol_raw(lib, *sym_name),
+        ErrorKind::Closed,
+        @location()
+    );
+    testing::assert_status_ok$[Error](DynamicLibrary::close(lib), @location());
+}

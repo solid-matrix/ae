@@ -1,0 +1,152 @@
+// Windows Win32 SRWLock & ConditionVariable backend for Mutex, RwLock, and Condition.
+
+@internal
+struct OsMutex {
+    raw: windows::SrwLock,
+}
+
+@internal
+struct OsRwLock {
+    raw: windows::SrwLock,
+}
+
+@internal
+struct OsCondition {
+    raw: windows::ConditionVariable,
+}
+
+@internal
+let OS_MUTEX_INIT: OsMutex = OsMutex{ raw = @zeroed(windows::SrwLock) };
+
+@internal
+let OS_RWLOCK_INIT: OsRwLock = OsRwLock{ raw = @zeroed(windows::SrwLock) };
+
+@internal
+let OS_CONDITION_INIT: OsCondition = OsCondition{ raw = @zeroed(windows::ConditionVariable) };
+
+@internal
+func os_mutex_destroy(inner: &OsMutex) {
+    set inner.raw = @zeroed(windows::SrwLock);
+}
+
+@internal
+func os_mutex_lock(inner: &OsMutex) {
+    windows::AcquireSRWLockExclusive(inner.raw);
+}
+
+@internal
+func os_mutex_try_lock(inner: &OsMutex): bool {
+    return windows::TryAcquireSRWLockExclusive(inner.raw) != 0_u8;
+}
+
+@internal
+func os_mutex_unlock(inner: &OsMutex) {
+    windows::ReleaseSRWLockExclusive(inner.raw);
+}
+
+@internal
+func os_rwlock_destroy(inner: &OsRwLock) {
+    set inner.raw = @zeroed(windows::SrwLock);
+}
+
+@internal
+func os_rwlock_lock_read(inner: &OsRwLock) {
+    windows::AcquireSRWLockShared(inner.raw);
+}
+
+@internal
+func os_rwlock_try_lock_read(inner: &OsRwLock): bool {
+    return windows::TryAcquireSRWLockShared(inner.raw) != 0_u8;
+}
+
+@internal
+func os_rwlock_unlock_read(inner: &OsRwLock) {
+    windows::ReleaseSRWLockShared(inner.raw);
+}
+
+@internal
+func os_rwlock_lock_write(inner: &OsRwLock) {
+    windows::AcquireSRWLockExclusive(inner.raw);
+}
+
+@internal
+func os_rwlock_try_lock_write(inner: &OsRwLock): bool {
+    return windows::TryAcquireSRWLockExclusive(inner.raw) != 0_u8;
+}
+
+@internal
+func os_rwlock_unlock_write(inner: &OsRwLock) {
+    windows::ReleaseSRWLockExclusive(inner.raw);
+}
+
+@internal
+func os_condition_destroy(inner: &OsCondition) {
+    set inner.raw = @zeroed(windows::ConditionVariable);
+}
+
+@internal
+func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
+    let ok = windows::SleepConditionVariableSRW(cv.raw, m.raw, windows::INFINITE, 0_u32);
+    if (ok == 0_i32) {
+        trap_error("Condition::wait", windows::last_error());
+    }
+}
+
+@internal
+func win_duration_to_timeout_ms(d: Duration): u32 {
+    let secs = Duration::seconds(d);
+    if (secs >= WIN_SLEEP_CHUNK_SECS) {
+        return WIN_SLEEP_CHUNK_MS;
+    }
+    let nanos = Duration::subsecond_nanoseconds(d);
+    let sub_ms = @itoi(u64, (nanos + 999_999_u32) / 1_000_000_u32);
+    let total = secs * 1_000_u64 + sub_ms;
+    if (total == 0_u64) {
+        return 1_u32;
+    }
+    if (total >= @itoi(u64, WIN_SLEEP_CHUNK_MS)) {
+        return WIN_SLEEP_CHUNK_MS;
+    }
+    return @itoi(u32, total);
+}
+
+@internal
+func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status$[Error] {
+    let deadline_opt = Instant::checked_add(Instant::now(), timeout);
+    let rem = @var(timeout);
+
+    while (true) {
+        let ms = win_duration_to_timeout_ms(*rem);
+        let ok = windows::SleepConditionVariableSRW(cv.raw, m.raw, ms, 0_u32);
+        if (ok != 0_i32) {
+            return Status$[Error]::Ok;
+        }
+        let code = windows::GetLastError();
+        if (code != windows::ERROR_TIMEOUT) {
+            return Status$[Error]::Err{ windows::error_from_code(code) };
+        }
+        // If total timeout exceeded one 49.7-day Win32 chunk, keep waiting until monotonic deadline.
+        if (deadline_opt is Result$[Instant, Error]::Ok) {
+            let left_res = Instant::duration_since(deadline_opt as Result$[Instant, Error]::Ok, Instant::now());
+            if (left_res is Result$[Duration, Error]::Ok) {
+                let left = left_res as Result$[Duration, Error]::Ok;
+                if (!Duration::is_zero(left)) {
+                    set rem = left;
+                    continue;
+                }
+            }
+        }
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+    }
+    return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+}
+
+@internal
+func os_condition_notify_one(cv: &OsCondition) {
+    windows::WakeConditionVariable(cv.raw);
+}
+
+@internal
+func os_condition_notify_all(cv: &OsCondition) {
+    windows::WakeAllConditionVariable(cv.raw);
+}

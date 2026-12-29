@@ -1,0 +1,77 @@
+// Linux virtual memory mapping, protection, sysconf, and libc allocator APIs.
+
+@public
+let PROT_NONE: i32 = 0_i32;
+@public
+let PROT_READ: i32 = 1_i32;
+@public
+let PROT_WRITE: i32 = 2_i32;
+@public
+let PROT_EXEC: i32 = 4_i32;
+
+@public
+let MAP_SHARED: i32 = 0x01_i32;
+@public
+let MAP_PRIVATE: i32 = 0x02_i32;
+@public
+let MAP_FIXED: i32 = 0x10_i32;
+@public
+let MAP_ANONYMOUS: i32 = 0x20_i32;
+
+@public
+let MAP_FAILED: &Opaque = @bitcast(&Opaque, ~0u);
+
+@public
+let MREMAP_MAYMOVE: i32 = 1_i32;
+
+@public
+let MADV_NORMAL: i32 = 0_i32;
+@public
+let MADV_RANDOM: i32 = 1_i32;
+@public
+let MADV_SEQUENTIAL: i32 = 2_i32;
+@public
+let MADV_WILLNEED: i32 = 3_i32;
+@public
+let MADV_DONTNEED: i32 = 4_i32;
+
+@public
+let MS_ASYNC: i32 = 1_i32;
+@public
+let MS_INVALIDATE: i32 = 2_i32;
+@public
+let MS_SYNC: i32 = 4_i32;
+
+@public
+let _SC_PAGESIZE: i32 = 30_i32;
+@public
+let _SC_NPROCESSORS_CONF: i32 = 83_i32;
+@public
+let _SC_NPROCESSORS_ONLN: i32 = 84_i32;
+
+@public @import(libc, "munmap")
+func munmap(addr: &Opaque, length: usize) cdecl: i32;
+
+@public @import(libc, "mremap")
+func mremap(old_address: &Opaque, old_size: usize, new_size: usize, flags: i32) cdecl: &Opaque;
+
+@public @import(libc, "mprotect")
+func mprotect(addr: &Opaque, length: usize, prot: i32) cdecl: i32;
+
+@public @import(libc, "madvise")
+func madvise(addr: &Opaque, length: usize, advice: i32) cdecl: i32;
+
+@public @import(libc, "msync")
+func msync(addr: &Opaque, length: usize, flags: i32) cdecl: i32;
+
+@public @import(libc, "sysconf")
+func sysconf(name: i32) cdecl: isize;
+
+@public @import(libc, "malloc")
+func malloc(size: usize) cdecl: &Opaque;
+
+@public @import(libc, "realloc")
+func realloc(ptr: &Opaque, size: usize) cdecl: &Opaque;
+
+@public @import(libc, "free")
+func free(ptr: &Opaque) cdecl;

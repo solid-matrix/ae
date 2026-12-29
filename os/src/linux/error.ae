@@ -1,0 +1,390 @@
+// Linux errno constants, thread-local errno access, and core::Error domain mapping.
+
+@public
+let EPERM: i32 = 1_i32;
+@public
+let ENOENT: i32 = 2_i32;
+@public
+let ESRCH: i32 = 3_i32;
+@public
+let EINTR: i32 = 4_i32;
+@public
+let EIO: i32 = 5_i32;
+@public
+let ENXIO: i32 = 6_i32;
+@public
+let E2BIG: i32 = 7_i32;
+@public
+let ENOEXEC: i32 = 8_i32;
+@public
+let EBADF: i32 = 9_i32;
+@public
+let ECHILD: i32 = 10_i32;
+@public
+let EAGAIN: i32 = 11_i32;
+@public
+let EWOULDBLOCK: i32 = 11_i32;
+@public
+let ENOMEM: i32 = 12_i32;
+@public
+let EACCES: i32 = 13_i32;
+@public
+let EFAULT: i32 = 14_i32;
+@public
+let EBUSY: i32 = 16_i32;
+@public
+let EEXIST: i32 = 17_i32;
+@public
+let EXDEV: i32 = 18_i32;
+@public
+let ENODEV: i32 = 19_i32;
+@public
+let ENOTDIR: i32 = 20_i32;
+@public
+let EISDIR: i32 = 21_i32;
+@public
+let EINVAL: i32 = 22_i32;
+@public
+let ENFILE: i32 = 23_i32;
+@public
+let EMFILE: i32 = 24_i32;
+@public
+let ENOTTY: i32 = 25_i32;
+@public
+let ETXTBSY: i32 = 26_i32;
+@public
+let EFBIG: i32 = 27_i32;
+@public
+let ENOSPC: i32 = 28_i32;
+@public
+let ESPIPE: i32 = 29_i32;
+@public
+let EROFS: i32 = 30_i32;
+@public
+let EMLINK: i32 = 31_i32;
+@public
+let EPIPE: i32 = 32_i32;
+@public
+let EDOM: i32 = 33_i32;
+@public
+let ERANGE: i32 = 34_i32;
+@public
+let EDEADLK: i32 = 35_i32;
+@public
+let ENAMETOOLONG: i32 = 36_i32;
+@public
+let ENOLCK: i32 = 37_i32;
+@public
+let ENOSYS: i32 = 38_i32;
+@public
+let ENOTEMPTY: i32 = 39_i32;
+@public
+let ELOOP: i32 = 40_i32;
+@public
+let EILSEQ: i32 = 84_i32;
+@public
+let EOPNOTSUPP: i32 = 95_i32;
+@public
+let ENOTSUP: i32 = 95_i32;
+@public
+let EADDRINUSE: i32 = 98_i32;
+@public
+let EADDRNOTAVAIL: i32 = 99_i32;
+@public
+let ENETUNREACH: i32 = 101_i32;
+@public
+let ECONNABORTED: i32 = 103_i32;
+@public
+let ECONNRESET: i32 = 104_i32;
+@public
+let ENOTCONN: i32 = 107_i32;
+@public
+let ETIMEDOUT: i32 = 110_i32;
+@public
+let ECONNREFUSED: i32 = 111_i32;
+@public
+let EHOSTUNREACH: i32 = 113_i32;
+@public
+let EINPROGRESS: i32 = 115_i32;
+@public
+let ECANCELED: i32 = 125_i32;
+
+@public @import(libc, "__errno_location")
+func __errno_location() cdecl: &i32;
+
+@public
+func get_errno(): i32 {
+    return *__errno_location();
+}
+
+@public
+func set_errno(code: i32) {
+    set __errno_location() = code;
+}
+
+@internal
+func map_linux_error_kind(code: i32): ErrorKind {
+    if (code == ENOENT || code == ESRCH) {
+        return ErrorKind::NotFound;
+    }
+    if (code == EPERM || code == EACCES) {
+        return ErrorKind::PermissionDenied;
+    }
+    if (code == EROFS) {
+        return ErrorKind::ReadOnly;
+    }
+    if (code == EMFILE || code == ENFILE) {
+        return ErrorKind::TooManyOpenFiles;
+    }
+    if (code == EXDEV) {
+        return ErrorKind::CrossDevice;
+    }
+    if (code == ENOSPC) {
+        return ErrorKind::StorageFull;
+    }
+    if (code == ENAMETOOLONG) {
+        return ErrorKind::NameTooLong;
+    }
+    if (code == EFBIG) {
+        return ErrorKind::FileTooLarge;
+    }
+    if (code == EMLINK) {
+        return ErrorKind::TooManyLinks;
+    }
+    if (code == EEXIST) {
+        return ErrorKind::AlreadyExists;
+    }
+    if (code == ESPIPE) {
+        return ErrorKind::NotSeekable;
+    }
+    if (code == ELOOP) {
+        return ErrorKind::SymlinkLoop;
+    }
+    if (code == EINVAL || code == EDOM || code == E2BIG || code == EFAULT) {
+        return ErrorKind::InvalidArgument;
+    }
+    if (code == EBADF) {
+        return ErrorKind::InvalidHandle;
+    }
+    if (code == ENOTDIR) {
+        return ErrorKind::NotDirectory;
+    }
+    if (code == EISDIR) {
+        return ErrorKind::IsDirectory;
+    }
+    if (code == ENOTEMPTY) {
+        return ErrorKind::DirectoryNotEmpty;
+    }
+    if (code == EPIPE) {
+        return ErrorKind::BrokenPipe;
+    }
+    if (code == EINTR) {
+        return ErrorKind::Interrupted;
+    }
+    if (code == ECANCELED) {
+        return ErrorKind::Canceled;
+    }
+    if (code == EAGAIN || code == EINPROGRESS) {
+        return ErrorKind::WouldBlock;
+    }
+    if (code == ETIMEDOUT) {
+        return ErrorKind::TimedOut;
+    }
+    if (code == ERANGE) {
+        return ErrorKind::BufferTooSmall;
+    }
+    if (code == EILSEQ) {
+        return ErrorKind::InvalidEncoding;
+    }
+    if (code == ENOMEM) {
+        return ErrorKind::OutOfMemory;
+    }
+    if (code == ENOSYS || code == EOPNOTSUPP || code == ENOTTY) {
+        return ErrorKind::Unsupported;
+    }
+    if (code == EBUSY || code == ETXTBSY) {
+        return ErrorKind::Busy;
+    }
+    if (code == EDEADLK) {
+        return ErrorKind::Deadlock;
+    }
+    if (code == ECONNREFUSED) {
+        return ErrorKind::ConnectionRefused;
+    }
+    if (code == ECONNRESET) {
+        return ErrorKind::ConnectionReset;
+    }
+    if (code == ECONNABORTED) {
+        return ErrorKind::ConnectionAborted;
+    }
+    if (code == ENOTCONN) {
+        return ErrorKind::NotConnected;
+    }
+    if (code == EADDRINUSE) {
+        return ErrorKind::AddressInUse;
+    }
+    if (code == EADDRNOTAVAIL) {
+        return ErrorKind::AddressUnavailable;
+    }
+    if (code == EHOSTUNREACH) {
+        return ErrorKind::HostUnreachable;
+    }
+    if (code == ENETUNREACH) {
+        return ErrorKind::NetworkUnreachable;
+    }
+    return ErrorKind::Unknown;
+}
+
+@internal
+func linux_error_message(code_u: u32): String {
+    let code = @itoi(i32, code_u);
+    if (code == EPERM) {
+        return "EPERM";
+    }
+    if (code == ENOENT) {
+        return "ENOENT";
+    }
+    if (code == ESRCH) {
+        return "ESRCH";
+    }
+    if (code == EINTR) {
+        return "EINTR";
+    }
+    if (code == EIO) {
+        return "EIO";
+    }
+    if (code == EBADF) {
+        return "EBADF";
+    }
+    if (code == ECHILD) {
+        return "ECHILD";
+    }
+    if (code == EAGAIN) {
+        return "EAGAIN";
+    }
+    if (code == ENOMEM) {
+        return "ENOMEM";
+    }
+    if (code == EACCES) {
+        return "EACCES";
+    }
+    if (code == EFAULT) {
+        return "EFAULT";
+    }
+    if (code == EBUSY) {
+        return "EBUSY";
+    }
+    if (code == EEXIST) {
+        return "EEXIST";
+    }
+    if (code == EXDEV) {
+        return "EXDEV";
+    }
+    if (code == ENOTDIR) {
+        return "ENOTDIR";
+    }
+    if (code == EISDIR) {
+        return "EISDIR";
+    }
+    if (code == EINVAL) {
+        return "EINVAL";
+    }
+    if (code == ENFILE) {
+        return "ENFILE";
+    }
+    if (code == EMFILE) {
+        return "EMFILE";
+    }
+    if (code == ENOTTY) {
+        return "ENOTTY";
+    }
+    if (code == ENOSPC) {
+        return "ENOSPC";
+    }
+    if (code == ESPIPE) {
+        return "ESPIPE";
+    }
+    if (code == EROFS) {
+        return "EROFS";
+    }
+    if (code == EPIPE) {
+        return "EPIPE";
+    }
+    if (code == ERANGE) {
+        return "ERANGE";
+    }
+    if (code == EDEADLK) {
+        return "EDEADLK";
+    }
+    if (code == ENAMETOOLONG) {
+        return "ENAMETOOLONG";
+    }
+    if (code == ENOSYS) {
+        return "ENOSYS";
+    }
+    if (code == ENOTEMPTY) {
+        return "ENOTEMPTY";
+    }
+    if (code == ELOOP) {
+        return "ELOOP";
+    }
+    if (code == EILSEQ) {
+        return "EILSEQ";
+    }
+    if (code == EOPNOTSUPP) {
+        return "EOPNOTSUPP";
+    }
+    if (code == EADDRINUSE) {
+        return "EADDRINUSE";
+    }
+    if (code == EADDRNOTAVAIL) {
+        return "EADDRNOTAVAIL";
+    }
+    if (code == ENETUNREACH) {
+        return "ENETUNREACH";
+    }
+    if (code == ECONNABORTED) {
+        return "ECONNABORTED";
+    }
+    if (code == ECONNRESET) {
+        return "ECONNRESET";
+    }
+    if (code == ENOTCONN) {
+        return "ENOTCONN";
+    }
+    if (code == ETIMEDOUT) {
+        return "ETIMEDOUT";
+    }
+    if (code == ECONNREFUSED) {
+        return "ECONNREFUSED";
+    }
+    if (code == EHOSTUNREACH) {
+        return "EHOSTUNREACH";
+    }
+    if (code == EINPROGRESS) {
+        return "EINPROGRESS";
+    }
+    if (code == ECANCELED) {
+        return "ECANCELED";
+    }
+    return "";
+}
+
+@public
+func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
+    return Error::format_parts(w, "linux", kind, linux_error_message(code));
+}
+
+@public
+func error_from_code(code: i32): Error {
+    let raw = @var(0_u32);
+    if (code > 0_i32) {
+        set raw = @itoi(u32, code);
+    }
+    return Error::make(format_error, map_linux_error_kind(code), *raw);
+}
+
+@public
+func last_error(): Error {
+    return error_from_code(get_errno());
+}

@@ -1,0 +1,248 @@
+// Cross-platform OS virtual memory primitives (PageProtect, Page, VirtualRegion).
+
+@public
+enum PageProtect: u8 {
+    None = 0_u8,
+    Read = 1_u8,
+    ReadWrite = 2_u8,
+    ReadExec = 3_u8,
+}
+
+@public
+func PageProtect::equal(left: PageProtect, right: PageProtect): bool {
+    return left == right;
+}
+
+@public
+func PageProtect::format(w: &Writer, protect: PageProtect, spec: String): Status$[Error] {
+    if (spec.len != 0u) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidFormat) };
+    }
+    if (protect == PageProtect::Read) {
+        return Writer::write_string(w, "read");
+    }
+    if (protect == PageProtect::ReadWrite) {
+        return Writer::write_string(w, "read_write");
+    }
+    if (protect == PageProtect::ReadExec) {
+        return Writer::write_string(w, "read_exec");
+    }
+    return Writer::write_string(w, "none");
+}
+
+// =========================================================================
+// Page: stateless OS page queries and thread-safe page allocator
+// =========================================================================
+
+@public
+struct Page;
+
+@internal
+func page_allocator_proc(
+    ctx: &Opaque,
+    op: u8,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    if (op == Allocator::OP_ALLOC || op == Allocator::OP_ALLOC_ZEROED) {
+        // Fresh OS virtual pages are guaranteed zero-initialized by the kernel.
+        return os_page_alloc_raw(new_len, align);
+    }
+    if (op == Allocator::OP_RESIZE) {
+        return os_page_resize_raw(old_ref, old_len, new_len, align);
+    }
+    if (op == Allocator::OP_REMAP) {
+        return os_page_remap_raw(old_ref, old_len, new_len, align);
+    }
+    if (op == Allocator::OP_FREE) {
+        os_page_free_raw(old_ref, old_len, align);
+    }
+    return @null(&u8);
+}
+
+@public
+func Page::size(): usize {
+    return os_page_size();
+}
+
+@public
+func Page::granularity(): usize {
+    return os_page_granularity();
+}
+
+@public
+func Page::allocator(): Allocator {
+    return Allocator::make(@null(&Opaque), page_allocator_proc);
+}
+
+// =========================================================================
+// VirtualRegion: owned 16-byte reserved virtual address space
+// =========================================================================
+
+@public
+struct VirtualRegion {
+    @internal base: &u8,
+    @internal byte_len: usize,
+}
+
+@internal
+func virtual_region_validate_range(
+    r: &readonly VirtualRegion,
+    offset: usize,
+    len: usize
+): Status$[Error] {
+    if (!VirtualRegion::is_valid(r)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidState) };
+    }
+    let ps = Page::size();
+    if (!Memory::is_aligned(offset, ps) || !Memory::is_aligned(len, ps)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let end_res = usize::checked_add(offset, len);
+    if (end_res is Result$[usize, Error]::Err) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+    }
+    if ((end_res as Result$[usize, Error]::Ok) > *(r.byte_len)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@public
+func VirtualRegion::reserve(len: usize): Result$[VirtualRegion, Error] {
+    if (len == 0u) {
+        return Result$[VirtualRegion, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let aligned_res = Memory::align_up(len, Page::granularity());
+    if (aligned_res is Result$[usize, Error]::Err) {
+        return Result$[VirtualRegion, Error]::Err{ aligned_res as Result$[usize, Error]::Err };
+    }
+    let aligned = aligned_res as Result$[usize, Error]::Ok;
+    let base_res = os_region_reserve(aligned);
+    if (base_res is Result$[&u8, Error]::Err) {
+        return Result$[VirtualRegion, Error]::Err{ base_res as Result$[&u8, Error]::Err };
+    }
+    return Result$[VirtualRegion, Error]::Ok{
+        VirtualRegion{
+            base = base_res as Result$[&u8, Error]::Ok,
+            byte_len = aligned,
+        },
+    };
+}
+
+@public
+func VirtualRegion::unreserve(r: &VirtualRegion): Status$[Error] {
+    if (!VirtualRegion::is_valid(r)) {
+        return Status$[Error]::Ok;
+    }
+    let st = os_region_unreserve(*(r.base), *(r.byte_len));
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    set r.base = @null(&u8);
+    set r.byte_len = 0u;
+    return Status$[Error]::Ok;
+}
+
+@public
+func VirtualRegion::commit(
+    r: &VirtualRegion,
+    offset: usize,
+    len: usize,
+    protect: PageProtect
+): Status$[Error] {
+    if (protect == PageProtect::None) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let valid = virtual_region_validate_range(r, offset, len);
+    if (valid is Status$[Error]::Err) {
+        return valid;
+    }
+    if (len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    return os_region_commit(@offset(*(r.base), @itoi(isize, offset)), len, protect);
+}
+
+@public
+func VirtualRegion::decommit(
+    r: &VirtualRegion,
+    offset: usize,
+    len: usize
+): Status$[Error] {
+    let valid = virtual_region_validate_range(r, offset, len);
+    if (valid is Status$[Error]::Err) {
+        return valid;
+    }
+    if (len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    return os_region_decommit(@offset(*(r.base), @itoi(isize, offset)), len);
+}
+
+@public
+func VirtualRegion::protect(
+    r: &VirtualRegion,
+    offset: usize,
+    len: usize,
+    protect: PageProtect
+): Status$[Error] {
+    let valid = virtual_region_validate_range(r, offset, len);
+    if (valid is Status$[Error]::Err) {
+        return valid;
+    }
+    if (len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    return os_region_protect(@offset(*(r.base), @itoi(isize, offset)), len, protect);
+}
+
+@public
+func VirtualRegion::len(r: &readonly VirtualRegion): usize {
+    return *(r.byte_len);
+}
+
+@public
+func VirtualRegion::is_valid(r: &readonly VirtualRegion): bool {
+    return *(r.base) != @null(&u8) && *(r.byte_len) > 0u;
+}
+
+@public
+func VirtualRegion::as_view(
+    r: &readonly VirtualRegion,
+    offset: usize,
+    len: usize
+): View$[u8] {
+    let total = *(r.byte_len);
+    if (offset > total || len > total - offset) {
+        trap("VirtualRegion::as_view: out of range: sub-range exceeds reserved length");
+    }
+    if (len == 0u) {
+        return View$[u8]::empty();
+    }
+    return View$[u8]{
+        data = @offset(*(r.base), @itoi(isize, offset)),
+        len = len,
+    };
+}
+
+@public
+func VirtualRegion::as_slice(
+    r: &VirtualRegion,
+    offset: usize,
+    len: usize
+): Slice$[u8] {
+    let total = *(r.byte_len);
+    if (offset > total || len > total - offset) {
+        trap("VirtualRegion::as_slice: out of range: sub-range exceeds reserved length");
+    }
+    if (len == 0u) {
+        return Slice$[u8]::empty();
+    }
+    return Slice$[u8]{
+        data = @offset(*(r.base), @itoi(isize, offset)),
+        len = len,
+    };
+}

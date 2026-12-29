@@ -1,0 +1,449 @@
+// Concurrent tests for os::Mutex, os::RwLock, os::Condition, and os::Once.
+
+@internal
+let TEST_STATIC_MUTEX: &Mutex = @static(Mutex::INIT);
+
+@internal
+let TEST_STATIC_RWLOCK: &RwLock = @static(RwLock::INIT);
+
+@internal
+let TEST_STATIC_COND: &Condition = @static(Condition::INIT);
+
+@internal
+let TEST_STATIC_ONCE: &Once = @static(Once::INIT);
+
+@internal
+let TEST_STATIC_ONCE_RUNS: &u32 = @static(0_u32);
+
+@internal
+let TEST_STATIC_ONCE_VAL: &u64 = @static(0_u64);
+
+// =========================================================================
+// Mutex test helpers
+// =========================================================================
+
+@internal
+struct TestMutexCtx {
+    lock: &Mutex,
+    counter: u64,
+    iters: u64,
+}
+
+@internal
+func test_mutex_worker(ctx: &TestMutexCtx) {
+    let lock = *(ctx.lock);
+    let iters = *(ctx.iters);
+    let i = @var(0_u64);
+    while (*i < iters) {
+        Mutex::lock(lock);
+        set ctx.counter = *(ctx.counter) + 1_u64;
+        Mutex::unlock(lock);
+        set i = *i + 1_u64;
+    }
+}
+
+@internal
+struct TestTryLockCtx {
+    lock: &Mutex,
+    saw_busy: bool,
+}
+
+@internal
+func test_try_lock_worker(ctx: &TestTryLockCtx) {
+    let lock = *(ctx.lock);
+    if (!Mutex::try_lock(lock)) {
+        set ctx.saw_busy = true;
+    } else {
+        Mutex::unlock(lock);
+    }
+}
+
+@test
+func test_mutex_static_try_lock_and_contention() {
+    // 1. Global @static(Mutex::INIT)
+    Mutex::lock(TEST_STATIC_MUTEX);
+    Mutex::unlock(TEST_STATIC_MUTEX);
+
+    // 2. try_lock fails when held by another thread.
+    let m = @var(Mutex::new());
+    defer {
+        Mutex::destroy(m);
+    }
+    testing::assert(Mutex::try_lock(m), @location());
+    let try_ctx = @var(TestTryLockCtx{ lock = m, saw_busy = false });
+    let probe = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[TestTryLockCtx](test_try_lock_worker, try_ctx),
+        @location()
+    ));
+    testing::assert_status_ok$[Error](Thread::join(probe), @location());
+    Mutex::unlock(m);
+    testing::assert(*(try_ctx.saw_busy), @location());
+
+    // 3. 8 threads x 20,000 increments = exact 160,000 under contention.
+    let shared = @var(TestMutexCtx{ lock = m, counter = 0_u64, iters = 20_000_u64 });
+    let threads = @var_uninit([8u]Thread);
+    let i = @var(0u);
+    while (*i < 8u) {
+        set threads[*i] = testing::assert_ok$[Thread, Error](
+            Thread::spawn$[TestMutexCtx](test_mutex_worker, shared),
+            @location()
+        );
+        set i = *i + 1u;
+    }
+    let j = @var(0u);
+    while (*j < 8u) {
+        testing::assert_status_ok$[Error](Thread::join(threads[*j]), @location());
+        set j = *j + 1u;
+    }
+    testing::assert_eq_fmt$[u64](*(shared.counter), 160_000_u64, @location());
+}
+
+// =========================================================================
+// RwLock test helpers
+// =========================================================================
+
+@internal
+struct TestRwCtx {
+    rw: &RwLock,
+    a: u64,
+    b: u64,
+    bad_reads: u32,
+    iters: u64,
+}
+
+@internal
+func test_rw_writer_worker(ctx: &TestRwCtx) {
+    let rw = *(ctx.rw);
+    let iters = *(ctx.iters);
+    let i = @var(0_u64);
+    while (*i < iters) {
+        RwLock::lock_write(rw);
+        let next_a = *(ctx.a) + 1_u64;
+        set ctx.a = next_a;
+        set ctx.b = next_a * 2_u64;
+        RwLock::unlock_write(rw);
+        set i = *i + 1_u64;
+    }
+}
+
+@internal
+func test_rw_reader_worker(ctx: &TestRwCtx) {
+    let rw = *(ctx.rw);
+    let iters = *(ctx.iters);
+    let i = @var(0_u64);
+    while (*i < iters) {
+        RwLock::lock_read(rw);
+        let a = *(ctx.a);
+        let b = *(ctx.b);
+        if (a * 2_u64 != b) {
+            let _old = Atomic::fetch_add_relaxed$[u32](ctx.bad_reads, 1_u32);
+        }
+        RwLock::unlock_read(rw);
+        set i = *i + 1_u64;
+    }
+}
+
+@internal
+struct TestRwProbeCtx {
+    rw: &RwLock,
+    can_read: bool,
+    write_blocked: bool,
+}
+
+@internal
+func test_rw_probe_worker(ctx: &TestRwProbeCtx) {
+    let rw = *(ctx.rw);
+    if (RwLock::try_lock_read(rw)) {
+        set ctx.can_read = true;
+        RwLock::unlock_read(rw);
+    }
+    if (!RwLock::try_lock_write(rw)) {
+        set ctx.write_blocked = true;
+    } else {
+        RwLock::unlock_write(rw);
+    }
+}
+
+@test
+func test_rwlock_static_shared_readers_and_exclusive_writers() {
+    // 1. Global @static(RwLock::INIT)
+    RwLock::lock_read(TEST_STATIC_RWLOCK);
+    RwLock::unlock_read(TEST_STATIC_RWLOCK);
+    RwLock::lock_write(TEST_STATIC_RWLOCK);
+    RwLock::unlock_write(TEST_STATIC_RWLOCK);
+
+    // 2. Concurrent readers allowed while write lock is blocked.
+    let rw = @var(RwLock::new());
+    defer {
+        RwLock::destroy(rw);
+    }
+    RwLock::lock_read(rw);
+    let probe_ctx = @var(TestRwProbeCtx{ rw = rw, can_read = false, write_blocked = false });
+    let probe = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[TestRwProbeCtx](test_rw_probe_worker, probe_ctx),
+        @location()
+    ));
+    testing::assert_status_ok$[Error](Thread::join(probe), @location());
+    RwLock::unlock_read(rw);
+    testing::assert(*(probe_ctx.can_read), @location());
+    testing::assert(*(probe_ctx.write_blocked), @location());
+
+    // 3. 4 writers x 5,000 + 4 readers verifying invariant b == 2 * a.
+    let shared = @var(TestRwCtx{ rw = rw, a = 0_u64, b = 0_u64, bad_reads = 0_u32, iters = 5_000_u64 });
+    let writers = @var_uninit([4u]Thread);
+    let readers = @var_uninit([4u]Thread);
+    let i = @var(0u);
+    while (*i < 4u) {
+        set writers[*i] = testing::assert_ok$[Thread, Error](
+            Thread::spawn$[TestRwCtx](test_rw_writer_worker, shared),
+            @location()
+        );
+        set readers[*i] = testing::assert_ok$[Thread, Error](
+            Thread::spawn$[TestRwCtx](test_rw_reader_worker, shared),
+            @location()
+        );
+        set i = *i + 1u;
+    }
+    let j = @var(0u);
+    while (*j < 4u) {
+        testing::assert_status_ok$[Error](Thread::join(writers[*j]), @location());
+        testing::assert_status_ok$[Error](Thread::join(readers[*j]), @location());
+        set j = *j + 1u;
+    }
+    testing::assert_eq_fmt$[u64](*(shared.a), 20_000_u64, @location());
+    testing::assert_eq_fmt$[u64](*(shared.b), 40_000_u64, @location());
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](shared.bad_reads), 0_u32, @location());
+}
+
+// =========================================================================
+// Condition test helpers
+// =========================================================================
+
+@internal
+struct TestProdCons {
+    lock: Mutex,
+    not_empty: Condition,
+    not_full: Condition,
+    has_item: bool,
+    item: u64,
+    done: bool,
+    sum: u64,
+}
+
+@internal
+func test_cond_producer(q: &TestProdCons) {
+    let i = @var(1_u64);
+    while (*i <= 100_u64) {
+        Mutex::lock(q.lock);
+        while (*(q.has_item)) {
+            Condition::wait(q.not_full, q.lock);
+        }
+        set q.item = *i;
+        set q.has_item = true;
+        Condition::notify_one(q.not_empty);
+        Mutex::unlock(q.lock);
+        set i = *i + 1_u64;
+    }
+    Mutex::lock(q.lock);
+    while (*(q.has_item)) {
+        Condition::wait(q.not_full, q.lock);
+    }
+    set q.done = true;
+    Condition::notify_one(q.not_empty);
+    Mutex::unlock(q.lock);
+}
+
+@internal
+struct TestBroadcastCtx {
+    lock: Mutex,
+    cond: Condition,
+    ready_count: u32,
+    go: bool,
+    woke_count: u32,
+}
+
+@internal
+func test_cond_broadcast_worker(ctx: &TestBroadcastCtx) {
+    Mutex::lock(ctx.lock);
+    set ctx.ready_count = *(ctx.ready_count) + 1_u32;
+    Condition::notify_all(ctx.cond);
+    while (!(*(ctx.go))) {
+        Condition::wait(ctx.cond, ctx.lock);
+    }
+    set ctx.woke_count = *(ctx.woke_count) + 1_u32;
+    Mutex::unlock(ctx.lock);
+}
+
+@test
+func test_condition_timeout_notify_one_and_notify_all() {
+    // 1. Global @static(Condition::INIT) + zero & short timeout.
+    Mutex::lock(TEST_STATIC_MUTEX);
+    let _t0 = testing::assert_status_err_kind(
+        Condition::wait_for(TEST_STATIC_COND, TEST_STATIC_MUTEX, Duration::zero()),
+        ErrorKind::TimedOut,
+        @location()
+    );
+    let before = Instant::now();
+    let _t1 = testing::assert_status_err_kind(
+        Condition::wait_for(TEST_STATIC_COND, TEST_STATIC_MUTEX, Duration::from_milliseconds(15_u64)),
+        ErrorKind::TimedOut,
+        @location()
+    );
+    let elapsed = Instant::elapsed(before);
+    Mutex::unlock(TEST_STATIC_MUTEX);
+    testing::assert(Duration::to_milliseconds(elapsed) >= 5_u64, @location());
+
+    // 2. Producer-consumer using notify_one (sum 1..=100 == 5050).
+    let q = @var(TestProdCons{
+        lock = Mutex::new(),
+        not_empty = Condition::new(),
+        not_full = Condition::new(),
+        has_item = false,
+        item = 0_u64,
+        done = false,
+        sum = 0_u64,
+    });
+    defer {
+        Condition::destroy(q.not_empty);
+        Condition::destroy(q.not_full);
+        Mutex::destroy(q.lock);
+    }
+    let prod = @var(testing::assert_ok$[Thread, Error](
+        Thread::spawn$[TestProdCons](test_cond_producer, q),
+        @location()
+    ));
+    while (true) {
+        Mutex::lock(q.lock);
+        while (!(*(q.has_item)) && !(*(q.done))) {
+            Condition::wait(q.not_empty, q.lock);
+        }
+        if (*(q.has_item)) {
+            set q.sum = *(q.sum) + *(q.item);
+            set q.has_item = false;
+            Condition::notify_one(q.not_full);
+            Mutex::unlock(q.lock);
+        } else {
+            Mutex::unlock(q.lock);
+            break;
+        }
+    }
+    testing::assert_status_ok$[Error](Thread::join(prod), @location());
+    testing::assert_eq_fmt$[u64](*(q.sum), 5050_u64, @location());
+
+    // 3. Broadcast using notify_all waking 4 waiting threads simultaneously.
+    let bc = @var(TestBroadcastCtx{
+        lock = Mutex::new(),
+        cond = Condition::new(),
+        ready_count = 0_u32,
+        go = false,
+        woke_count = 0_u32,
+    });
+    defer {
+        Condition::destroy(bc.cond);
+        Mutex::destroy(bc.lock);
+    }
+    let workers = @var_uninit([4u]Thread);
+    let i = @var(0u);
+    while (*i < 4u) {
+        set workers[*i] = testing::assert_ok$[Thread, Error](
+            Thread::spawn$[TestBroadcastCtx](test_cond_broadcast_worker, bc),
+            @location()
+        );
+        set i = *i + 1u;
+    }
+    Mutex::lock(bc.lock);
+    while (*(bc.ready_count) < 4_u32) {
+        Condition::wait(bc.cond, bc.lock);
+    }
+    set bc.go = true;
+    Condition::notify_all(bc.cond);
+    Mutex::unlock(bc.lock);
+
+    let j = @var(0u);
+    while (*j < 4u) {
+        testing::assert_status_ok$[Error](Thread::join(workers[*j]), @location());
+        set j = *j + 1u;
+    }
+    testing::assert_eq_fmt$[u32](*(bc.woke_count), 4_u32, @location());
+}
+
+// =========================================================================
+// Once test helpers
+// =========================================================================
+
+@internal
+struct TestOnceCtx {
+    once: &Once,
+    init_runs: u32,
+    value: u64,
+    bad_observers: u32,
+}
+
+@internal
+func test_once_init_fn(ctx: &TestOnceCtx) {
+    let _old = Atomic::fetch_add_relaxed$[u32](ctx.init_runs, 1_u32);
+    // Delay briefly so concurrent threads exercise the kernel Condition::wait slow path.
+    Thread::sleep(Duration::from_milliseconds(15_u64));
+    set ctx.value = 0x1234_5678_9ABC_DEF0_u64;
+}
+
+@internal
+func test_once_racer(ctx: &TestOnceCtx) {
+    Once::call$[TestOnceCtx](*(ctx.once), test_once_init_fn, ctx);
+    if (*(ctx.value) != 0x1234_5678_9ABC_DEF0_u64) {
+        let _old = Atomic::fetch_add_relaxed$[u32](ctx.bad_observers, 1_u32);
+    }
+}
+
+@internal
+func test_static_once_init(raw: &Opaque) {
+    let _old = Atomic::fetch_add_relaxed$[u32](TEST_STATIC_ONCE_RUNS, 1_u32);
+    set TEST_STATIC_ONCE_VAL = 0xDEAD_BEEF_u64;
+}
+
+@test
+func test_once_static_and_concurrent_race() {
+    // 1. Local Once with 8 concurrent racing threads.
+    let once = @var(Once::new());
+    defer {
+        Once::destroy(once);
+    }
+    testing::assert(!Once::is_completed(once), @location());
+
+    let ctx = @var(TestOnceCtx{
+        once = once,
+        init_runs = 0_u32,
+        value = 0_u64,
+        bad_observers = 0_u32,
+    });
+    let racers = @var_uninit([8u]Thread);
+    let i = @var(0u);
+    while (*i < 8u) {
+        set racers[*i] = testing::assert_ok$[Thread, Error](
+            Thread::spawn$[TestOnceCtx](test_once_racer, ctx),
+            @location()
+        );
+        set i = *i + 1u;
+    }
+    let j = @var(0u);
+    while (*j < 8u) {
+        testing::assert_status_ok$[Error](Thread::join(racers[*j]), @location());
+        set j = *j + 1u;
+    }
+
+    testing::assert(Once::is_completed(once), @location());
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.init_runs), 1_u32, @location());
+    testing::assert_eq_fmt$[u64](*(ctx.value), 0x1234_5678_9ABC_DEF0_u64, @location());
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.bad_observers), 0_u32, @location());
+
+    // Fast path after completion does not re-run init_fn.
+    Once::call$[TestOnceCtx](once, test_once_init_fn, ctx);
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.init_runs), 1_u32, @location());
+
+    // 2. Global @static(Once::INIT) with call_raw.
+    Once::call_raw(TEST_STATIC_ONCE, test_static_once_init, @null(&Opaque));
+    Once::call_raw(TEST_STATIC_ONCE, test_static_once_init, @null(&Opaque));
+    testing::assert(Once::is_completed(TEST_STATIC_ONCE), @location());
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](TEST_STATIC_ONCE_RUNS), 1_u32, @location());
+    testing::assert_eq_fmt$[u64](*TEST_STATIC_ONCE_VAL, 0xDEAD_BEEF_u64, @location());
+}

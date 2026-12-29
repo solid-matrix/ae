@@ -1,0 +1,108 @@
+// Linux opendir / readdir / closedir backend for Dir (with DT_UNKNOWN statx fallback).
+
+@internal
+struct OsDir {
+    dirp: &Opaque,
+}
+
+@internal
+func os_dir_is_valid(inner: &readonly OsDir): bool {
+    return *(inner.dirp) != @null(&Opaque);
+}
+
+@internal
+func os_dir_open(path: String): Result$[OsDir, Error] {
+    let cp = @var(linux_cpath_empty());
+    let st = linux_cpath_init(cp, path);
+    if (st is Status$[Error]::Err) {
+        return Result$[OsDir, Error]::Err{ st as Status$[Error]::Err };
+    }
+    defer {
+        linux_cpath_destroy(cp);
+    }
+    let dirp = linux::opendir(linux_cpath_ptr(cp));
+    if (dirp == @null(&Opaque)) {
+        return Result$[OsDir, Error]::Err{ linux::last_error() };
+    }
+    let dfd = linux::dirfd(dirp);
+    if (dfd >= 0_i32) {
+        let _rc = linux::fcntl(dfd, linux::F_SETFD, @itoi(isize, linux::FD_CLOEXEC));
+    }
+    return Result$[OsDir, Error]::Ok{ OsDir{ dirp = dirp } };
+}
+
+@internal
+func linux_dirent_kind(dirp: &Opaque, ent: &readonly linux::Dirent): FileKind {
+    let dt = *(ent.d_type);
+    if (dt == linux::DT_REG) {
+        return FileKind::File;
+    }
+    if (dt == linux::DT_DIR) {
+        return FileKind::Directory;
+    }
+    if (dt == linux::DT_LNK) {
+        return FileKind::Symlink;
+    }
+    if (dt != linux::DT_UNKNOWN) {
+        return FileKind::Other;
+    }
+    let dfd = linux::dirfd(dirp);
+    if (dfd < 0_i32) {
+        return FileKind::Other;
+    }
+    let stx = @var(@zeroed(linux::Statx));
+    let rc = linux::statx(
+        dfd,
+        ent.d_name[0u],
+        linux::AT_SYMLINK_NOFOLLOW,
+        linux::STATX_TYPE,
+        stx
+    );
+    if (rc != 0_i32) {
+        return FileKind::Other;
+    }
+    return linux_file_kind_from_mode(@itoi(u32, *(stx.stx_mode)));
+}
+
+@internal
+func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
+    let dirp = *(inner.dirp);
+    while (true) {
+        linux::set_errno(0_i32);
+        let ent = linux::readdir(dirp);
+        if (ent == @null(&linux::Dirent)) {
+            let err = linux::get_errno();
+            if (err == 0_i32) {
+                return Result$[FileKind, Error]::Err{ Error::from_kind(ErrorKind::EndOfStream) };
+            }
+            return Result$[FileKind, Error]::Err{ linux::error_from_code(err) };
+        }
+        let name_ptr = ent.d_name[0u];
+        let name_len = linux_cstr_len(name_ptr);
+        if (name_len == 1u && *name_ptr == 46_u8) {
+            continue;
+        }
+        if (name_len == 2u && *name_ptr == 46_u8 && *@offset(name_ptr, 1i) == 46_u8) {
+            continue;
+        }
+        let st = Buffer::push_view(dst, View$[u8]{ data = name_ptr, len = name_len });
+        if (st is Status$[Error]::Err) {
+            return Result$[FileKind, Error]::Err{ st as Status$[Error]::Err };
+        }
+        return Result$[FileKind, Error]::Ok{ linux_dirent_kind(dirp, ent) };
+    }
+    return Result$[FileKind, Error]::Err{ Error::from_kind(ErrorKind::EndOfStream) };
+}
+
+@internal
+func os_dir_close(inner: &OsDir): Status$[Error] {
+    let dirp = *(inner.dirp);
+    set inner.dirp = @null(&Opaque);
+    if (dirp == @null(&Opaque)) {
+        return Status$[Error]::Ok;
+    }
+    if (linux::closedir(dirp) != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    return Status$[Error]::Ok;
+}

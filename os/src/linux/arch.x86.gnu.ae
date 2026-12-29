@@ -1,0 +1,91 @@
+// Linux x86 (32-bit) glibc 2.28 architecture/ABI layouts and 64-bit LFS entry points.
+
+@public
+let O_DIRECT: i32 = 0x0000_4000_i32;
+@public
+let O_LARGEFILE: i32 = 0x0000_8000_i32;
+@public
+let O_DIRECTORY: i32 = 0x0001_0000_i32;
+@public
+let O_NOFOLLOW: i32 = 0x0002_0000_i32;
+
+@public
+struct Timespec {
+    tv_sec: i32,
+    tv_nsec: i32,
+}
+
+@internal
+let TIMESPEC_MAX_SECS: u64 = @itoi(u64, i32::MAX);
+
+@internal
+func timespec_from_parts(secs: i64, nanos: u32): Timespec {
+    return Timespec{ tv_sec = @itoi(i32, secs), tv_nsec = @itoi(i32, nanos) };
+}
+
+@internal
+func timespec_secs(ts: Timespec): i64 {
+    return @itoi(i64, ts.tv_sec);
+}
+
+@internal
+func timespec_nanos(ts: Timespec): u32 {
+    return @itoi(u32, ts.tv_nsec);
+}
+
+@public
+struct PthreadMutex {
+    raw: [6u]u32,
+}
+
+@public
+struct PthreadRwLock {
+    raw: [8u]u32,
+}
+
+@public
+struct PthreadCond {
+    raw: [6u]u64,
+}
+
+@public
+struct PthreadAttr {
+    raw: [9u]u32,
+}
+
+@public @import(libc, "open64")
+func open(path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
+
+@public @import(libc, "openat64")
+func openat(dirfd: i32, path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
+
+@public @import(libc, "lseek64")
+func lseek(fd: i32, offset: i64, whence: i32) cdecl: i64;
+
+@public @import(libc, "ftruncate64")
+func ftruncate(fd: i32, length: i64) cdecl: i32;
+
+@public @import(libc, "pread64")
+func pread(fd: i32, buf: &u8, count: usize, offset: i64) cdecl: isize;
+
+@public @import(libc, "pwrite64")
+func pwrite(fd: i32, buf: &readonly u8, count: usize, offset: i64) cdecl: isize;
+
+@public @import(libc, "mmap64")
+func mmap(addr: &Opaque, length: usize, prot: i32, flags: i32, fd: i32, offset: i64) cdecl: &Opaque;
+
+@public @import(libc, "readdir64")
+func readdir(dirp: &Opaque) cdecl: &Dirent;
+
+@public @import(libc, "clock_gettime")
+func clock_gettime(clock_id: i32, tp: &writeonly Timespec) cdecl: i32;
+
+@public @import(libc, "nanosleep")
+func nanosleep(req: &readonly Timespec, rem: &Timespec) cdecl: i32;
+
+@public @import(libpthread, "pthread_cond_timedwait")
+func pthread_cond_timedwait(
+    cond: &PthreadCond,
+    mutex: &PthreadMutex,
+    abstime: &readonly Timespec
+) cdecl: i32;

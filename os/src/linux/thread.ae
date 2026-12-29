@@ -1,0 +1,81 @@
+// Linux POSIX threads (pthread), mutex, rwlock, and condition variable APIs.
+
+@public @import(libpthread, "pthread_create")
+func pthread_create(
+    thread: &writeonly usize,
+    attr: &readonly PthreadAttr,
+    start_routine: &func(&Opaque) cdecl: &Opaque,
+    arg: &Opaque
+) cdecl: i32;
+
+@public @import(libpthread, "pthread_join")
+func pthread_join(thread: usize, retval: &writeonly &Opaque) cdecl: i32;
+
+@public @import(libpthread, "pthread_detach")
+func pthread_detach(thread: usize) cdecl: i32;
+
+@public @import(libpthread, "pthread_self")
+func pthread_self() cdecl: usize;
+
+@public @import(libc, "sched_yield")
+func sched_yield() cdecl: i32;
+
+@public @import(libpthread, "pthread_attr_init")
+func pthread_attr_init(attr: &writeonly PthreadAttr) cdecl: i32;
+
+@public @import(libpthread, "pthread_attr_destroy")
+func pthread_attr_destroy(attr: &PthreadAttr) cdecl: i32;
+
+@public @import(libpthread, "pthread_attr_setstacksize")
+func pthread_attr_setstacksize(attr: &PthreadAttr, stacksize: usize) cdecl: i32;
+
+@public @import(libpthread, "pthread_mutex_init")
+func pthread_mutex_init(mutex: &writeonly PthreadMutex, attr: &readonly Opaque) cdecl: i32;
+
+@public @import(libpthread, "pthread_mutex_destroy")
+func pthread_mutex_destroy(mutex: &PthreadMutex) cdecl: i32;
+
+@public @import(libpthread, "pthread_mutex_lock")
+func pthread_mutex_lock(mutex: &PthreadMutex) cdecl: i32;
+
+@public @import(libpthread, "pthread_mutex_trylock")
+func pthread_mutex_trylock(mutex: &PthreadMutex) cdecl: i32;
+
+@public @import(libpthread, "pthread_mutex_unlock")
+func pthread_mutex_unlock(mutex: &PthreadMutex) cdecl: i32;
+
+@public @import(libpthread, "pthread_rwlock_init")
+func pthread_rwlock_init(rwlock: &writeonly PthreadRwLock, attr: &readonly Opaque) cdecl: i32;
+
+@public @import(libpthread, "pthread_rwlock_destroy")
+func pthread_rwlock_destroy(rwlock: &PthreadRwLock) cdecl: i32;
+
+@public @import(libpthread, "pthread_rwlock_rdlock")
+func pthread_rwlock_rdlock(rwlock: &PthreadRwLock) cdecl: i32;
+
+@public @import(libpthread, "pthread_rwlock_tryrdlock")
+func pthread_rwlock_tryrdlock(rwlock: &PthreadRwLock) cdecl: i32;
+
+@public @import(libpthread, "pthread_rwlock_wrlock")
+func pthread_rwlock_wrlock(rwlock: &PthreadRwLock) cdecl: i32;
+
+@public @import(libpthread, "pthread_rwlock_trywrlock")
+func pthread_rwlock_trywrlock(rwlock: &PthreadRwLock) cdecl: i32;
+
+@public @import(libpthread, "pthread_rwlock_unlock")
+func pthread_rwlock_unlock(rwlock: &PthreadRwLock) cdecl: i32;
+
+@public @import(libpthread, "pthread_cond_init")
+func pthread_cond_init(cond: &writeonly PthreadCond, attr: &readonly Opaque) cdecl: i32;
+
+@public @import(libpthread, "pthread_cond_destroy")
+func pthread_cond_destroy(cond: &PthreadCond) cdecl: i32;
+
+@public @import(libpthread, "pthread_cond_wait")
+func pthread_cond_wait(cond: &PthreadCond, mutex: &PthreadMutex) cdecl: i32;
+
+@public @import(libpthread, "pthread_cond_signal")
+func pthread_cond_signal(cond: &PthreadCond) cdecl: i32;
+
+@public @import(libpthread, "pthread_cond_broadcast")
+func pthread_cond_broadcast(cond: &PthreadCond) cdecl: i32;

@@ -1,0 +1,28 @@
+// Win32 high-resolution clocks, wall-clock time, and sleep APIs.
+
+@public @import(kernel32, "QueryPerformanceCounter")
+func QueryPerformanceCounter(performance_count: &writeonly i64) system: i32;
+
+@public @import(kernel32, "QueryPerformanceFrequency")
+func QueryPerformanceFrequency(frequency: &writeonly i64) system: i32;
+
+@public @import(kernel32, "GetSystemTimeAsFileTime")
+func GetSystemTimeAsFileTime(system_time_as_file_time: &writeonly FileTime) system;
+
+@public @import(kernel32, "GetSystemTimePreciseAsFileTime")
+func GetSystemTimePreciseAsFileTime(system_time_as_file_time: &writeonly FileTime) system;
+
+@public @import(kernel32, "GetTickCount64")
+func GetTickCount64() system: u64;
+
+@public @import(kernel32, "GetSystemTime")
+func GetSystemTime(system_time: &writeonly SystemTime) system;
+
+@public @import(kernel32, "GetLocalTime")
+func GetLocalTime(system_time: &writeonly SystemTime) system;
+
+@public @import(kernel32, "Sleep")
+func Sleep(milliseconds: u32) system;
+
+@public @import(kernel32, "SleepEx")
+func SleepEx(milliseconds: u32, alertable: i32) system: u32;

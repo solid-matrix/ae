@@ -1,0 +1,110 @@
+// Windows Win32 CreateThread / Sleep / SwitchToThread / GetSystemInfo backend for Thread.
+
+// Largest whole-second chunk whose millisecond value (4_294_967_000) stays strictly below INFINITE.
+@internal
+let WIN_SLEEP_CHUNK_SECS: u64 = 4_294_967_u64;
+
+@internal
+let WIN_SLEEP_CHUNK_MS: u32 = 4_294_967_000_u32;
+
+@internal
+struct OsThread {
+    handle: &Opaque,
+}
+
+@internal
+func os_thread_is_valid(inner: &readonly OsThread): bool {
+    return *(inner.handle) != @null(&Opaque) && *(inner.handle) != windows::INVALID_HANDLE_VALUE;
+}
+
+@internal
+func win_thread_trampoline(raw: &Opaque) system: u32 {
+    let start = @bitcast(&ThreadStart, raw);
+    let entry_fn = *(start.entry);
+    let user_ctx = *(start.ctx);
+    Atomic::store_release$[u32](start.ready, 1_u32);
+    entry_fn(user_ctx);
+    return 0_u32;
+}
+
+@internal
+func os_thread_spawn(
+    stack_size: usize,
+    entry: &func(&Opaque),
+    ctx: &Opaque
+): Result$[OsThread, Error] {
+    let start = @var(ThreadStart{
+        entry = entry,
+        ctx = ctx,
+        ready = 0_u32,
+    });
+    let tid = @var(0_u32);
+    let h = windows::CreateThread(
+        @null(&readonly windows::SecurityAttributes),
+        stack_size,
+        win_thread_trampoline,
+        @bitcast(&Opaque, start),
+        0_u32,
+        tid
+    );
+    if (h == @null(&Opaque)) {
+        return Result$[OsThread, Error]::Err{ windows::last_error() };
+    }
+    thread_wait_handshake(start);
+    return Result$[OsThread, Error]::Ok{ OsThread{ handle = h } };
+}
+
+@internal
+func os_thread_join(inner: &OsThread): Status$[Error] {
+    let h = *(inner.handle);
+    set inner.handle = @null(&Opaque);
+    let rc = windows::WaitForSingleObject(h, windows::INFINITE);
+    if (rc != windows::WAIT_OBJECT_0) {
+        let err = windows::last_error();
+        let _ch = windows::CloseHandle(h);
+        return Status$[Error]::Err{ err };
+    }
+    if (windows::CloseHandle(h) == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_thread_sleep(duration: Duration) {
+    let secs = @var(Duration::seconds(duration));
+    let nanos = Duration::subsecond_nanoseconds(duration);
+
+    while (*secs >= WIN_SLEEP_CHUNK_SECS) {
+        windows::Sleep(WIN_SLEEP_CHUNK_MS);
+        set secs = *secs - WIN_SLEEP_CHUNK_SECS;
+    }
+
+    // Round sub-millisecond remainders UP to >= 1 ms so non-zero Duration never becomes Sleep(0).
+    let sub_ms = @itoi(u64, (nanos + 999_999_u32) / 1_000_000_u32);
+    let total_ms = *secs * 1_000_u64 + sub_ms;
+    if (total_ms > 0_u64) {
+        windows::Sleep(@itoi(u32, total_ms));
+    }
+}
+
+@internal
+func os_thread_yield() {
+    let _sw = windows::SwitchToThread();
+}
+
+@internal
+func os_thread_current_id(): u64 {
+    return @itoi(u64, windows::GetCurrentThreadId());
+}
+
+@internal
+func os_thread_cpu_count(): usize {
+    let si = @var(@zeroed(windows::SystemInfo));
+    windows::GetSystemInfo(si);
+    let n = @itoi(usize, *(si.number_of_processors));
+    if (n == 0u) {
+        return 1u;
+    }
+    return n;
+}

@@ -1,0 +1,63 @@
+// Linux file descriptor lifecycle, duplication, fcntl, and anonymous pipe APIs.
+
+@public
+let STDIN_FILENO: i32 = 0_i32;
+@public
+let STDOUT_FILENO: i32 = 1_i32;
+@public
+let STDERR_FILENO: i32 = 2_i32;
+
+@public
+let F_DUPFD: i32 = 0_i32;
+@public
+let F_GETFD: i32 = 1_i32;
+@public
+let F_SETFD: i32 = 2_i32;
+@public
+let F_GETFL: i32 = 3_i32;
+@public
+let F_SETFL: i32 = 4_i32;
+@public
+let F_DUPFD_CLOEXEC: i32 = 1030_i32;
+
+@public
+let FD_CLOEXEC: i32 = 1_i32;
+
+@public
+let POLLIN: i16 = 0x0001_i16;
+@public
+let POLLOUT: i16 = 0x0004_i16;
+@public
+let POLLERR: i16 = 0x0008_i16;
+@public
+let POLLHUP: i16 = 0x0010_i16;
+@public
+let POLLNVAL: i16 = 0x0020_i16;
+
+@public
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+@public @import(libc, "close")
+func close(fd: i32) cdecl: i32;
+
+@public @import(libc, "dup")
+func dup(oldfd: i32) cdecl: i32;
+
+@public @import(libc, "dup2")
+func dup2(oldfd: i32, newfd: i32) cdecl: i32;
+
+@public @import(libc, "pipe")
+func pipe(fds: &[2u]i32) cdecl: i32;
+
+@public @import(libc, "pipe2")
+func pipe2(fds: &[2u]i32, flags: i32) cdecl: i32;
+
+@public @import(libc, "fcntl")
+func fcntl(fd: i32, cmd: i32, arg: isize) cdecl: i32;
+
+@public @import(libc, "poll")
+func poll(fds: &PollFd, nfds: usize, timeout: i32) cdecl: i32;

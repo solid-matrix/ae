@@ -1,0 +1,95 @@
+// Win32 kernel handle lifecycle, waiting, and anonymous pipe APIs.
+
+@public
+let HANDLE_FLAG_INHERIT: u32 = 0x0000_0001_u32;
+@public
+let HANDLE_FLAG_PROTECT_FROM_CLOSE: u32 = 0x0000_0002_u32;
+
+@public
+let DUPLICATE_CLOSE_SOURCE: u32 = 0x0000_0001_u32;
+@public
+let DUPLICATE_SAME_ACCESS: u32 = 0x0000_0002_u32;
+
+@public
+let WAIT_OBJECT_0: u32 = 0x0000_0000_u32;
+@public
+let WAIT_ABANDONED: u32 = 0x0000_0080_u32;
+@public
+let WAIT_TIMEOUT: u32 = 0x0000_0102_u32;
+@public
+let WAIT_FAILED: u32 = 0xFFFF_FFFF_u32;
+
+@public @import(kernel32, "CloseHandle")
+func CloseHandle(object: &Opaque) system: i32;
+
+@public @import(kernel32, "DuplicateHandle")
+func DuplicateHandle(
+    source_process: &Opaque,
+    source_handle: &Opaque,
+    target_process: &Opaque,
+    target_handle: &writeonly &Opaque,
+    desired_access: u32,
+    inherit_handle: i32,
+    options: u32
+) system: i32;
+
+@public @import(kernel32, "GetHandleInformation")
+func GetHandleInformation(object: &Opaque, flags: &writeonly u32) system: i32;
+
+@public @import(kernel32, "SetHandleInformation")
+func SetHandleInformation(object: &Opaque, mask: u32, flags: u32) system: i32;
+
+@public @import(kernel32, "WaitForSingleObject")
+func WaitForSingleObject(handle: &Opaque, milliseconds: u32) system: u32;
+
+@public @import(kernel32, "WaitForMultipleObjects")
+func WaitForMultipleObjects(
+    count: u32,
+    handles: &readonly &Opaque,
+    wait_all: i32,
+    milliseconds: u32
+) system: u32;
+
+@public
+let PIPE_ACCESS_INBOUND: u32 = 0x0000_0001_u32;
+@public
+let PIPE_TYPE_BYTE: u32 = 0x0000_0000_u32;
+@public
+let PIPE_READMODE_BYTE: u32 = 0x0000_0000_u32;
+@public
+let PIPE_WAIT: u32 = 0x0000_0000_u32;
+@public
+let PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008_u32;
+@public
+let FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x0008_0000_u32;
+
+@public @import(kernel32, "CreatePipe")
+func CreatePipe(
+    read_pipe: &writeonly &Opaque,
+    write_pipe: &writeonly &Opaque,
+    pipe_attributes: &readonly SecurityAttributes,
+    size: u32
+) system: i32;
+
+@public @import(kernel32, "CreateNamedPipeW")
+func CreateNamedPipeW(
+    name: &readonly u16,
+    open_mode: u32,
+    pipe_mode: u32,
+    max_instances: u32,
+    out_buffer_size: u32,
+    in_buffer_size: u32,
+    default_timeout: u32,
+    security_attributes: &readonly SecurityAttributes
+) system: &Opaque;
+
+@public @import(kernel32, "GetOverlappedResult")
+func GetOverlappedResult(
+    file: &Opaque,
+    overlapped: &Overlapped,
+    number_of_bytes_transferred: &writeonly u32,
+    wait: i32
+) system: i32;
+
+@public @import(kernel32, "CancelIoEx")
+func CancelIoEx(file: &Opaque, overlapped: &Overlapped) system: i32;

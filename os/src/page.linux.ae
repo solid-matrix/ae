@@ -1,0 +1,231 @@
+// Linux mmap / munmap / mprotect / madvise / mremap backend for Page and VirtualRegion.
+
+@internal
+let g_cached_page_size: &usize = @static(0u);
+
+@internal
+func linux_page_protect(prot: PageProtect): i32 {
+    if (prot == PageProtect::Read) {
+        return linux::PROT_READ;
+    }
+    if (prot == PageProtect::ReadWrite) {
+        return linux::PROT_READ | linux::PROT_WRITE;
+    }
+    if (prot == PageProtect::ReadExec) {
+        return linux::PROT_READ | linux::PROT_EXEC;
+    }
+    return linux::PROT_NONE;
+}
+
+@internal
+func os_page_size(): usize {
+    let v = Atomic::load_relaxed$[usize](g_cached_page_size);
+    if (v != 0u) {
+        return v;
+    }
+    let raw = linux::sysconf(linux::_SC_PAGESIZE);
+    let ps = @var(4096u);
+    if (raw > 0i) {
+        let cand = @itoi(usize, raw);
+        if (usize::is_power_of_two(cand)) {
+            set ps = cand;
+        }
+    }
+    Atomic::store_relaxed$[usize](g_cached_page_size, *ps);
+    return *ps;
+}
+
+@internal
+func os_page_granularity(): usize {
+    return os_page_size();
+}
+
+@internal
+func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
+    let raw = linux::mmap(
+        @null(&Opaque),
+        aligned_len,
+        linux::PROT_NONE,
+        linux::MAP_PRIVATE | linux::MAP_ANONYMOUS,
+        -1_i32,
+        0_i64
+    );
+    if (raw == linux::MAP_FAILED) {
+        return Result$[&u8, Error]::Err{ linux::last_error() };
+    }
+    return Result$[&u8, Error]::Ok{ @bitcast(&u8, raw) };
+}
+
+@internal
+func os_region_unreserve(base: &u8, len: usize): Status$[Error] {
+    let rc = linux::munmap(@bitcast(&Opaque, base), len);
+    if (rc != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+    let rc = linux::mprotect(@bitcast(&Opaque, addr), len, linux_page_protect(protect));
+    if (rc != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
+    let ptr = @bitcast(&Opaque, addr);
+    // MADV_DONTNEED immediately drops private anonymous physical pages and guarantees
+    // zero-fill on next access; PROT_NONE enforces fault semantics identical to Windows.
+    let rc1 = linux::madvise(ptr, len, linux::MADV_DONTNEED);
+    if (rc1 != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    let rc2 = linux::mprotect(ptr, len, linux::PROT_NONE);
+    if (rc2 != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+    let rc = linux::mprotect(@bitcast(&Opaque, addr), len, linux_page_protect(protect));
+    if (rc != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_page_alloc_raw(len: usize, align: usize): &u8 {
+    let ps = os_page_size();
+    let aligned_res = Memory::align_up(len, ps);
+    if (aligned_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let aligned_len = aligned_res as Result$[usize, Error]::Ok;
+
+    if (align <= ps) {
+        let raw = linux::mmap(
+            @null(&Opaque),
+            aligned_len,
+            linux::PROT_READ | linux::PROT_WRITE,
+            linux::MAP_PRIVATE | linux::MAP_ANONYMOUS,
+            -1_i32,
+            0_i64
+        );
+        if (raw == linux::MAP_FAILED) {
+            return @null(&u8);
+        }
+        return @bitcast(&u8, raw);
+    }
+
+    // Over-aligned allocation: over-map by (align - ps) and trim leading/trailing surplus pages.
+    let extra = align - ps;
+    let total_res = usize::checked_add(aligned_len, extra);
+    if (total_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let total_len = total_res as Result$[usize, Error]::Ok;
+    let raw = linux::mmap(
+        @null(&Opaque),
+        total_len,
+        linux::PROT_READ | linux::PROT_WRITE,
+        linux::MAP_PRIVATE | linux::MAP_ANONYMOUS,
+        -1_i32,
+        0_i64
+    );
+    if (raw == linux::MAP_FAILED) {
+        return @null(&u8);
+    }
+    let raw_addr = @bitcast(usize, raw);
+    let aligned_addr_res = Memory::align_up(raw_addr, align);
+    if (aligned_addr_res is Result$[usize, Error]::Err) {
+        let _rc = linux::munmap(raw, total_len);
+        return @null(&u8);
+    }
+    let aligned_addr = aligned_addr_res as Result$[usize, Error]::Ok;
+    let prefix = aligned_addr - raw_addr;
+    if (prefix > 0u) {
+        let _rc = linux::munmap(raw, prefix);
+    }
+    let end_addr = aligned_addr + aligned_len;
+    let suffix = (raw_addr + total_len) - end_addr;
+    if (suffix > 0u) {
+        let _rc = linux::munmap(@bitcast(&Opaque, end_addr), suffix);
+    }
+    return @bitcast(&u8, aligned_addr);
+}
+
+@internal
+func os_page_resize_raw(
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let ps = os_page_size();
+    let old_aligned_res = Memory::align_up(old_len, ps);
+    let new_aligned_res = Memory::align_up(new_len, ps);
+    if (old_aligned_res is Result$[usize, Error]::Err || new_aligned_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let old_aligned = old_aligned_res as Result$[usize, Error]::Ok;
+    let new_aligned = new_aligned_res as Result$[usize, Error]::Ok;
+    if (new_aligned > old_aligned) {
+        return @null(&u8);
+    }
+    if (new_aligned < old_aligned) {
+        let tail = @offset(old_ref, @itoi(isize, new_aligned));
+        let _rc = linux::munmap(@bitcast(&Opaque, tail), old_aligned - new_aligned);
+    }
+    return old_ref;
+}
+
+@internal
+func os_page_remap_raw(
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let ps = os_page_size();
+    let old_aligned_res = Memory::align_up(old_len, ps);
+    let new_aligned_res = Memory::align_up(new_len, ps);
+    if (old_aligned_res is Result$[usize, Error]::Err || new_aligned_res is Result$[usize, Error]::Err) {
+        return @null(&u8);
+    }
+    let old_aligned = old_aligned_res as Result$[usize, Error]::Ok;
+    let new_aligned = new_aligned_res as Result$[usize, Error]::Ok;
+    if (new_aligned <= old_aligned) {
+        return os_page_resize_raw(old_ref, old_len, new_len, align);
+    }
+    // mremap only guarantees page_size alignment; decline when over-aligned.
+    if (align > ps) {
+        return @null(&u8);
+    }
+    let moved = linux::mremap(
+        @bitcast(&Opaque, old_ref),
+        old_aligned,
+        new_aligned,
+        linux::MREMAP_MAYMOVE
+    );
+    if (moved == linux::MAP_FAILED) {
+        return @null(&u8);
+    }
+    return @bitcast(&u8, moved);
+}
+
+@internal
+func os_page_free_raw(old_ref: &u8, old_len: usize, align: usize) {
+    let aligned_res = Memory::align_up(old_len, os_page_size());
+    if (aligned_res is Result$[usize, Error]::Ok) {
+        let _rc = linux::munmap(
+            @bitcast(&Opaque, old_ref),
+            aligned_res as Result$[usize, Error]::Ok
+        );
+    }
+}

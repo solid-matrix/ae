@@ -1,0 +1,78 @@
+// macOS (Darwin) virtual memory mapping, protection, sysconf, and allocator APIs.
+
+@public
+let PROT_NONE: i32 = 0_i32;
+@public
+let PROT_READ: i32 = 1_i32;
+@public
+let PROT_WRITE: i32 = 2_i32;
+@public
+let PROT_EXEC: i32 = 4_i32;
+
+@public
+let MAP_SHARED: i32 = 0x0001_i32;
+@public
+let MAP_PRIVATE: i32 = 0x0002_i32;
+@public
+let MAP_FIXED: i32 = 0x0010_i32;
+@public
+let MAP_ANON: i32 = 0x1000_i32;
+@public
+let MAP_ANONYMOUS: i32 = 0x1000_i32;
+
+@public
+let MAP_FAILED: &Opaque = @bitcast(&Opaque, ~0u);
+
+@public
+let MADV_NORMAL: i32 = 0_i32;
+@public
+let MADV_RANDOM: i32 = 1_i32;
+@public
+let MADV_SEQUENTIAL: i32 = 2_i32;
+@public
+let MADV_WILLNEED: i32 = 3_i32;
+@public
+let MADV_DONTNEED: i32 = 4_i32;
+@public
+let MADV_FREE: i32 = 5_i32;
+
+@public
+let MS_ASYNC: i32 = 0x0001_i32;
+@public
+let MS_INVALIDATE: i32 = 0x0002_i32;
+@public
+let MS_SYNC: i32 = 0x0010_i32;
+
+@public
+let _SC_PAGESIZE: i32 = 29_i32;
+@public
+let _SC_NPROCESSORS_CONF: i32 = 57_i32;
+@public
+let _SC_NPROCESSORS_ONLN: i32 = 58_i32;
+
+@public @import(libSystem, "mmap")
+func mmap(addr: &Opaque, length: usize, prot: i32, flags: i32, fd: i32, offset: i64) cdecl: &Opaque;
+
+@public @import(libSystem, "munmap")
+func munmap(addr: &Opaque, length: usize) cdecl: i32;
+
+@public @import(libSystem, "mprotect")
+func mprotect(addr: &Opaque, length: usize, prot: i32) cdecl: i32;
+
+@public @import(libSystem, "madvise")
+func madvise(addr: &Opaque, length: usize, advice: i32) cdecl: i32;
+
+@public @import(libSystem, "msync")
+func msync(addr: &Opaque, length: usize, flags: i32) cdecl: i32;
+
+@public @import(libSystem, "sysconf")
+func sysconf(name: i32) cdecl: isize;
+
+@public @import(libSystem, "malloc")
+func malloc(size: usize) cdecl: &Opaque;
+
+@public @import(libSystem, "realloc")
+func realloc(ptr: &Opaque, size: usize) cdecl: &Opaque;
+
+@public @import(libSystem, "free")
+func free(ptr: &Opaque) cdecl;

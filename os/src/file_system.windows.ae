@@ -1,0 +1,458 @@
+// Windows Win32 backend for FileSystem and shared UTF-8 <-> UTF-16 path helpers.
+
+@internal
+let WIN_CP_UTF8: u32 = 65001_u32;
+
+@internal
+let WIN_WIDE_STACK_CAP: usize = 512u;
+
+@internal
+struct WinWidePath {
+    stack_buf: [512u]u16,
+    heap_ptr: &u16,
+    heap_cap: usize,
+    len: usize,
+}
+
+@internal
+func win_wide_path_empty(): WinWidePath {
+    return WinWidePath{
+        stack_buf = @zeroed([512u]u16),
+        heap_ptr = @null(&u16),
+        heap_cap = 0u,
+        len = 0u,
+    };
+}
+
+@internal
+func win_wide_path_ptr(wp: &readonly WinWidePath): &readonly u16 {
+    if (*(wp.heap_ptr) != @null(&u16)) {
+        return *(wp.heap_ptr);
+    }
+    return wp.stack_buf[0u];
+}
+
+@internal
+func win_wide_path_destroy(wp: &WinWidePath) {
+    if (*(wp.heap_ptr) != @null(&u16)) {
+        Allocator::free$[u16](Page::allocator(), *(wp.heap_ptr), *(wp.heap_cap));
+        set wp.heap_ptr = @null(&u16);
+        set wp.heap_cap = 0u;
+    }
+    set wp.len = 0u;
+}
+
+@internal
+func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): Status$[Error] {
+    if (path.len > @itoi(usize, i32::MAX)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::NameTooLong) };
+    }
+    let needed = windows::MultiByteToWideChar(
+        WIN_CP_UTF8,
+        windows::MB_ERR_INVALID_CHARS,
+        path.data,
+        @itoi(i32, path.len),
+        @null(&u16),
+        0_i32
+    );
+    if (needed <= 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    let path_units = @itoi(usize, needed);
+    let total_units = path_units + ascii_suffix.len + 1u;
+
+    let dst = @var(wp.stack_buf[0u]);
+    if (total_units > WIN_WIDE_STACK_CAP) {
+        let alloc_res = Allocator::alloc$[u16](Page::allocator(), total_units);
+        if (alloc_res is Result$[&u16, Error]::Err) {
+            return Status$[Error]::Err{ alloc_res as Result$[&u16, Error]::Err };
+        }
+        let ptr = alloc_res as Result$[&u16, Error]::Ok;
+        set wp.heap_ptr = ptr;
+        set wp.heap_cap = total_units;
+        set dst = ptr;
+    }
+
+    let written = windows::MultiByteToWideChar(
+        WIN_CP_UTF8,
+        windows::MB_ERR_INVALID_CHARS,
+        path.data,
+        @itoi(i32, path.len),
+        *dst,
+        needed
+    );
+    if (written <= 0_i32) {
+        let err = windows::last_error();
+        win_wide_path_destroy(wp);
+        return Status$[Error]::Err{ err };
+    }
+    let w_len = @itoi(usize, written);
+    let i = @var(0u);
+    while (*i < ascii_suffix.len) {
+        set @offset(*dst, @itoi(isize, w_len + *i)) = @itoi(u16, *String::at(ascii_suffix, *i));
+        set i = *i + 1u;
+    }
+    set @offset(*dst, @itoi(isize, w_len + ascii_suffix.len)) = 0_u16;
+    set wp.len = w_len + ascii_suffix.len;
+    return Status$[Error]::Ok;
+}
+
+@internal
+func win_utf16_append_to_buffer(
+    src: &readonly u16,
+    unit_len: usize,
+    dst: &Buffer
+): Status$[Error] {
+    if (unit_len == 0u) {
+        return Status$[Error]::Ok;
+    }
+    if (unit_len > @itoi(usize, i32::MAX)) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::NameTooLong) };
+    }
+    let needed = windows::WideCharToMultiByte(
+        WIN_CP_UTF8,
+        windows::WC_ERR_INVALID_CHARS,
+        src,
+        @itoi(i32, unit_len),
+        @null(&u8),
+        0_i32,
+        @null(&readonly u8),
+        @null(&writeonly i32)
+    );
+    if (needed <= 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    let needed_u = @itoi(usize, needed);
+    let old_len = Buffer::len(dst);
+    let st_res = Buffer::resize(dst, old_len + needed_u, 0_u8);
+    if (st_res is Status$[Error]::Err) {
+        return st_res;
+    }
+    let dst_slice = Buffer::as_slice(dst);
+    let written = windows::WideCharToMultiByte(
+        WIN_CP_UTF8,
+        windows::WC_ERR_INVALID_CHARS,
+        src,
+        @itoi(i32, unit_len),
+        @offset(dst_slice.data, @itoi(isize, old_len)),
+        needed,
+        @null(&readonly u8),
+        @null(&writeonly i32)
+    );
+    if (written <= 0_i32) {
+        let err = windows::last_error();
+        Buffer::truncate(dst, old_len);
+        return Status$[Error]::Err{ err };
+    }
+    let written_u = @itoi(usize, written);
+    if (written_u < needed_u) {
+        Buffer::truncate(dst, old_len + written_u);
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func win_filetime_to_time(ft: windows::FileTime): Time {
+    let ticks = (@itoi(u64, ft.high_date_time) << 32u) | @itoi(u64, ft.low_date_time);
+    let total_secs = ticks / WIN_TICKS_PER_SEC;
+    let unix_secs = @itoi(i64, total_secs) - WIN_EPOCH_DIFF_SECS;
+    let nanos = @itoi(u32, (ticks % WIN_TICKS_PER_SEC) * 100_u64);
+    return Time::from_unix(unix_secs, nanos);
+}
+
+@internal
+func win_opt_filetime(ft: windows::FileTime): Option$[Time] {
+    if (ft.high_date_time == 0_u32 && ft.low_date_time == 0_u32) {
+        return Option$[Time]::None;
+    }
+    return Option$[Time]::Some{ win_filetime_to_time(ft) };
+}
+
+@internal
+func win_file_kind_from_attrs(attrs: u32): FileKind {
+    if ((attrs & windows::FILE_ATTRIBUTE_REPARSE_POINT) != 0_u32) {
+        return FileKind::Symlink;
+    }
+    if ((attrs & windows::FILE_ATTRIBUTE_DIRECTORY) != 0_u32) {
+        return FileKind::Directory;
+    }
+    return FileKind::File;
+}
+
+@internal
+func win_meta_from_attr_data(data: windows::Win32FileAttributeData): FileMeta {
+    let sz = (@itoi(u64, data.file_size_high) << 32u) | @itoi(u64, data.file_size_low);
+    return FileMeta{
+        kind = win_file_kind_from_attrs(data.file_attributes),
+        size = sz,
+        is_readonly = (data.file_attributes & windows::FILE_ATTRIBUTE_READONLY) != 0_u32,
+        modified = win_filetime_to_time(data.last_write_time),
+        created = win_opt_filetime(data.creation_time),
+    };
+}
+
+@internal
+func win_meta_from_handle(handle: &Opaque): Result$[FileMeta, Error] {
+    let info = @var(@zeroed(windows::ByHandleFileInformation));
+    let ok = windows::GetFileInformationByHandle(handle, info);
+    if (ok == 0_i32) {
+        return Result$[FileMeta, Error]::Err{ windows::last_error() };
+    }
+    let sz = (@itoi(u64, *(info.file_size_high)) << 32u) | @itoi(u64, *(info.file_size_low));
+    let attrs = *(info.file_attributes);
+    return Result$[FileMeta, Error]::Ok{
+        FileMeta{
+            kind = win_file_kind_from_attrs(attrs),
+            size = sz,
+            is_readonly = (attrs & windows::FILE_ATTRIBUTE_READONLY) != 0_u32,
+            modified = win_filetime_to_time(*(info.last_write_time)),
+            created = win_opt_filetime(*(info.creation_time)),
+        },
+    };
+}
+
+@internal
+func os_fs_symlink_meta(path: String): Result$[FileMeta, Error] {
+    let wp = @var(win_wide_path_empty());
+    let st = win_wide_path_init(wp, path, "");
+    if (st is Status$[Error]::Err) {
+        return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
+    }
+    defer {
+        win_wide_path_destroy(wp);
+    }
+    let data = @var(@zeroed(windows::Win32FileAttributeData));
+    let ok = windows::GetFileAttributesExW(
+        win_wide_path_ptr(wp),
+        windows::GET_FILE_EX_INFO_STANDARD,
+        data
+    );
+    if (ok == 0_i32) {
+        return Result$[FileMeta, Error]::Err{ windows::last_error() };
+    }
+    return Result$[FileMeta, Error]::Ok{ win_meta_from_attr_data(*data) };
+}
+
+@internal
+func os_fs_meta(path: String): Result$[FileMeta, Error] {
+    let wp = @var(win_wide_path_empty());
+    let st = win_wide_path_init(wp, path, "");
+    if (st is Status$[Error]::Err) {
+        return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
+    }
+    defer {
+        win_wide_path_destroy(wp);
+    }
+    let data = @var(@zeroed(windows::Win32FileAttributeData));
+    let ok = windows::GetFileAttributesExW(
+        win_wide_path_ptr(wp),
+        windows::GET_FILE_EX_INFO_STANDARD,
+        data
+    );
+    if (ok == 0_i32) {
+        return Result$[FileMeta, Error]::Err{ windows::last_error() };
+    }
+    if ((*(data.file_attributes) & windows::FILE_ATTRIBUTE_REPARSE_POINT) == 0_u32) {
+        return Result$[FileMeta, Error]::Ok{ win_meta_from_attr_data(*data) };
+    }
+    // Follow reparse point / symlink by opening target with FILE_FLAG_BACKUP_SEMANTICS.
+    let share = windows::FILE_SHARE_READ | windows::FILE_SHARE_WRITE | windows::FILE_SHARE_DELETE;
+    let h = windows::CreateFileW(
+        win_wide_path_ptr(wp),
+        windows::FILE_READ_ATTRIBUTES,
+        share,
+        @null(&readonly windows::SecurityAttributes),
+        windows::OPEN_EXISTING,
+        windows::FILE_FLAG_BACKUP_SEMANTICS,
+        @null(&Opaque)
+    );
+    if (h == windows::INVALID_HANDLE_VALUE) {
+        return Result$[FileMeta, Error]::Err{ windows::last_error() };
+    }
+    let res = win_meta_from_handle(h);
+    let _c = windows::CloseHandle(h);
+    return res;
+}
+
+@internal
+func win_is_same_file(wfrom: &readonly u16, wto: &readonly u16): bool {
+    let share = windows::FILE_SHARE_READ | windows::FILE_SHARE_WRITE | windows::FILE_SHARE_DELETE;
+    let h1 = windows::CreateFileW(
+        wfrom,
+        windows::FILE_READ_ATTRIBUTES,
+        share,
+        @null(&readonly windows::SecurityAttributes),
+        windows::OPEN_EXISTING,
+        windows::FILE_FLAG_BACKUP_SEMANTICS,
+        @null(&Opaque)
+    );
+    if (h1 == windows::INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    let h2 = windows::CreateFileW(
+        wto,
+        windows::FILE_READ_ATTRIBUTES,
+        share,
+        @null(&readonly windows::SecurityAttributes),
+        windows::OPEN_EXISTING,
+        windows::FILE_FLAG_BACKUP_SEMANTICS,
+        @null(&Opaque)
+    );
+    if (h2 == windows::INVALID_HANDLE_VALUE) {
+        let _c1 = windows::CloseHandle(h1);
+        return false;
+    }
+    let i1 = @var(@zeroed(windows::ByHandleFileInformation));
+    let i2 = @var(@zeroed(windows::ByHandleFileInformation));
+    let ok1 = windows::GetFileInformationByHandle(h1, i1);
+    let ok2 = windows::GetFileInformationByHandle(h2, i2);
+    let _c2 = windows::CloseHandle(h2);
+    let _c1 = windows::CloseHandle(h1);
+    if (ok1 == 0_i32 || ok2 == 0_i32) {
+        return false;
+    }
+    return *(i1.volume_serial_number) == *(i2.volume_serial_number)
+        && *(i1.file_index_high) == *(i2.file_index_high)
+        && *(i1.file_index_low) == *(i2.file_index_low);
+}
+
+@internal
+func os_fs_copy(from: String, to: String): Status$[Error] {
+    let wfrom = @var(win_wide_path_empty());
+    let st1 = win_wide_path_init(wfrom, from, "");
+    if (st1 is Status$[Error]::Err) {
+        return st1;
+    }
+    defer {
+        win_wide_path_destroy(wfrom);
+    }
+    let wto = @var(win_wide_path_empty());
+    let st2 = win_wide_path_init(wto, to, "");
+    if (st2 is Status$[Error]::Err) {
+        return st2;
+    }
+    defer {
+        win_wide_path_destroy(wto);
+    }
+    let pfrom = win_wide_path_ptr(wfrom);
+    let pto = win_wide_path_ptr(wto);
+    let ok = windows::CopyFileW(pfrom, pto, windows::FALSE);
+    if (ok == 0_i32) {
+        let code = windows::GetLastError();
+        if (code == windows::ERROR_SHARING_VIOLATION && win_is_same_file(pfrom, pto)) {
+            return Status$[Error]::Ok;
+        }
+        return Status$[Error]::Err{ windows::error_from_code(code) };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_fs_rename(from: String, to: String): Status$[Error] {
+    let wfrom = @var(win_wide_path_empty());
+    let st1 = win_wide_path_init(wfrom, from, "");
+    if (st1 is Status$[Error]::Err) {
+        return st1;
+    }
+    defer {
+        win_wide_path_destroy(wfrom);
+    }
+    let wto = @var(win_wide_path_empty());
+    let st2 = win_wide_path_init(wto, to, "");
+    if (st2 is Status$[Error]::Err) {
+        return st2;
+    }
+    defer {
+        win_wide_path_destroy(wto);
+    }
+    let ok = windows::MoveFileExW(
+        win_wide_path_ptr(wfrom),
+        win_wide_path_ptr(wto),
+        windows::MOVEFILE_REPLACE_EXISTING
+    );
+    if (ok == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_fs_remove_file(path: String): Status$[Error] {
+    let wp = @var(win_wide_path_empty());
+    let st = win_wide_path_init(wp, path, "");
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    defer {
+        win_wide_path_destroy(wp);
+    }
+    let ok = windows::DeleteFileW(win_wide_path_ptr(wp));
+    if (ok == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_fs_remove_symlink(path: String): Status$[Error] {
+    let wp = @var(win_wide_path_empty());
+    let st = win_wide_path_init(wp, path, "");
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    defer {
+        win_wide_path_destroy(wp);
+    }
+    let ptr = win_wide_path_ptr(wp);
+    let attrs = windows::GetFileAttributesW(ptr);
+    if (attrs == windows::INVALID_FILE_ATTRIBUTES) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    if ((attrs & windows::FILE_ATTRIBUTE_DIRECTORY) != 0_u32) {
+        if (windows::RemoveDirectoryW(ptr) == 0_i32) {
+            return Status$[Error]::Err{ windows::last_error() };
+        }
+        return Status$[Error]::Ok;
+    }
+    if (windows::DeleteFileW(ptr) == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_fs_create_dir(path: String): Status$[Error] {
+    let wp = @var(win_wide_path_empty());
+    let st = win_wide_path_init(wp, path, "");
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    defer {
+        win_wide_path_destroy(wp);
+    }
+    let ok = windows::CreateDirectoryW(
+        win_wide_path_ptr(wp),
+        @null(&readonly windows::SecurityAttributes)
+    );
+    if (ok == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}
+
+@internal
+func os_fs_remove_dir(path: String): Status$[Error] {
+    let wp = @var(win_wide_path_empty());
+    let st = win_wide_path_init(wp, path, "");
+    if (st is Status$[Error]::Err) {
+        return st;
+    }
+    defer {
+        win_wide_path_destroy(wp);
+    }
+    let ok = windows::RemoveDirectoryW(win_wide_path_ptr(wp));
+    if (ok == 0_i32) {
+        return Status$[Error]::Err{ windows::last_error() };
+    }
+    return Status$[Error]::Ok;
+}

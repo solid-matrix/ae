@@ -1,0 +1,44 @@
+// macOS (Darwin) backend for Process (exit, id, exe_path).
+
+@internal
+let MACOS_EXE_STACK_CAP: u32 = 1024_u32;
+
+@internal
+func os_process_exit(code: i32): never {
+    macos::_exit(code);
+}
+
+@internal
+func os_process_id(): u32 {
+    return @bitcast(u32, macos::getpid());
+}
+
+@internal
+func os_process_exe_path(dst: &Buffer): Status$[Error] {
+    let stack = @var_uninit([1024u]u8);
+    let sz = @var(MACOS_EXE_STACK_CAP);
+    if (macos::_NSGetExecutablePath(stack[0u], sz) == 0_i32) {
+        let len = macos_cstr_len(stack[0u]);
+        return Buffer::push_view(dst, View$[u8]{ data = stack[0u], len = len });
+    }
+
+    let needed = @itoi(usize, *sz);
+    if (needed == 0u) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    }
+    let alloc_res = Allocator::alloc_raw(Page::allocator(), needed, 1u);
+    if (alloc_res is Result$[&u8, Error]::Err) {
+        return Status$[Error]::Err{ alloc_res as Result$[&u8, Error]::Err };
+    }
+    let ptr = alloc_res as Result$[&u8, Error]::Ok;
+    defer {
+        Allocator::free_raw(Page::allocator(), ptr, needed, 1u);
+    }
+
+    let sz2 = @var(*sz);
+    if (macos::_NSGetExecutablePath(ptr, sz2) != 0_i32) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::BufferTooSmall) };
+    }
+    let len2 = macos_cstr_len(ptr);
+    return Buffer::push_view(dst, View$[u8]{ data = ptr, len = len2 });
+}

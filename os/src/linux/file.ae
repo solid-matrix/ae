@@ -1,0 +1,202 @@
+// Linux file, directory, metadata (statx), symlink, and permission APIs.
+
+// Open flags (architecture-neutral subset; O_DIRECTORY/O_NOFOLLOW/O_DIRECT/O_LARGEFILE in arch_*.ae)
+@public
+let O_RDONLY: i32 = 0_i32;
+@public
+let O_WRONLY: i32 = 1_i32;
+@public
+let O_RDWR: i32 = 2_i32;
+@public
+let O_ACCMODE: i32 = 3_i32;
+@public
+let O_CREAT: i32 = 0x0000_0040_i32;
+@public
+let O_EXCL: i32 = 0x0000_0080_i32;
+@public
+let O_NOCTTY: i32 = 0x0000_0100_i32;
+@public
+let O_TRUNC: i32 = 0x0000_0200_i32;
+@public
+let O_APPEND: i32 = 0x0000_0400_i32;
+@public
+let O_NONBLOCK: i32 = 0x0000_0800_i32;
+@public
+let O_DSYNC: i32 = 0x0000_1000_i32;
+@public
+let O_CLOEXEC: i32 = 0x0008_0000_i32;
+@public
+let O_SYNC: i32 = 0x0010_1000_i32;
+
+// Seek origins
+@public
+let SEEK_SET: i32 = 0_i32;
+@public
+let SEEK_CUR: i32 = 1_i32;
+@public
+let SEEK_END: i32 = 2_i32;
+
+// *at() directory fd & flags
+@public
+let AT_FDCWD: i32 = -100_i32;
+@public
+let AT_SYMLINK_NOFOLLOW: i32 = 0x0100_i32;
+@public
+let AT_REMOVEDIR: i32 = 0x0200_i32;
+@public
+let AT_SYMLINK_FOLLOW: i32 = 0x0400_i32;
+@public
+let AT_EMPTY_PATH: i32 = 0x1000_i32;
+
+// statx masks
+@public
+let STATX_TYPE: u32 = 0x0001_u32;
+@public
+let STATX_MODE: u32 = 0x0002_u32;
+@public
+let STATX_NLINK: u32 = 0x0004_u32;
+@public
+let STATX_UID: u32 = 0x0008_u32;
+@public
+let STATX_GID: u32 = 0x0010_u32;
+@public
+let STATX_ATIME: u32 = 0x0020_u32;
+@public
+let STATX_MTIME: u32 = 0x0040_u32;
+@public
+let STATX_CTIME: u32 = 0x0080_u32;
+@public
+let STATX_INO: u32 = 0x0100_u32;
+@public
+let STATX_SIZE: u32 = 0x0200_u32;
+@public
+let STATX_BLOCKS: u32 = 0x0400_u32;
+@public
+let STATX_BASIC_STATS: u32 = 0x07FF_u32;
+@public
+let STATX_BTIME: u32 = 0x0800_u32;
+
+// File mode types & permissions
+@public
+let S_IFMT: u32 = 0o170000_u32;
+@public
+let S_IFIFO: u32 = 0o010000_u32;
+@public
+let S_IFCHR: u32 = 0o020000_u32;
+@public
+let S_IFDIR: u32 = 0o040000_u32;
+@public
+let S_IFBLK: u32 = 0o060000_u32;
+@public
+let S_IFREG: u32 = 0o100000_u32;
+@public
+let S_IFLNK: u32 = 0o120000_u32;
+@public
+let S_IFSOCK: u32 = 0o140000_u32;
+
+@public
+let S_IRUSR: u32 = 0o0400_u32;
+@public
+let S_IWUSR: u32 = 0o0200_u32;
+@public
+let S_IXUSR: u32 = 0o0100_u32;
+@public
+let S_IRGRP: u32 = 0o0040_u32;
+@public
+let S_IWGRP: u32 = 0o0020_u32;
+@public
+let S_IXGRP: u32 = 0o0010_u32;
+@public
+let S_IROTH: u32 = 0o0004_u32;
+@public
+let S_IWOTH: u32 = 0o0002_u32;
+@public
+let S_IXOTH: u32 = 0o0001_u32;
+
+// Directory entry types (Dirent.d_type)
+@public
+let DT_UNKNOWN: u8 = 0_u8;
+@public
+let DT_FIFO: u8 = 1_u8;
+@public
+let DT_CHR: u8 = 2_u8;
+@public
+let DT_DIR: u8 = 4_u8;
+@public
+let DT_BLK: u8 = 6_u8;
+@public
+let DT_REG: u8 = 8_u8;
+@public
+let DT_LNK: u8 = 10_u8;
+@public
+let DT_SOCK: u8 = 12_u8;
+
+// access() modes
+@public
+let F_OK: i32 = 0_i32;
+@public
+let X_OK: i32 = 1_i32;
+@public
+let W_OK: i32 = 2_i32;
+@public
+let R_OK: i32 = 4_i32;
+
+@public @import(libc, "read")
+func read(fd: i32, buf: &u8, count: usize) cdecl: isize;
+
+@public @import(libc, "write")
+func write(fd: i32, buf: &readonly u8, count: usize) cdecl: isize;
+
+@public @import(libc, "fsync")
+func fsync(fd: i32) cdecl: i32;
+
+@public @import(libc, "fdatasync")
+func fdatasync(fd: i32) cdecl: i32;
+
+@public @import(libc, "statx")
+func statx(
+    dirfd: i32,
+    pathname: &readonly u8,
+    flags: i32,
+    mask: u32,
+    statxbuf: &writeonly Statx
+) cdecl: i32;
+
+@public @import(libc, "unlink")
+func unlink(pathname: &readonly u8) cdecl: i32;
+
+@public @import(libc, "rmdir")
+func rmdir(pathname: &readonly u8) cdecl: i32;
+
+@public @import(libc, "mkdir")
+func mkdir(pathname: &readonly u8, mode: u32) cdecl: i32;
+
+@public @import(libc, "rename")
+func rename(oldpath: &readonly u8, newpath: &readonly u8) cdecl: i32;
+
+@public @import(libc, "symlink")
+func symlink(target: &readonly u8, linkpath: &readonly u8) cdecl: i32;
+
+@public @import(libc, "readlink")
+func readlink(pathname: &readonly u8, buf: &u8, bufsiz: usize) cdecl: isize;
+
+@public @import(libc, "realpath")
+func realpath(path: &readonly u8, resolved_path: &u8) cdecl: &u8;
+
+@public @import(libc, "chmod")
+func chmod(pathname: &readonly u8, mode: u32) cdecl: i32;
+
+@public @import(libc, "fchmod")
+func fchmod(fd: i32, mode: u32) cdecl: i32;
+
+@public @import(libc, "access")
+func access(pathname: &readonly u8, mode: i32) cdecl: i32;
+
+@public @import(libc, "opendir")
+func opendir(name: &readonly u8) cdecl: &Opaque;
+
+@public @import(libc, "closedir")
+func closedir(dirp: &Opaque) cdecl: i32;
+
+@public @import(libc, "dirfd")
+func dirfd(dirp: &Opaque) cdecl: i32;

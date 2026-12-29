@@ -1,0 +1,76 @@
+// Linux POSIX backend for Process (exit, id, exe_path).
+
+@internal
+let LINUX_EXE_STACK_CAP: usize = 1024u;
+
+@internal
+let LINUX_EXE_MAX_CAP: usize = 1048576u;
+
+// "/proc/self/exe\0"
+@internal
+let LINUX_PROC_SELF_EXE: &readonly [15u]u8 = @const([15u]u8{
+    47_u8,
+    112_u8,
+    114_u8,
+    111_u8,
+    99_u8,
+    47_u8,
+    115_u8,
+    101_u8,
+    108_u8,
+    102_u8,
+    47_u8,
+    101_u8,
+    120_u8,
+    101_u8,
+    0_u8,
+});
+
+@internal
+func os_process_exit(code: i32): never {
+    linux::_exit(code);
+}
+
+@internal
+func os_process_id(): u32 {
+    return @bitcast(u32, linux::getpid());
+}
+
+@internal
+func os_process_exe_path(dst: &Buffer): Status$[Error] {
+    let stack = @var_uninit([1024u]u8);
+    let n = linux::readlink(LINUX_PROC_SELF_EXE[0u], stack[0u], LINUX_EXE_STACK_CAP);
+    if (n < 0i) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    let n_u = @itoi(usize, n);
+    if (n_u < LINUX_EXE_STACK_CAP) {
+        return Buffer::push_view(dst, View$[u8]{ data = stack[0u], len = n_u });
+    }
+
+    let cap = @var(4096u);
+    while (*cap <= LINUX_EXE_MAX_CAP) {
+        let cur_cap = *cap;
+        let alloc_res = Allocator::alloc_raw(Page::allocator(), cur_cap, 1u);
+        if (alloc_res is Result$[&u8, Error]::Err) {
+            return Status$[Error]::Err{ alloc_res as Result$[&u8, Error]::Err };
+        }
+        let ptr = alloc_res as Result$[&u8, Error]::Ok;
+        let n2 = linux::readlink(LINUX_PROC_SELF_EXE[0u], ptr, cur_cap);
+        if (n2 < 0i) {
+            let err = linux::last_error();
+            Allocator::free_raw(Page::allocator(), ptr, cur_cap, 1u);
+            return Status$[Error]::Err{ err };
+        }
+        let n2_u = @itoi(usize, n2);
+        if (n2_u < cur_cap) {
+            let st = Buffer::push_view(dst, View$[u8]{ data = ptr, len = n2_u });
+            Allocator::free_raw(Page::allocator(), ptr, cur_cap, 1u);
+            return st;
+        }
+        Allocator::free_raw(Page::allocator(), ptr, cur_cap, 1u);
+        set cap = cur_cap * 2u;
+    }
+
+    return Status$[Error]::Err{ Error::from_kind(ErrorKind::NameTooLong) };
+}
