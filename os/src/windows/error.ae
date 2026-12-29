@@ -19,11 +19,21 @@ let ERROR_NOT_ENOUGH_MEMORY: u32 = 8_u32;
 @public
 let ERROR_OUTOFMEMORY: u32 = 14_u32;
 @public
+let ERROR_INVALID_DRIVE: u32 = 15_u32;
+@public
+let ERROR_CURRENT_DIRECTORY: u32 = 16_u32;
+@public
 let ERROR_NOT_SAME_DEVICE: u32 = 17_u32;
 @public
 let ERROR_NO_MORE_FILES: u32 = 18_u32;
 @public
 let ERROR_WRITE_PROTECT: u32 = 19_u32;
+@public
+let ERROR_NOT_READY: u32 = 21_u32;
+@public
+let ERROR_CRC: u32 = 23_u32;
+@public
+let ERROR_GEN_FAILURE: u32 = 31_u32;
 @public
 let ERROR_SHARING_VIOLATION: u32 = 32_u32;
 @public
@@ -31,7 +41,13 @@ let ERROR_LOCK_VIOLATION: u32 = 33_u32;
 @public
 let ERROR_HANDLE_EOF: u32 = 38_u32;
 @public
+let ERROR_HANDLE_DISK_FULL: u32 = 39_u32;
+@public
 let ERROR_NOT_SUPPORTED: u32 = 50_u32;
+@public
+let ERROR_BAD_NETPATH: u32 = 53_u32;
+@public
+let ERROR_BAD_NET_NAME: u32 = 67_u32;
 @public
 let ERROR_FILE_EXISTS: u32 = 80_u32;
 @public
@@ -55,7 +71,11 @@ let ERROR_NEGATIVE_SEEK: u32 = 131_u32;
 @public
 let ERROR_DIR_NOT_EMPTY: u32 = 145_u32;
 @public
+let ERROR_BAD_PATHNAME: u32 = 161_u32;
+@public
 let ERROR_ALREADY_EXISTS: u32 = 183_u32;
+@public
+let ERROR_BAD_EXE_FORMAT: u32 = 193_u32;
 @public
 let ERROR_ENVVAR_NOT_FOUND: u32 = 203_u32;
 @public
@@ -64,6 +84,8 @@ let ERROR_FILENAME_EXCED_RANGE: u32 = 206_u32;
 let ERROR_PIPE_BUSY: u32 = 231_u32;
 @public
 let ERROR_NO_DATA: u32 = 232_u32;
+@public
+let ERROR_PIPE_NOT_CONNECTED: u32 = 233_u32;
 @public
 let ERROR_MORE_DATA: u32 = 234_u32;
 @public
@@ -86,11 +108,10 @@ let ERROR_NO_SYSTEM_RESOURCES: u32 = 1450_u32;
 let ERROR_COMMITMENT_LIMIT: u32 = 1455_u32;
 @public
 let ERROR_TIMEOUT: u32 = 1460_u32;
-
 @public
-let FORMAT_MESSAGE_FROM_SYSTEM: u32 = 0x0000_1000_u32;
+let ERROR_CANT_ACCESS_FILE: u32 = 1920_u32;
 @public
-let FORMAT_MESSAGE_IGNORE_INSERTS: u32 = 0x0000_0200_u32;
+let ERROR_CANT_RESOLVE_FILENAME: u32 = 1921_u32;
 
 @public @import(kernel32, "GetLastError")
 func GetLastError() system: u32;
@@ -98,24 +119,23 @@ func GetLastError() system: u32;
 @public @import(kernel32, "SetLastError")
 func SetLastError(err_code: u32) system;
 
-@public @import(kernel32, "FormatMessageW")
-func FormatMessageW(
-    flags: u32,
-    source: &readonly Opaque,
-    message_id: u32,
-    language_id: u32,
-    buffer: &u16,
-    size: u32,
-    arguments: &Opaque
-) system: u32;
-
 @internal
 func map_win32_error_kind(code: u32): ErrorKind {
-    if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND || code == ERROR_MOD_NOT_FOUND || code == ERROR_PROC_NOT_FOUND || code == ERROR_ENVVAR_NOT_FOUND) {
+    if (code == ERROR_FILE_NOT_FOUND
+        || code == ERROR_PATH_NOT_FOUND
+        || code == ERROR_INVALID_DRIVE
+        || code == ERROR_BAD_NETPATH
+        || code == ERROR_BAD_NET_NAME
+        || code == ERROR_MOD_NOT_FOUND
+        || code == ERROR_PROC_NOT_FOUND
+        || code == ERROR_ENVVAR_NOT_FOUND) {
         return ErrorKind::NotFound;
     }
     if (code == ERROR_ACCESS_DENIED || code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION || code == ERROR_PRIVILEGE_NOT_HELD) {
         return ErrorKind::PermissionDenied;
+    }
+    if (code == ERROR_CURRENT_DIRECTORY) {
+        return ErrorKind::Busy;
     }
     if (code == ERROR_WRITE_PROTECT) {
         return ErrorKind::ReadOnly;
@@ -126,7 +146,7 @@ func map_win32_error_kind(code: u32): ErrorKind {
     if (code == ERROR_NOT_SAME_DEVICE) {
         return ErrorKind::CrossDevice;
     }
-    if (code == ERROR_DISK_FULL) {
+    if (code == ERROR_DISK_FULL || code == ERROR_HANDLE_DISK_FULL) {
         return ErrorKind::StorageFull;
     }
     if (code == ERROR_FILENAME_EXCED_RANGE) {
@@ -135,8 +155,11 @@ func map_win32_error_kind(code: u32): ErrorKind {
     if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS) {
         return ErrorKind::AlreadyExists;
     }
-    if (code == ERROR_INVALID_PARAMETER || code == ERROR_INVALID_NAME || code == ERROR_NEGATIVE_SEEK || code == ERROR_INVALID_ADDRESS) {
+    if (code == ERROR_INVALID_PARAMETER || code == ERROR_INVALID_NAME || code == ERROR_NEGATIVE_SEEK || code == ERROR_BAD_PATHNAME || code == ERROR_INVALID_ADDRESS) {
         return ErrorKind::InvalidArgument;
+    }
+    if (code == ERROR_BAD_EXE_FORMAT) {
+        return ErrorKind::InvalidFormat;
     }
     if (code == ERROR_INVALID_HANDLE) {
         return ErrorKind::InvalidHandle;
@@ -150,8 +173,17 @@ func map_win32_error_kind(code: u32): ErrorKind {
     if (code == ERROR_HANDLE_EOF) {
         return ErrorKind::EndOfStream;
     }
-    if (code == ERROR_BROKEN_PIPE || code == ERROR_NO_DATA) {
+    if (code == ERROR_BROKEN_PIPE || code == ERROR_NO_DATA || code == ERROR_PIPE_NOT_CONNECTED) {
         return ErrorKind::BrokenPipe;
+    }
+    if (code == ERROR_NOT_READY || code == ERROR_GEN_FAILURE || code == ERROR_CANT_ACCESS_FILE) {
+        return ErrorKind::IoFailed;
+    }
+    if (code == ERROR_CRC) {
+        return ErrorKind::DataCorrupted;
+    }
+    if (code == ERROR_CANT_RESOLVE_FILENAME) {
+        return ErrorKind::SymlinkLoop;
     }
     if (code == ERROR_OPERATION_ABORTED) {
         return ErrorKind::Interrupted;
@@ -203,6 +235,12 @@ func win32_error_message(code: u32): String {
     if (code == ERROR_OUTOFMEMORY) {
         return "ERROR_OUTOFMEMORY";
     }
+    if (code == ERROR_INVALID_DRIVE) {
+        return "ERROR_INVALID_DRIVE";
+    }
+    if (code == ERROR_CURRENT_DIRECTORY) {
+        return "ERROR_CURRENT_DIRECTORY";
+    }
     if (code == ERROR_NOT_SAME_DEVICE) {
         return "ERROR_NOT_SAME_DEVICE";
     }
@@ -211,6 +249,15 @@ func win32_error_message(code: u32): String {
     }
     if (code == ERROR_WRITE_PROTECT) {
         return "ERROR_WRITE_PROTECT";
+    }
+    if (code == ERROR_NOT_READY) {
+        return "ERROR_NOT_READY";
+    }
+    if (code == ERROR_CRC) {
+        return "ERROR_CRC";
+    }
+    if (code == ERROR_GEN_FAILURE) {
+        return "ERROR_GEN_FAILURE";
     }
     if (code == ERROR_SHARING_VIOLATION) {
         return "ERROR_SHARING_VIOLATION";
@@ -221,8 +268,17 @@ func win32_error_message(code: u32): String {
     if (code == ERROR_HANDLE_EOF) {
         return "ERROR_HANDLE_EOF";
     }
+    if (code == ERROR_HANDLE_DISK_FULL) {
+        return "ERROR_HANDLE_DISK_FULL";
+    }
     if (code == ERROR_NOT_SUPPORTED) {
         return "ERROR_NOT_SUPPORTED";
+    }
+    if (code == ERROR_BAD_NETPATH) {
+        return "ERROR_BAD_NETPATH";
+    }
+    if (code == ERROR_BAD_NET_NAME) {
+        return "ERROR_BAD_NET_NAME";
     }
     if (code == ERROR_FILE_EXISTS) {
         return "ERROR_FILE_EXISTS";
@@ -257,8 +313,14 @@ func win32_error_message(code: u32): String {
     if (code == ERROR_DIR_NOT_EMPTY) {
         return "ERROR_DIR_NOT_EMPTY";
     }
+    if (code == ERROR_BAD_PATHNAME) {
+        return "ERROR_BAD_PATHNAME";
+    }
     if (code == ERROR_ALREADY_EXISTS) {
         return "ERROR_ALREADY_EXISTS";
+    }
+    if (code == ERROR_BAD_EXE_FORMAT) {
+        return "ERROR_BAD_EXE_FORMAT";
     }
     if (code == ERROR_ENVVAR_NOT_FOUND) {
         return "ERROR_ENVVAR_NOT_FOUND";
@@ -271,6 +333,9 @@ func win32_error_message(code: u32): String {
     }
     if (code == ERROR_NO_DATA) {
         return "ERROR_NO_DATA";
+    }
+    if (code == ERROR_PIPE_NOT_CONNECTED) {
+        return "ERROR_PIPE_NOT_CONNECTED";
     }
     if (code == ERROR_MORE_DATA) {
         return "ERROR_MORE_DATA";
@@ -305,12 +370,30 @@ func win32_error_message(code: u32): String {
     if (code == ERROR_TIMEOUT) {
         return "ERROR_TIMEOUT";
     }
+    if (code == ERROR_CANT_ACCESS_FILE) {
+        return "ERROR_CANT_ACCESS_FILE";
+    }
+    if (code == ERROR_CANT_RESOLVE_FILENAME) {
+        return "ERROR_CANT_RESOLVE_FILENAME";
+    }
     return "";
 }
 
 @public
 func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
-    return Error::format_parts(w, "windows", kind, win32_error_message(code));
+    let msg = win32_error_message(code);
+    if (msg.len != 0u || code == 0_u32) {
+        return Error::format_parts(w, "windows", kind, msg);
+    }
+    let st1 = Error::format_parts(w, "windows", kind, "");
+    if (st1 is Status$[Error]::Err) {
+        return st1;
+    }
+    let st2 = Writer::write_string(w, ": code ");
+    if (st2 is Status$[Error]::Err) {
+        return st2;
+    }
+    return u32::format(w, code, "");
 }
 
 @public

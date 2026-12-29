@@ -34,6 +34,41 @@ func fs_create_dir_all_start_idx(path: String): usize {
     if (len == 0u) {
         return 0u;
     }
+    // Windows extended-length / device prefix: \\?\UNC\server\share\..., \\?\C:\..., \\.\...
+    if (len >= 4u
+        && *String::at(path, 0u) == 92_u8
+        && *String::at(path, 1u) == 92_u8
+        && (*String::at(path, 2u) == 63_u8 || *String::at(path, 2u) == 46_u8)
+        && *String::at(path, 3u) == 92_u8) {
+        let i = @var(4u);
+        if (len >= 8u
+            && (*String::at(path, 4u) == 85_u8 || *String::at(path, 4u) == 117_u8)
+            && (*String::at(path, 5u) == 78_u8 || *String::at(path, 5u) == 110_u8)
+            && (*String::at(path, 6u) == 67_u8 || *String::at(path, 6u) == 99_u8)
+            && *String::at(path, 7u) == 92_u8) {
+            set i = 8u;
+            while (*i < len && !fs_is_path_sep(*String::at(path, *i))) {
+                set i = *i + 1u;
+            }
+            while (*i < len && fs_is_path_sep(*String::at(path, *i))) {
+                set i = *i + 1u;
+            }
+            while (*i < len && !fs_is_path_sep(*String::at(path, *i))) {
+                set i = *i + 1u;
+            }
+            while (*i < len && fs_is_path_sep(*String::at(path, *i))) {
+                set i = *i + 1u;
+            }
+            return *i;
+        }
+        while (*i < len && !fs_is_path_sep(*String::at(path, *i))) {
+            set i = *i + 1u;
+        }
+        while (*i < len && fs_is_path_sep(*String::at(path, *i))) {
+            set i = *i + 1u;
+        }
+        return *i;
+    }
     // UNC prefix: \\server\share\... or //server/share/...
     if (len >= 2u && fs_is_path_sep(*String::at(path, 0u)) && fs_is_path_sep(*String::at(path, 1u))) {
         let i = @var(2u);

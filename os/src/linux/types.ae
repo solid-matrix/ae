@@ -52,3 +52,9 @@ struct Winsize {
     ws_xpixel: u16,
     ws_ypixel: u16,
 }
+
+// Covers pthread_condattr_t across glibc and musl on x86_64, aarch64, and x86 (4 bytes, align 4).
+@public
+struct PthreadCondAttr {
+    raw: [4u]u32,
+}

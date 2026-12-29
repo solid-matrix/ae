@@ -21,6 +21,13 @@ let SIGPIPE: i32 = 13_i32;
 let SIGTERM: i32 = 15_i32;
 
 @public
+let SIG_DFL: usize = 0u;
+@public
+let SIG_IGN: usize = 1u;
+@public
+let SIG_ERR: usize = usize::MAX;
+
+@public
 let RTLD_LAZY: i32 = 0x0001_i32;
 @public
 let RTLD_NOW: i32 = 0x0002_i32;
@@ -96,6 +103,9 @@ func waitpid(pid: i32, wstatus: &writeonly i32, options: i32) cdecl: i32;
 
 @public @import(libc, "kill")
 func kill(pid: i32, sig: i32) cdecl: i32;
+
+@public @import(libc, "signal")
+func signal(signum: i32, handler: usize) cdecl: usize;
 
 @public @import(libdl, "dlopen")
 func dlopen(filename: &readonly u8, flags: i32) cdecl: &Opaque;

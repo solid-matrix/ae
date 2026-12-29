@@ -707,3 +707,115 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     testing::assert_eq_fmt$[usize](read_len, 2u, @location());
     testing::assert_str_eq(Buffer::as_string(rbuf), "ok", @location());
 }
+
+@test
+func test_long_path_create_io_dir_and_remove() {
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let alloc = Heap::as_allocator(heap);
+
+    let root_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(root_buf);
+    }
+    let root = make_test_root(root_buf, "longpath");
+    defer {
+        let _rm = FileSystem::remove_dir_all(root);
+    }
+
+    // Build 6 nested 50-char segments (> 320 chars total, exceeding Windows MAX_PATH = 260).
+    let deep_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(deep_buf);
+    }
+    testing::assert_status_ok$[Error](Buffer::push_string(deep_buf, root), @location());
+    let seg_i = @var(0u);
+    while (*seg_i < 6u) {
+        testing::assert_status_ok$[Error](
+            Buffer::push_string(deep_buf, "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            @location()
+        );
+        set seg_i = *seg_i + 1u;
+    }
+    let deep_dir = Buffer::as_string(deep_buf);
+    testing::assert(deep_dir.len > 300u, @location());
+
+    testing::assert_status_ok$[Error](FileSystem::create_dir_all(deep_dir), @location());
+    let dm = testing::assert_ok$[FileMeta, Error](FileSystem::meta(deep_dir), @location());
+    testing::assert_eq_fmt$[FileKind](dm.kind, FileKind::Directory, @location());
+
+    let f1_buf = @var(Buffer::new(alloc));
+    let f2_buf = @var(Buffer::new(alloc));
+    let f3_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(f1_buf);
+        Buffer::destroy(f2_buf);
+        Buffer::destroy(f3_buf);
+    }
+    let f1 = join_path(f1_buf, deep_dir, "payload.txt");
+    let f2 = join_path(f2_buf, deep_dir, "copied.txt");
+    let f3 = join_path(f3_buf, deep_dir, "renamed.txt");
+
+    testing::assert_status_ok$[Error](
+        FileSystem::write_all(f1, String::as_view("long-path-payload-ok")),
+        @location()
+    );
+    let rbuf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(rbuf);
+    }
+    let nread = testing::assert_ok$[usize, Error](FileSystem::read_all(f1, rbuf), @location());
+    testing::assert_eq_fmt$[usize](nread, 20u, @location());
+    testing::assert_str_eq(Buffer::as_string(rbuf), "long-path-payload-ok", @location());
+
+    let fm = testing::assert_ok$[FileMeta, Error](FileSystem::symlink_meta(f1), @location());
+    testing::assert_eq_fmt$[FileKind](fm.kind, FileKind::File, @location());
+    testing::assert_eq_fmt$[u64](fm.size, 20_u64, @location());
+
+    // Copy, rename, Dir::open / Dir::next, and remove_file all work at >320 chars.
+    testing::assert_status_ok$[Error](FileSystem::copy(f1, f2), @location());
+    testing::assert_status_ok$[Error](FileSystem::rename(f2, f3), @location());
+
+    let dir = @var(testing::assert_ok$[Dir, Error](Dir::open(deep_dir), @location()));
+    defer {
+        let _dc = Dir::close(dir);
+    }
+    let entry_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(entry_buf);
+    }
+    let saw_f1 = @var(false);
+    let saw_f3 = @var(false);
+    while (true) {
+        Buffer::clear(entry_buf);
+        let next_res = Dir::next(dir, entry_buf);
+        if (next_res is Result$[DirEntry, Error]::Err) {
+            testing::assert_error_kind(
+                next_res as Result$[DirEntry, Error]::Err,
+                ErrorKind::EndOfStream,
+                @location()
+            );
+            break;
+        }
+        let e = next_res as Result$[DirEntry, Error]::Ok;
+        if (String::equal(e.name, "payload.txt")) {
+            testing::assert_eq_fmt$[FileKind](e.kind, FileKind::File, @location());
+            set saw_f1 = true;
+        } else if (String::equal(e.name, "renamed.txt")) {
+            testing::assert_eq_fmt$[FileKind](e.kind, FileKind::File, @location());
+            set saw_f3 = true;
+        }
+    }
+    testing::assert(*saw_f1, @location());
+    testing::assert(*saw_f3, @location());
+    testing::assert_status_ok$[Error](Dir::close(dir), @location());
+
+    testing::assert_status_ok$[Error](FileSystem::remove_file(f3), @location());
+    testing::assert(!FileSystem::exist(f3), @location());
+
+    // Recursive removal over >320-char tree must succeed cleanly.
+    testing::assert_status_ok$[Error](FileSystem::remove_dir_all(root), @location());
+    testing::assert(!FileSystem::exist(root), @location());
+}

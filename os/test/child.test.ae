@@ -498,3 +498,79 @@ func test_child_concurrent_capture_output_no_handle_leak() {
     testing::assert(*(ctxs[2u].ok), @location());
     testing::assert(*(ctxs[3u].ok), @location());
 }
+
+@test
+func test_child_broken_stdin_and_sigpipe_default_restored() {
+    // 1. Writing to an exited child's stdin pipe returns BrokenPipe (never crashes with SIGPIPE).
+    let exit_args = @var([2u]String{ "", "" });
+    let exit_opts = @var(test_child_shell_options("exit 0", exit_args));
+    set exit_opts.stdin = ChildIo::Piped;
+    set exit_opts.stdout = ChildIo::Piped;
+    set exit_opts.stderr = ChildIo::Null;
+
+    let c_exit = @var(testing::assert_ok$[Child, Error](
+        Child::spawn_with_options(*exit_opts),
+        @location()
+    ));
+    defer {
+        if (Child::is_valid(c_exit)) {
+            let _k = Child::kill(c_exit);
+            let _j = Child::join(c_exit);
+        }
+    }
+    // Wait until child closes stdout (exiting) by reading EOF on stdout pipe.
+    let drain_one = @var_uninit([16u]u8);
+    let out_p = Child::stdout(c_exit) as Option$[&Pipe]::Some;
+    while (true) {
+        let rd = Pipe::read(out_p, Slice$[u8]::from_array$[16u](drain_one));
+        if (rd is Result$[usize, Error]::Err) {
+            break;
+        }
+        if ((rd as Result$[usize, Error]::Ok) == 0u) {
+            break;
+        }
+    }
+    let in_p = Child::stdin(c_exit) as Option$[&Pipe]::Some;
+    let saw_broken = @var(false);
+    let attempt = @var(0u);
+    while (*attempt < 16u) {
+        let wr = Pipe::write(in_p, String::as_view("stdin-after-child-exit"));
+        if (wr is Result$[usize, Error]::Err) {
+            let err = wr as Result$[usize, Error]::Err;
+            testing::assert_error_kind(err, ErrorKind::BrokenPipe, @location());
+            set saw_broken = true;
+            break;
+        }
+        Thread::sleep(Duration::from_milliseconds(5_u64));
+        set attempt = *attempt + 1u;
+    }
+    testing::assert(*saw_broken, @location());
+    let st_exit = testing::assert_ok$[ExitStatus, Error](Child::join(c_exit), @location());
+    testing::assert(ExitStatus::is_success(st_exit), @location());
+
+    // 2. On POSIX, child processes must inherit default SIGPIPE termination semantics
+    //    even after parent Pipe usage activated SIGPIPE protection.
+    if (!@target_os("windows")) {
+        let cat_args = @var([1u]String{ "/dev/zero" });
+        let cat_opts = @var(ChildOptions::with_command("cat", View$[String]::from_array$[1u](cat_args)));
+        set cat_opts.stdin = ChildIo::Null;
+        set cat_opts.stdout = ChildIo::Piped;
+        set cat_opts.stderr = ChildIo::Null;
+
+        let cat_child = @var(testing::assert_ok$[Child, Error](
+            Child::spawn_with_options(*cat_opts),
+            @location()
+        ));
+        defer {
+            if (Child::is_valid(cat_child)) {
+                let _k = Child::kill(cat_child);
+                let _j = Child::join(cat_child);
+            }
+        }
+        let cat_out = Child::stdout(cat_child) as Option$[&Pipe]::Some;
+        testing::assert_status_ok$[Error](Pipe::shutdown_read(cat_out), @location());
+        let cat_st = testing::assert_ok$[ExitStatus, Error](Child::join(cat_child), @location());
+        testing::assert(cat_st is ExitStatus::Signaled, @location());
+        testing::assert_eq_fmt$[i32](cat_st as ExitStatus::Signaled, 13_i32, @location());
+    }
+}

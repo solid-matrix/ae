@@ -70,14 +70,6 @@ func win_child_close_all(inner: &OsChild) {
     }
 }
 
-@internal
-func win_wide_path_mut_ptr(wp: &WinWidePath): &u16 {
-    if (*(wp.heap_ptr) != @null(&u16)) {
-        return *(wp.heap_ptr);
-    }
-    return wp.stack_buf[0u];
-}
-
 // =========================================================================
 // MSVC command-line quoting (exact inverse of process.windows.ae parser)
 // =========================================================================
@@ -593,7 +585,7 @@ func win_spawn_core(
         win_wide_path_destroy(cwd_w);
     }
     if (options.current_dir is Option$[String]::Some) {
-        let st_cwd = win_wide_path_init(cwd_w, options.current_dir as Option$[String]::Some, "");
+        let st_cwd = win_wide_fs_path_init(cwd_w, options.current_dir as Option$[String]::Some, "");
         if (st_cwd is Status$[Error]::Err) {
             return Result$[OsChild, Error]::Err{ st_cwd as Status$[Error]::Err };
         }

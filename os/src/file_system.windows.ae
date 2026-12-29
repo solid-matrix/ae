@@ -33,6 +33,14 @@ func win_wide_path_ptr(wp: &readonly WinWidePath): &readonly u16 {
 }
 
 @internal
+func win_wide_path_mut_ptr(wp: &WinWidePath): &u16 {
+    if (*(wp.heap_ptr) != @null(&u16)) {
+        return *(wp.heap_ptr);
+    }
+    return wp.stack_buf[0u];
+}
+
+@internal
 func win_wide_path_destroy(wp: &WinWidePath) {
     if (*(wp.heap_ptr) != @null(&u16)) {
         Allocator::free$[u16](Page::allocator(), *(wp.heap_ptr), *(wp.heap_cap));
@@ -42,11 +50,14 @@ func win_wide_path_destroy(wp: &WinWidePath) {
     set wp.len = 0u;
 }
 
+// Win32 IsReparseTagNameSurrogate bit (covers SYMLINK 0xA000000C, MOUNT_POINT 0xA0000003,
+// LX_SYMLINK 0xA000001D, while excluding transparent filters such as OneDrive/Cloud Files).
 @internal
-let WIN_IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C_u32;
+let WIN_IO_REPARSE_TAG_NAME_SURROGATE_MASK: u32 = 0x2000_0000_u32;
 
+// CreateDirectoryW / MAX_PATH safety threshold in UTF-16 code units (MAX_PATH - 12 = 248).
 @internal
-let WIN_IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003_u32;
+let WIN_LONG_PATH_THRESHOLD: usize = 248u;
 
 @internal
 func win_is_ascii_u8(src: &readonly u8, len: usize): bool {
@@ -210,6 +221,196 @@ func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): S
 }
 
 @internal
+func win_wide_has_extended_or_device_prefix(ptr: &readonly u16, len: usize): bool {
+    if (len < 4u) {
+        return false;
+    }
+    let c0 = *@offset(ptr, 0i);
+    let c1 = *@offset(ptr, 1i);
+    let c2 = *@offset(ptr, 2i);
+    let c3 = *@offset(ptr, 3i);
+    // `\\?\` or `\\.\`
+    if (c0 == 92_u16 && c1 == 92_u16 && (c2 == 63_u16 || c2 == 46_u16) && c3 == 92_u16) {
+        return true;
+    }
+    // `\??\` (NT object namespace)
+    if (c0 == 92_u16 && c1 == 63_u16 && c2 == 63_u16 && c3 == 92_u16) {
+        return true;
+    }
+    return false;
+}
+
+// Filesystem path UTF-8 -> UTF-16 conversion with automatic extended-length `\\?\` / `\\?\UNC\`
+// normalization when the path exceeds WIN_LONG_PATH_THRESHOLD (248 UTF-16 code units).
+// Existing `\\?\`, `\\.\`, and `\??\` prefixes are preserved verbatim; short paths stay zero-FFI.
+@internal
+func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): Status$[Error] {
+    let st0 = win_wide_path_init(wp, path, ascii_suffix);
+    if (st0 is Status$[Error]::Err) {
+        return st0;
+    }
+    let cur_len = *(wp.len);
+    if (cur_len < WIN_LONG_PATH_THRESHOLD) {
+        return Status$[Error]::Ok;
+    }
+    if (win_wide_has_extended_or_device_prefix(win_wide_path_ptr(wp), cur_len)) {
+        return Status$[Error]::Ok;
+    }
+
+    // Temporarily strip ascii_suffix (e.g. `\*` from Dir::open) before GetFullPathNameW.
+    let path_only_len = cur_len - ascii_suffix.len;
+    let wp_mut = win_wide_path_mut_ptr(wp);
+    set @offset(wp_mut, @itoi(isize, path_only_len)) = 0_u16;
+
+    let page_alloc = Page::allocator();
+    let full_ptr = @var(@null(&u16));
+    let full_cap = @var(0u);
+    let full_len = @var(0u);
+    defer {
+        if (*full_ptr != @null(&u16)) {
+            Allocator::free$[u16](page_alloc, *full_ptr, *full_cap);
+        }
+    }
+
+    let req = @var(windows::GetFullPathNameW(
+        wp_mut,
+        0_u32,
+        @null(&u16),
+        @null(&writeonly &u16)
+    ));
+    if (*req == 0_u32) {
+        let err = windows::last_error();
+        win_wide_path_destroy(wp);
+        return Status$[Error]::Err{ err };
+    }
+
+    let attempt = @var(0u);
+    while (*attempt < 4u) {
+        set attempt = *attempt + 1u;
+        let cap_res = usize::checked_add(@itoi(usize, *req), 1u);
+        if (cap_res is Result$[usize, Error]::Err) {
+            win_wide_path_destroy(wp);
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+        }
+        let next_cap = cap_res as Result$[usize, Error]::Ok;
+        if (next_cap > @itoi(usize, u32::MAX)) {
+            win_wide_path_destroy(wp);
+            return Status$[Error]::Err{ Error::from_kind(ErrorKind::NameTooLong) };
+        }
+        let alloc_res = Allocator::alloc$[u16](page_alloc, next_cap);
+        if (alloc_res is Result$[&u16, Error]::Err) {
+            win_wide_path_destroy(wp);
+            return Status$[Error]::Err{ alloc_res as Result$[&u16, Error]::Err };
+        }
+        let buf = alloc_res as Result$[&u16, Error]::Ok;
+        let written = windows::GetFullPathNameW(
+            wp_mut,
+            @itoi(u32, next_cap),
+            buf,
+            @null(&writeonly &u16)
+        );
+        if (written == 0_u32) {
+            let err = windows::last_error();
+            Allocator::free$[u16](page_alloc, buf, next_cap);
+            win_wide_path_destroy(wp);
+            return Status$[Error]::Err{ err };
+        }
+        if (@itoi(usize, written) < next_cap) {
+            set full_ptr = buf;
+            set full_cap = next_cap;
+            set full_len = @itoi(usize, written);
+            break;
+        }
+        Allocator::free$[u16](page_alloc, buf, next_cap);
+        set req = written;
+    }
+
+    if (*full_ptr == @null(&u16)) {
+        win_wide_path_destroy(wp);
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::BufferTooSmall) };
+    }
+
+    let fp = *full_ptr;
+    let flen = *full_len;
+
+    let prefix_len = @var(0u);
+    let copy_from = @var(0u);
+    if (win_wide_has_extended_or_device_prefix(fp, flen)) {
+        set prefix_len = 0u;
+        set copy_from = 0u;
+    } else if (flen >= 2u && *@offset(fp, 0i) == 92_u16 && *@offset(fp, 1i) == 92_u16) {
+        // UNC path `\\server\share\...` -> `\\?\UNC\server\share\...`
+        set prefix_len = 8u;
+        set copy_from = 2u;
+    } else {
+        // Drive-letter path `C:\...` -> `\\?\C:\...`
+        set prefix_len = 4u;
+        set copy_from = 0u;
+    }
+
+    let copy_len = flen - *copy_from;
+    let suf_start = @var(0u);
+    if (ascii_suffix.len > 0u
+        && *String::at(ascii_suffix, 0u) == 92_u8
+        && copy_len > 0u
+        && *@offset(fp, @itoi(isize, flen - 1u)) == 92_u16) {
+        set suf_start = 1u;
+    }
+    let suf_len = ascii_suffix.len - *suf_start;
+    let out_len = *prefix_len + copy_len + suf_len;
+    let out_cap = out_len + 1u;
+
+    let out_res = Allocator::alloc$[u16](page_alloc, out_cap);
+    if (out_res is Result$[&u16, Error]::Err) {
+        win_wide_path_destroy(wp);
+        return Status$[Error]::Err{ out_res as Result$[&u16, Error]::Err };
+    }
+    let out_ptr = out_res as Result$[&u16, Error]::Ok;
+
+    if (*prefix_len == 4u) {
+        set @offset(out_ptr, 0i) = 92_u16; // '\'
+        set @offset(out_ptr, 1i) = 92_u16; // '\'
+        set @offset(out_ptr, 2i) = 63_u16; // '?'
+        set @offset(out_ptr, 3i) = 92_u16; // '\'
+    } else if (*prefix_len == 8u) {
+        set @offset(out_ptr, 0i) = 92_u16; // '\'
+        set @offset(out_ptr, 1i) = 92_u16; // '\'
+        set @offset(out_ptr, 2i) = 63_u16; // '?'
+        set @offset(out_ptr, 3i) = 92_u16; // '\'
+        set @offset(out_ptr, 4i) = 85_u16; // 'U'
+        set @offset(out_ptr, 5i) = 78_u16; // 'N'
+        set @offset(out_ptr, 6i) = 67_u16; // 'C'
+        set @offset(out_ptr, 7i) = 92_u16; // '\'
+    }
+
+    if (copy_len > 0u) {
+        Memory::copy_bytes(
+            @bitcast(&u8, @offset(out_ptr, @itoi(isize, *prefix_len))),
+            @bitcast(&readonly u8, @offset(fp, @itoi(isize, *copy_from))),
+            copy_len * 2u
+        );
+    }
+
+    let si = @var(0u);
+    while (*si < suf_len) {
+        let ch = *String::at(ascii_suffix, *suf_start + *si);
+        let u = @var(@itoi(u16, ch));
+        if (*u == 47_u16) {
+            set u = 92_u16;
+        }
+        set @offset(out_ptr, @itoi(isize, *prefix_len + copy_len + *si)) = *u;
+        set si = *si + 1u;
+    }
+    set @offset(out_ptr, @itoi(isize, out_len)) = 0_u16;
+
+    win_wide_path_destroy(wp);
+    set wp.heap_ptr = out_ptr;
+    set wp.heap_cap = out_cap;
+    set wp.len = out_len;
+    return Status$[Error]::Ok;
+}
+
+@internal
 func win_utf16_append_to_buffer(
     src: &readonly u16,
     unit_len: usize,
@@ -302,7 +503,7 @@ func win_file_kind_followed(attrs: u32): FileKind {
 @internal
 func win_file_kind_from_attrs_and_tag(attrs: u32, reparse_tag: u32): FileKind {
     if ((attrs & windows::FILE_ATTRIBUTE_REPARSE_POINT) != 0_u32) {
-        if (reparse_tag == WIN_IO_REPARSE_TAG_SYMLINK || reparse_tag == WIN_IO_REPARSE_TAG_MOUNT_POINT) {
+        if ((reparse_tag & WIN_IO_REPARSE_TAG_NAME_SURROGATE_MASK) != 0_u32) {
             return FileKind::Symlink;
         }
     }
@@ -344,7 +545,7 @@ func win_meta_from_handle(handle: &Opaque): Result$[FileMeta, Error] {
 @internal
 func os_fs_symlink_meta(path: String): Result$[FileMeta, Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
     }
@@ -378,7 +579,7 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta, Error] {
 @internal
 func os_fs_meta(path: String): Result$[FileMeta, Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
     }
@@ -463,7 +664,7 @@ func win_is_same_file(wfrom: &readonly u16, wto: &readonly u16): bool {
 @internal
 func os_fs_copy(from: String, to: String): Status$[Error] {
     let wfrom = @var(win_wide_path_empty());
-    let st1 = win_wide_path_init(wfrom, from, "");
+    let st1 = win_wide_fs_path_init(wfrom, from, "");
     if (st1 is Status$[Error]::Err) {
         return st1;
     }
@@ -471,7 +672,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
         win_wide_path_destroy(wfrom);
     }
     let wto = @var(win_wide_path_empty());
-    let st2 = win_wide_path_init(wto, to, "");
+    let st2 = win_wide_fs_path_init(wto, to, "");
     if (st2 is Status$[Error]::Err) {
         return st2;
     }
@@ -494,7 +695,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
 @internal
 func os_fs_rename(from: String, to: String): Status$[Error] {
     let wfrom = @var(win_wide_path_empty());
-    let st1 = win_wide_path_init(wfrom, from, "");
+    let st1 = win_wide_fs_path_init(wfrom, from, "");
     if (st1 is Status$[Error]::Err) {
         return st1;
     }
@@ -502,7 +703,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
         win_wide_path_destroy(wfrom);
     }
     let wto = @var(win_wide_path_empty());
-    let st2 = win_wide_path_init(wto, to, "");
+    let st2 = win_wide_fs_path_init(wto, to, "");
     if (st2 is Status$[Error]::Err) {
         return st2;
     }
@@ -523,7 +724,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
 @internal
 func os_fs_remove_file(path: String): Status$[Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;
     }
@@ -540,7 +741,7 @@ func os_fs_remove_file(path: String): Status$[Error] {
 @internal
 func os_fs_remove_symlink(path: String): Status$[Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;
     }
@@ -567,7 +768,7 @@ func os_fs_remove_symlink(path: String): Status$[Error] {
 @internal
 func os_fs_create_dir(path: String): Status$[Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;
     }
@@ -587,7 +788,7 @@ func os_fs_create_dir(path: String): Status$[Error] {
 @internal
 func os_fs_remove_dir(path: String): Status$[Error] {
     let wp = @var(win_wide_path_empty());
-    let st = win_wide_path_init(wp, path, "");
+    let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;
     }

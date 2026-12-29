@@ -23,6 +23,8 @@ let F_GETPATH: i32 = 50_i32;
 let F_FULLFSYNC: i32 = 51_i32;
 @public
 let F_DUPFD_CLOEXEC: i32 = 67_i32;
+@public
+let F_SETNOSIGPIPE: i32 = 73_i32;
 
 @public
 let FD_CLOEXEC: i32 = 1_i32;
