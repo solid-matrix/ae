@@ -197,4 +197,52 @@ func test_lgamma_and_tgamma() {
     );
     test_assert_ulp_f64(erfc_f64(1.0_f64), 0x3FC4_2261_62FB_DDD5_u64, 1_u64, "erfc(1.0) <= 1 ULP");
     test_assert_ulp_f64(erfc_f64(1.1_f64), 0x3FBE_AAE1_6C67_EA00_u64, 1_u64, "erfc(1.1) <= 1 ULP");
+
+    // STD-09: Negative subnormal and tiny |x| < 2^-53 precision for lgamma_f64 / tgamma_f64
+    let lg_nsub_min = lgamma_f64(f64::from_bits(0x8000_0000_0000_0001_u64));
+    testing::assert_i64_eq(@itoi(i64, lg_nsub_min.sign), -1_i64, "lgamma(-2^-1074) sign");
+    test_assert_ulp_f64(lg_nsub_min.value, 0x4087_4385_446D_71C3_u64, 1_u64, "lgamma(-2^-1074) <= 1 ULP");
+    let lg_nsub_1023 = lgamma_f64(f64::from_bits(0x8008_0000_0000_0000_u64));
+    testing::assert_i64_eq(@itoi(i64, lg_nsub_1023.sign), -1_i64, "lgamma(-2^-1023) sign");
+    test_assert_ulp_f64(lg_nsub_1023.value, 0x4086_28B7_6E3A_7B61_u64, 1_u64, "lgamma(-2^-1023) <= 1 ULP");
+    let lg_ntiny_54 = lgamma_f64(f64::from_bits(0xBC90_0000_0000_0000_u64));
+    testing::assert_i64_eq(@itoi(i64, lg_ntiny_54.sign), -1_i64, "lgamma(-2^-54) sign");
+    test_assert_ulp_f64(lg_ntiny_54.value, 0x4042_B708_8723_20E2_u64, 1_u64, "lgamma(-2^-54) <= 1 ULP");
+    let lg_ntiny_seam = lgamma_f64(f64::from_bits(0xBC9F_FFFF_FFFF_FFFF_u64));
+    testing::assert_i64_eq(@itoi(i64, lg_ntiny_seam.sign), -1_i64, "lgamma(-2^-53+ulp) sign");
+    test_assert_ulp_f64(lg_ntiny_seam.value, 0x4042_5E4F_7B27_37FA_u64, 1_u64, "lgamma(-2^-53+ulp) <= 1 ULP");
+    let lg_ntiny_53 = lgamma_f64(f64::from_bits(0xBCA0_0000_0000_0000_u64));
+    testing::assert_i64_eq(@itoi(i64, lg_ntiny_53.sign), -1_i64, "lgamma(-2^-53) sign");
+    test_assert_ulp_f64(lg_ntiny_53.value, 0x4042_5E4F_7B27_37FA_u64, 1_u64, "lgamma(-2^-53) <= 1 ULP");
+    test_assert_bits_f64(tgamma_f64(f64::from_bits(0x8000_0000_0000_0001_u64)), 0xFFF0_0000_0000_0000_u64, "tgamma(-2^-1074) == -Inf");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0x8008_0000_0000_0000_u64)), 0xFFE0_0000_0000_0000_u64, 1_u64, "tgamma(-2^-1023) == -2^1023");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xBC90_0000_0000_0000_u64)), 0xC350_0000_0000_0000_u64, 1_u64, "tgamma(-2^-54)");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xBC9F_FFFF_FFFF_FFFF_u64)), 0xC340_0000_0000_0001_u64, 1_u64, "tgamma(-2^-53+ulp)");
+
+    // STD-10: Negative odd-LSB binade boundary points (no LSB truncation in 1 - x)
+    let tg_m127p5_odd = tgamma_f64(f64::from_bits(0xC05F_E000_0000_0001_u64));
+    let tg_m127p5_even = tgamma_f64(f64::from_bits(0xC05F_E000_0000_0000_u64));
+    testing::assert(tg_m127p5_odd != tg_m127p5_even, "tgamma(-127.5 - 1 ULP) != tgamma(-127.5)");
+    test_assert_ulp_f64(tg_m127p5_odd, 0x137F_CE16_4685_8C79_u64, 2_u64, "tgamma(-127.5 - 1 ULP) <= 2 ULP");
+    test_assert_ulp_f64(tg_m127p5_even, 0x137F_CE16_4685_8EE2_u64, 2_u64, "tgamma(-127.5) <= 2 ULP");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xC04F_C000_0000_0001_u64)), 0x2DB9_444B_B45B_A363_u64, 2_u64, "tgamma(-63.5 - 1 ULP) <= 2 ULP");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xC03F_8000_0000_0001_u64)), 0x38D6_880C_9DAD_B4E9_u64, 2_u64, "tgamma(-31.5 - 1 ULP) <= 2 ULP");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xC02F_0000_0000_0001_u64)), 0x3D65_4C35_3E82_4619_u64, 2_u64, "tgamma(-15.5 - 1 ULP) <= 2 ULP");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xC01E_0000_0000_0001_u64)), 0x3F2D_5723_17E6_F434_u64, 2_u64, "tgamma(-7.5 - 1 ULP) <= 2 ULP");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xBFF8_0000_0000_0001_u64)), 0x4002_E7FB_0BCD_F4F1_u64, 2_u64, "tgamma(-1.5 - 1 ULP) <= 2 ULP");
+    test_assert_ulp_f64(tgamma_f64(f64::from_bits(0xC066_DFFF_FFFF_FFFF_u64)), 0x8000_0000_0000_0006_u64, 1_u64, "tgamma(-183 + 1 ULP) subnormal");
+
+    // STD-11: Negative roots of |Gamma(x)| == 1 (catastrophic cancellation in reflection)
+    let lg_root_m10 = lgamma_f64(f64::from_bits(0xC023_FFFF_F6C0_D7BF_u64));
+    testing::assert_i64_eq(@itoi(i64, lg_root_m10.sign), 1_i64, "lgamma(root -10) sign");
+    test_assert_ulp_f64(lg_root_m10.value, 0xBE34_1334_D2C3_CCAA_u64, 2_u64, "lgamma(root -10) <= 2 ULP");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC023_FFFF_F6C0_D7C0_u64)).value, 0x3E1E_7123_4A0C_85F6_u64, 2_u64, "lgamma(root -10 +) <= 2 ULP");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC01B_FFCB_F76B_86F0_u64)).value, 0x3D2D_E8DB_1B99_53D0_u64, 2_u64, "lgamma(root -7) <= 2 ULP");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC017_FE92_F591_F40E_u64)).value, 0x3D5C_12B8_4E74_FEDD_u64, 2_u64, "lgamma(root -6) <= 2 ULP");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC013_F757_7A6E_EAFD_u64)).value, 0x3D13_E8F4_CD45_EA7B_u64, 2_u64, "lgamma(root -5) <= 2 ULP");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC00F_A471_547C_2FE6_u64)).value, 0x3D03_CABD_7CB7_9608_u64, 2_u64, "lgamma(root -4) <= 2 ULP");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC005_FB41_0A1B_D900_u64)).value, 0xBCC8_624C_5CD6_13DF_u64, 2_u64, "lgamma(root -3 -) <= 2 ULP");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC005_FB41_0A1B_D901_u64)).value, 0x3CA8_FB85_30BA_7689_u64, 8_u64, "lgamma(root -3 +) <= 8 ULP (53-bit cancel)");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC003_A7FC_9600_F86D_u64)).value, 0xBCC6_39A1_F90B_5649_u64, 8_u64, "lgamma(root -2 -) <= 8 ULP (51-bit cancel)");
+    test_assert_ulp_f64(lgamma_f64(f64::from_bits(0xC003_A7FC_9600_F86C_u64)).value, 0x3C90_323B_6D1F_E86D_u64, 128_u64, "lgamma(root -2 +) <= 128 ULP (54-bit cancel)");
 }
