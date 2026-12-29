@@ -165,30 +165,70 @@ let LG2_Q: &readonly [7u]f64 = @const([7u]f64{
     @bitcast(f64, 0x3EE4_3ABA_E594_716A_u64),
 });
 
-// Stirling coefficients B_{2k} / (2k * (2k - 1)) for k = 1..8
+// Stirling coefficients B_{2k} / (2k * (2k - 1)) for k = 1..13 (hi + lo for k = 1..6)
 @internal
 let STIR_C1: f64 = @bitcast(f64, 0x3FB5_5555_5555_5555_u64);
+
+@internal
+let STIR_C1_LO: f64 = @bitcast(f64, 0x3C55_5555_5555_5555_u64);
 
 @internal
 let STIR_C2: f64 = @bitcast(f64, 0xBF66_C16C_16C1_6C17_u64);
 
 @internal
+let STIR_C2_LO: f64 = @bitcast(f64, 0x3BFF_49F4_9F49_F49F_u64);
+
+@internal
 let STIR_C3: f64 = @bitcast(f64, 0x3F4A_01A0_1A01_A01A_u64);
+
+@internal
+let STIR_C3_LO: f64 = @bitcast(f64, 0x3B8A_01A0_1A01_A01A_u64);
 
 @internal
 let STIR_C4: f64 = @bitcast(f64, 0xBF43_8138_1381_3814_u64);
 
 @internal
+let STIR_C4_LO: f64 = @bitcast(f64, 0x3BEF_B1FB_1FB1_FB20_u64);
+
+@internal
 let STIR_C5: f64 = @bitcast(f64, 0x3F4B_951E_2B18_FF23_u64);
 
 @internal
+let STIR_C5_LO: f64 = @bitcast(f64, 0x3BE5_C3A9_CE01_B952_u64);
+
+@internal
 let STIR_C6: f64 = @bitcast(f64, 0xBF5F_6AB0_D999_3C7D_u64);
+
+@internal
+let STIR_C6_LO: f64 = @bitcast(f64, 0x3BFF_8255_3C99_9B0E_u64);
 
 @internal
 let STIR_C7: f64 = @bitcast(f64, 0x3F7A_41A4_1A41_A41A_u64);
 
 @internal
 let STIR_C8: f64 = @bitcast(f64, 0xBF9E_4286_CB0F_5398_u64);
+
+@internal
+let STIR_C9: f64 = @bitcast(f64, 0x3FC6_FE96_381E_0680_u64);
+
+@internal
+let STIR_C10: f64 = @bitcast(f64, 0xBFF6_4767_0118_1F3A_u64);
+
+@internal
+let STIR_C11: f64 = @bitcast(f64, 0x402A_CE44_322C_E006_u64);
+
+@internal
+let STIR_C12: f64 = @bitcast(f64, 0xC063_9B25_25CC_CC1B_u64);
+
+@internal
+let STIR_C13: f64 = @bitcast(f64, 0x40A1_2234_E81B_4E82_u64);
+
+// Exact 106-bit ln(1.5) for ~100-bit ln_dd_f64
+@internal
+let SPEC_LN_1P5_HI: f64 = @bitcast(f64, 0x3FD9_F323_ECBF_984C_u64);
+
+@internal
+let SPEC_LN_1P5_LO: f64 = @bitcast(f64, 0xBC4A_92E5_1321_7F5C_u64);
 
 // Exact factorials 0! .. 22! (all fit in f64 with 0 ULP error)
 @internal
@@ -455,6 +495,407 @@ func lgamma_pos_f64(x: f64): f64 {
     return lgamma_ge2p5_dd(x).hi;
 }
 
+// High-precision (~102-bit) helpers for negative gamma reflection (eliminating
+// binade LSB loss in 1 - x and catastrophic cancellation near |Gamma(x)| == 1).
+
+@internal
+func dd_recip_f64(y: DdF64): DdF64 {
+    let r_hi = 1.0_f64 / y.hi;
+    let r_lo = (fma_f64(-r_hi, y.hi, 1.0_f64) - r_hi * y.lo) / y.hi;
+    return two_sum_f64(r_hi, r_lo);
+}
+
+// ~102-bit natural logarithm of positive finite double-double x_dd.
+@internal
+func ln_dd_f64(x_dd: DdF64): DdF64 {
+    let k = @var(0_i32);
+    let u = @var(@bitcast(u64, x_dd.hi));
+    if (*u < 0x0010_0000_0000_0000_u64) {
+        set k = -54_i32;
+        set u = @bitcast(u64, x_dd.hi * @bitcast(f64, 0x4350_0000_0000_0000_u64));
+    }
+    let be = @itoi(i32, *u >> 52u);
+    set k = *k + (be - 1023_i32);
+    let mant = *u & 0x000F_FFFF_FFFF_FFFF_u64;
+    let m = @var(0.0_f64);
+    if (mant > 0x0006_A09E_667F_3BCD_u64) {
+        set k = *k + 1_i32;
+        set m = @bitcast(f64, 0x3FE0_0000_0000_0000_u64 | mant);
+    } else {
+        set m = @bitcast(f64, 0x3FF0_0000_0000_0000_u64 | mant);
+    }
+
+    let use_1p5 = @var(false);
+    let a = @var(0.0_f64);
+    let b_dd = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
+    if (*m > 1.224744871391589_f64) {
+        set use_1p5 = true;
+        set a = *m - 1.5_f64;
+        set b_dd = two_sum_f64(1.5_f64, *m);
+    } else if (*m < 0.816496580927726_f64) {
+        set use_1p5 = true;
+        set k = *k - 1_i32;
+        let m2 = *m * 2.0_f64;
+        set a = m2 - 1.5_f64;
+        set b_dd = two_sum_f64(1.5_f64, m2);
+    } else {
+        set a = *m - 1.0_f64;
+        set b_dd = two_sum_f64(1.0_f64, *m);
+    }
+
+    let b_hi = (*b_dd).hi;
+    let b_lo = (*b_dd).lo;
+    let s_hi = *a / b_hi;
+    let s_lo = (fma_f64(-s_hi, b_hi, *a) - s_hi * b_lo) / b_hi;
+    let s_dd = two_sum_f64(s_hi, s_lo);
+    let s2_dd = dd_mul_f64(s_dd, s_dd);
+
+    // Horner in double-double from 2/13 down to 2, with f64 tail starting at 2/15 * s^14 (< 2^-51).
+    let s2 = s2_dd.hi;
+    let tail_f = Intrinsics::mul_add_f64(
+        s2,
+        Intrinsics::mul_add_f64(
+            s2,
+            Intrinsics::mul_add_f64(
+                s2,
+                Intrinsics::mul_add_f64(
+                    s2,
+                    Intrinsics::mul_add_f64(
+                        s2,
+                        Intrinsics::mul_add_f64(
+                            s2,
+                            Intrinsics::mul_add_f64(
+                                s2,
+                                Intrinsics::mul_add_f64(s2, 2.0_f64 / 31.0_f64, 2.0_f64 / 29.0_f64),
+                                2.0_f64 / 27.0_f64
+                            ),
+                            2.0_f64 / 25.0_f64
+                        ),
+                        2.0_f64 / 23.0_f64
+                    ),
+                    2.0_f64 / 21.0_f64
+                ),
+                2.0_f64 / 19.0_f64
+            ),
+            2.0_f64 / 17.0_f64
+        ),
+        2.0_f64 / 15.0_f64
+    );
+    let p = @var(DdF64{ hi = tail_f, lo = 0.0_f64 });
+    set p = dd_add_f64(
+        dd_mul_f64(*p, s2_dd),
+        DdF64{
+            hi = @bitcast(f64, 0x3FC3_B13B_13B1_3B14_u64),
+            lo = @bitcast(f64, 0xBC63_B13B_13B1_3B14_u64),
+        }
+    );
+    set p = dd_add_f64(
+        dd_mul_f64(*p, s2_dd),
+        DdF64{
+            hi = @bitcast(f64, 0x3FC7_45D1_745D_1746_u64),
+            lo = @bitcast(f64, 0xBC57_45D1_745D_1746_u64),
+        }
+    );
+    set p = dd_add_f64(
+        dd_mul_f64(*p, s2_dd),
+        DdF64{
+            hi = @bitcast(f64, 0x3FCC_71C7_1C71_C71C_u64),
+            lo = @bitcast(f64, 0x3C6C_71C7_1C71_C71C_u64),
+        }
+    );
+    set p = dd_add_f64(
+        dd_mul_f64(*p, s2_dd),
+        DdF64{
+            hi = @bitcast(f64, 0x3FD2_4924_9249_2492_u64),
+            lo = @bitcast(f64, 0x3C72_4924_9249_2492_u64),
+        }
+    );
+    set p = dd_add_f64(
+        dd_mul_f64(*p, s2_dd),
+        DdF64{
+            hi = @bitcast(f64, 0x3FD9_9999_9999_999A_u64),
+            lo = @bitcast(f64, 0xBC79_9999_9999_999A_u64),
+        }
+    );
+    set p = dd_add_f64(
+        dd_mul_f64(*p, s2_dd),
+        DdF64{
+            hi = @bitcast(f64, 0x3FE5_5555_5555_5555_u64),
+            lo = @bitcast(f64, 0x3C85_5555_5555_5555_u64),
+        }
+    );
+    set p = dd_add_f64(dd_mul_f64(*p, s2_dd), DdF64{ hi = 2.0_f64, lo = 0.0_f64 });
+    let ln_m = @var(dd_mul_f64(*p, s_dd));
+    if (*use_1p5) {
+        set ln_m = dd_add_f64(*ln_m, DdF64{ hi = SPEC_LN_1P5_HI, lo = SPEC_LN_1P5_LO });
+    }
+    let kf = @itof(f64, *k);
+    let k_ln2 = dd_mul_f64(DdF64{ hi = kf, lo = 0.0_f64 }, DdF64{ hi = EXP_LN2_FULL_HI, lo = EXP_LN2_FULL_LO });
+    let res = dd_add_f64(k_ln2, *ln_m);
+    if (x_dd.lo != 0.0_f64) {
+        return dd_add_f64(res, DdF64{ hi = x_dd.lo / x_dd.hi, lo = 0.0_f64 });
+    }
+    return res;
+}
+
+// ~104-bit |sin(pi * x)| for finite non-integer x with 2^-53 <= |x| < 2^52.
+@internal
+func sinpi_abs_dd_f64(x: f64): DdF64 {
+    let kf = round_even_f64(x);
+    let r = f64::abs(x - kf);
+    if (r == 0.5_f64) {
+        return DdF64{ hi = 1.0_f64, lo = 0.0_f64 };
+    }
+    let pi_dd = DdF64{ hi = TRIG_PI_HI, lo = TRIG_PI_LO };
+    if (r <= 0.25_f64) {
+        let p = dd_mul_f64(DdF64{ hi = r, lo = 0.0_f64 }, pi_dd);
+        let p2 = dd_mul_f64(p, p);
+        let z = p2.hi;
+        let tail = Intrinsics::mul_add_f64(
+            z,
+            Intrinsics::mul_add_f64(
+                z,
+                Intrinsics::mul_add_f64(
+                    z,
+                    Intrinsics::mul_add_f64(
+                        z,
+                        Intrinsics::mul_add_f64(
+                            z,
+                            Intrinsics::mul_add_f64(
+                                z,
+                                @bitcast(f64, 0x3982_59F9_8B43_58AD_u64),
+                                @bitcast(f64, 0xBA1D_1AB1_C2DC_CEA3_u64)
+                            ),
+                            @bitcast(f64, 0x3AB3_F3CC_DD16_5FA9_u64)
+                        ),
+                        @bitcast(f64, 0xBB47_61B4_1316_381A_u64)
+                    ),
+                    1.0_f64 / 51090942171709440000.0_f64
+                ),
+                -1.0_f64 / 121645100408832000.0_f64
+            ),
+            1.0_f64 / 355687428096000.0_f64
+        );
+        let acc = @var(DdF64{ hi = tail, lo = 0.0_f64 });
+        set acc = dd_add_f64(
+            dd_mul_f64(*acc, p2),
+            DdF64{
+                hi = @bitcast(f64, 0xBD6A_E7F3_E733_B81F_u64),
+                lo = @bitcast(f64, 0xB9E1_D865_6B0E_E8CB_u64),
+            }
+        );
+        set acc = dd_add_f64(
+            dd_mul_f64(*acc, p2),
+            DdF64{
+                hi = @bitcast(f64, 0x3DE6_1246_13A8_6D09_u64),
+                lo = @bitcast(f64, 0x3A8F_28E0_CC74_8EBE_u64),
+            }
+        );
+        set acc = dd_add_f64(
+            dd_mul_f64(*acc, p2),
+            DdF64{
+                hi = @bitcast(f64, 0xBE5A_E645_67F5_44E4_u64),
+                lo = @bitcast(f64, 0x3AFC_062E_06D1_F209_u64),
+            }
+        );
+        set acc = dd_add_f64(
+            dd_mul_f64(*acc, p2),
+            DdF64{
+                hi = @bitcast(f64, 0x3EC7_1DE3_A556_C734_u64),
+                lo = @bitcast(f64, 0xBB6C_154F_8DDC_6C00_u64),
+            }
+        );
+        set acc = dd_add_f64(
+            dd_mul_f64(*acc, p2),
+            DdF64{
+                hi = @bitcast(f64, 0xBF2A_01A0_1A01_A01A_u64),
+                lo = @bitcast(f64, 0xBB6A_01A0_1A01_A01A_u64),
+            }
+        );
+        set acc = dd_add_f64(
+            dd_mul_f64(*acc, p2),
+            DdF64{
+                hi = @bitcast(f64, 0x3F81_1111_1111_1111_u64),
+                lo = @bitcast(f64, 0x3C01_1111_1111_1111_u64),
+            }
+        );
+        set acc = dd_add_f64(
+            dd_mul_f64(*acc, p2),
+            DdF64{
+                hi = @bitcast(f64, 0xBFC5_5555_5555_5555_u64),
+                lo = @bitcast(f64, 0xBC65_5555_5555_5555_u64),
+            }
+        );
+        set acc = dd_add_f64(dd_mul_f64(*acc, p2), DdF64{ hi = 1.0_f64, lo = 0.0_f64 });
+        return dd_mul_f64(*acc, p);
+    }
+
+    let t = 0.5_f64 - r;
+    let p = dd_mul_f64(DdF64{ hi = t, lo = 0.0_f64 }, pi_dd);
+    let p2 = dd_mul_f64(p, p);
+    let z = p2.hi;
+    let tail = Intrinsics::mul_add_f64(
+        z,
+        Intrinsics::mul_add_f64(
+            z,
+            Intrinsics::mul_add_f64(
+                z,
+                Intrinsics::mul_add_f64(
+                    z,
+                    Intrinsics::mul_add_f64(
+                        z,
+                        @bitcast(f64, 0x39D0_A18A_2635_085D_u64),
+                        @bitcast(f64, 0xBA68_8E85_FC6A_4E5A_u64)
+                    ),
+                    @bitcast(f64, 0x3AFF_2CF0_1972_F578_u64)
+                ),
+                @bitcast(f64, 0xBB90_CE39_6DB7_F853_u64)
+            ),
+            @bitcast(f64, 0x3C1E_542B_A402_0225_u64)
+        ),
+        @bitcast(f64, 0xBCA6_8278_63B9_7D97_u64)
+    );
+    let acc = @var(DdF64{ hi = tail, lo = 0.0_f64 });
+    set acc = dd_add_f64(
+        dd_mul_f64(*acc, p2),
+        DdF64{
+            hi = @bitcast(f64, 0x3D2A_E7F3_E733_B81F_u64),
+            lo = @bitcast(f64, 0x39A1_D865_6B0E_E8CB_u64),
+        }
+    );
+    set acc = dd_add_f64(
+        dd_mul_f64(*acc, p2),
+        DdF64{
+            hi = @bitcast(f64, 0xBDA9_3974_A8C0_7C9D_u64),
+            lo = @bitcast(f64, 0xBA30_5D6F_8A2E_FD1F_u64),
+        }
+    );
+    set acc = dd_add_f64(
+        dd_mul_f64(*acc, p2),
+        DdF64{
+            hi = @bitcast(f64, 0x3E21_EED8_EFF8_D898_u64),
+            lo = @bitcast(f64, 0xBAC2_AEC9_59E1_4C06_u64),
+        }
+    );
+    set acc = dd_add_f64(
+        dd_mul_f64(*acc, p2),
+        DdF64{
+            hi = @bitcast(f64, 0xBE92_7E4F_B778_9F5C_u64),
+            lo = @bitcast(f64, 0xBB3C_BBC0_5B4F_A99A_u64),
+        }
+    );
+    set acc = dd_add_f64(
+        dd_mul_f64(*acc, p2),
+        DdF64{
+            hi = @bitcast(f64, 0x3EFA_01A0_1A01_A01A_u64),
+            lo = @bitcast(f64, 0x3B3A_01A0_1A01_A01A_u64),
+        }
+    );
+    set acc = dd_add_f64(
+        dd_mul_f64(*acc, p2),
+        DdF64{
+            hi = @bitcast(f64, 0xBF56_C16C_16C1_6C17_u64),
+            lo = @bitcast(f64, 0x3BEF_49F4_9F49_F49F_u64),
+        }
+    );
+    set acc = dd_add_f64(
+        dd_mul_f64(*acc, p2),
+        DdF64{
+            hi = @bitcast(f64, 0x3FA5_5555_5555_5555_u64),
+            lo = @bitcast(f64, 0x3C45_5555_5555_5555_u64),
+        }
+    );
+    set acc = dd_add_f64(dd_mul_f64(*acc, p2), DdF64{ hi = -0.5_f64, lo = 0.0_f64 });
+    return dd_add_f64(dd_mul_f64(*acc, p2), DdF64{ hi = 1.0_f64, lo = 0.0_f64 });
+}
+
+// Full IEEE double-double addition (Priest / Hida-Li-Bailey), preserving all
+// low-order bits across heavy cancellation in negative gamma reflection.
+@internal
+func dd_add_exact_f64(a: DdF64, b: DdF64): DdF64 {
+    let s = two_sum_f64(a.hi, b.hi);
+    let t = two_sum_f64(a.lo, b.lo);
+    let c = s.lo + t.hi;
+    let v = two_sum_f64(s.hi, c);
+    let w = t.lo + v.lo;
+    return two_sum_f64(v.hi, w);
+}
+
+// ~102-bit double-double Stirling series for ln(Gamma(y_dd)), valid for y_dd.hi >= 24.0.
+@internal
+func lgamma_stirling_hi_dd(y_dd: DdF64): DdF64 {
+    let ln_x = ln_dd_f64(y_dd);
+    let ym_half = dd_add_exact_f64(y_dd, DdF64{ hi = -0.5_f64, lo = 0.0_f64 });
+    let t1 = dd_mul_f64(ym_half, ln_x);
+    let t2 = dd_add_exact_f64(t1, DdF64{ hi = -y_dd.hi, lo = -y_dd.lo });
+    let t3 = dd_add_exact_f64(t2, DdF64{ hi = SPEC_HALF_LN_2PI_HI, lo = SPEC_HALF_LN_2PI_LO });
+
+    let ix = dd_recip_f64(y_dd);
+    let ix2 = dd_mul_f64(ix, ix);
+    let z = ix2.hi;
+    let tail = Intrinsics::mul_add_f64(
+        z,
+        Intrinsics::mul_add_f64(
+            z,
+            Intrinsics::mul_add_f64(
+                z,
+                Intrinsics::mul_add_f64(
+                    z,
+                    Intrinsics::mul_add_f64(z, Intrinsics::mul_add_f64(z, STIR_C13, STIR_C12), STIR_C11),
+                    STIR_C10
+                ),
+                STIR_C9
+            ),
+            STIR_C8
+        ),
+        STIR_C7
+    );
+    let acc = @var(DdF64{ hi = tail, lo = 0.0_f64 });
+    set acc = dd_add_f64(dd_mul_f64(*acc, ix2), DdF64{ hi = STIR_C6, lo = STIR_C6_LO });
+    set acc = dd_add_f64(dd_mul_f64(*acc, ix2), DdF64{ hi = STIR_C5, lo = STIR_C5_LO });
+    set acc = dd_add_f64(dd_mul_f64(*acc, ix2), DdF64{ hi = STIR_C4, lo = STIR_C4_LO });
+    set acc = dd_add_f64(dd_mul_f64(*acc, ix2), DdF64{ hi = STIR_C3, lo = STIR_C3_LO });
+    set acc = dd_add_f64(dd_mul_f64(*acc, ix2), DdF64{ hi = STIR_C2, lo = STIR_C2_LO });
+    set acc = dd_add_f64(dd_mul_f64(*acc, ix2), DdF64{ hi = STIR_C1, lo = STIR_C1_LO });
+    let ser = dd_mul_f64(*acc, ix);
+    return dd_add_exact_f64(t3, ser);
+}
+
+// ~102-bit ln(Gamma(x_dd)) for x_dd.hi >= 1.0 via upward recurrence to >= 24.0.
+@internal
+func lgamma_ge1_hi_dd(x_dd: DdF64): DdF64 {
+    if (x_dd.hi < 24.0_f64) {
+        let prod = @var(DdF64{ hi = 1.0_f64, lo = 0.0_f64 });
+        let m = @var(0_i32);
+        while (x_dd.hi + @itof(f64, *m) < 24.0_f64) {
+            let y_dd = dd_add_exact_f64(x_dd, DdF64{ hi = @itof(f64, *m), lo = 0.0_f64 });
+            set prod = dd_mul_f64(*prod, y_dd);
+            set m = *m + 1_i32;
+        }
+        let y_end = dd_add_exact_f64(x_dd, DdF64{ hi = @itof(f64, *m), lo = 0.0_f64 });
+        let st = lgamma_stirling_hi_dd(y_end);
+        let ln_p = ln_dd_f64(*prod);
+        return dd_add_exact_f64(st, DdF64{ hi = -ln_p.hi, lo = -ln_p.lo });
+    }
+    return lgamma_stirling_hi_dd(x_dd);
+}
+
+// ~100-bit reflection formula ln(|Gamma(x)|) = ln(pi) - ln(|sin(pi * x)|) - ln(Gamma(1 - x))
+// for finite non-integer x < 0 with |x| >= 2^-53.
+@internal
+func lgamma_neg_refl_dd(x: f64): DdF64 {
+    let sp_dd = sinpi_abs_dd_f64(x);
+    let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
+    let ln_sp = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
+    if (sp_dd.hi != 1.0_f64 || sp_dd.lo != 0.0_f64) {
+        set ln_sp = ln_dd_f64(sp_dd);
+    }
+    let onemx_dd = two_sum_f64(1.0_f64, -x);
+    let lg_1mx = lgamma_ge1_hi_dd(onemx_dd);
+    let num = dd_add_exact_f64(ln_pi, DdF64{ hi = -(*ln_sp).hi, lo = -(*ln_sp).lo });
+    return dd_add_exact_f64(num, DdF64{ hi = -lg_1mx.hi, lo = -lg_1mx.lo });
+}
+
 /// 计算对数伽马函数 `ln(|Γ(x)|)` 及 `Γ(x)` 的符号（`±0.0` 与负整数处返回 `+Inf`）。
 @public
 func lgamma_f64(x: f64): LgammaF64 {
@@ -474,6 +915,12 @@ func lgamma_f64(x: f64): LgammaF64 {
         return LgammaF64{ value = lgamma_pos_f64(x), sign = 1_i32 };
     }
 
+    // Tiny negative |x| < 2^-53 (incl. subnormals): |Gamma(x)| = Gamma(1 + x) / (-x),
+    // where |ln(Gamma(1 + x))| <= gamma * |x| < 2^-53 << -ln(-x).
+    if (f64::abs(x) < @bitcast(f64, 0x3CA0_0000_0000_0000_u64)) {
+        return LgammaF64{ value = -ln_f64(-x), sign = -1_i32 };
+    }
+
     // Negative x: poles at non-positive integers.
     let fl = floor_f64(x);
     if (fl == x) {
@@ -483,21 +930,7 @@ func lgamma_f64(x: f64): LgammaF64 {
     if (classify_int_f64(fl) == 2_i32) {
         set sign = 1_i32;
     }
-    let sp = f64::abs(sinpi_f64(x));
-    let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
-    let ln_sp = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
-    if (sp != 1.0_f64) {
-        set ln_sp = dd_mul_f64(log2_dd_f64(sp), DdF64{ hi = EXP_LN2_FULL_HI, lo = EXP_LN2_FULL_LO });
-    }
-    let onemx = 1.0_f64 - x;
-    let lg_1mx = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
-    if (onemx >= 2.5_f64) {
-        set lg_1mx = lgamma_ge2p5_dd(onemx);
-    } else {
-        set lg_1mx = DdF64{ hi = lgamma_pos_f64(onemx), lo = 0.0_f64 };
-    }
-    let num = dd_add_f64(ln_pi, DdF64{ hi = -(*ln_sp).hi, lo = -(*ln_sp).lo });
-    let val = dd_add_f64(num, DdF64{ hi = -(*lg_1mx).hi, lo = -(*lg_1mx).lo });
+    let val = lgamma_neg_refl_dd(x);
     return LgammaF64{ value = val.hi, sign = *sign };
 }
 
@@ -537,6 +970,11 @@ func tgamma_f64(x: f64): f64 {
         return exp_dd_scaled_f64(lgamma_ge2p5_dd(x), 1.0_f64);
     }
 
+    // Tiny negative |x| < 2^-53 (incl. subnormals): Gamma(x) = 1/x - gamma + O(x) == 1/x to < 0.5 ULP.
+    if (f64::abs(x) < @bitcast(f64, 0x3CA0_0000_0000_0000_u64)) {
+        return 1.0_f64 / x;
+    }
+
     // Negative x
     let fl = floor_f64(x);
     if (fl == x) {
@@ -549,16 +987,6 @@ func tgamma_f64(x: f64): f64 {
     if (x < -184.0_f64) {
         return f64::copysign(0.0_f64, *sign);
     }
-    let sp = f64::abs(sinpi_f64(x));
-    let onemx = 1.0_f64 - x;
-    if (onemx <= 171.0_f64) {
-        let g = tgamma_f64(onemx);
-        return *sign * (PI_F64 / (sp * g));
-    }
-    // Deep negative subnormal range (-184 <= x < -170): compute via double-double log + exp.
-    let st = lgamma_stirling_dd(DdF64{ hi = onemx, lo = 0.0_f64 });
-    let ln_sp = dd_mul_f64(log2_dd_f64(sp), DdF64{ hi = EXP_LN2_FULL_HI, lo = EXP_LN2_FULL_LO });
-    let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
-    let e = dd_add_f64(dd_add_f64(ln_pi, DdF64{ hi = -ln_sp.hi, lo = -ln_sp.lo }), DdF64{ hi = -st.hi, lo = -st.lo });
+    let e = lgamma_neg_refl_dd(x);
     return f64::copysign(exp_dd_scaled_f64(e, 1.0_f64), *sign);
 }
