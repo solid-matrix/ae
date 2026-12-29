@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      aelang_tag:
+        description: "Release tag of solid-matrix/aelang to verify with (default: latest)"
+        required: false
+        default: "latest"
+
+permissions:
+  contents: write
+
+jobs:
+  verify-versions:
+    name: Verify library versions match tag
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout ae
+        uses: actions/checkout@v4
+
+      - name: Check project.ae.toml versions
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/bump-version.py --check --tag "${TAG}"
+
+  verify-matrix:
+    name: Run full 6-platform CI matrix
+    needs: verify-versions
+    uses: ./.github/workflows/ci.yml
+    with:
+      aelang_tag: ${{ inputs.aelang_tag || 'latest' }}
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: verify-matrix
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [[ "${TAG}" == *-* ]]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          if ! gh release view "${TAG}" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" -R "${GITHUB_REPOSITORY}" \
+              --title "ae ${TAG}" \
+              --generate-notes \
+              ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+          fi

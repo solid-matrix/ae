@@ -233,11 +233,11 @@ func k1_point_generator(): K1Point {
 }
 
 @internal
-func k1_point_ct_select(cond: bool, a: K1Point, b: K1Point): K1Point {
+func k1_point_ct_select_mask(m: u64, a: K1Point, b: K1Point): K1Point {
     return K1Point{
-        x = u256_ct_select(cond, a.x, b.x),
-        y = u256_ct_select(cond, a.y, b.y),
-        z = u256_ct_select(cond, a.z, b.z),
+        x = u256_ct_select_mask(m, a.x, b.x),
+        y = u256_ct_select_mask(m, a.y, b.y),
+        z = u256_ct_select_mask(m, a.z, b.z),
     };
 }
 
@@ -332,7 +332,7 @@ func k1_point_mul(p: K1Point, k: U256): K1Point {
         let picked = @var(*(tbl[0u]));
         let j = @var(1u);
         while (*j < 16u) {
-            set picked = k1_point_ct_select(*j == nibble, *(tbl[*j]), *picked);
+            set picked = k1_point_ct_select_mask(ct_eq_usize_mask_u64(*j, nibble), *(tbl[*j]), *picked);
             set j = *j + 1u;
         }
         set acc = k1_point_add(*acc, *picked);
@@ -749,6 +749,8 @@ func Secp256k1::schnorr_sign_with_aux(
     let h_aux = @var(bip340_tagged_hash_init("BIP0340/aux"));
     Sha256::update(h_aux, View$[u8]::from_array$[32u](aux_buf));
     let aux_hash = @var(Sha256::finish(h_aux));
+    secure_zero$[[32u]u8](aux_buf);
+    secure_zero$[Sha256](h_aux);
 
     let t = @var_uninit([32u]u8);
     let i = @var(0u);
@@ -756,12 +758,14 @@ func Secp256k1::schnorr_sign_with_aux(
         set t[*i] = *(d_bytes[*i]) ^ *(aux_hash[*i]);
         set i = *i + 1u;
     }
+    secure_zero$[[32u]u8](aux_hash);
 
     let h_nonce = @var(bip340_tagged_hash_init("BIP0340/nonce"));
     Sha256::update(h_nonce, View$[u8]::from_array$[32u](t));
     Sha256::update(h_nonce, View$[u8]::from_array$[32u](px));
     Sha256::update(h_nonce, message);
     let rand_bytes = @var(Sha256::finish(h_nonce));
+    secure_zero$[Sha256](h_nonce);
     secure_zero$[[32u]u8](d_bytes);
     secure_zero$[[32u]u8](t);
 

@@ -159,10 +159,11 @@ func ed_point_double(p: EdPoint): EdPoint {
 
 @internal
 func ed_point_cmov(dst: &EdPoint, src: EdPoint, cond: bool) {
-    fe_cmov(dst.x, src.x, cond);
-    fe_cmov(dst.y, src.y, cond);
-    fe_cmov(dst.z, src.z, cond);
-    fe_cmov(dst.t, src.t, cond);
+    let m = ct_mask_u64(cond);
+    fe_cmov_mask(dst.x, src.x, m);
+    fe_cmov_mask(dst.y, src.y, m);
+    fe_cmov_mask(dst.z, src.z, m);
+    fe_cmov_mask(dst.t, src.t, m);
 }
 
 @internal
@@ -316,14 +317,14 @@ func ed_scalar_reduce_u64x8(n: &readonly [8u]u64): [32u]u8 {
         let b3 = b3a + @itoi(u64, @bitcast(u8, *(r[3u]) < t3));
 
         let d4 = *(r[4u]) - b3;
-        let underflow = *(r[4u]) < b3;
-        let ge = !underflow;
+        let m = ct_mask_u64(!(*(r[4u]) < b3));
+        let inv = ~m;
 
-        set r[0u] = ct_select_u64(ge, d0, *(r[0u]));
-        set r[1u] = ct_select_u64(ge, d1, *(r[1u]));
-        set r[2u] = ct_select_u64(ge, d2, *(r[2u]));
-        set r[3u] = ct_select_u64(ge, d3, *(r[3u]));
-        set r[4u] = ct_select_u64(ge, d4, *(r[4u]));
+        set r[0u] = (d0 & m) | (*(r[0u]) & inv);
+        set r[1u] = (d1 & m) | (*(r[1u]) & inv);
+        set r[2u] = (d2 & m) | (*(r[2u]) & inv);
+        set r[3u] = (d3 & m) | (*(r[3u]) & inv);
+        set r[4u] = (d4 & m) | (*(r[4u]) & inv);
     }
 
     let out = @var_uninit([32u]u8);
@@ -350,7 +351,7 @@ func ed_scalar_reduce64(in64: &readonly [64u]u8): [32u]u8 {
 
 @internal
 func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [32u]u8): [32u]u8 {
-    // Compute exact 512-bit integer (a * b + c) using u64::mul_high, then reduce mod L
+    // Compute exact 512-bit integer (a * b + c) using Intrinsics::mul_high_u64, then reduce mod L
     let aw = @var([4u]u64{ load_le_u64(a[0u]), load_le_u64(a[8u]), load_le_u64(a[16u]), load_le_u64(a[24u]) });
     let bw = @var([4u]u64{ load_le_u64(b[0u]), load_le_u64(b[8u]), load_le_u64(b[16u]), load_le_u64(b[24u]) });
     let prod = @var([8u]u64{
@@ -370,7 +371,7 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
         let j = @var(0u);
         while (*j < 4u) {
             let p_lo = *(aw[*i]) * *(bw[*j]);
-            let p_hi = u64::mul_high(*(aw[*i]), *(bw[*j]));
+            let p_hi = Intrinsics::mul_high_u64(*(aw[*i]), *(bw[*j]));
             let s1 = *(prod[*i + *j]) + p_lo;
             let c1 = @itoi(u64, @bitcast(u8, s1 < p_lo));
             let s2 = s1 + *carry;
@@ -379,13 +380,8 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
             set carry = p_hi + c1 + c2;
             set j = *j + 1u;
         }
-        let k = @var(*i + 4u);
-        while (*carry != 0_u64 && *k < 8u) {
-            let s = *(prod[*k]) + *carry;
-            set carry = @itoi(u64, @bitcast(u8, s < *carry));
-            set prod[*k] = s;
-            set k = *k + 1u;
-        }
+        // prod[*i + 4u] is guaranteed to be 0 before iteration *i.
+        set prod[*i + 4u] = *carry;
         set i = *i + 1u;
     }
 

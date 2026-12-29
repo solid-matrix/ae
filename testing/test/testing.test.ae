@@ -34,7 +34,7 @@ func bool_and_equality() {
 
 @test
 func string_and_view_checks() {
-    assert_str_eq("aelang 0.1.4", "aelang 0.1.4", @location());
+    assert_str_eq("aelang 0.1.5", "aelang 0.1.5", @location());
     expect_str_eq("", "", @location());
 
     let a = @var([4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 });

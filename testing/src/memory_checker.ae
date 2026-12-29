@@ -1,0 +1,1366 @@
+// Zero-OS-dependency memory-checking allocator wrapper for `ae/testing`.
+//
+// Features:
+// - Per-allocation tracking table with inline SBO (64 slots -> zero metadata allocations
+//   up to ~44 concurrent live blocks) and automatic 2x spill growth for large workloads.
+// - Safe out-of-band double-free & invalid/foreign-free detection via a recently-freed
+//   ring buffer (never dereferences freed or unknown pointers; safe even over Page::allocator).
+// - Strict size & alignment validation on free / resize / realloc.
+// - Optional byte poisoning (default ON: 0xAA on alloc/grow, 0xDD on free; zero layout overhead).
+// - Optional front/back 16-byte redzone guard bytes (default OFF; catches buffer underflow/overflow).
+// - OOM fault injection (`set_fail_after`, `set_max_bytes`) and rich statistics.
+// - Zero-OS-dependency Atomic spinlock for multi-threaded test safety.
+
+@internal
+let MC_INLINE_CAP: usize = 64u;
+
+@internal
+let MC_FREED_RING_CAP: usize = 32u;
+
+@internal
+let MC_GUARD_BYTES: usize = 16u;
+
+@internal
+let MC_POISON_ALLOC: u8 = 0xAA_u8;
+
+@internal
+let MC_POISON_FREE: u8 = 0xDD_u8;
+
+@internal
+let MC_GUARD_FRONT_BYTE: u8 = 0xFD_u8;
+
+@internal
+let MC_GUARD_BACK_BYTE: u8 = 0xDF_u8;
+
+@internal
+let MC_SLOT_EMPTY: u8 = 0_u8;
+
+@internal
+let MC_SLOT_LIVE: u8 = 1_u8;
+
+@internal
+let MC_SLOT_TOMBSTONE: u8 = 2_u8;
+
+@internal
+let MC_MAX_REPORTED_LEAKS: usize = 8u;
+
+/// 检测到内存违规（重复释放、非法释放、尺寸/对齐不匹配、红区越界）时的处理策略：
+/// - `Abort`：立即输出诊断信息并调用 `testing::abort` 中止当前测试（退出码 `135`）；
+/// - `Fail`：输出诊断信息并调用 `testing::fail` 记录非致命失败，同时拦截非法操作继续执行；
+/// - `Record`：仅累计违规计数并拦截非法操作，不主动触发 `abort` / `fail`（便于断言违规本身）。
+@public
+enum ViolationMode: u8 {
+    Abort = 0_u8,
+    Fail = 1_u8,
+    Record = 2_u8,
+}
+
+/// 比较两个 `ViolationMode` 是否相等。
+@public
+func ViolationMode::equal(left: ViolationMode, right: ViolationMode): bool {
+    return left == right;
+}
+
+/// 格式化 `ViolationMode`；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
+@public
+func ViolationMode::format(w: &Writer, mode: ViolationMode, spec: String): Status$[Error] {
+    if (spec.len != 0u) {
+        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidFormat) };
+    }
+    if (mode == ViolationMode::Abort) {
+        return Writer::write_string(w, "Abort");
+    }
+    if (mode == ViolationMode::Fail) {
+        return Writer::write_string(w, "Fail");
+    }
+    return Writer::write_string(w, "Record");
+}
+
+/// `MemoryChecker` 的检查行为配置（纯值结构体）：
+/// - `poison`：是否启用字节投毒（默认 `true`：未清零分配/扩容新增区填 `0xAA`，释放前填 `0xDD`；零布局开销）；
+/// - `guard`：是否启用前后 16 字节红区哨兵以检测堆下溢/上溢（默认 `false`；会增大传给底层分配器的尺寸）；
+/// - `violation_mode`：发生内存违规时的处理策略（默认 `ViolationMode::Abort`）；
+/// - `meta_allocator`：活跃块表超过内联容量（64 槽）时溢出表使用的分配器，`Option::None` 表示复用底层 `backing`。
+@public
+struct MemoryCheckerOptions {
+    poison: bool,
+    guard: bool,
+    violation_mode: ViolationMode,
+    meta_allocator: Option$[Allocator],
+}
+
+/// 构造默认配置（`poison = true`、`guard = false`、`violation_mode = ViolationMode::Abort`、`meta_allocator = None`）。
+@public
+func MemoryCheckerOptions::make_default(): MemoryCheckerOptions {
+    return MemoryCheckerOptions{
+        poison = true,
+        guard = false,
+        violation_mode = ViolationMode::Abort,
+        meta_allocator = Option$[Allocator]::None,
+    };
+}
+
+@internal
+struct McRecord {
+    ptr: usize,
+    len: usize,
+    align: usize,
+    id: u64,
+    state: u8,
+    guarded: u8,
+}
+
+@internal
+struct McFreedRecord {
+    ptr: usize,
+    len: usize,
+    align: usize,
+    id: u64,
+    valid: u8,
+}
+
+@internal
+struct McGuardCheck {
+    ok: bool,
+    is_front: bool,
+    bad_offset: usize,
+    actual_byte: u8,
+}
+
+/// 拥有型内存检查分配器包装器（零 `ae/os` 依赖，可装饰任意 `core::Allocator`）。
+///
+/// ## Ownership
+/// 由 `MemoryChecker::new` 或 `MemoryChecker::new_with_options` 创生，须配对调用
+/// `MemoryChecker::destroy` 释放可能溢出的内部追踪表；通过 `MemoryChecker::as_allocator`
+/// 零拷贝借出 `Allocator` 句柄（生命周期绑定当前 `MemoryChecker`）。
+@public
+struct MemoryChecker {
+    @internal backing: Allocator,
+    @internal meta: Allocator,
+    @internal poison: bool,
+    @internal guard: bool,
+    @internal violation_mode: ViolationMode,
+    @internal lock: u32,
+    @internal inline_slots: [64u]McRecord,
+    @internal spill_slots: &McRecord,
+    @internal table_cap: usize,
+    @internal table_used: usize,
+    @internal freed_ring: [32u]McFreedRecord,
+    @internal freed_cursor: usize,
+    @internal has_fail_after: bool,
+    @internal fail_remaining: usize,
+    @internal has_max_bytes: bool,
+    @internal max_bytes_limit: usize,
+    @internal next_id: u64,
+    @internal live_allocs: usize,
+    @internal live_bytes_val: usize,
+    @internal peak_allocs: usize,
+    @internal peak_bytes_val: usize,
+    @internal total_allocs: usize,
+    @internal total_frees: usize,
+    @internal failed_allocs: usize,
+    @internal double_free_violations: usize,
+    @internal invalid_free_violations: usize,
+    @internal mismatch_violations: usize,
+    @internal guard_violations: usize,
+}
+
+// =========================================================================
+// Internal spinlock & formatting helpers
+// =========================================================================
+
+@internal
+func mc_lock(mc: &MemoryChecker) {
+    while (Atomic::cas_acquire_relaxed$[u32](mc.lock, 0_u32, 1_u32) is Status$[u32]::Err) {
+        Atomic::spin_loop();
+    }
+}
+
+@internal
+func mc_unlock(mc: &MemoryChecker) {
+    Atomic::store_release$[u32](mc.lock, 0_u32);
+}
+
+@internal
+func mc_write_hex_usize(w: &Writer, value: usize) {
+    let digits = "0123456789abcdef";
+    w_str(w, "0x");
+    if (value == 0u) {
+        w_str(w, "0");
+        return;
+    }
+    let buf = @var_uninit([16u]u8);
+    let pos = @var(16u);
+    let v = @var(value);
+    while (*v != 0u) {
+        set pos = *pos - 1u;
+        let nib = @itoi(isize, *v & 0xFu);
+        set buf[*pos] = *@offset(digits.data, nib);
+        set v = *v >> 4u;
+    }
+    Writer::write(w, View$[u8]{ data = buf[*pos], len = 16u - *pos });
+}
+
+@internal
+func mc_write_hex_u8(w: &Writer, value: u8) {
+    let digits = "0123456789abcdef";
+    let hi = @itoi(isize, (value >> 4u) & 0x0F_u8);
+    let lo = @itoi(isize, value & 0x0F_u8);
+    let out = @var([4u]u8{ 48_u8, 120_u8, *@offset(digits.data, hi), *@offset(digits.data, lo) });
+    Writer::write(w, View$[u8]::from_array$[4u](out));
+}
+
+@internal
+func mc_emit_violation(mode: ViolationMode, msg: String) {
+    if (mode == ViolationMode::Abort) {
+        abort(msg);
+    }
+    if (mode == ViolationMode::Fail) {
+        fail(msg);
+    }
+}
+
+// =========================================================================
+// Internal open-addressed live-allocation table & freed ring helpers
+// =========================================================================
+
+@internal
+func mc_hash_ptr(ptr: usize): usize {
+    let x = @var(@itoi(u64, ptr));
+    set x = (*x ^ (*x >> 30u)) * 0xBF58_476D_1CE4_E5B9_u64;
+    set x = (*x ^ (*x >> 27u)) * 0x94D0_49BB_1331_11EB_u64;
+    set x = *x ^ (*x >> 31u);
+    return @itoi(usize, *x);
+}
+
+@internal
+func mc_table_mut(mc: &MemoryChecker): &McRecord {
+    if (*(mc.spill_slots) != @null(&McRecord)) {
+        return *(mc.spill_slots);
+    }
+    return mc.inline_slots[0u];
+}
+
+@internal
+func mc_table_ro(mc: &readonly MemoryChecker): &readonly McRecord {
+    if (*(mc.spill_slots) != @null(&McRecord)) {
+        return *(mc.spill_slots);
+    }
+    return mc.inline_slots[0u];
+}
+
+@internal
+func mc_raw_insert(slots: &McRecord, cap: usize, rec: McRecord) {
+    let mask = cap - 1u;
+    let idx = @var(mc_hash_ptr(rec.ptr) & mask);
+    while (true) {
+        let slot = @offset(slots, @itoi(isize, *idx));
+        if (*(slot.state) != MC_SLOT_LIVE) {
+            set slot = rec;
+            return;
+        }
+        set idx = (*idx + 1u) & mask;
+    }
+}
+
+@internal
+func mc_compact_inline(mc: &MemoryChecker) {
+    let tmp = @var(@zeroed([64u]McRecord));
+    let count = @var(0u);
+    let i = @var(0u);
+    while (*i < MC_INLINE_CAP) {
+        let rec = *(mc.inline_slots[*i]);
+        if (rec.state == MC_SLOT_LIVE) {
+            set tmp[*count] = rec;
+            set count = *count + 1u;
+        }
+        set i = *i + 1u;
+    }
+    Memory::zero$[McRecord](mc.inline_slots[0u], MC_INLINE_CAP);
+    let j = @var(0u);
+    while (*j < *count) {
+        mc_raw_insert(mc.inline_slots[0u], MC_INLINE_CAP, *(tmp[*j]));
+        set j = *j + 1u;
+    }
+    set mc.table_used = *count;
+}
+
+@internal
+func mc_ensure_slot(mc: &MemoryChecker): bool {
+    let cap = *(mc.table_cap);
+    if ((*(mc.table_used) + 1u) * 10u <= cap * 7u) {
+        return true;
+    }
+
+    // If still using inline table and live count fits comfortably, compact in place with zero alloc.
+    if (*(mc.spill_slots) == @null(&McRecord) && (*(mc.live_allocs) + 1u) * 10u <= MC_INLINE_CAP * 6u) {
+        mc_compact_inline(mc);
+        return true;
+    }
+
+    // Choose next table capacity: keep current capacity when tombstones caused rehash, else 2x.
+    let new_cap = @var(cap);
+    if ((*(mc.live_allocs) + 1u) * 10u > cap * 5u || *(mc.spill_slots) == @null(&McRecord)) {
+        let doubled = usize::checked_mul(cap, 2u);
+        if (doubled is Result$[usize, Error]::Err) {
+            return false;
+        }
+        set new_cap = doubled as Result$[usize, Error]::Ok;
+    }
+
+    let alloc_res = Allocator::alloc_zeroed$[McRecord](*(mc.meta), *new_cap);
+    if (alloc_res is Result$[&McRecord, Error]::Err) {
+        return false;
+    }
+    let new_slots = alloc_res as Result$[&McRecord, Error]::Ok;
+    let old_slots = mc_table_mut(mc);
+    let i = @var(0u);
+    while (*i < cap) {
+        let rec = *@offset(old_slots, @itoi(isize, *i));
+        if (rec.state == MC_SLOT_LIVE) {
+            mc_raw_insert(new_slots, *new_cap, rec);
+        }
+        set i = *i + 1u;
+    }
+    if (*(mc.spill_slots) != @null(&McRecord)) {
+        Allocator::free$[McRecord](*(mc.meta), *(mc.spill_slots), cap);
+    }
+    set mc.spill_slots = new_slots;
+    set mc.table_cap = *new_cap;
+    set mc.table_used = *(mc.live_allocs);
+    return true;
+}
+
+@internal
+func mc_insert_record(mc: &MemoryChecker, rec: McRecord) {
+    let slots = mc_table_mut(mc);
+    let mask = *(mc.table_cap) - 1u;
+    let idx = @var(mc_hash_ptr(rec.ptr) & mask);
+    let first_tombstone = @var(Option$[usize]::None);
+    while (true) {
+        let slot = @offset(slots, @itoi(isize, *idx));
+        let st = *(slot.state);
+        if (st == MC_SLOT_EMPTY) {
+            if (*first_tombstone is Option$[usize]::Some) {
+                let t_idx = *first_tombstone as Option$[usize]::Some;
+                set @offset(slots, @itoi(isize, t_idx)) = rec;
+            } else {
+                set slot = rec;
+                set mc.table_used = *(mc.table_used) + 1u;
+            }
+            return;
+        }
+        if (st == MC_SLOT_TOMBSTONE && *first_tombstone is Option$[usize]::None) {
+            set first_tombstone = Option$[usize]::Some{ *idx };
+        }
+        set idx = (*idx + 1u) & mask;
+    }
+}
+
+@internal
+func mc_find_slot(mc: &MemoryChecker, ptr: usize): Option$[usize] {
+    let slots = mc_table_mut(mc);
+    let mask = *(mc.table_cap) - 1u;
+    let idx = @var(mc_hash_ptr(ptr) & mask);
+    let probed = @var(0u);
+    while (*probed < *(mc.table_cap)) {
+        let slot = @offset(slots, @itoi(isize, *idx));
+        let st = *(slot.state);
+        if (st == MC_SLOT_EMPTY) {
+            return Option$[usize]::None;
+        }
+        if (st == MC_SLOT_LIVE && *(slot.ptr) == ptr) {
+            return Option$[usize]::Some{ *idx };
+        }
+        set idx = (*idx + 1u) & mask;
+        set probed = *probed + 1u;
+    }
+    return Option$[usize]::None;
+}
+
+@internal
+func mc_record_freed(mc: &MemoryChecker, rec: McRecord) {
+    let cur = *(mc.freed_cursor);
+    set mc.freed_ring[cur] = McFreedRecord{
+        ptr = rec.ptr,
+        len = rec.len,
+        align = rec.align,
+        id = rec.id,
+        valid = 1_u8,
+    };
+    set mc.freed_cursor = (cur + 1u) & (MC_FREED_RING_CAP - 1u);
+}
+
+@internal
+func mc_find_freed(mc: &readonly MemoryChecker, ptr: usize): Option$[McFreedRecord] {
+    let cur = *(mc.freed_cursor);
+    let step = @var(0u);
+    while (*step < MC_FREED_RING_CAP) {
+        let idx = (cur + MC_FREED_RING_CAP - 1u - *step) & (MC_FREED_RING_CAP - 1u);
+        let entry = *(mc.freed_ring[idx]);
+        if (entry.valid != 0_u8 && entry.ptr == ptr) {
+            return Option$[McFreedRecord]::Some{ entry };
+        }
+        set step = *step + 1u;
+    }
+    return Option$[McFreedRecord]::None;
+}
+
+// =========================================================================
+// Guard redzone layout & integrity verification helpers
+// =========================================================================
+
+@internal
+func mc_guard_prefix(align: usize): usize {
+    return usize::max(MC_GUARD_BYTES, align);
+}
+
+@internal
+func mc_write_guards(user_ptr: &u8, len: usize) {
+    let front = @offset(user_ptr, -@itoi(isize, MC_GUARD_BYTES));
+    Memory::fill_bytes(front, MC_GUARD_FRONT_BYTE, MC_GUARD_BYTES);
+    let back = @offset(user_ptr, @itoi(isize, len));
+    Memory::fill_bytes(back, MC_GUARD_BACK_BYTE, MC_GUARD_BYTES);
+}
+
+@internal
+func mc_write_back_guard(user_ptr: &u8, len: usize) {
+    let back = @offset(user_ptr, @itoi(isize, len));
+    Memory::fill_bytes(back, MC_GUARD_BACK_BYTE, MC_GUARD_BYTES);
+}
+
+@internal
+func mc_check_block_guards(rec: McRecord): McGuardCheck {
+    if (rec.guarded == 0_u8) {
+        return McGuardCheck{
+            ok = true,
+            is_front = false,
+            bad_offset = 0u,
+            actual_byte = 0_u8,
+        };
+    }
+    let user_ptr = @bitcast(&u8, rec.ptr);
+    let front = @offset(user_ptr, -@itoi(isize, MC_GUARD_BYTES));
+    let i = @var(0u);
+    while (*i < MC_GUARD_BYTES) {
+        let b = *@offset(front, @itoi(isize, *i));
+        if (b != MC_GUARD_FRONT_BYTE) {
+            return McGuardCheck{
+                ok = false,
+                is_front = true,
+                bad_offset = MC_GUARD_BYTES - *i,
+                actual_byte = b,
+            };
+        }
+        set i = *i + 1u;
+    }
+    let back = @offset(user_ptr, @itoi(isize, rec.len));
+    set i = 0u;
+    while (*i < MC_GUARD_BYTES) {
+        let b = *@offset(back, @itoi(isize, *i));
+        if (b != MC_GUARD_BACK_BYTE) {
+            return McGuardCheck{
+                ok = false,
+                is_front = false,
+                bad_offset = *i,
+                actual_byte = b,
+            };
+        }
+        set i = *i + 1u;
+    }
+    return McGuardCheck{
+        ok = true,
+        is_front = false,
+        bad_offset = 0u,
+        actual_byte = 0_u8,
+    };
+}
+
+@internal
+func mc_format_guard_violation(
+    w: &Writer,
+    op_label: String,
+    rec: McRecord,
+    chk: McGuardCheck,
+    msg: String
+) {
+    w_str(w, "MemoryChecker violation: ");
+    if (chk.is_front) {
+        w_str(w, "buffer underflow (front guard corrupted at ptr - ");
+        w_fmt$[usize](w, chk.bad_offset);
+        w_str(w, ", byte=");
+        mc_write_hex_u8(w, chk.actual_byte);
+        w_str(w, ", expected=");
+        mc_write_hex_u8(w, MC_GUARD_FRONT_BYTE);
+        w_str(w, ")");
+    } else {
+        w_str(w, "buffer overflow (back guard corrupted at ptr + len + ");
+        w_fmt$[usize](w, chk.bad_offset);
+        w_str(w, ", byte=");
+        mc_write_hex_u8(w, chk.actual_byte);
+        w_str(w, ", expected=");
+        mc_write_hex_u8(w, MC_GUARD_BACK_BYTE);
+        w_str(w, ")");
+    }
+    w_str(w, " during ");
+    w_str(w, op_label);
+    w_str(w, " on alloc #");
+    w_fmt$[u64](w, rec.id);
+    w_str(w, " (ptr=");
+    mc_write_hex_usize(w, rec.ptr);
+    w_str(w, ", len=");
+    w_fmt$[usize](w, rec.len);
+    w_str(w, ", align=");
+    w_fmt$[usize](w, rec.align);
+    w_str(w, ")");
+    w_msg_suffix(w, msg);
+}
+
+// =========================================================================
+// Core Allocator proc_fn handlers
+// =========================================================================
+
+@internal
+func mc_handle_alloc(mc: &MemoryChecker, align: usize, len: usize, zeroed: bool): &u8 {
+    let max_isize = @itoi(usize, isize::MAX);
+    if (len > max_isize) {
+        set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+        return @null(&u8);
+    }
+
+    // OOM fault injection: fail_after countdown & max_bytes limit
+    if (*(mc.has_fail_after) && *(mc.fail_remaining) == 0u) {
+        set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+        return @null(&u8);
+    }
+    if (*(mc.has_max_bytes)) {
+        let next_bytes_res = usize::checked_add(*(mc.live_bytes_val), len);
+        if (next_bytes_res is Result$[usize, Error]::Err
+            || (next_bytes_res as Result$[usize, Error]::Ok) > *(mc.max_bytes_limit)) {
+            set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+            return @null(&u8);
+        }
+    }
+
+    // Ensure tracking table capacity before touching backing allocator.
+    if (!mc_ensure_slot(mc)) {
+        set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+        return @null(&u8);
+    }
+
+    let use_guard = *(mc.guard);
+    let prefix_len = @var(0u);
+    let raw_len = @var(len);
+    let raw_align = @var(align);
+    if (use_guard) {
+        set prefix_len = mc_guard_prefix(align);
+        if (*prefix_len > max_isize) {
+            set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+            return @null(&u8);
+        }
+        let r1 = usize::checked_add(*prefix_len, len);
+        if (r1 is Result$[usize, Error]::Err) {
+            set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+            return @null(&u8);
+        }
+        let r2 = usize::checked_add(r1 as Result$[usize, Error]::Ok, MC_GUARD_BYTES);
+        if (r2 is Result$[usize, Error]::Err) {
+            set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+            return @null(&u8);
+        }
+        set raw_len = r2 as Result$[usize, Error]::Ok;
+        set raw_align = *prefix_len;
+    }
+
+    let backing = *(mc.backing);
+    let res = @var(Result$[&u8, Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) });
+    if (zeroed) {
+        set res = Allocator::alloc_raw_zeroed(backing, *raw_len, *raw_align);
+    } else {
+        set res = Allocator::alloc_raw(backing, *raw_len, *raw_align);
+    }
+    if (*res is Result$[&u8, Error]::Err) {
+        set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+        return @null(&u8);
+    }
+
+    let raw_ptr = *res as Result$[&u8, Error]::Ok;
+    let user_ptr = @var(raw_ptr);
+    if (use_guard) {
+        set user_ptr = @offset(raw_ptr, @itoi(isize, *prefix_len));
+        mc_write_guards(*user_ptr, len);
+    }
+    if (!zeroed && *(mc.poison)) {
+        Memory::fill_bytes(*user_ptr, MC_POISON_ALLOC, len);
+    }
+
+    let id = *(mc.next_id);
+    set mc.next_id = id + 1_u64;
+    let guarded_flag = @var(0_u8);
+    if (use_guard) {
+        set guarded_flag = 1_u8;
+    }
+    mc_insert_record(
+        mc,
+        McRecord{
+            ptr = @bitcast(usize, *user_ptr),
+            len = len,
+            align = align,
+            id = id,
+            state = MC_SLOT_LIVE,
+            guarded = *guarded_flag,
+        }
+    );
+
+    if (*(mc.has_fail_after)) {
+        set mc.fail_remaining = *(mc.fail_remaining) - 1u;
+    }
+    let next_live = *(mc.live_allocs) + 1u;
+    let next_bytes = *(mc.live_bytes_val) + len;
+    set mc.live_allocs = next_live;
+    set mc.live_bytes_val = next_bytes;
+    set mc.total_allocs = *(mc.total_allocs) + 1u;
+    if (next_live > *(mc.peak_allocs)) {
+        set mc.peak_allocs = next_live;
+    }
+    if (next_bytes > *(mc.peak_bytes_val)) {
+        set mc.peak_bytes_val = next_bytes;
+    }
+    return *user_ptr;
+}
+
+@internal
+func mc_handle_resize_or_remap(
+    mc: &MemoryChecker,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize,
+    is_remap: bool,
+    diag_buf: &[1024u]u8,
+    diag_len: &usize,
+    has_violation: &bool
+): &u8 {
+    let op_label = @var("resize");
+    if (is_remap) {
+        set op_label = "realloc";
+    }
+    let addr = @bitcast(usize, old_ref);
+    let slot_opt = mc_find_slot(mc, addr);
+    if (slot_opt is Option$[usize]::None) {
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        let freed_opt = mc_find_freed(mc, addr);
+        if (freed_opt is Option$[McFreedRecord]::Some) {
+            let fr = freed_opt as Option$[McFreedRecord]::Some;
+            set mc.double_free_violations = *(mc.double_free_violations) + 1u;
+            w_str(w, "MemoryChecker violation: ");
+            w_str(w, *op_label);
+            w_str(w, " on already-freed ptr=");
+            mc_write_hex_usize(w, addr);
+            w_str(w, " (previously alloc #");
+            w_fmt$[u64](w, fr.id);
+            w_str(w, ", len=");
+            w_fmt$[usize](w, fr.len);
+            w_str(w, ", align=");
+            w_fmt$[usize](w, fr.align);
+            w_str(w, ")");
+        } else {
+            set mc.invalid_free_violations = *(mc.invalid_free_violations) + 1u;
+            w_str(w, "MemoryChecker violation: ");
+            w_str(w, *op_label);
+            w_str(w, " on unknown ptr=");
+            mc_write_hex_usize(w, addr);
+            w_str(w, " (old_len=");
+            w_fmt$[usize](w, old_len);
+            w_str(w, ", align=");
+            w_fmt$[usize](w, align);
+            w_str(w, ")");
+        }
+        set diag_len = Writer::buffered_string(w).len;
+        set has_violation = true;
+        return @null(&u8);
+    }
+
+    let slot_idx = slot_opt as Option$[usize]::Some;
+    let slot_ptr = @offset(mc_table_mut(mc), @itoi(isize, slot_idx));
+    let rec = *slot_ptr;
+
+    if (old_len != rec.len || align != rec.align) {
+        set mc.mismatch_violations = *(mc.mismatch_violations) + 1u;
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        w_str(w, "MemoryChecker violation: ");
+        w_str(w, *op_label);
+        if (old_len != rec.len) {
+            w_str(w, " size mismatch on alloc #");
+            w_fmt$[u64](w, rec.id);
+            w_str(w, " (ptr=");
+            mc_write_hex_usize(w, rec.ptr);
+            w_str(w, ", passed old_len=");
+            w_fmt$[usize](w, old_len);
+            w_str(w, ", expected len=");
+            w_fmt$[usize](w, rec.len);
+            w_str(w, ")");
+        } else {
+            w_str(w, " alignment mismatch on alloc #");
+            w_fmt$[u64](w, rec.id);
+            w_str(w, " (ptr=");
+            mc_write_hex_usize(w, rec.ptr);
+            w_str(w, ", passed align=");
+            w_fmt$[usize](w, align);
+            w_str(w, ", expected align=");
+            w_fmt$[usize](w, rec.align);
+            w_str(w, ")");
+        }
+        set diag_len = Writer::buffered_string(w).len;
+        set has_violation = true;
+        return @null(&u8);
+    }
+
+    // Verify redzone guard bytes before resizing.
+    let gchk = mc_check_block_guards(rec);
+    if (!gchk.ok) {
+        set mc.guard_violations = *(mc.guard_violations) + 1u;
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        mc_format_guard_violation(w, *op_label, rec, gchk, "");
+        set diag_len = Writer::buffered_string(w).len;
+        set has_violation = true;
+        return @null(&u8);
+    }
+
+    if (new_len == old_len) {
+        return old_ref;
+    }
+
+    let max_isize = @itoi(usize, isize::MAX);
+    if (new_len > max_isize) {
+        if (!is_remap) {
+            set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+        }
+        return @null(&u8);
+    }
+
+    // Growing resize/remap obeys OOM fault injection & max_bytes limit.
+    let is_growing = new_len > old_len;
+    if (is_growing) {
+        if (*(mc.has_fail_after) && *(mc.fail_remaining) == 0u) {
+            if (!is_remap) {
+                set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+            }
+            return @null(&u8);
+        }
+        if (*(mc.has_max_bytes)) {
+            let delta = new_len - old_len;
+            let next_res = usize::checked_add(*(mc.live_bytes_val), delta);
+            if (next_res is Result$[usize, Error]::Err
+                || (next_res as Result$[usize, Error]::Ok) > *(mc.max_bytes_limit)) {
+                if (!is_remap) {
+                    set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+                }
+                return @null(&u8);
+            }
+        }
+    }
+
+    let raw_ptr = @var(old_ref);
+    let old_raw_len = @var(old_len);
+    let new_raw_len = @var(new_len);
+    let raw_align = @var(align);
+    if (rec.guarded != 0_u8) {
+        let prefix_len = mc_guard_prefix(align);
+        set raw_ptr = @offset(old_ref, -@itoi(isize, prefix_len));
+        set old_raw_len = prefix_len + old_len + MC_GUARD_BYTES;
+        let nr1 = usize::checked_add(prefix_len, new_len);
+        if (nr1 is Result$[usize, Error]::Err) {
+            if (!is_remap) {
+                set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+            }
+            return @null(&u8);
+        }
+        let nr2 = usize::checked_add(nr1 as Result$[usize, Error]::Ok, MC_GUARD_BYTES);
+        if (nr2 is Result$[usize, Error]::Err) {
+            if (!is_remap) {
+                set mc.failed_allocs = *(mc.failed_allocs) + 1u;
+            }
+            return @null(&u8);
+        }
+        set new_raw_len = nr2 as Result$[usize, Error]::Ok;
+        set raw_align = prefix_len;
+    }
+
+    let resized = Allocator::resize_raw(
+        *(mc.backing),
+        *raw_ptr,
+        *old_raw_len,
+        *new_raw_len,
+        *raw_align
+    );
+    if (!resized) {
+        // For OP_REMAP, return null without counting failure so core::Allocator::realloc_raw
+        // falls back cleanly to alloc_raw + copy_bytes + free_raw through this checker.
+        return @null(&u8);
+    }
+
+    if (is_growing) {
+        if (*(mc.poison)) {
+            Memory::fill_bytes(
+                @offset(old_ref, @itoi(isize, old_len)),
+                MC_POISON_ALLOC,
+                new_len - old_len
+            );
+        }
+        if (*(mc.has_fail_after)) {
+            set mc.fail_remaining = *(mc.fail_remaining) - 1u;
+        }
+    }
+    if (rec.guarded != 0_u8) {
+        mc_write_back_guard(old_ref, new_len);
+    }
+
+    set slot_ptr.len = new_len;
+    let next_bytes = *(mc.live_bytes_val) - old_len + new_len;
+    set mc.live_bytes_val = next_bytes;
+    if (next_bytes > *(mc.peak_bytes_val)) {
+        set mc.peak_bytes_val = next_bytes;
+    }
+    return old_ref;
+}
+
+@internal
+func mc_handle_free(
+    mc: &MemoryChecker,
+    old_ref: &u8,
+    old_len: usize,
+    align: usize,
+    diag_buf: &[1024u]u8,
+    diag_len: &usize,
+    has_violation: &bool
+) {
+    let addr = @bitcast(usize, old_ref);
+    let slot_opt = mc_find_slot(mc, addr);
+    if (slot_opt is Option$[usize]::None) {
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        let freed_opt = mc_find_freed(mc, addr);
+        if (freed_opt is Option$[McFreedRecord]::Some) {
+            let fr = freed_opt as Option$[McFreedRecord]::Some;
+            set mc.double_free_violations = *(mc.double_free_violations) + 1u;
+            w_str(w, "MemoryChecker violation: double free of ptr=");
+            mc_write_hex_usize(w, addr);
+            w_str(w, " (previously alloc #");
+            w_fmt$[u64](w, fr.id);
+            w_str(w, ", len=");
+            w_fmt$[usize](w, fr.len);
+            w_str(w, ", align=");
+            w_fmt$[usize](w, fr.align);
+            w_str(w, ")");
+        } else {
+            set mc.invalid_free_violations = *(mc.invalid_free_violations) + 1u;
+            w_str(w, "MemoryChecker violation: invalid free of unknown ptr=");
+            mc_write_hex_usize(w, addr);
+            w_str(w, " (len=");
+            w_fmt$[usize](w, old_len);
+            w_str(w, ", align=");
+            w_fmt$[usize](w, align);
+            w_str(w, ")");
+        }
+        set diag_len = Writer::buffered_string(w).len;
+        set has_violation = true;
+        return;
+    }
+
+    let slot_idx = slot_opt as Option$[usize]::Some;
+    let slot_ptr = @offset(mc_table_mut(mc), @itoi(isize, slot_idx));
+    let rec = *slot_ptr;
+
+    if (old_len != rec.len || align != rec.align) {
+        set mc.mismatch_violations = *(mc.mismatch_violations) + 1u;
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        if (old_len != rec.len) {
+            w_str(w, "MemoryChecker violation: free size mismatch on alloc #");
+            w_fmt$[u64](w, rec.id);
+            w_str(w, " (ptr=");
+            mc_write_hex_usize(w, rec.ptr);
+            w_str(w, ", passed len=");
+            w_fmt$[usize](w, old_len);
+            w_str(w, ", expected len=");
+            w_fmt$[usize](w, rec.len);
+            w_str(w, ")");
+        } else {
+            w_str(w, "MemoryChecker violation: free alignment mismatch on alloc #");
+            w_fmt$[u64](w, rec.id);
+            w_str(w, " (ptr=");
+            mc_write_hex_usize(w, rec.ptr);
+            w_str(w, ", passed align=");
+            w_fmt$[usize](w, align);
+            w_str(w, ", expected align=");
+            w_fmt$[usize](w, rec.align);
+            w_str(w, ")");
+        }
+        set diag_len = Writer::buffered_string(w).len;
+        set has_violation = true;
+    }
+
+    let gchk = mc_check_block_guards(rec);
+    if (!gchk.ok) {
+        set mc.guard_violations = *(mc.guard_violations) + 1u;
+        if (!(*has_violation)) {
+            let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+            mc_format_guard_violation(w, "free", rec, gchk, "");
+            set diag_len = Writer::buffered_string(w).len;
+            set has_violation = true;
+        }
+    }
+
+    // In Abort mode, stop before touching backing allocator in case an overrun corrupted backing metadata.
+    if (*has_violation && *(mc.violation_mode) == ViolationMode::Abort) {
+        return;
+    }
+
+    // Remove from live table and record in freed ring.
+    set slot_ptr.state = MC_SLOT_TOMBSTONE;
+    mc_record_freed(mc, rec);
+    set mc.live_allocs = *(mc.live_allocs) - 1u;
+    set mc.live_bytes_val = *(mc.live_bytes_val) - rec.len;
+    set mc.total_frees = *(mc.total_frees) + 1u;
+
+    // Poison user payload before handing memory back to backing allocator.
+    if (*(mc.poison)) {
+        Memory::fill_bytes(old_ref, MC_POISON_FREE, rec.len);
+    }
+
+    // Forward true original backing parameters (safe even after mismatch in Fail/Record mode).
+    let raw_ptr = @var(old_ref);
+    let raw_len = @var(rec.len);
+    let raw_align = @var(rec.align);
+    if (rec.guarded != 0_u8) {
+        let prefix_len = mc_guard_prefix(rec.align);
+        set raw_ptr = @offset(old_ref, -@itoi(isize, prefix_len));
+        set raw_len = prefix_len + rec.len + MC_GUARD_BYTES;
+        set raw_align = prefix_len;
+    }
+    Allocator::free_raw(*(mc.backing), *raw_ptr, *raw_len, *raw_align);
+}
+
+@internal
+func mc_proc(
+    ctx: &Opaque,
+    op: u8,
+    old_ref: &u8,
+    old_len: usize,
+    new_len: usize,
+    align: usize
+): &u8 {
+    let mc = @bitcast(&MemoryChecker, ctx);
+    let diag_buf = @var_uninit([1024u]u8);
+    let diag_len = @var(0u);
+    let has_violation = @var(false);
+    let result = @var(@null(&u8));
+
+    mc_lock(mc);
+    let mode = *(mc.violation_mode);
+    if (op == Allocator::OP_ALLOC) {
+        set result = mc_handle_alloc(mc, align, new_len, false);
+    } else if (op == Allocator::OP_ALLOC_ZEROED) {
+        set result = mc_handle_alloc(mc, align, new_len, true);
+    } else if (op == Allocator::OP_RESIZE) {
+        set result = mc_handle_resize_or_remap(
+            mc,
+            old_ref,
+            old_len,
+            new_len,
+            align,
+            false,
+            diag_buf,
+            diag_len,
+            has_violation
+        );
+    } else if (op == Allocator::OP_REMAP) {
+        set result = mc_handle_resize_or_remap(
+            mc,
+            old_ref,
+            old_len,
+            new_len,
+            align,
+            true,
+            diag_buf,
+            diag_len,
+            has_violation
+        );
+    } else if (op == Allocator::OP_FREE) {
+        mc_handle_free(mc, old_ref, old_len, align, diag_buf, diag_len, has_violation);
+    }
+    mc_unlock(mc);
+
+    if (*has_violation) {
+        mc_emit_violation(mode, String{ data = diag_buf[0u], len = *diag_len });
+    }
+    return *result;
+}
+
+// =========================================================================
+// Lifecycle & Allocator projection
+// =========================================================================
+
+/// 以默认配置创生包装指定底层分配器的 `MemoryChecker`（须配对调用 `MemoryChecker::destroy`）。
+@public
+func MemoryChecker::new(backing: Allocator): MemoryChecker {
+    return MemoryChecker::new_with_options(backing, MemoryCheckerOptions::make_default());
+}
+
+/// 以自定义配置创生包装指定底层分配器的 `MemoryChecker`（须配对调用 `MemoryChecker::destroy`）。
+@public
+func MemoryChecker::new_with_options(
+    backing: Allocator,
+    options: MemoryCheckerOptions
+): MemoryChecker {
+    let meta = @var(backing);
+    if (options.meta_allocator is Option$[Allocator]::Some) {
+        set meta = options.meta_allocator as Option$[Allocator]::Some;
+    }
+    return MemoryChecker{
+        backing = backing,
+        meta = *meta,
+        poison = options.poison,
+        guard = options.guard,
+        violation_mode = options.violation_mode,
+        lock = 0_u32,
+        inline_slots = @zeroed([64u]McRecord),
+        spill_slots = @null(&McRecord),
+        table_cap = MC_INLINE_CAP,
+        table_used = 0u,
+        freed_ring = @zeroed([32u]McFreedRecord),
+        freed_cursor = 0u,
+        has_fail_after = false,
+        fail_remaining = 0u,
+        has_max_bytes = false,
+        max_bytes_limit = 0u,
+        next_id = 1_u64,
+        live_allocs = 0u,
+        live_bytes_val = 0u,
+        peak_allocs = 0u,
+        peak_bytes_val = 0u,
+        total_allocs = 0u,
+        total_frees = 0u,
+        failed_allocs = 0u,
+        double_free_violations = 0u,
+        invalid_free_violations = 0u,
+        mismatch_violations = 0u,
+        guard_violations = 0u,
+    };
+}
+
+/// 销毁 `MemoryChecker` 并释放可能溢出的内部追踪表（幂等安全）。
+@public
+func MemoryChecker::destroy(mc: &MemoryChecker) {
+    mc_lock(mc);
+    if (*(mc.spill_slots) != @null(&McRecord)) {
+        Allocator::free$[McRecord](*(mc.meta), *(mc.spill_slots), *(mc.table_cap));
+        set mc.spill_slots = @null(&McRecord);
+    }
+    Memory::zero$[McRecord](mc.inline_slots[0u], MC_INLINE_CAP);
+    Memory::zero$[McFreedRecord](mc.freed_ring[0u], MC_FREED_RING_CAP);
+    set mc.table_cap = MC_INLINE_CAP;
+    set mc.table_used = 0u;
+    set mc.freed_cursor = 0u;
+    set mc.live_allocs = 0u;
+    set mc.live_bytes_val = 0u;
+    mc_unlock(mc);
+}
+
+/// 将 `MemoryChecker` 零拷贝投影为 `core::Allocator` 句柄（生命周期绑定当前实例）。
+@public
+func MemoryChecker::as_allocator(mc: &MemoryChecker): Allocator {
+    return Allocator::make(@bitcast(&Opaque, mc), mc_proc);
+}
+
+// =========================================================================
+// OOM fault injection controls
+// =========================================================================
+
+/// 设定 OOM 故障注入倒计时：允许后续恰好 `count` 次新分配/扩容成功，此后全部返回 `OutOfMemory`（`0` 表示下一次立即失败）。
+@public
+func MemoryChecker::set_fail_after(mc: &MemoryChecker, count: usize) {
+    mc_lock(mc);
+    set mc.has_fail_after = true;
+    set mc.fail_remaining = count;
+    mc_unlock(mc);
+}
+
+/// 取消 `set_fail_after` 故障注入限制。
+@public
+func MemoryChecker::clear_fail_after(mc: &MemoryChecker) {
+    mc_lock(mc);
+    set mc.has_fail_after = false;
+    set mc.fail_remaining = 0u;
+    mc_unlock(mc);
+}
+
+/// 设定活跃字节上限：若分配或扩容后活跃字节超过 `limit`，则返回 `OutOfMemory`。
+@public
+func MemoryChecker::set_max_bytes(mc: &MemoryChecker, limit: usize) {
+    mc_lock(mc);
+    set mc.has_max_bytes = true;
+    set mc.max_bytes_limit = limit;
+    mc_unlock(mc);
+}
+
+/// 取消 `set_max_bytes` 活跃字节上限限制。
+@public
+func MemoryChecker::clear_max_bytes(mc: &MemoryChecker) {
+    mc_lock(mc);
+    set mc.has_max_bytes = false;
+    set mc.max_bytes_limit = 0u;
+    mc_unlock(mc);
+}
+
+// =========================================================================
+// Guard scanning & leak / clean assertions
+// =========================================================================
+
+@internal
+func mc_scan_guards_impl(
+    mc: &MemoryChecker,
+    emit_mode: ViolationMode,
+    msg: String
+): bool {
+    let diag_buf = @var_uninit([1024u]u8);
+    let diag_len = @var(0u);
+    let failed = @var(false);
+
+    mc_lock(mc);
+    let slots = mc_table_mut(mc);
+    let cap = *(mc.table_cap);
+    let i = @var(0u);
+    while (*i < cap) {
+        let rec = *@offset(slots, @itoi(isize, *i));
+        if (rec.state == MC_SLOT_LIVE && rec.guarded != 0_u8) {
+            let chk = mc_check_block_guards(rec);
+            if (!chk.ok) {
+                set mc.guard_violations = *(mc.guard_violations) + 1u;
+                if (!(*failed)) {
+                    let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+                    mc_format_guard_violation(w, "check_guards", rec, chk, msg);
+                    set diag_len = Writer::buffered_string(w).len;
+                    set failed = true;
+                }
+            }
+        }
+        set i = *i + 1u;
+    }
+    mc_unlock(mc);
+
+    if (*failed) {
+        mc_emit_violation(emit_mode, String{ data = diag_buf[0u], len = *diag_len });
+        return false;
+    }
+    return true;
+}
+
+/// 扫描全部当前活跃的红区保护块，全部完好返回 `true`，否则按 `violation_mode` 报告并返回 `false`。
+@public
+func MemoryChecker::check_guards(mc: &MemoryChecker): bool {
+    mc_lock(mc);
+    let mode = *(mc.violation_mode);
+    mc_unlock(mc);
+    return mc_scan_guards_impl(mc, mode, "");
+}
+
+@internal
+func mc_check_leaks_impl(mc: &readonly MemoryChecker, fatal: bool, label: String, msg: String) {
+    let leaks = *(mc.live_allocs);
+    if (leaks == 0u) {
+        return;
+    }
+    let buf = @var_uninit([1024u]u8);
+    let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](buf)));
+    w_str(w, label);
+    w_str(w, " failed: leaked ");
+    w_fmt$[usize](w, leaks);
+    w_str(w, " alloc(s), ");
+    w_fmt$[usize](w, *(mc.live_bytes_val));
+    w_str(w, " byte(s) [");
+
+    let slots = mc_table_ro(mc);
+    let cap = *(mc.table_cap);
+    let shown = @var(0u);
+    let i = @var(0u);
+    while (*i < cap && *shown < MC_MAX_REPORTED_LEAKS) {
+        let rec = *@offset(slots, @itoi(isize, *i));
+        if (rec.state == MC_SLOT_LIVE) {
+            if (*shown > 0u) {
+                w_str(w, ", ");
+            }
+            w_str(w, "#");
+            w_fmt$[u64](w, rec.id);
+            w_str(w, " ptr=");
+            mc_write_hex_usize(w, rec.ptr);
+            w_str(w, " len=");
+            w_fmt$[usize](w, rec.len);
+            w_str(w, " align=");
+            w_fmt$[usize](w, rec.align);
+            set shown = *shown + 1u;
+        }
+        set i = *i + 1u;
+    }
+    if (leaks > *shown) {
+        w_str(w, ", ... (+");
+        w_fmt$[usize](w, leaks - *shown);
+        w_str(w, " more)");
+    }
+    w_str(w, "]");
+    w_msg_suffix(w, msg);
+    let out = Writer::buffered_string(w);
+    if (fatal) {
+        abort(out);
+    }
+    fail(out);
+}
+
+@internal
+func mc_check_clean_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: String) {
+    let guard_mode = @var(ViolationMode::Fail);
+    if (fatal) {
+        set guard_mode = ViolationMode::Abort;
+    }
+    let _guards_ok = mc_scan_guards_impl(mc, *guard_mode, msg);
+
+    let total_v = MemoryChecker::violation_count(mc);
+    if (total_v > 0u) {
+        let buf = @var_uninit([768u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        w_str(w, label);
+        w_str(w, " failed: ");
+        w_fmt$[usize](w, total_v);
+        w_str(w, " memory violation(s) (double_free=");
+        w_fmt$[usize](w, *(mc.double_free_violations));
+        w_str(w, ", invalid_free=");
+        w_fmt$[usize](w, *(mc.invalid_free_violations));
+        w_str(w, ", mismatch=");
+        w_fmt$[usize](w, *(mc.mismatch_violations));
+        w_str(w, ", guard=");
+        w_fmt$[usize](w, *(mc.guard_violations));
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        let out = Writer::buffered_string(w);
+        if (fatal) {
+            abort(out);
+        }
+        fail(out);
+    }
+
+    mc_check_leaks_impl(mc, fatal, label, msg);
+}
+
+/// 致命断言当前无未释放的内存泄漏，否则输出泄漏明细并中止测试。
+@public
+func MemoryChecker::assert_no_leaks(mc: &readonly MemoryChecker, msg: String) {
+    mc_check_leaks_impl(mc, true, "MemoryChecker::assert_no_leaks", msg);
+}
+
+/// 非致命断言当前无未释放的内存泄漏，否则记录失败并继续执行测试。
+@public
+func MemoryChecker::expect_no_leaks(mc: &readonly MemoryChecker, msg: String) {
+    mc_check_leaks_impl(mc, false, "MemoryChecker::expect_no_leaks", msg);
+}
+
+/// 致命断言内存状态完全干净（所有活跃红区完好、零内存违规、零内存泄漏）。
+@public
+func MemoryChecker::assert_clean(mc: &MemoryChecker, msg: String) {
+    mc_check_clean_impl(mc, true, "MemoryChecker::assert_clean", msg);
+}
+
+/// 非致命断言内存状态完全干净（所有活跃红区完好、零内存违规、零内存泄漏）。
+@public
+func MemoryChecker::expect_clean(mc: &MemoryChecker, msg: String) {
+    mc_check_clean_impl(mc, false, "MemoryChecker::expect_clean", msg);
+}
+
+// =========================================================================
+// Inspection & statistics
+// =========================================================================
+
+/// 是否存在尚未释放的活跃分配。
+@public
+func MemoryChecker::has_leaks(mc: &readonly MemoryChecker): bool {
+    return *(mc.live_allocs) > 0u;
+}
+
+/// 是否记录过任意内存违规。
+@public
+func MemoryChecker::has_violations(mc: &readonly MemoryChecker): bool {
+    return MemoryChecker::violation_count(mc) > 0u;
+}
+
+/// 当前尚未释放的活跃分配块数。
+@public
+func MemoryChecker::live_alloc_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.live_allocs);
+}
+
+/// 当前尚未释放的活跃字节数（按用户请求长度统计）。
+@public
+func MemoryChecker::live_bytes(mc: &readonly MemoryChecker): usize {
+    return *(mc.live_bytes_val);
+}
+
+/// 历史峰值活跃分配块数。
+@public
+func MemoryChecker::peak_alloc_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.peak_allocs);
+}
+
+/// 历史峰值活跃字节数。
+@public
+func MemoryChecker::peak_bytes(mc: &readonly MemoryChecker): usize {
+    return *(mc.peak_bytes_val);
+}
+
+/// 累计成功分配次数。
+@public
+func MemoryChecker::total_alloc_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.total_allocs);
+}
+
+/// 累计有效释放次数。
+@public
+func MemoryChecker::total_free_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.total_frees);
+}
+
+/// 累计失败分配次数（含底层 OOM 与注入失败）。
+@public
+func MemoryChecker::failed_alloc_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.failed_allocs);
+}
+
+/// 累计检测到的全部内存违规次数。
+@public
+func MemoryChecker::violation_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.double_free_violations)
+        + *(mc.invalid_free_violations)
+        + *(mc.mismatch_violations)
+        + *(mc.guard_violations);
+}
+
+/// 累计检测到的重复释放 / 释放后 resize 违规次数。
+@public
+func MemoryChecker::double_free_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.double_free_violations);
+}
+
+/// 累计检测到的未知/跨分配器指针释放或 resize 违规次数。
+@public
+func MemoryChecker::invalid_free_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.invalid_free_violations);
+}
+
+/// 累计检测到的尺寸或对齐不匹配违规次数。
+@public
+func MemoryChecker::mismatch_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.mismatch_violations);
+}
+
+/// 累计检测到的红区哨兵被篡改（上下溢）次数。
+@public
+func MemoryChecker::guard_violation_count(mc: &readonly MemoryChecker): usize {
+    return *(mc.guard_violations);
+}

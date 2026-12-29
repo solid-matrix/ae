@@ -1,0 +1,100 @@
+// Exact isize overflow-safe integer math helpers.
+
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
+@public
+func checked_pow_isize(base: isize, exp: u32): Result$[isize, Error] {
+    let acc = @var(1i);
+    let b = @var(base);
+    let e = @var(exp);
+    while (*e > 0_u32) {
+        if ((*e & 1_u32) != 0_u32) {
+            let next = isize::checked_mul(*acc, *b);
+            if (next is Result$[isize, Error]::Err) {
+                if (base < 0i && (exp & 1_u32) != 0_u32) {
+                    return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+            }
+            set acc = next as Result$[isize, Error]::Ok;
+        }
+        set e = *e >> 1u;
+        if (*e > 0_u32) {
+            let sq = isize::checked_mul(*b, *b);
+            if (sq is Result$[isize, Error]::Err) {
+                if (base < 0i && (exp & 1_u32) != 0_u32) {
+                    return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[isize, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+            }
+            set b = sq as Result$[isize, Error]::Ok;
+        }
+    }
+    return Result$[isize, Error]::Ok{ *acc };
+}
+
+/// 计算有符号整数的向下取整除法 `⌊lhs / rhs⌋`（向负无穷取整）。
+///
+/// ## Traps
+/// 当 `rhs == 0` 或 `lhs == isize::MIN && rhs == -1` 时触发 trap。
+@public
+func div_floor_isize(lhs: isize, rhs: isize): isize {
+    let q = lhs / rhs;
+    let r = lhs % rhs;
+    if (r != 0i && ((lhs < 0i) != (rhs < 0i))) {
+        return q - 1i;
+    }
+    return q;
+}
+
+/// 计算有符号整数的欧几里得商 `q`，满足 `lhs == q * rhs + r` 且 `0 <= r < |rhs|`。
+///
+/// ## Traps
+/// 当 `rhs == 0` 或 `lhs == isize::MIN && rhs == -1` 时触发 trap。
+@public
+func div_euclid_isize(lhs: isize, rhs: isize): isize {
+    let q = lhs / rhs;
+    if ((lhs % rhs) < 0i) {
+        if (rhs > 0i) {
+            return q - 1i;
+        }
+        return q + 1i;
+    }
+    return q;
+}
+
+/// 计算有符号整数的欧几里得非负余数 `r`，满足 `0 <= r < |rhs|`（`rhs == isize::MIN` 亦无溢出）。
+///
+/// ## Traps
+/// 当 `rhs == 0` 或 `lhs == isize::MIN && rhs == -1` 时触发 trap。
+@public
+func rem_euclid_isize(lhs: isize, rhs: isize): isize {
+    let r = lhs % rhs;
+    if (r < 0i) {
+        if (rhs > 0i) {
+            return r + rhs;
+        }
+        return r - rhs;
+    }
+    return r;
+}
+
+/// 无溢出计算有符号整数 `a` 与 `b` 的中点（当 `a + b` 为奇数时向 `a` 方向取整）。
+@public
+func midpoint_isize(a: isize, b: isize): isize {
+    let sign_bit = 1u << @itoi(usize, usize::BITS - 1_u32);
+    let ua = @bitcast(usize, a) ^ sign_bit;
+    let ub = @bitcast(usize, b) ^ sign_bit;
+    return @bitcast(isize, midpoint_usize(ua, ub) ^ sign_bit);
+}
+
+/// 返回有符号整数 `x` 的符号值（负返回 `-1`，零返回 `0`，正返回 `1`）。
+@public
+func signum_isize(x: isize): isize {
+    if (x < 0i) {
+        return -1i;
+    }
+    if (x > 0i) {
+        return 1i;
+    }
+    return 0i;
+}

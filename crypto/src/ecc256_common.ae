@@ -1,4 +1,4 @@
-// Shared constant-time 256-bit Montgomery arithmetic (4x64-bit limbs, powered by u64::mul_high)
+// Shared constant-time 256-bit Montgomery arithmetic (4x64-bit limbs, powered by Intrinsics::mul_high_u64)
 // and RFC 6979 HMAC-SHA256 deterministic nonce DRBG for P-256 and secp256k1.
 
 @internal
@@ -29,15 +29,21 @@ func u256_equal(a: U256, b: U256): bool {
 }
 
 @internal
-func u256_ct_select(cond: bool, when_true: U256, when_false: U256): U256 {
+func u256_ct_select_mask(m: u64, when_true: U256, when_false: U256): U256 {
+    let inv = ~m;
     return U256{
         l = [4u]u64{
-            ct_select_u64(cond, when_true.l[0u], when_false.l[0u]),
-            ct_select_u64(cond, when_true.l[1u], when_false.l[1u]),
-            ct_select_u64(cond, when_true.l[2u], when_false.l[2u]),
-            ct_select_u64(cond, when_true.l[3u], when_false.l[3u]),
+            (when_true.l[0u] & m) | (when_false.l[0u] & inv),
+            (when_true.l[1u] & m) | (when_false.l[1u] & inv),
+            (when_true.l[2u] & m) | (when_false.l[2u] & inv),
+            (when_true.l[3u] & m) | (when_false.l[3u] & inv),
         },
     };
+}
+
+@internal
+func u256_ct_select(cond: bool, when_true: U256, when_false: U256): U256 {
+    return u256_ct_select_mask(ct_mask_u64(cond), when_true, when_false);
 }
 
 @internal
@@ -163,7 +169,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
         let j = @var(0u);
         while (*j < 4u) {
             let p_lo = ai * b.l[*j];
-            let p_hi = u64::mul_high(ai, b.l[*j]);
+            let p_hi = Intrinsics::mul_high_u64(ai, b.l[*j]);
             let s1 = p_lo + *(t[*j]);
             let c1 = u64_lt_bit(s1, p_lo);
             let s2 = s1 + *c;
@@ -178,7 +184,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
 
         let u = *(t[0u]) * m0_inv;
         let p0_lo = u * m.l[0u];
-        let p0_hi = u64::mul_high(u, m.l[0u]);
+        let p0_hi = Intrinsics::mul_high_u64(u, m.l[0u]);
         let z0 = p0_lo + *(t[0u]);
         let cz0 = u64_lt_bit(z0, p0_lo);
         set c = p0_hi + cz0;
@@ -186,7 +192,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
         set j = 1u;
         while (*j < 4u) {
             let pm_lo = u * m.l[*j];
-            let pm_hi = u64::mul_high(u, m.l[*j]);
+            let pm_hi = Intrinsics::mul_high_u64(u, m.l[*j]);
             let r1 = pm_lo + *(t[*j]);
             let cr1 = u64_lt_bit(r1, pm_lo);
             let r2 = r1 + *c;
@@ -341,6 +347,7 @@ func rfc6979_sha256_init(
     // V = HMAC(K, V)
     set v = HmacSha256::mac(View$[u8]::from_array$[32u](k), View$[u8]::from_array$[32u](v));
 
+    secure_zero$[HmacSha256](hm);
     secure_zero$[[32u]u8](bx);
     return Rfc6979Sha256{ k = *k, v = *v };
 }
@@ -354,26 +361,18 @@ func rfc6979_sha256_next_k(drbg: &Rfc6979Sha256, order_n: U256): U256 {
             View$[u8]::from_array$[32u](drbg.v)
         );
         let cand = u256_from_be_bytes(drbg.v);
-        if (u256_is_valid_scalar(cand, order_n)) {
-            // Pre-advance K, V in case caller needs to retry (r == 0 or s == 0)
-            let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](drbg.k)));
-            HmacSha256::update(hm, View$[u8]::from_array$[32u](drbg.v));
-            HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
-            set drbg.k = HmacSha256::finish(hm);
-            set drbg.v = HmacSha256::mac(
-                View$[u8]::from_array$[32u](drbg.k),
-                View$[u8]::from_array$[32u](drbg.v)
-            );
-            return cand;
-        }
         let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](drbg.k)));
         HmacSha256::update(hm, View$[u8]::from_array$[32u](drbg.v));
         HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
         set drbg.k = HmacSha256::finish(hm);
+        secure_zero$[HmacSha256](hm);
         set drbg.v = HmacSha256::mac(
             View$[u8]::from_array$[32u](drbg.k),
             View$[u8]::from_array$[32u](drbg.v)
         );
+        if (u256_is_valid_scalar(cand, order_n)) {
+            return cand;
+        }
     }
     return u256_zero();
 }

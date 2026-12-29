@@ -1,6 +1,6 @@
 // CSPRNGs and fast non-cryptographic PRNGs integrated with core::Random:
 // ChaCha20Rng, ChaCha12Rng, ChaCha8Rng, SplitMix64, Xoshiro256PlusPlus,
-// Xoshiro256StarStar, Pcg32, and Pcg64 (powered by u64::mul_high).
+// Xoshiro256StarStar, Pcg32, and Pcg64 (powered by Intrinsics::mul_high_u64).
 
 @internal
 func rng_fill_trampoline$[T](ctx: &Opaque, dst: Slice$[u8])
@@ -454,7 +454,7 @@ func Xoshiro256StarStar::as_random(r: &Xoshiro256StarStar): Random {
 }
 
 // =========================================================================
-// PCG32 (PCG-XSH-RR 64/32) & PCG64 (PCG-XSL-RR 128/64 with u64::mul_high)
+// PCG32 (PCG-XSH-RR 64/32) & PCG64 (PCG-XSL-RR 128/64 with Intrinsics::mul_high_u64)
 // =========================================================================
 
 /// PCG32（PCG-XSH-RR 64/32）非密码学伪随机数生成器（支持多流 ID，对接 `core::Random`）。
@@ -511,7 +511,7 @@ func Pcg32::as_random(r: &Pcg32): Random {
     return rng_as_random$[Pcg32](r);
 }
 
-/// PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `u64::mul_high` 硬件 128 位 LCG，对接 `core::Random`）。
+/// PCG64（PCG-XSL-RR 128/64）非密码学伪随机数生成器（基于 `Intrinsics::mul_high_u64` 硬件 128 位 LCG，对接 `core::Random`）。
 @public
 struct Pcg64 {
     @internal state_hi: u64,
@@ -531,7 +531,7 @@ func pcg64_step(r: &Pcg64) {
     let s_hi = *(r.state_hi);
     // 128-bit product: state * PCG64_MULT + inc
     let p_lo = s_lo * PCG64_MULT_LO;
-    let p_hi = u64::mul_high(s_lo, PCG64_MULT_LO) + s_lo * PCG64_MULT_HI + s_hi * PCG64_MULT_LO;
+    let p_hi = Intrinsics::mul_high_u64(s_lo, PCG64_MULT_LO) + s_lo * PCG64_MULT_HI + s_hi * PCG64_MULT_LO;
     let new_lo = p_lo + *(r.inc_lo);
     let carry = @itoi(u64, @bitcast(u8, new_lo < p_lo));
     set r.state_lo = new_lo;

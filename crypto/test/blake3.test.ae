@@ -92,4 +92,27 @@ func test_blake3_keyed_derive_and_xof_seek() {
         "effaa245f065fbf82ac186839a249707c3bddf6d3fdda22d1b95a3c970379bcb5d31013a167509e9066273ab6e2123bc835b408b067d88f96addb550d96b6852",
         "blake3 derive_key 64B"
     );
+
+    // Regression: 4-way SIMD multi-chunk hashing (>= 4 KiB) matches fine-grained streaming bit-for-bit
+    let big = @var_uninit([9000u]u8);
+    let bi = @var(0u);
+    while (*bi < 9000u) {
+        set big[*bi] = @itoi(u8, (*bi * 31u + 7u) & 255u);
+        set bi = *bi + 1u;
+    }
+    let big_view = View$[u8]::from_array$[9000u](big);
+    let d_oneshot = @var(Blake3::hash(big_view));
+
+    let st = @var(Blake3::make());
+    let off = @var(0u);
+    while (*off < 9000u) {
+        let step = usize::min(137u, 9000u - *off);
+        Blake3::update(st, View$[u8]::sub(big_view, *off, step));
+        set off = *off + step;
+    }
+    let d_stream = @var(Blake3::finish(st));
+    testing::assert(
+        ct_equal(View$[u8]::from_array$[32u](d_oneshot), View$[u8]::from_array$[32u](d_stream)),
+        "blake3 4-way SIMD matches 137B streaming"
+    );
 }

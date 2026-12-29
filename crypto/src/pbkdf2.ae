@@ -16,6 +16,9 @@ func Pbkdf2Sha1::derive(
     if (iterations == 0_u32) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
+    if (@itoi(u64, dst.len) > 0xFFFF_FFFF_u64 * 20_u64) {
+        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
+    }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
     }
@@ -38,11 +41,13 @@ func Pbkdf2Sha1::derive(
             set m = *base;
             HmacSha1::update(m, View$[u8]::from_array$[20u](u));
             set u = HmacSha1::finish(m);
-            let k = @var(0u);
-            while (*k < 20u) {
-                set t[*k] = *(t[*k]) ^ *(u[*k]);
-                set k = *k + 1u;
-            }
+            let tv = Simd$[u8, 16u]::unaligned_load(t[0u]);
+            let uv = Simd$[u8, 16u]::unaligned_load(u[0u]);
+            Simd$[u8, 16u]::unaligned_store(t[0u], Simd$[u8, 16u]::bit_xor(tv, uv));
+            set t[16u] = *(t[16u]) ^ *(u[16u]);
+            set t[17u] = *(t[17u]) ^ *(u[17u]);
+            set t[18u] = *(t[18u]) ^ *(u[18u]);
+            set t[19u] = *(t[19u]) ^ *(u[19u]);
             set it = *it + 1_u32;
         }
         secure_zero$[HmacSha1](m);
@@ -72,6 +77,9 @@ func Pbkdf2Sha256::derive(
     if (iterations == 0_u32) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
+    if (@itoi(u64, dst.len) > 0xFFFF_FFFF_u64 * 32_u64) {
+        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
+    }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
     }
@@ -94,11 +102,14 @@ func Pbkdf2Sha256::derive(
             set m = *base;
             HmacSha256::update(m, View$[u8]::from_array$[32u](u));
             set u = HmacSha256::finish(m);
-            let k = @var(0u);
-            while (*k < 32u) {
-                set t[*k] = *(t[*k]) ^ *(u[*k]);
-                set k = *k + 1u;
-            }
+            Simd$[u8, 16u]::unaligned_store(
+                t[0u],
+                Simd$[u8, 16u]::bit_xor(Simd$[u8, 16u]::unaligned_load(t[0u]), Simd$[u8, 16u]::unaligned_load(u[0u]))
+            );
+            Simd$[u8, 16u]::unaligned_store(
+                t[16u],
+                Simd$[u8, 16u]::bit_xor(Simd$[u8, 16u]::unaligned_load(t[16u]), Simd$[u8, 16u]::unaligned_load(u[16u]))
+            );
             set it = *it + 1_u32;
         }
         secure_zero$[HmacSha256](m);
@@ -128,6 +139,9 @@ func Pbkdf2Sha512::derive(
     if (iterations == 0_u32) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
+    if (@itoi(u64, dst.len) > 0xFFFF_FFFF_u64 * 64_u64) {
+        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
+    }
     if (dst.len == 0u) {
         return Status$[Error]::Ok;
     }
@@ -152,8 +166,13 @@ func Pbkdf2Sha512::derive(
             set u = HmacSha512::finish(m);
             let k = @var(0u);
             while (*k < 64u) {
-                set t[*k] = *(t[*k]) ^ *(u[*k]);
-                set k = *k + 1u;
+                let tp = @offset(t[0u], @itoi(isize, *k));
+                let up = @offset(u[0u], @itoi(isize, *k));
+                Simd$[u8, 16u]::unaligned_store(
+                    tp,
+                    Simd$[u8, 16u]::bit_xor(Simd$[u8, 16u]::unaligned_load(tp), Simd$[u8, 16u]::unaligned_load(up))
+                );
+                set k = *k + 16u;
             }
             set it = *it + 1_u32;
         }

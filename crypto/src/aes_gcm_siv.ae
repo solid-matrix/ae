@@ -38,6 +38,9 @@ func gcmsiv_mulx_ghash(v: Gf128): Gf128 {
 }
 
 @internal
+let AES_GCMSIV_MAX_LEN: u64 = 1_u64 << 36u;
+
+@internal
 func polyval_update_padded(acc: &Gf128, h_ghash: Gf128, data: View$[u8]) {
     let blk = @var_uninit([16u]u8);
     let offset = @var(0u);
@@ -54,6 +57,7 @@ func polyval_update_padded(acc: &Gf128, h_ghash: Gf128, data: View$[u8]) {
         let x = gcmsiv_bytes_rev_to_gf128(blk);
         set acc = ghash_mul(Gf128{ hi = *(acc.hi) ^ x.hi, lo = *(acc.lo) ^ x.lo }, h_ghash);
     }
+    secure_zero$[[16u]u8](blk);
 }
 
 @internal
@@ -84,7 +88,9 @@ func gcmsiv_compute_tag(
         set i = *i + 1u;
     }
     set s[15u] = *(s[15u]) & 0x7F_u8;
-    return aes_encrypt_block_core(enc_rk, nr, *s);
+    let tag = aes_encrypt_block_core(enc_rk, nr, *s);
+    secure_zero$[[16u]u8](s);
+    return tag;
 }
 
 @internal
@@ -92,19 +98,29 @@ func gcmsiv_ctr_apply(enc_rk: &readonly [60u]u32, nr: usize, tag: [16u]u8, buffe
     let ctr = @var(tag);
     set ctr[15u] = *(ctr[15u]) | 0x80_u8;
     let offset = @var(0u);
-    while (*offset < buffer.len) {
+    while (buffer.len - *offset >= 16u) {
         let ks = @var(aes_encrypt_block_core(enc_rk, nr, *ctr));
         let c32 = load_le_u32(ctr[0u]) + 1_u32;
         store_le_u32(ctr[0u], c32);
-        let take = usize::min(16u, buffer.len - *offset);
+        let dp = @offset(buffer.data, @itoi(isize, *offset));
+        let xored = Simd$[u8, 16u]::bit_xor(
+            Simd$[u8, 16u]::unaligned_load(dp),
+            Simd$[u8, 16u]::unaligned_load(ks[0u])
+        );
+        Simd$[u8, 16u]::unaligned_store(dp, xored);
+        secure_zero$[[16u]u8](ks);
+        set offset = *offset + 16u;
+    }
+    let rem = buffer.len - *offset;
+    if (rem > 0u) {
+        let ks = @var(aes_encrypt_block_core(enc_rk, nr, *ctr));
         let i = @var(0u);
-        while (*i < take) {
+        while (*i < rem) {
             let p = @offset(buffer.data, @itoi(isize, *offset + *i));
             set p = *p ^ *(ks[*i]);
             set i = *i + 1u;
         }
         secure_zero$[[16u]u8](ks);
-        set offset = *offset + take;
     }
 }
 
@@ -177,6 +193,9 @@ func Aes128GcmSiv::make(key: [16u]u8): Aes128GcmSiv {
 /// 原地加密 `buffer` 并返回 16 字节认证标签。
 @public
 func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8 {
+    if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
+        trap(@location("AES-GCM-SIV input exceeds RFC 8452 length limit"));
+    }
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 10u, nonce, false, auth_key, enc_rk);
@@ -196,6 +215,9 @@ func Aes128GcmSiv::open_in_place(
     buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error] {
+    if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+    }
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 10u, nonce, false, auth_key, enc_rk);
@@ -216,7 +238,10 @@ func Aes128GcmSiv::open_in_place(
 /// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
 @public
 func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
-    if (dst.len != plaintext.len + 16u) {
+    if (@itoi(u64, plaintext.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+    }
+    if (dst.len < 16u || dst.len - 16u != plaintext.len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
@@ -273,6 +298,9 @@ func Aes256GcmSiv::make(key: [32u]u8): Aes256GcmSiv {
 /// 原地加密 `buffer` 并返回 16 字节认证标签。
 @public
 func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], buffer: Slice$[u8]): [16u]u8 {
+    if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
+        trap(@location("AES-GCM-SIV input exceeds RFC 8452 length limit"));
+    }
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 14u, nonce, true, auth_key, enc_rk);
@@ -292,6 +320,9 @@ func Aes256GcmSiv::open_in_place(
     buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error] {
+    if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+    }
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 14u, nonce, true, auth_key, enc_rk);
@@ -312,7 +343,10 @@ func Aes256GcmSiv::open_in_place(
 /// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
 @public
 func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
-    if (dst.len != plaintext.len + 16u) {
+    if (@itoi(u64, plaintext.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+    }
+    if (dst.len < 16u || dst.len - 16u != plaintext.len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);

@@ -19,6 +19,20 @@ func test_rsa2048_openssl_vectors() {
         Rsa::DEFAULT_EXPONENT
     );
     testing::assert((priv_res is Result$[RsaPrivateKey, Error]::Ok), "rsa2048 make_from_primes ok");
+
+    // DER-encoded primes with leading 0x00 sign byte must be accepted and yield identical modulus
+    let p_der = @var(@zeroed([129u]u8));
+    let q_der = @var(@zeroed([129u]u8));
+    Memory::copy_bytes(p_der[1u], p[0u], 128u);
+    Memory::copy_bytes(q_der[1u], q[0u], 128u);
+    let priv_der_res = RsaPrivateKey::make_from_primes(
+        View$[u8]::from_array$[129u](p_der),
+        View$[u8]::from_array$[129u](q_der),
+        Rsa::DEFAULT_EXPONENT
+    );
+    testing::assert((priv_der_res is Result$[RsaPrivateKey, Error]::Ok), "rsa2048 DER padded primes ok");
+    let priv_der = @var((priv_der_res as Result$[RsaPrivateKey, Error]::Ok));
+    testing::assert_u64_eq(@itoi(u64, RsaPrivateKey::modulus_bits(priv_der)), 2048_u64, "rsa2048 DER bits");
     let priv = @var((priv_res as Result$[RsaPrivateKey, Error]::Ok));
     let pub_key = @var(RsaPrivateKey::public_key(priv));
     testing::assert_u64_eq(@itoi(u64, RsaPublicKey::modulus_bits(pub_key)), 2048_u64, "rsa2048 bits");

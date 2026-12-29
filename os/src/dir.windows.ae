@@ -21,7 +21,17 @@ func win_find_name_is_dots(name: &readonly [260u]u16): bool {
 
 @internal
 func win_find_name_len(name: &readonly [260u]u16): usize {
+    let ptr = name[0u];
+    let z = Simd$[u16, 8u]::zero();
     let i = @var(0u);
+    while (*i + 8u <= 260u) {
+        let v = Simd$[u16, 8u]::unaligned_load(@offset(ptr, @itoi(isize, *i)));
+        let hit = SimdMask$[u16, 8u]::first_true(Simd$[u16, 8u]::lanes_equal(v, z));
+        if (hit is Option$[usize]::Some) {
+            return *i + (hit as Option$[usize]::Some);
+        }
+        set i = *i + 8u;
+    }
     while (*i < 260u && *(name[*i]) != 0_u16) {
         set i = *i + 1u;
     }
@@ -121,7 +131,7 @@ func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
             return Result$[FileKind, Error]::Err{ st as Status$[Error]::Err };
         }
         return Result$[FileKind, Error]::Ok{
-            win_file_kind_from_attrs(*(inner.pending.file_attributes)),
+            win_file_kind_from_attrs_and_tag(*(inner.pending.file_attributes), *(inner.pending.reserved0)),
         };
     }
     return Result$[FileKind, Error]::Err{ Error::from_kind(ErrorKind::EndOfStream) };

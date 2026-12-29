@@ -37,12 +37,12 @@ func HkdfSha256::expand(prk: [32u]u8, info: View$[u8], dst: Slice$[u8]): Status$
         return Status$[Error]::Ok;
     }
     let prk_buf = @var(prk);
-    let prk_s = View$[u8]::from_array$[32u](prk_buf);
+    let base = @var(HmacSha256::make(View$[u8]::from_array$[32u](prk_buf)));
     let prev = @var(@zeroed([32u]u8));
     let offset = @var(0u);
     let counter = @var(1_u8);
     while (*offset < dst.len) {
-        let m = @var(HmacSha256::make(prk_s));
+        let m = @var(*base);
         if (*counter > 1_u8) {
             HmacSha256::update(m, View$[u8]::from_array$[32u](prev));
         }
@@ -56,6 +56,7 @@ func HkdfSha256::expand(prk: [32u]u8, info: View$[u8], dst: Slice$[u8]): Status$
         set offset = *offset + take;
         set counter = *counter + 1_u8;
     }
+    secure_zero$[HmacSha256](base);
     secure_zero$[[32u]u8](prev);
     secure_zero$[[32u]u8](prk_buf);
     return Status$[Error]::Ok;
@@ -106,12 +107,12 @@ func HkdfSha384::expand(prk: [48u]u8, info: View$[u8], dst: Slice$[u8]): Status$
         return Status$[Error]::Ok;
     }
     let prk_buf = @var(prk);
-    let prk_s = View$[u8]::from_array$[48u](prk_buf);
+    let base = @var(HmacSha384::make(View$[u8]::from_array$[48u](prk_buf)));
     let prev = @var(@zeroed([48u]u8));
     let offset = @var(0u);
     let counter = @var(1_u8);
     while (*offset < dst.len) {
-        let m = @var(HmacSha384::make(prk_s));
+        let m = @var(*base);
         if (*counter > 1_u8) {
             HmacSha384::update(m, View$[u8]::from_array$[48u](prev));
         }
@@ -125,6 +126,7 @@ func HkdfSha384::expand(prk: [48u]u8, info: View$[u8], dst: Slice$[u8]): Status$
         set offset = *offset + take;
         set counter = *counter + 1_u8;
     }
+    secure_zero$[HmacSha384](base);
     secure_zero$[[48u]u8](prev);
     secure_zero$[[48u]u8](prk_buf);
     return Status$[Error]::Ok;
@@ -175,12 +177,12 @@ func HkdfSha512::expand(prk: [64u]u8, info: View$[u8], dst: Slice$[u8]): Status$
         return Status$[Error]::Ok;
     }
     let prk_buf = @var(prk);
-    let prk_s = View$[u8]::from_array$[64u](prk_buf);
+    let base = @var(HmacSha512::make(View$[u8]::from_array$[64u](prk_buf)));
     let prev = @var(@zeroed([64u]u8));
     let offset = @var(0u);
     let counter = @var(1_u8);
     while (*offset < dst.len) {
-        let m = @var(HmacSha512::make(prk_s));
+        let m = @var(*base);
         if (*counter > 1_u8) {
             HmacSha512::update(m, View$[u8]::from_array$[64u](prev));
         }
@@ -194,6 +196,7 @@ func HkdfSha512::expand(prk: [64u]u8, info: View$[u8], dst: Slice$[u8]): Status$
         set offset = *offset + take;
         set counter = *counter + 1_u8;
     }
+    secure_zero$[HmacSha512](base);
     secure_zero$[[64u]u8](prev);
     secure_zero$[[64u]u8](prk_buf);
     return Status$[Error]::Ok;

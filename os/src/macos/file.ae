@@ -113,10 +113,10 @@ let W_OK: i32 = 2_i32;
 @public
 let R_OK: i32 = 4_i32;
 
-@public @import(libSystem, "open")
+@public @import(libSystem, "__open")
 func open(path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
 
-@public @import(libSystem, "openat")
+@public @import(libSystem, "__openat")
 func openat(dirfd: i32, path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
 
 @public @import(libSystem, "read")

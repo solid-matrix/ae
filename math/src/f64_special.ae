@@ -1,5 +1,5 @@
-// Special mathematical functions: erf, erfc, lgamma, and tgamma (f64 / f32).
-// Pure IEEE 754 implementations with thread-safe LgammaF64/LgammaF32 return types.
+// IEEE 754 f64 special mathematical functions: erf, erfc, lgamma, and tgamma.
+// Pure IEEE 754 implementations with thread-safe LgammaF64 return type.
 
 /// `lgamma_f64` 的结果：包含 `ln(|Γ(x)|)` 与 `Γ(x)` 的符号（线程安全，无全局 `signgam`）。
 ///
@@ -12,19 +12,8 @@ struct LgammaF64 {
     sign: i32,
 }
 
-/// `lgamma_f32` 的结果：包含 `ln(|Γ(x)|)` 与 `Γ(x)` 的符号（线程安全，无全局 `signgam`）。
-///
-/// ## Fields
-/// - `value`: `ln(|Γ(x)|)`。
-/// - `sign`: `Γ(x)` 的符号（`+1` 或 `-1`）。
-@public
-struct LgammaF32 {
-    value: f32,
-    sign: i32,
-}
-
 // =========================================================================
-// Shared double-double helpers & high-precision constants
+// High-precision constants and rational approximation tables
 // =========================================================================
 
 @internal
@@ -41,12 +30,6 @@ let SPEC_LN_PI_LO: f64 = @bitcast(f64, 0x3C67_ABF2_AD8D_5088_u64);
 
 @internal
 let SPEC_ERF1_HI: f64 = @bitcast(f64, 0x3FEA_F767_A741_088B_u64);
-
-@internal
-let SPEC_ERF1_LO: f64 = @bitcast(f64, 0xBC7C_97F7_7812_2797_u64);
-
-@internal
-let SPEC_ERFC1_HI: f64 = @bitcast(f64, 0x3FC4_2261_62FB_DDD5_u64);
 
 // ERF1: erf(x) = x + x * P(x^2) / Q(x^2) on [0, 0.84375] (<= 1 ULP)
 @internal
@@ -237,23 +220,41 @@ let FACT_F64: &readonly [23u]f64 = @const([23u]f64{
 
 @internal
 func eval_rat_6_5(x: f64, p: &readonly [6u]f64, q: &readonly [5u]f64): f64 {
-    let pv = *(p[0u]) + x * (*(p[1u]) + x * (*(p[2u]) + x * (*(p[3u]) + x * (*(p[4u]) + x * *(p[5u])))));
-    let qv = 1.0_f64 + x * (*(q[0u]) + x * (*(q[1u]) + x * (*(q[2u]) + x * (*(q[3u]) + x * *(q[4u])))));
-    return pv / qv;
+    let vx = Simd$[f64, 2u]::splat(x);
+    let v = @var(Simd$[f64, 2u]::from_array([2u]f64{ *(p[5u]), *(q[4u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[4u]), *(q[3u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[3u]), *(q[2u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[2u]), *(q[1u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[1u]), *(q[0u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[0u]), 1.0_f64 }));
+    return Simd$[f64, 2u]::extract(*v, 0u) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 
 @internal
 func eval_rat_7_6(x: f64, p: &readonly [7u]f64, q: &readonly [6u]f64): f64 {
-    let pv = *(p[0u]) + x * (*(p[1u]) + x * (*(p[2u]) + x * (*(p[3u]) + x * (*(p[4u]) + x * (*(p[5u]) + x * *(p[6u]))))));
-    let qv = 1.0_f64 + x * (*(q[0u]) + x * (*(q[1u]) + x * (*(q[2u]) + x * (*(q[3u]) + x * (*(q[4u]) + x * *(q[5u]))))));
-    return pv / qv;
+    let vx = Simd$[f64, 2u]::splat(x);
+    let v = @var(Simd$[f64, 2u]::from_array([2u]f64{ *(p[6u]), *(q[5u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[5u]), *(q[4u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[4u]), *(q[3u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[3u]), *(q[2u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[2u]), *(q[1u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[1u]), *(q[0u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[0u]), 1.0_f64 }));
+    return Simd$[f64, 2u]::extract(*v, 0u) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 
 @internal
 func eval_rat_8_7(x: f64, p: &readonly [8u]f64, q: &readonly [7u]f64): f64 {
-    let pv = *(p[0u]) + x * (*(p[1u]) + x * (*(p[2u]) + x * (*(p[3u]) + x * (*(p[4u]) + x * (*(p[5u]) + x * (*(p[6u]) + x * *(p[7u])))))));
-    let qv = 1.0_f64 + x * (*(q[0u]) + x * (*(q[1u]) + x * (*(q[2u]) + x * (*(q[3u]) + x * (*(q[4u]) + x * (*(q[5u]) + x * *(q[6u])))))));
-    return pv / qv;
+    let vx = Simd$[f64, 2u]::splat(x);
+    let v = @var(Simd$[f64, 2u]::from_array([2u]f64{ *(p[7u]), *(q[6u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[6u]), *(q[5u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[5u]), *(q[4u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[4u]), *(q[3u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[3u]), *(q[2u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[2u]), *(q[1u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[1u]), *(q[0u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[0u]), 1.0_f64 }));
+    return Simd$[f64, 2u]::extract(*v, 0u) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 
 // Compute exp(e.hi + e.lo) * scale cleanly without premature subnormal underflow or overflow.
@@ -267,8 +268,9 @@ func exp_dd_scaled_f64(e: DdF64, scale: f64): f64 {
     }
     let kf = round_even_f64(e.hi * EXP_INV_LN2);
     let k = @ftoi(i32, kf);
-    let k_ln2_hi = kf * EXP_LN2_FULL_HI;
-    let k_ln2_lo = fma_f64(kf, EXP_LN2_FULL_HI, -k_ln2_hi) + kf * EXP_LN2_FULL_LO;
+    // |kf| <= 1090 (11 bits) x EXP_LN2_HI (32 bits) = 43 <= 53 bits: exact without FMA.
+    let k_ln2_hi = kf * EXP_LN2_HI;
+    let k_ln2_lo = kf * EXP_LN2_LO;
     let rem = dd_add_f64(e, DdF64{ hi = -k_ln2_hi, lo = -k_ln2_lo });
     let m = exp_kernel_f64(rem.hi, -rem.lo, 0_i32);
     return ldexp_f64(m * scale, k);
@@ -321,12 +323,6 @@ func erf_f64(x: f64): f64 {
     return f64::copysign(1.0_f64, x);
 }
 
-/// 计算高斯误差函数 `erf(x)`。
-@public
-func erf_f32(x: f32): f32 {
-    return @ftof(f32, erf_f64(@ftof(f64, x)));
-}
-
 /// 计算互补误差函数 `erfc(x) = 1 - erf(x)`，在正大值区域避免相消并精确覆盖次正规区间。
 @public
 func erfc_f64(x: f64): f64 {
@@ -353,7 +349,7 @@ func erfc_f64(x: f64): f64 {
         let s = ax - 1.0_f64;
         let r = eval_rat_7_6(s, ERF2_P, ERF2_Q);
         if (x > 0.0_f64) {
-            return SPEC_ERFC1_HI - (r - SPEC_ERF1_LO);
+            return (1.0_f64 - SPEC_ERF1_HI) - r;
         }
         return 1.0_f64 + (SPEC_ERF1_HI + r);
     }
@@ -368,12 +364,6 @@ func erfc_f64(x: f64): f64 {
         return tail;
     }
     return 2.0_f64 - tail;
-}
-
-/// 计算互补误差函数 `erfc(x) = 1 - erf(x)`。
-@public
-func erfc_f32(x: f32): f32 {
-    return @ftof(f32, erfc_f64(@ftof(f64, x)));
 }
 
 // =========================================================================
@@ -393,17 +383,32 @@ func lgamma_stirling_dd(y_dd: DdF64): DdF64 {
     let t3 = dd_add_f64(t2, DdF64{ hi = SPEC_HALF_LN_2PI_HI, lo = SPEC_HALF_LN_2PI_LO });
     let ix = 1.0_f64 / x;
     let ix2 = ix * ix;
-    let ser = ix * (
-        STIR_C1 + ix2 * (
-            STIR_C2 + ix2 * (
-                STIR_C3 + ix2 * (
-                    STIR_C4 + ix2 * (
-                        STIR_C5 + ix2 * (STIR_C6 + ix2 * (STIR_C7 + ix2 * STIR_C8))
-                    )
-                )
-            )
-        )
+    let ser_poly = Intrinsics::mul_add_f64(
+        ix2,
+        Intrinsics::mul_add_f64(
+            ix2,
+            Intrinsics::mul_add_f64(
+                ix2,
+                Intrinsics::mul_add_f64(
+                    ix2,
+                    Intrinsics::mul_add_f64(
+                        ix2,
+                        Intrinsics::mul_add_f64(
+                            ix2,
+                            Intrinsics::mul_add_f64(ix2, STIR_C8, STIR_C7),
+                            STIR_C6
+                        ),
+                        STIR_C5
+                    ),
+                    STIR_C4
+                ),
+                STIR_C3
+            ),
+            STIR_C2
+        ),
+        STIR_C1
     );
+    let ser = ix * ser_poly;
     return dd_add_f64(t3, DdF64{ hi = ser, lo = 0.0_f64 });
 }
 
@@ -432,8 +437,8 @@ func lgamma_pos_f64(x: f64): f64 {
     if (x == 1.0_f64 || x == 2.0_f64) {
         return 0.0_f64;
     }
-    if (x > 2.556348e305_f64) {
-        return f64::INF;
+    if (x > 1.0e100_f64) {
+        return x * (ln_f64(x) - 1.0_f64);
     }
     if (x < 0.75_f64) {
         // Shift x -> x + 1 in [1.0, 1.75) and subtract ln(x).
@@ -478,9 +483,6 @@ func lgamma_f64(x: f64): LgammaF64 {
     if (classify_int_f64(fl) == 2_i32) {
         set sign = 1_i32;
     }
-    if (x < -2.556348e305_f64) {
-        return LgammaF64{ value = f64::NEG_INF, sign = *sign };
-    }
     let sp = f64::abs(sinpi_f64(x));
     let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
     let ln_sp = @var(DdF64{ hi = 0.0_f64, lo = 0.0_f64 });
@@ -497,13 +499,6 @@ func lgamma_f64(x: f64): LgammaF64 {
     let num = dd_add_f64(ln_pi, DdF64{ hi = -(*ln_sp).hi, lo = -(*ln_sp).lo });
     let val = dd_add_f64(num, DdF64{ hi = -(*lg_1mx).hi, lo = -(*lg_1mx).lo });
     return LgammaF64{ value = val.hi, sign = *sign };
-}
-
-/// 计算对数伽马函数 `ln(|Γ(x)|)` 及 `Γ(x)` 的符号。
-@public
-func lgamma_f32(x: f32): LgammaF32 {
-    let r = lgamma_f64(@ftof(f64, x));
-    return LgammaF32{ value = @ftof(f32, r.value), sign = r.sign };
 }
 
 /// 计算伽马函数 `Γ(x)`（正整数 `1..=23` 给出精确阶乘 `(n-1)!`，负整数与 `-Inf` 返回 `NaN`）。
@@ -566,10 +561,4 @@ func tgamma_f64(x: f64): f64 {
     let ln_pi = DdF64{ hi = SPEC_LN_PI_HI, lo = SPEC_LN_PI_LO };
     let e = dd_add_f64(dd_add_f64(ln_pi, DdF64{ hi = -ln_sp.hi, lo = -ln_sp.lo }), DdF64{ hi = -st.hi, lo = -st.lo });
     return f64::copysign(exp_dd_scaled_f64(e, 1.0_f64), *sign);
-}
-
-/// 计算伽马函数 `Γ(x)`。
-@public
-func tgamma_f32(x: f32): f32 {
-    return @ftof(f32, tgamma_f64(@ftof(f64, x)));
 }

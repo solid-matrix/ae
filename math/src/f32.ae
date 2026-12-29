@@ -1,0 +1,860 @@
+// IEEE 754 f32 mathematical constants, rounding, decomposition, scaling,
+// remainders, exact FMA, stepping, interpolation, angle conversion,
+// approximate comparison, elementary, transcendental, and special functions.
+
+// =========================================================================
+// Mathematical constants
+// =========================================================================
+
+/// 圆周率 π（`f32`）。
+@public
+let PI_F32: f32 = @bitcast(f32, 0x4049_0FDB_u32);
+
+/// 2π（`f32`）。
+@public
+let TAU_F32: f32 = @bitcast(f32, 0x40C9_0FDB_u32);
+
+/// π / 2（`f32`）。
+@public
+let FRAC_PI_2_F32: f32 = @bitcast(f32, 0x3FC9_0FDB_u32);
+
+/// π / 3（`f32`）。
+@public
+let FRAC_PI_3_F32: f32 = @bitcast(f32, 0x3F86_0A92_u32);
+
+/// π / 4（`f32`）。
+@public
+let FRAC_PI_4_F32: f32 = @bitcast(f32, 0x3F49_0FDB_u32);
+
+/// π / 6（`f32`）。
+@public
+let FRAC_PI_6_F32: f32 = @bitcast(f32, 0x3F06_0A92_u32);
+
+/// π / 8（`f32`）。
+@public
+let FRAC_PI_8_F32: f32 = @bitcast(f32, 0x3EC9_0FDB_u32);
+
+/// 1 / π（`f32`）。
+@public
+let FRAC_1_PI_F32: f32 = @bitcast(f32, 0x3EA2_F983_u32);
+
+/// 2 / π（`f32`）。
+@public
+let FRAC_2_PI_F32: f32 = @bitcast(f32, 0x3F22_F983_u32);
+
+/// 2 / √π（`f32`）。
+@public
+let FRAC_2_SQRT_PI_F32: f32 = @bitcast(f32, 0x3F90_6EBB_u32);
+
+/// 自然常数 e（`f32`）。
+@public
+let E_F32: f32 = @bitcast(f32, 0x402D_F854_u32);
+
+/// ln(2)（`f32`）。
+@public
+let LN_2_F32: f32 = @bitcast(f32, 0x3F31_7218_u32);
+
+/// ln(10)（`f32`）。
+@public
+let LN_10_F32: f32 = @bitcast(f32, 0x4013_5D8E_u32);
+
+/// log₂(e)（`f32`）。
+@public
+let LOG2_E_F32: f32 = @bitcast(f32, 0x3FB8_AA3B_u32);
+
+/// log₂(10)（`f32`）。
+@public
+let LOG2_10_F32: f32 = @bitcast(f32, 0x4054_9A78_u32);
+
+/// log₁₀(e)（`f32`）。
+@public
+let LOG10_E_F32: f32 = @bitcast(f32, 0x3EDE_5BD9_u32);
+
+/// log₁₀(2)（`f32`）。
+@public
+let LOG10_2_F32: f32 = @bitcast(f32, 0x3E9A_209B_u32);
+
+/// √2（`f32`）。
+@public
+let SQRT_2_F32: f32 = @bitcast(f32, 0x3FB5_04F3_u32);
+
+/// 1 / √2（`f32`）。
+@public
+let FRAC_1_SQRT_2_F32: f32 = @bitcast(f32, 0x3F35_04F3_u32);
+
+/// 黄金比例 φ = (1 + √5) / 2（`f32`）。
+@public
+let PHI_F32: f32 = @bitcast(f32, 0x3FCF_1BBD_u32);
+
+// =========================================================================
+// Result types
+// =========================================================================
+
+/// `frexp_f32` 的分解结果：`x == mantissa * 2^exponent`。
+///
+/// ## Fields
+/// - `mantissa`: 规格化尾数，对有限非零值满足 `0.5 <= |mantissa| < 1.0`。
+/// - `exponent`: 2 的整数次幂指数。
+@public
+struct FrexpF32 {
+    mantissa: f32,
+    exponent: i32,
+}
+
+/// `modf_f32` 的分解结果：`x == integral + fractional`。
+///
+/// ## Fields
+/// - `integral`: 与 `x` 同号的整数部分。
+/// - `fractional`: 与 `x` 同号的小数部分（`|fractional| < 1.0`）。
+@public
+struct ModfF32 {
+    integral: f32,
+    fractional: f32,
+}
+
+/// `sincos_f32` 的联合计算结果。
+///
+/// ## Fields
+/// - `sin`: 正弦值 `sin(x)`。
+/// - `cos`: 余弦值 `cos(x)`。
+@public
+struct SincosF32 {
+    sin: f32,
+    cos: f32,
+}
+
+/// `lgamma_f32` 的结果：包含 `ln(|Γ(x)|)` 与 `Γ(x)` 的符号（线程安全，无全局 `signgam`）。
+///
+/// ## Fields
+/// - `value`: `ln(|Γ(x)|)`。
+/// - `sign`: `Γ(x)` 的符号（`+1` 或 `-1`）。
+@public
+struct LgammaF32 {
+    value: f32,
+    sign: i32,
+}
+
+// =========================================================================
+// Rounding, fractional part, and signum
+// =========================================================================
+
+/// 向零截断 `x` 的小数部分，返回整数部分（保留 `±0.0` 符号）。
+@public
+func trunc_f32(x: f32): f32 {
+    return Intrinsics::trunc_f32(x);
+}
+
+/// 向下取整，返回不大于 `x` 的最大整数（保留 `±0.0` 符号）。
+@public
+func floor_f32(x: f32): f32 {
+    return Intrinsics::floor_f32(x);
+}
+
+/// 向上取整，返回不小于 `x` 的最小整数（保留 `±0.0` 符号）。
+@public
+func ceil_f32(x: f32): f32 {
+    return Intrinsics::ceil_f32(x);
+}
+
+/// 四舍五入到最近整数，中点值（`.5`）远离零方向舍入（保留 `±0.0` 符号）。
+@public
+func round_f32(x: f32): f32 {
+    let u = @bitcast(u32, x);
+    let sign = u & 0x8000_0000_u32;
+    let exp = @itoi(i32, (u >> 23u) & 0xFF_u32) - 127_i32;
+    if (exp >= 23_i32) {
+        return x;
+    }
+    if (exp < 0_i32) {
+        if (exp == -1_i32) {
+            return @bitcast(f32, sign | 0x3F80_0000_u32);
+        }
+        return @bitcast(f32, sign);
+    }
+    let frac_bits = @itoi(usize, 23_i32 - exp);
+    let half = 1_u32 << (frac_bits - 1u);
+    let mask = (1_u32 << frac_bits) - 1_u32;
+    return @bitcast(f32, (u + half) & ~mask);
+}
+
+/// 舍入到最近整数，中点值（`.5`）向最近偶数舍入（IEEE 754 银行家舍入）。
+@public
+func round_even_f32(x: f32): f32 {
+    return Intrinsics::round_even_f32(x);
+}
+
+/// 返回 `x` 的小数部分 `x - trunc_f32(x)`（与 `x` 同号；`±Inf` 与 `NaN` 返回 `NaN`）。
+@public
+func fract_f32(x: f32): f32 {
+    if (f32::is_nan(x) || f32::is_infinite(x)) {
+        return f32::NAN;
+    }
+    return f32::copysign(x - trunc_f32(x), x);
+}
+
+/// 返回 `x` 的符号值：非负（含 `+0.0`）返回 `+1.0`，负（含 `-0.0`）返回 `-1.0`，`NaN` 返回 `NaN`。
+@public
+func signum_f32(x: f32): f32 {
+    if (f32::is_nan(x)) {
+        return f32::NAN;
+    }
+    return f32::copysign(1.0_f32, x);
+}
+
+// =========================================================================
+// Decomposition and power-of-two scaling (frexp / ldexp / modf / ilogb)
+// =========================================================================
+
+/// 将 `x` 分解为规格化尾数 `m`（`0.5 <= |m| < 1.0`）与 2 的整数指数 `e`，满足 `x == m * 2^e`。
+/// 对 `±0.0`、`±Inf`、`NaN` 返回 `{ mantissa = x, exponent = 0 }`。
+@public
+func frexp_f32(x: f32): FrexpF32 {
+    let u = @bitcast(u32, x);
+    let ee = @itoi(i32, (u >> 23u) & 0xFF_u32);
+    if (ee == 0_i32) {
+        if (x == 0.0_f32) {
+            return FrexpF32{ mantissa = x, exponent = 0_i32 };
+        }
+        // Normalize subnormal by multiplying by 2^32.
+        let scaled = x * @bitcast(f32, 0x4F80_0000_u32);
+        let su = @bitcast(u32, scaled);
+        let see = @itoi(i32, (su >> 23u) & 0xFF_u32);
+        let sm = @bitcast(f32, (su & 0x807F_FFFF_u32) | 0x3F00_0000_u32);
+        return FrexpF32{ mantissa = sm, exponent = see - 126_i32 - 32_i32 };
+    }
+    if (ee == 0xFF_i32) {
+        return FrexpF32{ mantissa = x, exponent = 0_i32 };
+    }
+    let m = @bitcast(f32, (u & 0x807F_FFFF_u32) | 0x3F00_0000_u32);
+    return FrexpF32{ mantissa = m, exponent = ee - 126_i32 };
+}
+
+/// 精确计算 `x * 2^exp`（等价于 IEEE 754 `scalbnf`，无中间次正规双重舍入）。
+@public
+func ldexp_f32(x: f32, exp: i32): f32 {
+    let xv = @var(x);
+    let nv = @var(exp);
+    if (*nv > 127_i32) {
+        set xv = *xv * @bitcast(f32, 0x7F00_0000_u32);
+        set nv = *nv - 127_i32;
+        if (*nv > 127_i32) {
+            set xv = *xv * @bitcast(f32, 0x7F00_0000_u32);
+            set nv = *nv - 127_i32;
+            if (*nv > 127_i32) {
+                set nv = 127_i32;
+            }
+        }
+    } else if (*nv < -126_i32) {
+        // 2^-102 = 2^(-126 + 24)
+        set xv = *xv * @bitcast(f32, 0x0C80_0000_u32);
+        set nv = *nv + 102_i32;
+        if (*nv < -126_i32) {
+            set xv = *xv * @bitcast(f32, 0x0C80_0000_u32);
+            set nv = *nv + 102_i32;
+            if (*nv < -126_i32) {
+                set nv = -126_i32;
+            }
+        }
+    }
+    let factor = @bitcast(f32, @itoi(u32, *nv + 127_i32) << 23u);
+    return *xv * factor;
+}
+
+/// 将 `x` 拆分为整数部分与小数部分，两者均保留 `x` 的符号。
+/// 对 `±Inf` 返回 `{ integral = x, fractional = ±0.0 }`；对 `NaN` 返回 `{ NaN, NaN }`。
+@public
+func modf_f32(x: f32): ModfF32 {
+    if (f32::is_nan(x)) {
+        return ModfF32{ integral = f32::NAN, fractional = f32::NAN };
+    }
+    if (f32::is_infinite(x)) {
+        return ModfF32{ integral = x, fractional = f32::copysign(0.0_f32, x) };
+    }
+    let ip = trunc_f32(x);
+    return ModfF32{ integral = ip, fractional = f32::copysign(x - ip, x) };
+}
+
+/// 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
+/// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。
+@public
+func ilogb_f32(x: f32): Result$[i32, Error] {
+    let u = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (u == 0_u32 || u >= 0x7F80_0000_u32) {
+        return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let e = @itoi(i32, u >> 23u);
+    if (e == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(u));
+        return Result$[i32, Error]::Ok{ -126_i32 - (lz - 8_i32) };
+    }
+    return Result$[i32, Error]::Ok{ e - 127_i32 };
+}
+
+// =========================================================================
+// Exact IEEE 754 remainders (fmod / remainder / rem_euclid)
+// =========================================================================
+
+@internal
+func pack_norm_f32(sig: u32, exp_biased: i32, sign_bit: u32): f32 {
+    if (sig == 0_u32) {
+        return @bitcast(f32, sign_bit);
+    }
+    let lz = @itoi(i32, u32::leading_zeros(sig));
+    let shift = lz - 8_i32;
+    let m = @var(sig);
+    let e = @var(exp_biased);
+    if (shift > 0_i32) {
+        set m = *m << @itoi(usize, shift);
+        set e = *e - shift;
+    } else if (shift < 0_i32) {
+        set m = *m >> @itoi(usize, -shift);
+        set e = *e - shift;
+    }
+    if (*e > 0_i32) {
+        return @bitcast(f32, sign_bit | (@itoi(u32, *e) << 23u) | (*m & 0x007F_FFFF_u32));
+    }
+    let sub_shift = 1_i32 - *e;
+    if (sub_shift >= 32_i32) {
+        return @bitcast(f32, sign_bit);
+    }
+    return @bitcast(f32, sign_bit | (*m >> @itoi(usize, sub_shift)));
+}
+
+/// 精确计算浮点截断余数 `x - trunc(x / y) * y`（0 ULP，结果与 `x` 同号）。
+/// 当 `x` 为 `±Inf`、`y` 为 `±0.0` 或任一参数为 `NaN` 时返回 `NaN`。
+@public
+func fmod_f32(x: f32, y: f32): f32 {
+    let uxi = @bitcast(u32, x);
+    let uyi = @bitcast(u32, y);
+    let sign = uxi & 0x8000_0000_u32;
+    let ax = uxi & 0x7FFF_FFFF_u32;
+    let ay = uyi & 0x7FFF_FFFF_u32;
+    if (ay == 0_u32 || f32::is_nan(y) || ax >= 0x7F80_0000_u32) {
+        return f32::NAN;
+    }
+    if (ax <= ay) {
+        if (ax == ay) {
+            return @bitcast(f32, sign);
+        }
+        return x;
+    }
+
+    let ex = @var(@itoi(i32, ax >> 23u));
+    let ey = @var(@itoi(i32, ay >> 23u));
+    let ux = @var(ax & 0x007F_FFFF_u32);
+    let uy = @var(ay & 0x007F_FFFF_u32);
+
+    if (*ex == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*ux));
+        let sh = lz - 8_i32;
+        set ux = *ux << @itoi(usize, sh);
+        set ex = 1_i32 - sh;
+    } else {
+        set ux = *ux | 0x0080_0000_u32;
+    }
+    if (*ey == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*uy));
+        let sh = lz - 8_i32;
+        set uy = *uy << @itoi(usize, sh);
+        set ey = 1_i32 - sh;
+    } else {
+        set uy = *uy | 0x0080_0000_u32;
+    }
+
+    while (*ex > *ey) {
+        if (*ux >= *uy) {
+            set ux = *ux - *uy;
+            if (*ux == 0_u32) {
+                return @bitcast(f32, sign);
+            }
+        }
+        set ux = *ux << 1u;
+        set ex = *ex - 1_i32;
+    }
+    if (*ux >= *uy) {
+        set ux = *ux - *uy;
+        if (*ux == 0_u32) {
+            return @bitcast(f32, sign);
+        }
+    }
+    return pack_norm_f32(*ux, *ey, sign);
+}
+
+/// 精确计算 IEEE 754 余数 `x - n * y`，其中 `n` 为最接近 `x / y` 的整数（中点取偶数，0 ULP）。
+@public
+func remainder_f32(x: f32, y: f32): f32 {
+    let uxi = @bitcast(u32, x);
+    let uyi = @bitcast(u32, y);
+    let sign = @var(uxi & 0x8000_0000_u32);
+    let ax = uxi & 0x7FFF_FFFF_u32;
+    let ay = uyi & 0x7FFF_FFFF_u32;
+    if (ay == 0_u32 || f32::is_nan(y) || ax >= 0x7F80_0000_u32) {
+        return f32::NAN;
+    }
+    if (ax == 0_u32 || ay == 0x7F80_0000_u32) {
+        return x;
+    }
+    if (ax == ay) {
+        return @bitcast(f32, *sign);
+    }
+
+    let ex = @var(@itoi(i32, ax >> 23u));
+    let ey = @var(@itoi(i32, ay >> 23u));
+    let ux = @var(ax & 0x007F_FFFF_u32);
+    let uy = @var(ay & 0x007F_FFFF_u32);
+
+    if (*ex == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*ux));
+        let sh = lz - 8_i32;
+        set ux = *ux << @itoi(usize, sh);
+        set ex = 1_i32 - sh;
+    } else {
+        set ux = *ux | 0x0080_0000_u32;
+    }
+    if (*ey == 0_i32) {
+        let lz = @itoi(i32, u32::leading_zeros(*uy));
+        let sh = lz - 8_i32;
+        set uy = *uy << @itoi(usize, sh);
+        set ey = 1_i32 - sh;
+    } else {
+        set uy = *uy | 0x0080_0000_u32;
+    }
+
+    if (*ex < *ey) {
+        if (*ex < *ey - 1_i32) {
+            return x;
+        }
+        if (*ux > *uy) {
+            let rem_sig = (*uy << 1u) - *ux;
+            return pack_norm_f32(rem_sig, *ex, *sign ^ 0x8000_0000_u32);
+        }
+        return x;
+    }
+
+    while (*ex > *ey) {
+        if (*ux >= *uy) {
+            set ux = *ux - *uy;
+            if (*ux == 0_u32) {
+                return @bitcast(f32, *sign);
+            }
+        }
+        set ux = *ux << 1u;
+        set ex = *ex - 1_i32;
+    }
+
+    let q_odd = @var(false);
+    if (*ux >= *uy) {
+        set ux = *ux - *uy;
+        set q_odd = true;
+        if (*ux == 0_u32) {
+            return @bitcast(f32, *sign);
+        }
+    }
+
+    let two_r = *ux << 1u;
+    if (two_r > *uy || (two_r == *uy && *q_odd)) {
+        set ux = *uy - *ux;
+        set sign = *sign ^ 0x8000_0000_u32;
+    }
+    return pack_norm_f32(*ux, *ey, *sign);
+}
+
+/// 计算浮点欧几里得非负余数，对有限非零 `y` 保证结果非负（`0.0 <= r <= |y|`）。
+@public
+func rem_euclid_f32(x: f32, y: f32): f32 {
+    let r = fmod_f32(x, y);
+    if (r < 0.0_f32) {
+        return r + f32::abs(y);
+    }
+    if (r == 0.0_f32) {
+        return 0.0_f32;
+    }
+    return r;
+}
+
+// =========================================================================
+// Exact IEEE 754 single-rounding FMA and mul_add
+// =========================================================================
+
+/// 精确计算融合乘加 `a * b + c`（单次 IEEE 754 舍入，0 ULP 误差）。
+@public
+func fma_f32(a: f32, b: f32, c: f32): f32 {
+    return Intrinsics::fma_f32(a, b, c);
+}
+
+/// 宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。
+@public
+func mul_add_f32(a: f32, b: f32, c: f32): f32 {
+    return Intrinsics::mul_add_f32(a, b, c);
+}
+
+// =========================================================================
+// Stepping, interpolation, midpoint, approx_eq, and angle conversion
+// =========================================================================
+
+/// 返回从 `from` 朝 `to` 方向的下一个可表示 `f32` 浮点数（0 ULP）。
+@public
+func next_after_f32(from: f32, to: f32): f32 {
+    if (f32::is_nan(from) || f32::is_nan(to)) {
+        return f32::NAN;
+    }
+    if (from == to) {
+        return to;
+    }
+    if (from == 0.0_f32) {
+        if (to > 0.0_f32) {
+            return @bitcast(f32, 1_u32);
+        }
+        return @bitcast(f32, 0x8000_0001_u32);
+    }
+    let u = @bitcast(u32, from);
+    if ((from < to) == (from > 0.0_f32)) {
+        return @bitcast(f32, u + 1_u32);
+    }
+    return @bitcast(f32, u - 1_u32);
+}
+
+/// 返回严格大于 `x` 的最小可表示 `f32` 浮点数（IEEE 754 `nextUp`；`+Inf` 返回 `+Inf`，`NaN` 返回 `NaN`）。
+@public
+func next_up_f32(x: f32): f32 {
+    return next_after_f32(x, f32::INF);
+}
+
+/// 返回严格小于 `x` 的最大可表示 `f32` 浮点数（IEEE 754 `nextDown`；`-Inf` 返回 `-Inf`，`NaN` 返回 `NaN`）。
+@public
+func next_down_f32(x: f32): f32 {
+    return next_after_f32(x, f32::NEG_INF);
+}
+
+/// 线性插值 `a + t * (b - a)`，保证端点精确（`t == 0` 返回 `a`，`t == 1` 返回 `b`）与单调性。
+@public
+func lerp_f32(a: f32, b: f32, t: f32): f32 {
+    if (f32::is_nan(a) || f32::is_nan(b) || f32::is_nan(t)) {
+        return f32::NAN;
+    }
+    if ((a <= 0.0_f32 && b >= 0.0_f32) || (a >= 0.0_f32 && b <= 0.0_f32)) {
+        return t * b + (1.0_f32 - t) * a;
+    }
+    if (t == 1.0_f32) {
+        if (f32::is_infinite(a)) {
+            return f32::NAN;
+        }
+        return b;
+    }
+    let x = a + t * (b - a);
+    if (f32::is_nan(x)) {
+        return x;
+    }
+    if ((t > 1.0_f32) == (b > a)) {
+        if (b > x) {
+            return b;
+        }
+        return x;
+    }
+    if (b < x) {
+        return b;
+    }
+    return x;
+}
+
+/// 无溢出、无次正规下溢地计算 `a` 与 `b` 的浮点中点 `(a + b) / 2`。
+@public
+func midpoint_f32(a: f32, b: f32): f32 {
+    let hi = f32::MAX * 0.5_f32;
+    if (f32::abs(a) <= hi && f32::abs(b) <= hi) {
+        return (a + b) * 0.5_f32;
+    }
+    return a * 0.5_f32 + b * 0.5_f32;
+}
+
+/// 判断 `a` 与 `b` 是否在绝对容差 `abs_tol` 或相对容差 `rel_tol` 内近似相等。
+/// 任一参数为 `NaN` 或容差为负时返回 `false`。
+@public
+func approx_eq_f32(a: f32, b: f32, abs_tol: f32, rel_tol: f32): bool {
+    if (f32::is_nan(a) || f32::is_nan(b) || f32::is_nan(abs_tol) || f32::is_nan(rel_tol)) {
+        return false;
+    }
+    if (abs_tol < 0.0_f32 || rel_tol < 0.0_f32) {
+        return false;
+    }
+    if (a == b) {
+        return true;
+    }
+    if (f32::is_infinite(a) || f32::is_infinite(b)) {
+        return false;
+    }
+    let hi = f32::MAX * 0.5_f32;
+    let scale = f32::max(f32::abs(a), f32::abs(b));
+    if (scale > hi) {
+        if (rel_tol >= 2.0_f32) {
+            return true;
+        }
+        let half_diff = f32::abs(a * 0.5_f32 - b * 0.5_f32);
+        return half_diff <= f32::max(abs_tol * 0.5_f32, rel_tol * (scale * 0.5_f32));
+    }
+    let diff = f32::abs(a - b);
+    return diff <= f32::max(abs_tol, rel_tol * scale);
+}
+
+/// 将角度 `deg` 转换为弧度（`deg * π / 180`）。
+@public
+func to_radians_f32(deg: f32): f32 {
+    return deg * @bitcast(f32, 0x3C8E_FA35_u32);
+}
+
+/// 将弧度 `rad` 转换为角度（`rad * 180 / π`）。
+@public
+func to_degrees_f32(rad: f32): f32 {
+    return rad * @bitcast(f32, 0x4265_2EE1_u32);
+}
+
+// =========================================================================
+// Roots and powers (sqrt / cbrt / hypot / hypot3 / powi / pow)
+// =========================================================================
+
+/// 计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f32`，遵循 IEEE 754 0.5 ULP 精确舍入）。
+@public
+func sqrt_f32(x: f32): f32 {
+    return Intrinsics::sqrt_f32(x);
+}
+
+/// 计算 `x` 的立方根 `x^(1/3)`（保留 `±0.0` 与负号）。
+@public
+func cbrt_f32(x: f32): f32 {
+    return @ftof(f32, cbrt_f64(@ftof(f64, x)));
+}
+
+/// 计算欧几里得斜边长 `√(x² + y²)`，避免中间平方上溢与下溢。
+/// 遵循 IEEE 754 约定：任一参数为 `±Inf` 时返回 `+Inf`（即使另一参数为 `NaN`）。
+@public
+func hypot_f32(x: f32, y: f32): f32 {
+    if (f32::is_infinite(x) || f32::is_infinite(y)) {
+        return f32::INF;
+    }
+    if (f32::is_nan(x) || f32::is_nan(y)) {
+        return f32::NAN;
+    }
+    let xd = @ftof(f64, x);
+    let yd = @ftof(f64, y);
+    return @ftof(f32, Intrinsics::sqrt_f64(Intrinsics::mul_add_f64(xd, xd, yd * yd)));
+}
+
+/// 计算三维欧几里得范数 `√(x² + y² + z²)`，避免中间平方上溢与下溢。
+/// 任一参数为 `±Inf` 时返回 `+Inf`（即使其余参数为 `NaN`）。
+@public
+func hypot3_f32(x: f32, y: f32, z: f32): f32 {
+    if (f32::is_infinite(x) || f32::is_infinite(y) || f32::is_infinite(z)) {
+        return f32::INF;
+    }
+    if (f32::is_nan(x) || f32::is_nan(y) || f32::is_nan(z)) {
+        return f32::NAN;
+    }
+    let xd = @ftof(f64, x);
+    let yd = @ftof(f64, y);
+    let zd = @ftof(f64, z);
+    return @ftof(f32, Intrinsics::sqrt_f64(Intrinsics::mul_add_f64(xd, xd, Intrinsics::mul_add_f64(yd, yd, zd * zd))));
+}
+
+/// 计算浮点数的整数次幂 `base^exp`（`base^0 == 1.0`，支持负指数与 `i32::MIN`）。
+@public
+func powi_f32(base: f32, exp: i32): f32 {
+    return @ftof(f32, powi_f64(@ftof(f64, base), exp));
+}
+
+/// 计算一般实数幂 `x^y`，完整遵循 IEEE 754 边界规则。
+@public
+func pow_f32(x: f32, y: f32): f32 {
+    return @ftof(f32, pow_f64(@ftof(f64, x), @ftof(f64, y)));
+}
+
+// =========================================================================
+// Exponential and logarithmic functions (evaluated via f64, <= 0.51 ULP)
+// =========================================================================
+
+/// 计算自然指数 `e^x`。
+@public
+func exp_f32(x: f32): f32 {
+    return @ftof(f32, exp_f64(@ftof(f64, x)));
+}
+
+/// 计算以 2 为底的指数 `2^x`（对整数幂为 0 ULP 精确值）。
+@public
+func exp2_f32(x: f32): f32 {
+    return @ftof(f32, exp2_f64(@ftof(f64, x)));
+}
+
+/// 计算以 10 为底的指数 `10^x`。
+@public
+func exp10_f32(x: f32): f32 {
+    return @ftof(f32, exp10_f64(@ftof(f64, x)));
+}
+
+/// 精确计算 `e^x - 1`，在 `x` 接近 0 时避免有效数字相消。
+@public
+func expm1_f32(x: f32): f32 {
+    return @ftof(f32, expm1_f64(@ftof(f64, x)));
+}
+
+/// 计算自然对数 `ln(x)`（`x == 0` 返回 `-Inf`，`x < 0` 返回 `NaN`）。
+@public
+func ln_f32(x: f32): f32 {
+    return @ftof(f32, ln_f64(@ftof(f64, x)));
+}
+
+/// 精确计算 `ln(1 + x)`，在 `x` 接近 0 时避免有效数字相消。
+@public
+func log1p_f32(x: f32): f32 {
+    return @ftof(f32, log1p_f64(@ftof(f64, x)));
+}
+
+/// 计算以 2 为底的对数 `log₂(x)`（对 2 的精确整数次幂为 0 ULP）。
+@public
+func log2_f32(x: f32): f32 {
+    return @ftof(f32, log2_f64(@ftof(f64, x)));
+}
+
+/// 计算以 10 为底的对数 `log₁₀(x)`。
+@public
+func log10_f32(x: f32): f32 {
+    return @ftof(f32, log10_f64(@ftof(f64, x)));
+}
+
+/// 计算以 `base` 为底的对数 `log_base(x)`；当 `base <= 0` 或 `base == 1` 时返回 `NaN`。
+@public
+func log_f32(x: f32, base: f32): f32 {
+    return @ftof(f32, log_f64(@ftof(f64, x), @ftof(f64, base)));
+}
+
+// =========================================================================
+// Trigonometric and inverse trigonometric functions
+// =========================================================================
+
+/// 计算正弦 `sin(x)`（`x` 为弧度）。
+@public
+func sin_f32(x: f32): f32 {
+    return @ftof(f32, sin_f64(@ftof(f64, x)));
+}
+
+/// 计算余弦 `cos(x)`（`x` 为弧度）。
+@public
+func cos_f32(x: f32): f32 {
+    return @ftof(f32, cos_f64(@ftof(f64, x)));
+}
+
+/// 一次归约同时计算 `sin(x)` 与 `cos(x)`（`x` 为弧度）。
+@public
+func sincos_f32(x: f32): SincosF32 {
+    let sc = sincos_f64(@ftof(f64, x));
+    return SincosF32{ sin = @ftof(f32, sc.sin), cos = @ftof(f32, sc.cos) };
+}
+
+/// 计算正切 `tan(x)`（`x` 为弧度）。
+@public
+func tan_f32(x: f32): f32 {
+    return @ftof(f32, tan_f64(@ftof(f64, x)));
+}
+
+/// 计算精确半周期正弦 `sin(π * x)`（对任意整数严格返回 `±0.0`）。
+@public
+func sinpi_f32(x: f32): f32 {
+    return @ftof(f32, sinpi_f64(@ftof(f64, x)));
+}
+
+/// 计算精确半周期余弦 `cos(π * x)`（对任意半整数严格返回 `+0.0`）。
+@public
+func cospi_f32(x: f32): f32 {
+    return @ftof(f32, cospi_f64(@ftof(f64, x)));
+}
+
+/// 计算反正弦 `asin(x)`，返回 `[-π/2, π/2]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
+@public
+func asin_f32(x: f32): f32 {
+    return @ftof(f32, asin_f64(@ftof(f64, x)));
+}
+
+/// 计算反余弦 `acos(x)`，返回 `[0, π]` 内的弧度；`|x| > 1.0` 返回 `NaN`。
+@public
+func acos_f32(x: f32): f32 {
+    return @ftof(f32, acos_f64(@ftof(f64, x)));
+}
+
+/// 计算反正切 `atan(x)`，返回 `[-π/2, π/2]` 内的弧度。
+@public
+func atan_f32(x: f32): f32 {
+    return @ftof(f32, atan_f64(@ftof(f64, x)));
+}
+
+/// 计算四象限反正切 `atan2(y, x)`，返回 `[-π, π]` 内的弧度。
+@public
+func atan2_f32(y: f32, x: f32): f32 {
+    return @ftof(f32, atan2_f64(@ftof(f64, y), @ftof(f64, x)));
+}
+
+// =========================================================================
+// Hyperbolic and inverse hyperbolic functions (evaluated via f64, <= 0.51 ULP)
+// =========================================================================
+
+/// 计算双曲正弦 `sinh(x)`。
+@public
+func sinh_f32(x: f32): f32 {
+    return @ftof(f32, sinh_f64(@ftof(f64, x)));
+}
+
+/// 计算双曲余弦 `cosh(x)`。
+@public
+func cosh_f32(x: f32): f32 {
+    return @ftof(f32, cosh_f64(@ftof(f64, x)));
+}
+
+/// 计算双曲正切 `tanh(x)`。
+@public
+func tanh_f32(x: f32): f32 {
+    return @ftof(f32, tanh_f64(@ftof(f64, x)));
+}
+
+/// 计算反双曲正弦 `asinh(x)`。
+@public
+func asinh_f32(x: f32): f32 {
+    return @ftof(f32, asinh_f64(@ftof(f64, x)));
+}
+
+/// 计算反双曲余弦 `acosh(x)`（`x < 1.0` 返回 `NaN`）。
+@public
+func acosh_f32(x: f32): f32 {
+    return @ftof(f32, acosh_f64(@ftof(f64, x)));
+}
+
+/// 计算反双曲正切 `atanh(x)`（`|x| > 1.0` 返回 `NaN`，`x == ±1.0` 返回 `±Inf`）。
+@public
+func atanh_f32(x: f32): f32 {
+    return @ftof(f32, atanh_f64(@ftof(f64, x)));
+}
+
+// =========================================================================
+// Special mathematical functions (erf / erfc / lgamma / tgamma)
+// =========================================================================
+
+/// 计算高斯误差函数 `erf(x)`。
+@public
+func erf_f32(x: f32): f32 {
+    return @ftof(f32, erf_f64(@ftof(f64, x)));
+}
+
+/// 计算互补误差函数 `erfc(x) = 1 - erf(x)`。
+@public
+func erfc_f32(x: f32): f32 {
+    return @ftof(f32, erfc_f64(@ftof(f64, x)));
+}
+
+/// 计算对数伽马函数 `ln(|Γ(x)|)` 及 `Γ(x)` 的符号。
+@public
+func lgamma_f32(x: f32): LgammaF32 {
+    let r = lgamma_f64(@ftof(f64, x));
+    return LgammaF32{ value = @ftof(f32, r.value), sign = r.sign };
+}
+
+/// 计算伽马函数 `Γ(x)`。
+@public
+func tgamma_f32(x: f32): f32 {
+    return @ftof(f32, tgamma_f64(@ftof(f64, x)));
+}

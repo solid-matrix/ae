@@ -55,6 +55,9 @@ func ChaCha20Poly1305::make(key: [32u]u8): ChaCha20Poly1305 {
     return ChaCha20Poly1305{ key = key };
 }
 
+@internal
+let CHACHA_POLY1305_MAX_PT_LEN: u64 = 0xFFFF_FFFF_u64 * 64_u64;
+
 /// 原地加密 `buffer` 并返回 16 字节认证标签（不消耗加密器状态）。
 @public
 func ChaCha20Poly1305::seal_in_place(
@@ -63,6 +66,9 @@ func ChaCha20Poly1305::seal_in_place(
     ad: View$[u8],
     buffer: Slice$[u8]
 ): [16u]u8 {
+    if (@itoi(u64, buffer.len) > CHACHA_POLY1305_MAX_PT_LEN) {
+        trap(@location("ChaCha20Poly1305::seal_in_place plaintext exceeds RFC 8439 counter limit"));
+    }
     let stream = @var(ChaCha20::make(*(aead.key), nonce, 1_u32));
     ChaCha20::apply_keystream(stream, buffer);
     secure_zero$[ChaCha20](stream);
@@ -79,6 +85,9 @@ func ChaCha20Poly1305::open_in_place(
     buffer: Slice$[u8],
     tag: [16u]u8
 ): Status$[Error] {
+    if (@itoi(u64, buffer.len) > CHACHA_POLY1305_MAX_PT_LEN) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+    }
     let expected = @var(chacha_poly1305_tag(*(aead.key), nonce, ad, Slice$[u8]::as_view(buffer)));
     let given = @var(tag);
     let ok = ct_equal(View$[u8]::from_array$[16u](expected), View$[u8]::from_array$[16u](given));
@@ -101,7 +110,10 @@ func ChaCha20Poly1305::seal(
     plaintext: View$[u8],
     dst: Slice$[u8]
 ): Status$[Error] {
-    if (dst.len != plaintext.len + 16u) {
+    if (@itoi(u64, plaintext.len) > CHACHA_POLY1305_MAX_PT_LEN) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+    }
+    if (dst.len < 16u || dst.len - 16u != plaintext.len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
@@ -126,6 +138,9 @@ func ChaCha20Poly1305::open(
         return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     let ct_len = ciphertext_and_tag.len - 16u;
+    if (@itoi(u64, ct_len) > CHACHA_POLY1305_MAX_PT_LEN) {
+        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+    }
     if (dst.len != ct_len) {
         return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }

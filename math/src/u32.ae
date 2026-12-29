@@ -1,0 +1,139 @@
+// Exact u32 number theory and overflow-safe integer math helpers.
+
+/// 计算 `a` 与 `b` 的最大公约数（`gcd(0, n) == n`，`gcd(0, 0) == 0`）。
+@public
+func gcd_u32(a: u32, b: u32): u32 {
+    if (a == 0_u32) {
+        return b;
+    }
+    if (b == 0_u32) {
+        return a;
+    }
+    let shift = @itoi(usize, u32::trailing_zeros(a | b));
+    let u = @var(a >> @itoi(usize, u32::trailing_zeros(a)));
+    let v = @var(b);
+    while (*v != 0_u32) {
+        set v = *v >> @itoi(usize, u32::trailing_zeros(*v));
+        if (*u > *v) {
+            let tmp = *u;
+            set u = *v;
+            set v = tmp;
+        }
+        set v = *v - *u;
+    }
+    return *u << shift;
+}
+
+/// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
+@public
+func lcm_u32(a: u32, b: u32): Result$[u32, Error] {
+    if (a == 0_u32 || b == 0_u32) {
+        return Result$[u32, Error]::Ok{ 0_u32 };
+    }
+    return u32::checked_mul(a / gcd_u32(a, b), b);
+}
+
+/// 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。
+@public
+func isqrt_u32(n: u32): u32 {
+    return @ftoi(u32, Intrinsics::sqrt_f64(@itof(f64, n)));
+}
+
+/// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
+@public
+func ilog2_u32(n: u32): Result$[u32, Error] {
+    if (n == 0_u32) {
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    return Result$[u32, Error]::Ok{ 31_u32 - u32::leading_zeros(n) };
+}
+
+/// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
+@public
+func ilog10_u32(n: u32): Result$[u32, Error] {
+    if (n == 0_u32) {
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let p = @var(0_u32);
+    let v = @var(n);
+    if (*v >= 10000_u32) {
+        set v = *v / 10000_u32;
+        set p = *p + 4_u32;
+    }
+    if (*v >= 10000_u32) {
+        set v = *v / 10000_u32;
+        set p = *p + 4_u32;
+    }
+    if (*v >= 100_u32) {
+        set v = *v / 100_u32;
+        set p = *p + 2_u32;
+    }
+    if (*v >= 10_u32) {
+        set p = *p + 1_u32;
+    }
+    return Result$[u32, Error]::Ok{ *p };
+}
+
+/// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
+@public
+func ilog_u32(n: u32, base: u32): Result$[u32, Error] {
+    if (n == 0_u32 || base < 2_u32) {
+        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    }
+    let acc = @var(0_u32);
+    let v = @var(n);
+    while (*v >= base) {
+        set v = *v / base;
+        set acc = *acc + 1_u32;
+    }
+    return Result$[u32, Error]::Ok{ *acc };
+}
+
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
+@public
+func checked_pow_u32(base: u32, exp: u32): Result$[u32, Error] {
+    let acc = @var(1_u32);
+    let b = @var(base);
+    let e = @var(exp);
+    while (*e > 0_u32) {
+        if ((*e & 1_u32) != 0_u32) {
+            let next = u32::checked_mul(*acc, *b);
+            if (next is Result$[u32, Error]::Err) {
+                return next;
+            }
+            set acc = next as Result$[u32, Error]::Ok;
+        }
+        set e = *e >> 1u;
+        if (*e > 0_u32) {
+            let sq = u32::checked_mul(*b, *b);
+            if (sq is Result$[u32, Error]::Err) {
+                return sq;
+            }
+            set b = sq as Result$[u32, Error]::Ok;
+        }
+    }
+    return Result$[u32, Error]::Ok{ *acc };
+}
+
+/// 计算 `⌈lhs / rhs⌉`（全值域无加法溢出）。
+///
+/// ## Traps
+/// 当 `rhs == 0` 时触发整数除零 trap。
+@public
+func div_ceil_u32(lhs: u32, rhs: u32): u32 {
+    let q = lhs / rhs;
+    if ((lhs % rhs) != 0_u32) {
+        return q + 1_u32;
+    }
+    return q;
+}
+
+/// 无溢出计算 `a` 与 `b` 的中点（当 `a + b` 为奇数时向 `a` 方向取整）。
+@public
+func midpoint_u32(a: u32, b: u32): u32 {
+    let carry = @var(0_u32);
+    if (a > b) {
+        set carry = (a ^ b) & 1_u32;
+    }
+    return ((a ^ b) >> 1u) + (a & b) + *carry;
+}

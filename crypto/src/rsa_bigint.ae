@@ -1,5 +1,5 @@
 // Constant-time multi-precision unsigned integer and Montgomery modular arithmetic engine
-// for RSA up to 4096 bits (64 x 64-bit limbs, zero heap allocation, powered by u64::mul_high).
+// for RSA up to 4096 bits (64 x 64-bit limbs, zero heap allocation, powered by Intrinsics::mul_high_u64).
 
 @internal
 let RSA_MAX_LIMBS: usize = 64u;
@@ -56,14 +56,20 @@ func bn_equal(a: &readonly BigUint, b: &readonly BigUint): bool {
 }
 
 @internal
-func bn_ct_select_into(cond: bool, when_true: &readonly BigUint, when_false: &readonly BigUint, out: &BigUint) {
+func bn_ct_select_mask_into(m: u64, when_true: &readonly BigUint, when_false: &readonly BigUint, out: &BigUint) {
+    let inv = ~m;
     let n = *(when_true.n);
     set out.n = n;
     let i = @var(0u);
     while (*i < n) {
-        set out.l[*i] = ct_select_u64(cond, *(when_true.l[*i]), *(when_false.l[*i]));
+        set out.l[*i] = (*(when_true.l[*i]) & m) | (*(when_false.l[*i]) & inv);
         set i = *i + 1u;
     }
+}
+
+@internal
+func bn_ct_select_into(cond: bool, when_true: &readonly BigUint, when_false: &readonly BigUint, out: &BigUint) {
+    bn_ct_select_mask_into(ct_mask_u64(cond), when_true, when_false, out);
 }
 
 @internal
@@ -121,6 +127,27 @@ func bn_from_be_bytes(src: View$[u8], n: usize, out: &BigUint): bool {
 }
 
 @internal
+func bn_from_be_bytes_exact(src: View$[u8], n: usize, out: &BigUint): bool {
+    set out.l = @zeroed([64u]u64);
+    set out.n = n;
+    let cap_bytes = n * 8u;
+    let overflow = @var(0_u8);
+    let idx = @var(0u);
+    while (*idx < src.len) {
+        let byte_val = *@offset(src.data, @itoi(isize, src.len - 1u - *idx));
+        if (*idx < cap_bytes) {
+            let limb = *idx >> 3u;
+            let shift = (*idx & 7u) << 3u;
+            set out.l[limb] = *(out.l[limb]) | (@itoi(u64, byte_val) << shift);
+        } else {
+            set overflow = *overflow | byte_val;
+        }
+        set idx = *idx + 1u;
+    }
+    return ct_barrier_u8(*overflow) == 0_u8;
+}
+
+@internal
 func bn_to_be_bytes(a: &readonly BigUint, dst: Slice$[u8]) {
     let i = @var(0u);
     while (*i < dst.len) {
@@ -174,11 +201,12 @@ func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
         set i = *i + 1u;
     }
 
-    let use_sub = (*brw <= *c);
+    let m_sel = ct_mask_u64(*brw <= *c);
+    let inv_sel = ~m_sel;
     set out.n = n;
     set i = 0u;
     while (*i < n) {
-        set out.l[*i] = ct_select_u64(use_sub, *(d[*i]), *(s[*i]));
+        set out.l[*i] = (*(d[*i]) & m_sel) | (*(s[*i]) & inv_sel);
         set i = *i + 1u;
     }
 }
@@ -216,11 +244,12 @@ func bn_sub_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
         set i = *i + 1u;
     }
 
-    let underflow = ct_barrier_u64(*brw) != 0_u64;
+    let m_sel = ct_mask_u64(ct_barrier_u64(*brw) != 0_u64);
+    let inv_sel = ~m_sel;
     set out.n = n;
     set i = 0u;
     while (*i < n) {
-        set out.l[*i] = ct_select_u64(underflow, *(adj[*i]), *(d[*i]));
+        set out.l[*i] = (*(adj[*i]) & m_sel) | (*(d[*i]) & inv_sel);
         set i = *i + 1u;
     }
 }
@@ -277,7 +306,7 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         while (*j < n) {
             let bj = *(b.l[*j]);
             let p_lo = ai * bj;
-            let p_hi = u64::mul_high(ai, bj);
+            let p_hi = Intrinsics::mul_high_u64(ai, bj);
             let s1 = p_lo + *(t[*j]);
             let c1 = u64_lt_bit(s1, p_lo);
             let s2 = s1 + *c;
@@ -293,7 +322,7 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         let u = *(t[0u]) * m0_inv;
         let m0 = *(ctx.m.l[0u]);
         let p0_lo = u * m0;
-        let p0_hi = u64::mul_high(u, m0);
+        let p0_hi = Intrinsics::mul_high_u64(u, m0);
         let z0 = p0_lo + *(t[0u]);
         let cz0 = u64_lt_bit(z0, p0_lo);
         set c = p0_hi + cz0;
@@ -302,7 +331,7 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         while (*j < n) {
             let mj = *(ctx.m.l[*j]);
             let pm_lo = u * mj;
-            let pm_hi = u64::mul_high(u, mj);
+            let pm_hi = Intrinsics::mul_high_u64(u, mj);
             let r1 = pm_lo + *(t[*j]);
             let cr1 = u64_lt_bit(r1, pm_lo);
             let r2 = r1 + *c;
@@ -334,11 +363,12 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         set i = *i + 1u;
     }
 
-    let use_sub = (*brw <= *(t[n]));
+    let m_sel = ct_mask_u64(*brw <= *(t[n]));
+    let inv_sel = ~m_sel;
     set out.n = n;
     set i = 0u;
     while (*i < n) {
-        set out.l[*i] = ct_select_u64(use_sub, *(d[*i]), *(t[*i]));
+        set out.l[*i] = (*(d[*i]) & m_sel) | (*(t[*i]) & inv_sel);
         set i = *i + 1u;
     }
 }
@@ -385,7 +415,7 @@ func bn_mod_pow_ct(base: &readonly BigUint, exp: &readonly BigUint, ctx: &readon
         set picked = *(tbl[0u]);
         let j = @var(1u);
         while (*j < 16u) {
-            bn_ct_select_into(*j == nibble, tbl[*j], picked, picked);
+            bn_ct_select_mask_into(ct_eq_usize_mask_u64(*j, nibble), tbl[*j], picked, picked);
             set j = *j + 1u;
         }
         bn_mont_mul(acc, picked, ctx, acc);
@@ -453,7 +483,7 @@ func bn_mul_full(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
         while (*j < nb) {
             let bj = *(b.l[*j]);
             let p_lo = ai * bj;
-            let p_hi = u64::mul_high(ai, bj);
+            let p_hi = Intrinsics::mul_high_u64(ai, bj);
             let s1 = p_lo + *(out.l[*i + *j]);
             let c1 = u64_lt_bit(s1, p_lo);
             let s2 = s1 + *c;
@@ -614,7 +644,7 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
     while (*i < n) {
         let mi = *(m.l[*i]);
         let p_lo = k * mi;
-        let p_hi = u64::mul_high(k, mi);
+        let p_hi = Intrinsics::mul_high_u64(k, mi);
         let s1 = p_lo + *c;
         let c1 = u64_lt_bit(s1, p_lo);
         set tmp[*i] = s1;

@@ -1,0 +1,269 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      aelang_tag:
+        description: "Release tag of solid-matrix/aelang to test with (default: latest)"
+        required: false
+        default: "latest"
+  workflow_call:
+    inputs:
+      aelang_tag:
+        description: "Release tag of solid-matrix/aelang to test with (default: latest)"
+        required: false
+        type: string
+        default: "latest"
+
+concurrency:
+  group: ae-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  matrix:
+    name: Test ae/* (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+            os_family: linux
+            ext: tar.gz
+            test_targets: "linux-x86_64-gnu,linux-x86_64-musl,linux-x86-gnu,linux-x86-musl"
+            test_cpus: "baseline,x86-64-v3"
+            run_lint_and_cross: true
+          - platform: linux-aarch64
+            runner: ubuntu-24.04-arm
+            os_family: linux
+            ext: tar.gz
+            test_targets: "linux-aarch64-gnu,linux-aarch64-musl"
+            test_cpus: "baseline,neoverse-n1"
+            run_lint_and_cross: false
+          - platform: windows-x86_64
+            runner: windows-2025
+            os_family: windows
+            ext: zip
+            test_targets: "windows-x86_64-gnu,windows-x86_64-msvc,windows-x86-gnu,windows-x86-msvc"
+            test_cpus: "baseline,x86-64-v3"
+            run_lint_and_cross: false
+          - platform: windows-aarch64
+            runner: windows-11-arm
+            os_family: windows
+            ext: zip
+            test_targets: "windows-aarch64-gnu,windows-aarch64-msvc"
+            test_cpus: "baseline,native"
+            run_lint_and_cross: false
+          - platform: macos-aarch64
+            runner: macos-15
+            os_family: macos
+            ext: tar.gz
+            test_targets: "macos-aarch64-darwin"
+            test_cpus: "baseline,native"
+            run_lint_and_cross: false
+          - platform: macos-x86_64
+            runner: macos-15-intel
+            os_family: macos
+            ext: tar.gz
+            test_targets: "macos-x86_64-darwin"
+            test_cpus: "baseline,x86-64-v3"
+            run_lint_and_cross: false
+
+    steps:
+      - name: Checkout ae into repo/ae
+        uses: actions/checkout@v4
+        with:
+          path: repo/ae
+
+      - name: Install 32-bit runtime support (Linux x86_64)
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y libc6:i386
+          if ! /lib/ld-linux.so.2 --version >/dev/null 2>&1; then
+            echo "Native IA32 execution unavailable; enabling transparent qemu-user-static binfmt..."
+            sudo apt-get install -y qemu-user-static binfmt-support
+            /lib/ld-linux.so.2 --version
+          fi
+
+      - name: Download & extract aelang toolchain (Unix)
+        if: matrix.os_family != 'windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AELANG_TAG: ${{ inputs.aelang_tag || 'latest' }}
+          PLAT: ${{ matrix.platform }}
+          EXT: ${{ matrix.ext }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export API_URL="https://api.github.com/repos/solid-matrix/aelang/releases/latest"
+          if [[ "${AELANG_TAG}" != "latest" ]]; then
+            export API_URL="https://api.github.com/repos/solid-matrix/aelang/releases/tags/${AELANG_TAG}"
+          fi
+          ASSET_URL="$(python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.request
+
+          api_url = os.environ["API_URL"]
+          plat = os.environ["PLAT"]
+          ext = os.environ["EXT"]
+          token = os.environ.get("GH_TOKEN", "")
+
+          req = urllib.request.Request(
+              api_url,
+              headers={"Accept": "application/vnd.github+json", "User-Agent": "ae-ci"},
+          )
+          if token:
+              req.add_header("Authorization", "Bearer " + token)
+
+          try:
+              with urllib.request.urlopen(req) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+          except Exception as exc:
+              sys.stderr.write(
+                  "::error::Failed to query aelang release ("
+                  + api_url
+                  + "): "
+                  + str(exc)
+                  + ". Publish an aelang v* release first.\n"
+              )
+              sys.exit(1)
+
+          suffix = "-" + plat + "." + ext
+          for asset in data.get("assets", []):
+              if asset.get("name", "").endswith(suffix):
+                  print(asset["browser_download_url"])
+                  sys.exit(0)
+
+          tag = str(data.get("tag_name", ""))
+          sys.stderr.write(
+              "::error::No asset ending with " + suffix + " found in aelang release " + tag + ".\n"
+          )
+          sys.exit(1)
+          PY
+          )"
+          echo "==> Downloading ${ASSET_URL}"
+          mkdir -p _toolchain
+          curl -fL --retry 3 -o "${RUNNER_TEMP}/aelang.${EXT}" "${ASSET_URL}"
+          tar -xzf "${RUNNER_TEMP}/aelang.${EXT}" -C _toolchain
+          rm -f "${RUNNER_TEMP}/aelang.${EXT}"
+          AE_HOME_DIR="$(find "${PWD}/_toolchain" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+          echo "AE_BIN=${AE_HOME_DIR}/bin/ae" >> "$GITHUB_ENV"
+          "${AE_HOME_DIR}/bin/ae" version --repo-dir "${PWD}/repo"
+
+      - name: Download & extract aelang toolchain (Windows)
+        if: matrix.os_family == 'windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AELANG_TAG: ${{ inputs.aelang_tag || 'latest' }}
+          PLAT: ${{ matrix.platform }}
+          EXT: ${{ matrix.ext }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $apiUrl = if ($env:AELANG_TAG -eq "latest") {
+            "https://api.github.com/repos/solid-matrix/aelang/releases/latest"
+          } else {
+            "https://api.github.com/repos/solid-matrix/aelang/releases/tags/$env:AELANG_TAG"
+          }
+          $headers = @{ Accept = "application/vnd.github+json"; "User-Agent" = "ae-ci" }
+          if ($env:GH_TOKEN) { $headers["Authorization"] = "Bearer $env:GH_TOKEN" }
+          try {
+            $rel = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+          } catch {
+            Write-Host "::error::Failed to query aelang release ($apiUrl): $_. Publish an aelang v* release first."
+            exit 1
+          }
+          $suffix = "-$env:PLAT.$env:EXT"
+          $asset = $rel.assets | Where-Object { $_.name.EndsWith($suffix) } | Select-Object -First 1
+          if (-not $asset) {
+            Write-Host "::error::No asset ending with $suffix found in aelang release $($rel.tag_name)."
+            exit 1
+          }
+          Write-Host "==> Downloading $($asset.browser_download_url)"
+          $tmpZip = Join-Path $env:RUNNER_TEMP "aelang.$env:EXT"
+          & curl.exe -fL --retry 3 -o $tmpZip $asset.browser_download_url
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tcDir = Join-Path $PWD "_toolchain"
+          New-Item -ItemType Directory -Force -Path $tcDir | Out-Null
+          Expand-Archive -Path $tmpZip -DestinationPath $tcDir -Force
+          Remove-Item -Force $tmpZip -ErrorAction SilentlyContinue
+          $aeHomeDir = (Get-ChildItem -Directory $tcDir | Select-Object -First 1).FullName
+          $aeBin = Join-Path $aeHomeDir "bin\ae.exe"
+          Add-Content -Path $env:GITHUB_ENV -Value "AE_BIN=$aeBin"
+          & $aeBin version --repo-dir (Join-Path $PWD "repo")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run version check, fmt, doc, and 11-target cross-build checks
+        if: matrix.run_lint_and_cross
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 repo/ae/scripts/bump-version.py --check
+          python3 repo/ae/scripts/ci-test.py lint \
+            --ae "${AE_BIN}" \
+            --repo-dir "${PWD}/repo" \
+            --keep-going
+          python3 repo/ae/scripts/ci-test.py cross \
+            --ae "${AE_BIN}" \
+            --repo-dir "${PWD}/repo" \
+            --mode release \
+            --keep-going
+
+      - name: Run full ae/* test matrix (Unix)
+        if: matrix.os_family != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 repo/ae/scripts/ci-test.py test \
+            --ae "${AE_BIN}" \
+            --repo-dir "${PWD}/repo" \
+            --targets "${{ matrix.test_targets }}" \
+            --modes "debug,release" \
+            --cpus "${{ matrix.test_cpus }}" \
+            --jobs 4 \
+            --timeout-ms 30000 \
+            --keep-going
+
+      - name: Run full ae/* test matrix (Windows)
+        if: matrix.os_family == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & python repo/ae/scripts/ci-test.py test `
+            --ae $env:AE_BIN `
+            --repo-dir (Join-Path $PWD "repo") `
+            --targets "${{ matrix.test_targets }}" `
+            --modes "debug,release" `
+            --cpus "${{ matrix.test_cpus }}" `
+            --jobs 4 `
+            --timeout-ms 30000 `
+            --keep-going
+          exit $LASTEXITCODE
+
+  ci-summary:
+    name: CI Summary
+    needs: [ matrix ]
+    runs-on: ubuntu-24.04
+    if: always()
+    steps:
+      - name: Check all matrix jobs passed
+        shell: bash
+        run: |
+          echo "matrix: ${{ needs.matrix.result }}"
+          if [[ "${{ needs.matrix.result }}" != "success" ]]; then
+            exit 1
+          fi

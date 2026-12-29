@@ -41,7 +41,7 @@ func os_qpc_rem_to_nanos(rem: u64, freq: u64): u32 {
         return @itoi(u32, (rem * WIN_NANOS_PER_SEC_U64) / freq);
     }
     // Exact 128-bit division of (rem * 1e9) by freq when freq > 18.4 GHz (rem < freq).
-    let hi = u64::mul_high(rem, WIN_NANOS_PER_SEC_U64);
+    let hi = Intrinsics::mul_high_u64(rem, WIN_NANOS_PER_SEC_U64);
     let lo = rem * WIN_NANOS_PER_SEC_U64;
     let q = @var(0_u64);
     let r = @var(hi);

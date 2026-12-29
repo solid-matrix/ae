@@ -1,0 +1,99 @@
+// Exact i64 overflow-safe integer math helpers.
+
+/// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
+@public
+func checked_pow_i64(base: i64, exp: u32): Result$[i64, Error] {
+    let acc = @var(1_i64);
+    let b = @var(base);
+    let e = @var(exp);
+    while (*e > 0_u32) {
+        if ((*e & 1_u32) != 0_u32) {
+            let next = i64::checked_mul(*acc, *b);
+            if (next is Result$[i64, Error]::Err) {
+                if (base < 0_i64 && (exp & 1_u32) != 0_u32) {
+                    return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+            }
+            set acc = next as Result$[i64, Error]::Ok;
+        }
+        set e = *e >> 1u;
+        if (*e > 0_u32) {
+            let sq = i64::checked_mul(*b, *b);
+            if (sq is Result$[i64, Error]::Err) {
+                if (base < 0_i64 && (exp & 1_u32) != 0_u32) {
+                    return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                }
+                return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+            }
+            set b = sq as Result$[i64, Error]::Ok;
+        }
+    }
+    return Result$[i64, Error]::Ok{ *acc };
+}
+
+/// 计算有符号整数的向下取整除法 `⌊lhs / rhs⌋`（向负无穷取整）。
+///
+/// ## Traps
+/// 当 `rhs == 0` 或 `lhs == i64::MIN && rhs == -1` 时触发 trap。
+@public
+func div_floor_i64(lhs: i64, rhs: i64): i64 {
+    let q = lhs / rhs;
+    let r = lhs % rhs;
+    if (r != 0_i64 && ((lhs < 0_i64) != (rhs < 0_i64))) {
+        return q - 1_i64;
+    }
+    return q;
+}
+
+/// 计算有符号整数的欧几里得商 `q`，满足 `lhs == q * rhs + r` 且 `0 <= r < |rhs|`。
+///
+/// ## Traps
+/// 当 `rhs == 0` 或 `lhs == i64::MIN && rhs == -1` 时触发 trap。
+@public
+func div_euclid_i64(lhs: i64, rhs: i64): i64 {
+    let q = lhs / rhs;
+    if ((lhs % rhs) < 0_i64) {
+        if (rhs > 0_i64) {
+            return q - 1_i64;
+        }
+        return q + 1_i64;
+    }
+    return q;
+}
+
+/// 计算有符号整数的欧几里得非负余数 `r`，满足 `0 <= r < |rhs|`（`rhs == i64::MIN` 亦无溢出）。
+///
+/// ## Traps
+/// 当 `rhs == 0` 或 `lhs == i64::MIN && rhs == -1` 时触发 trap。
+@public
+func rem_euclid_i64(lhs: i64, rhs: i64): i64 {
+    let r = lhs % rhs;
+    if (r < 0_i64) {
+        if (rhs > 0_i64) {
+            return r + rhs;
+        }
+        return r - rhs;
+    }
+    return r;
+}
+
+/// 无溢出计算有符号整数 `a` 与 `b` 的中点（当 `a + b` 为奇数时向 `a` 方向取整）。
+@public
+func midpoint_i64(a: i64, b: i64): i64 {
+    let ua = @bitcast(u64, a) ^ 0x8000_0000_0000_0000_u64;
+    let ub = @bitcast(u64, b) ^ 0x8000_0000_0000_0000_u64;
+    return @bitcast(i64, midpoint_u64(ua, ub) ^ 0x8000_0000_0000_0000_u64);
+}
+
+/// 返回有符号整数 `x` 的符号值（负返回 `-1`，零返回 `0`，正返回 `1`）。
+@public
+func signum_i64(x: i64): i64 {
+    if (x < 0_i64) {
+        return -1_i64;
+    }
+    if (x > 0_i64) {
+        return 1_i64;
+    }
+    return 0_i64;
+}

@@ -13,23 +13,14 @@ let BLAKE3_IV: &readonly [8u]u32 = @const([8u]u32{
 });
 
 @internal
-let BLAKE3_MSG_PERM: &readonly [16u]u8 = @const([16u]u8{
-    2_u8,
-    6_u8,
-    3_u8,
-    10_u8,
-    7_u8,
-    0_u8,
-    4_u8,
-    13_u8,
-    1_u8,
-    11_u8,
-    12_u8,
-    5_u8,
-    9_u8,
-    14_u8,
-    15_u8,
-    8_u8,
+let BLAKE3_MSG_SCHEDULE: &readonly [7u][16u]u8 = @const([7u][16u]u8{
+    [16u]u8{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
+    [16u]u8{ 2_u8, 6_u8, 3_u8, 10_u8, 7_u8, 0_u8, 4_u8, 13_u8, 1_u8, 11_u8, 12_u8, 5_u8, 9_u8, 14_u8, 15_u8, 8_u8 },
+    [16u]u8{ 3_u8, 4_u8, 10_u8, 12_u8, 13_u8, 2_u8, 7_u8, 14_u8, 6_u8, 5_u8, 9_u8, 0_u8, 11_u8, 15_u8, 8_u8, 1_u8 },
+    [16u]u8{ 10_u8, 7_u8, 12_u8, 9_u8, 14_u8, 3_u8, 13_u8, 15_u8, 4_u8, 0_u8, 11_u8, 2_u8, 5_u8, 8_u8, 1_u8, 6_u8 },
+    [16u]u8{ 12_u8, 13_u8, 9_u8, 11_u8, 15_u8, 10_u8, 14_u8, 8_u8, 7_u8, 2_u8, 5_u8, 3_u8, 0_u8, 1_u8, 6_u8, 4_u8 },
+    [16u]u8{ 9_u8, 14_u8, 11_u8, 5_u8, 8_u8, 12_u8, 15_u8, 1_u8, 13_u8, 3_u8, 0_u8, 10_u8, 2_u8, 6_u8, 4_u8, 7_u8 },
+    [16u]u8{ 11_u8, 15_u8, 5_u8, 0_u8, 1_u8, 9_u8, 8_u8, 6_u8, 14_u8, 10_u8, 2_u8, 12_u8, 3_u8, 4_u8, 7_u8, 13_u8 },
 });
 
 @internal
@@ -48,38 +39,11 @@ let BLAKE3_FLAG_DERIVE_KEY_CONTEXT: u32 = 32_u32;
 let BLAKE3_FLAG_DERIVE_KEY_MATERIAL: u32 = 64_u32;
 
 @internal
-func blake3_g(state: &[16u]u32, a: usize, b: usize, c: usize, d: usize, mx: u32, my: u32) {
-    set state[a] = *(state[a]) + *(state[b]) + mx;
-    set state[d] = u32::rotate_right(*(state[d]) ^ *(state[a]), 16u);
-    set state[c] = *(state[c]) + *(state[d]);
-    set state[b] = u32::rotate_right(*(state[b]) ^ *(state[c]), 12u);
-    set state[a] = *(state[a]) + *(state[b]) + my;
-    set state[d] = u32::rotate_right(*(state[d]) ^ *(state[a]), 8u);
-    set state[c] = *(state[c]) + *(state[d]);
-    set state[b] = u32::rotate_right(*(state[b]) ^ *(state[c]), 7u);
-}
-
-@internal
-func blake3_round(state: &[16u]u32, m: &readonly [16u]u32) {
-    blake3_g(state, 0u, 4u, 8u, 12u, *(m[0u]), *(m[1u]));
-    blake3_g(state, 1u, 5u, 9u, 13u, *(m[2u]), *(m[3u]));
-    blake3_g(state, 2u, 6u, 10u, 14u, *(m[4u]), *(m[5u]));
-    blake3_g(state, 3u, 7u, 11u, 15u, *(m[6u]), *(m[7u]));
-    blake3_g(state, 0u, 5u, 10u, 15u, *(m[8u]), *(m[9u]));
-    blake3_g(state, 1u, 6u, 11u, 12u, *(m[10u]), *(m[11u]));
-    blake3_g(state, 2u, 7u, 8u, 13u, *(m[12u]), *(m[13u]));
-    blake3_g(state, 3u, 4u, 9u, 14u, *(m[14u]), *(m[15u]));
-}
-
-@internal
-func blake3_permute(m: &[16u]u32) {
-    let tmp = @var_uninit([16u]u32);
-    let i = @var(0u);
-    while (*i < 16u) {
-        set tmp[*i] = *(m[@itoi(usize, *(BLAKE3_MSG_PERM[*i]))]);
-        set i = *i + 1u;
-    }
-    set m = *tmp;
+func blake3_rotr_u32x4(v: Simd$[u32, 4u], k: usize): Simd$[u32, 4u] {
+    return Simd$[u32, 4u]::bit_or(
+        Simd$[u32, 4u]::shift_right(v, k),
+        Simd$[u32, 4u]::shift_left(v, 32u - k)
+    );
 }
 
 @internal
@@ -90,46 +54,225 @@ func blake3_compress(
     block_len: u32,
     flags: u32
 ): [16u]u32 {
-    let st = @var([16u]u32{
-        *(cv[0u]),
-        *(cv[1u]),
-        *(cv[2u]),
-        *(cv[3u]),
-        *(cv[4u]),
-        *(cv[5u]),
-        *(cv[6u]),
-        *(cv[7u]),
-        *(BLAKE3_IV[0u]),
-        *(BLAKE3_IV[1u]),
-        *(BLAKE3_IV[2u]),
-        *(BLAKE3_IV[3u]),
+    let cv0 = Simd$[u32, 4u]::unaligned_load(cv[0u]);
+    let cv1 = Simd$[u32, 4u]::unaligned_load(cv[4u]);
+    let r0 = @var(cv0);
+    let r1 = @var(cv1);
+    let r2 = @var(Simd$[u32, 4u]::unaligned_load(BLAKE3_IV[0u]));
+    let r3 = @var(Simd$[u32, 4u]::from_array([4u]u32{
         @itoi(u32, counter),
         @itoi(u32, counter >> 32u),
         block_len,
         flags,
-    });
-    let m = @var(*block_words);
-    blake3_round(st, m);
-    blake3_permute(m);
-    blake3_round(st, m);
-    blake3_permute(m);
-    blake3_round(st, m);
-    blake3_permute(m);
-    blake3_round(st, m);
-    blake3_permute(m);
-    blake3_round(st, m);
-    blake3_permute(m);
-    blake3_round(st, m);
-    blake3_permute(m);
-    blake3_round(st, m);
+    }));
 
+    let r = @var(0u);
+    while (*r < 7u) {
+        let sched = BLAKE3_MSG_SCHEDULE[*r];
+        let mx0 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(block_words[@itoi(usize, *(sched[0u]))]),
+            *(block_words[@itoi(usize, *(sched[2u]))]),
+            *(block_words[@itoi(usize, *(sched[4u]))]),
+            *(block_words[@itoi(usize, *(sched[6u]))]),
+        });
+        let my0 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(block_words[@itoi(usize, *(sched[1u]))]),
+            *(block_words[@itoi(usize, *(sched[3u]))]),
+            *(block_words[@itoi(usize, *(sched[5u]))]),
+            *(block_words[@itoi(usize, *(sched[7u]))]),
+        });
+
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), mx0);
+        set r3 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 12u);
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), my0);
+        set r3 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 8u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 7u);
+
+        set r1 = Simd$[u32, 4u]::rotate_left$[1u](*r1);
+        set r2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u32, 4u]::rotate_left$[3u](*r3);
+
+        let mx1 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(block_words[@itoi(usize, *(sched[8u]))]),
+            *(block_words[@itoi(usize, *(sched[10u]))]),
+            *(block_words[@itoi(usize, *(sched[12u]))]),
+            *(block_words[@itoi(usize, *(sched[14u]))]),
+        });
+        let my1 = Simd$[u32, 4u]::from_array([4u]u32{
+            *(block_words[@itoi(usize, *(sched[9u]))]),
+            *(block_words[@itoi(usize, *(sched[11u]))]),
+            *(block_words[@itoi(usize, *(sched[13u]))]),
+            *(block_words[@itoi(usize, *(sched[15u]))]),
+        });
+
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), mx1);
+        set r3 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 16u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 12u);
+        set r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*r0, *r1), my1);
+        set r3 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r3, *r0), 8u);
+        set r2 = Simd$[u32, 4u]::add(*r2, *r3);
+        set r1 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*r1, *r2), 7u);
+
+        set r1 = Simd$[u32, 4u]::rotate_left$[3u](*r1);
+        set r2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
+        set r3 = Simd$[u32, 4u]::rotate_left$[1u](*r3);
+
+        set r = *r + 1u;
+    }
+
+    let out = @var_uninit([16u]u32);
+    Simd$[u32, 4u]::unaligned_store(out[0u], Simd$[u32, 4u]::bit_xor(*r0, *r2));
+    Simd$[u32, 4u]::unaligned_store(out[4u], Simd$[u32, 4u]::bit_xor(*r1, *r3));
+    Simd$[u32, 4u]::unaligned_store(out[8u], Simd$[u32, 4u]::bit_xor(*r2, cv0));
+    Simd$[u32, 4u]::unaligned_store(out[12u], Simd$[u32, 4u]::bit_xor(*r3, cv1));
+    return *out;
+}
+
+@internal
+func blake3_g_4way(
+    st: &[16u]Simd$[u32, 4u],
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+    mx: Simd$[u32, 4u],
+    my: Simd$[u32, 4u]
+) {
+    let va = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(*(st[a]), *(st[b])), mx);
+    let vd = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*(st[d]), va), 16u);
+    let vc = Simd$[u32, 4u]::add(*(st[c]), vd);
+    let vb = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(*(st[b]), vc), 12u);
+    let va2 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::add(va, vb), my);
+    let vd2 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(vd, va2), 8u);
+    let vc2 = Simd$[u32, 4u]::add(vc, vd2);
+    let vb2 = blake3_rotr_u32x4(Simd$[u32, 4u]::bit_xor(vb, vc2), 7u);
+    set st[a] = va2;
+    set st[b] = vb2;
+    set st[c] = vc2;
+    set st[d] = vd2;
+}
+
+// Hash 4 consecutive full 1024-byte chunks in parallel using 4-lane SIMD (1 lane = 1 chunk).
+@internal
+func blake3_hash4_chunks(
+    key_words: &readonly [8u]u32,
+    base_counter: u64,
+    flags: u32,
+    data: &readonly u8,
+    out_cvs: &[4u][8u]u32
+) {
+    let cv = @var_uninit([8u]Simd$[u32, 4u]);
     let i = @var(0u);
     while (*i < 8u) {
-        set st[*i] = *(st[*i]) ^ *(st[*i + 8u]);
-        set st[*i + 8u] = *(st[*i + 8u]) ^ *(cv[*i]);
+        set cv[*i] = Simd$[u32, 4u]::splat(*(key_words[*i]));
         set i = *i + 1u;
     }
-    return *st;
+
+    let c0 = base_counter;
+    let c1 = base_counter + 1_u64;
+    let c2 = base_counter + 2_u64;
+    let c3 = base_counter + 3_u64;
+    let ctr_lo = Simd$[u32, 4u]::from_array([4u]u32{
+        @itoi(u32, c0),
+        @itoi(u32, c1),
+        @itoi(u32, c2),
+        @itoi(u32, c3),
+    });
+    let ctr_hi = Simd$[u32, 4u]::from_array([4u]u32{
+        @itoi(u32, c0 >> 32u),
+        @itoi(u32, c1 >> 32u),
+        @itoi(u32, c2 >> 32u),
+        @itoi(u32, c3 >> 32u),
+    });
+    let iv0 = Simd$[u32, 4u]::splat(*(BLAKE3_IV[0u]));
+    let iv1 = Simd$[u32, 4u]::splat(*(BLAKE3_IV[1u]));
+    let iv2 = Simd$[u32, 4u]::splat(*(BLAKE3_IV[2u]));
+    let iv3 = Simd$[u32, 4u]::splat(*(BLAKE3_IV[3u]));
+    let blen_v = Simd$[u32, 4u]::splat(64_u32);
+
+    let st = @var_uninit([16u]Simd$[u32, 4u]);
+    let m = @var_uninit([16u]Simd$[u32, 4u]);
+
+    let blk = @var(0u);
+    while (*blk < 16u) {
+        let boff = *blk * 64u;
+        let p0 = @offset(data, @itoi(isize, boff));
+        let p1 = @offset(data, @itoi(isize, 1024u + boff));
+        let p2 = @offset(data, @itoi(isize, 2048u + boff));
+        let p3 = @offset(data, @itoi(isize, 3072u + boff));
+
+        let w = @var(0u);
+        while (*w < 16u) {
+            let woff = @itoi(isize, *w * 4u);
+            set m[*w] = Simd$[u32, 4u]::from_array([4u]u32{
+                load_le_u32(@offset(p0, woff)),
+                load_le_u32(@offset(p1, woff)),
+                load_le_u32(@offset(p2, woff)),
+                load_le_u32(@offset(p3, woff)),
+            });
+            set w = *w + 1u;
+        }
+
+        let bflags = @var(flags);
+        if (*blk == 0u) {
+            set bflags = *bflags | BLAKE3_FLAG_CHUNK_START;
+        }
+        if (*blk == 15u) {
+            set bflags = *bflags | BLAKE3_FLAG_CHUNK_END;
+        }
+
+        set i = 0u;
+        while (*i < 8u) {
+            set st[*i] = *(cv[*i]);
+            set i = *i + 1u;
+        }
+        set st[8u] = iv0;
+        set st[9u] = iv1;
+        set st[10u] = iv2;
+        set st[11u] = iv3;
+        set st[12u] = ctr_lo;
+        set st[13u] = ctr_hi;
+        set st[14u] = blen_v;
+        set st[15u] = Simd$[u32, 4u]::splat(*bflags);
+
+        let r = @var(0u);
+        while (*r < 7u) {
+            let s = BLAKE3_MSG_SCHEDULE[*r];
+            blake3_g_4way(st, 0u, 4u, 8u, 12u, *(m[@itoi(usize, *(s[0u]))]), *(m[@itoi(usize, *(s[1u]))]));
+            blake3_g_4way(st, 1u, 5u, 9u, 13u, *(m[@itoi(usize, *(s[2u]))]), *(m[@itoi(usize, *(s[3u]))]));
+            blake3_g_4way(st, 2u, 6u, 10u, 14u, *(m[@itoi(usize, *(s[4u]))]), *(m[@itoi(usize, *(s[5u]))]));
+            blake3_g_4way(st, 3u, 7u, 11u, 15u, *(m[@itoi(usize, *(s[6u]))]), *(m[@itoi(usize, *(s[7u]))]));
+            blake3_g_4way(st, 0u, 5u, 10u, 15u, *(m[@itoi(usize, *(s[8u]))]), *(m[@itoi(usize, *(s[9u]))]));
+            blake3_g_4way(st, 1u, 6u, 11u, 12u, *(m[@itoi(usize, *(s[10u]))]), *(m[@itoi(usize, *(s[11u]))]));
+            blake3_g_4way(st, 2u, 7u, 8u, 13u, *(m[@itoi(usize, *(s[12u]))]), *(m[@itoi(usize, *(s[13u]))]));
+            blake3_g_4way(st, 3u, 4u, 9u, 14u, *(m[@itoi(usize, *(s[14u]))]), *(m[@itoi(usize, *(s[15u]))]));
+            set r = *r + 1u;
+        }
+
+        set i = 0u;
+        while (*i < 8u) {
+            set cv[*i] = Simd$[u32, 4u]::bit_xor(*(st[*i]), *(st[*i + 8u]));
+            set i = *i + 1u;
+        }
+        set blk = *blk + 1u;
+    }
+
+    set i = 0u;
+    while (*i < 8u) {
+        let v = *(cv[*i]);
+        set out_cvs[0u][*i] = Simd$[u32, 4u]::extract(v, 0u);
+        set out_cvs[1u][*i] = Simd$[u32, 4u]::extract(v, 1u);
+        set out_cvs[2u][*i] = Simd$[u32, 4u]::extract(v, 2u);
+        set out_cvs[3u][*i] = Simd$[u32, 4u]::extract(v, 3u);
+        set i = *i + 1u;
+    }
+    secure_zero$[[16u]Simd$[u32, 4u]](st);
+    secure_zero$[[16u]Simd$[u32, 4u]](m);
+    secure_zero$[[8u]Simd$[u32, 4u]](cv);
 }
 
 @internal
@@ -207,7 +350,15 @@ func Blake3Output::fill(o: &Blake3Output, dst: Slice$[u8]) {
             @offset(block_bytes[0u], @itoi(isize, in_blk)),
             take
         );
-        set o.pos = cur_pos + @itoi(u64, take);
+        let take_u64 = @itoi(u64, take);
+        if (u64::MAX - cur_pos < take_u64) {
+            if (*offset + take < dst.len) {
+                trap(@location("Blake3Output::fill byte offset overflow"));
+            }
+            set o.pos = u64::MAX;
+        } else {
+            set o.pos = cur_pos + take_u64;
+        }
         set offset = *offset + take;
     }
 }
@@ -366,6 +517,7 @@ func Blake3::make_keyed(key: [32u]u8): Blake3 {
         set kw[*i] = load_le_u32(@offset(kbuf[0u], @itoi(isize, *i * 4u)));
         set i = *i + 1u;
     }
+    secure_zero$[[32u]u8](kbuf);
     return blake3_make_internal(*kw, BLAKE3_FLAG_KEYED_HASH);
 }
 
@@ -375,12 +527,14 @@ func Blake3::make_derive_key(context: String): Blake3 {
     let ctx_h = @var(blake3_make_internal(*BLAKE3_IV, BLAKE3_FLAG_DERIVE_KEY_CONTEXT));
     Blake3::update(ctx_h, String::as_view(context));
     let ctx_key = @var(Blake3::finish(ctx_h));
+    secure_zero$[Blake3](ctx_h);
     let kw = @var_uninit([8u]u32);
     let i = @var(0u);
     while (*i < 8u) {
         set kw[*i] = load_le_u32(@offset(ctx_key[0u], @itoi(isize, *i * 4u)));
         set i = *i + 1u;
     }
+    secure_zero$[[32u]u8](ctx_key);
     return blake3_make_internal(*kw, BLAKE3_FLAG_DERIVE_KEY_MATERIAL);
 }
 
@@ -404,12 +558,30 @@ func blake3_add_chunk_cv(h: &Blake3, new_cv: [8u]u32, total_chunks: u64) {
 func Blake3::update(h: &Blake3, data: View$[u8]) {
     let offset = @var(0u);
     while (*offset < data.len) {
-        if (blake3_chunk_len(h.chunk) == 1024u) {
+        let clen = blake3_chunk_len(h.chunk);
+        if (clen == 1024u) {
             let co = @var(blake3_chunk_output(h.chunk));
             let chunk_cv = blake3_output_chaining_value(co);
             let total_chunks = *(h.chunk.chunk_counter) + 1_u64;
             blake3_add_chunk_cv(h, chunk_cv, total_chunks);
             set h.chunk = blake3_chunk_make(*(h.key_words), total_chunks, *(h.flags));
+        } else if (clen == 0u && data.len - *offset > 4096u) {
+            let cvs = @var_uninit([4u][8u]u32);
+            let base_ctr = *(h.chunk.chunk_counter);
+            blake3_hash4_chunks(
+                h.key_words,
+                base_ctr,
+                *(h.flags),
+                @offset(data.data, @itoi(isize, *offset)),
+                cvs
+            );
+            blake3_add_chunk_cv(h, *(cvs[0u]), base_ctr + 1_u64);
+            blake3_add_chunk_cv(h, *(cvs[1u]), base_ctr + 2_u64);
+            blake3_add_chunk_cv(h, *(cvs[2u]), base_ctr + 3_u64);
+            blake3_add_chunk_cv(h, *(cvs[3u]), base_ctr + 4_u64);
+            set h.chunk = blake3_chunk_make(*(h.key_words), base_ctr + 4_u64, *(h.flags));
+            set offset = *offset + 4096u;
+            continue;
         }
         let want = 1024u - blake3_chunk_len(h.chunk);
         let take = usize::min(want, data.len - *offset);

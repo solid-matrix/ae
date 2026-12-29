@@ -57,7 +57,7 @@ func dup2(oldfd: i32, newfd: i32) cdecl: i32;
 @public @import(libSystem, "pipe")
 func pipe(fds: &[2u]i32) cdecl: i32;
 
-@public @import(libSystem, "fcntl")
+@public @import(libSystem, "__fcntl")
 func fcntl(fd: i32, cmd: i32, arg: isize) cdecl: i32;
 
 @public @import(libSystem, "poll")

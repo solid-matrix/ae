@@ -18,60 +18,76 @@ struct ScryptParams {
 struct Scrypt;
 
 @internal
+func salsa_rotl_u32x4(v: Simd$[u32, 4u], k: usize): Simd$[u32, 4u] {
+    return Simd$[u32, 4u]::bit_or(
+        Simd$[u32, 4u]::shift_left(v, k),
+        Simd$[u32, 4u]::shift_right(v, 32u - k)
+    );
+}
+
+@internal
 func salsa20_8_core(b: &[16u]u32) {
-    let x = @var(*b);
+    let i0 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[0u]), *(b[5u]), *(b[10u]), *(b[15u]) });
+    let i1 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[4u]), *(b[9u]), *(b[14u]), *(b[3u]) });
+    let i2 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[8u]), *(b[13u]), *(b[2u]), *(b[7u]) });
+    let i3 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[12u]), *(b[1u]), *(b[6u]), *(b[11u]) });
+
+    let d0 = @var(i0);
+    let d1 = @var(i1);
+    let d2 = @var(i2);
+    let d3 = @var(i3);
+
     let i = @var(0u);
     while (*i < 4u) {
         // Odd round (columns)
-        set x[4u] = *(x[4u]) ^ u32::rotate_left(*(x[0u]) + *(x[12u]), 7u);
-        set x[8u] = *(x[8u]) ^ u32::rotate_left(*(x[4u]) + *(x[0u]), 9u);
-        set x[12u] = *(x[12u]) ^ u32::rotate_left(*(x[8u]) + *(x[4u]), 13u);
-        set x[0u] = *(x[0u]) ^ u32::rotate_left(*(x[12u]) + *(x[8u]), 18u);
+        set d1 = Simd$[u32, 4u]::bit_xor(*d1, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*d0, *d3), 7u));
+        set d2 = Simd$[u32, 4u]::bit_xor(*d2, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*d1, *d0), 9u));
+        set d3 = Simd$[u32, 4u]::bit_xor(*d3, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*d2, *d1), 13u));
+        set d0 = Simd$[u32, 4u]::bit_xor(*d0, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*d3, *d2), 18u));
 
-        set x[9u] = *(x[9u]) ^ u32::rotate_left(*(x[5u]) + *(x[1u]), 7u);
-        set x[13u] = *(x[13u]) ^ u32::rotate_left(*(x[9u]) + *(x[5u]), 9u);
-        set x[1u] = *(x[1u]) ^ u32::rotate_left(*(x[13u]) + *(x[9u]), 13u);
-        set x[5u] = *(x[5u]) ^ u32::rotate_left(*(x[1u]) + *(x[13u]), 18u);
-
-        set x[14u] = *(x[14u]) ^ u32::rotate_left(*(x[10u]) + *(x[6u]), 7u);
-        set x[2u] = *(x[2u]) ^ u32::rotate_left(*(x[14u]) + *(x[10u]), 9u);
-        set x[6u] = *(x[6u]) ^ u32::rotate_left(*(x[2u]) + *(x[14u]), 13u);
-        set x[10u] = *(x[10u]) ^ u32::rotate_left(*(x[6u]) + *(x[2u]), 18u);
-
-        set x[3u] = *(x[3u]) ^ u32::rotate_left(*(x[15u]) + *(x[11u]), 7u);
-        set x[7u] = *(x[7u]) ^ u32::rotate_left(*(x[3u]) + *(x[15u]), 9u);
-        set x[11u] = *(x[11u]) ^ u32::rotate_left(*(x[7u]) + *(x[3u]), 13u);
-        set x[15u] = *(x[15u]) ^ u32::rotate_left(*(x[11u]) + *(x[7u]), 18u);
+        // Transpose diagonals into rows
+        let r1 = @var(Simd$[u32, 4u]::rotate_left$[1u](*d3));
+        let r2 = @var(Simd$[u32, 4u]::rotate_left$[2u](*d2));
+        let r3 = @var(Simd$[u32, 4u]::rotate_left$[3u](*d1));
 
         // Even round (rows)
-        set x[1u] = *(x[1u]) ^ u32::rotate_left(*(x[0u]) + *(x[3u]), 7u);
-        set x[2u] = *(x[2u]) ^ u32::rotate_left(*(x[1u]) + *(x[0u]), 9u);
-        set x[3u] = *(x[3u]) ^ u32::rotate_left(*(x[2u]) + *(x[1u]), 13u);
-        set x[0u] = *(x[0u]) ^ u32::rotate_left(*(x[3u]) + *(x[2u]), 18u);
+        set r1 = Simd$[u32, 4u]::bit_xor(*r1, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*d0, *r3), 7u));
+        set r2 = Simd$[u32, 4u]::bit_xor(*r2, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*r1, *d0), 9u));
+        set r3 = Simd$[u32, 4u]::bit_xor(*r3, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*r2, *r1), 13u));
+        set d0 = Simd$[u32, 4u]::bit_xor(*d0, salsa_rotl_u32x4(Simd$[u32, 4u]::add(*r3, *r2), 18u));
 
-        set x[6u] = *(x[6u]) ^ u32::rotate_left(*(x[5u]) + *(x[4u]), 7u);
-        set x[7u] = *(x[7u]) ^ u32::rotate_left(*(x[6u]) + *(x[5u]), 9u);
-        set x[4u] = *(x[4u]) ^ u32::rotate_left(*(x[7u]) + *(x[6u]), 13u);
-        set x[5u] = *(x[5u]) ^ u32::rotate_left(*(x[4u]) + *(x[7u]), 18u);
-
-        set x[11u] = *(x[11u]) ^ u32::rotate_left(*(x[10u]) + *(x[9u]), 7u);
-        set x[8u] = *(x[8u]) ^ u32::rotate_left(*(x[11u]) + *(x[10u]), 9u);
-        set x[9u] = *(x[9u]) ^ u32::rotate_left(*(x[8u]) + *(x[11u]), 13u);
-        set x[10u] = *(x[10u]) ^ u32::rotate_left(*(x[9u]) + *(x[8u]), 18u);
-
-        set x[12u] = *(x[12u]) ^ u32::rotate_left(*(x[15u]) + *(x[14u]), 7u);
-        set x[13u] = *(x[13u]) ^ u32::rotate_left(*(x[12u]) + *(x[15u]), 9u);
-        set x[14u] = *(x[14u]) ^ u32::rotate_left(*(x[13u]) + *(x[12u]), 13u);
-        set x[15u] = *(x[15u]) ^ u32::rotate_left(*(x[14u]) + *(x[13u]), 18u);
+        // Untranspose back to diagonals
+        set d1 = Simd$[u32, 4u]::rotate_left$[1u](*r3);
+        set d2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
+        set d3 = Simd$[u32, 4u]::rotate_left$[3u](*r1);
 
         set i = *i + 1u;
     }
 
-    let j = @var(0u);
-    while (*j < 16u) {
-        set b[*j] = *(b[*j]) + *(x[*j]);
-        set j = *j + 1u;
-    }
+    let o0 = Simd$[u32, 4u]::add(*d0, i0);
+    let o1 = Simd$[u32, 4u]::add(*d1, i1);
+    let o2 = Simd$[u32, 4u]::add(*d2, i2);
+    let o3 = Simd$[u32, 4u]::add(*d3, i3);
+
+    set b[0u] = Simd$[u32, 4u]::extract(o0, 0u);
+    set b[5u] = Simd$[u32, 4u]::extract(o0, 1u);
+    set b[10u] = Simd$[u32, 4u]::extract(o0, 2u);
+    set b[15u] = Simd$[u32, 4u]::extract(o0, 3u);
+
+    set b[4u] = Simd$[u32, 4u]::extract(o1, 0u);
+    set b[9u] = Simd$[u32, 4u]::extract(o1, 1u);
+    set b[14u] = Simd$[u32, 4u]::extract(o1, 2u);
+    set b[3u] = Simd$[u32, 4u]::extract(o1, 3u);
+
+    set b[8u] = Simd$[u32, 4u]::extract(o2, 0u);
+    set b[13u] = Simd$[u32, 4u]::extract(o2, 1u);
+    set b[2u] = Simd$[u32, 4u]::extract(o2, 2u);
+    set b[7u] = Simd$[u32, 4u]::extract(o2, 3u);
+
+    set b[12u] = Simd$[u32, 4u]::extract(o3, 0u);
+    set b[1u] = Simd$[u32, 4u]::extract(o3, 1u);
+    set b[6u] = Simd$[u32, 4u]::extract(o3, 2u);
+    set b[11u] = Simd$[u32, 4u]::extract(o3, 3u);
 }
 
 @internal
@@ -80,8 +96,11 @@ func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
     let last_off = (2u * r - 1u) * 16u;
     let k = @var(0u);
     while (*k < 16u) {
-        set x[*k] = *@offset(src, @itoi(isize, last_off + *k));
-        set k = *k + 1u;
+        Simd$[u32, 4u]::unaligned_store(
+            x[*k],
+            Simd$[u32, 4u]::unaligned_load(@offset(src, @itoi(isize, last_off + *k)))
+        );
+        set k = *k + 4u;
     }
 
     let i = @var(0u);
@@ -89,8 +108,10 @@ func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
         let in_off = *i * 16u;
         set k = 0u;
         while (*k < 16u) {
-            set x[*k] = *(x[*k]) ^ *@offset(src, @itoi(isize, in_off + *k));
-            set k = *k + 1u;
+            let xv = Simd$[u32, 4u]::unaligned_load(x[*k]);
+            let sv = Simd$[u32, 4u]::unaligned_load(@offset(src, @itoi(isize, in_off + *k)));
+            Simd$[u32, 4u]::unaligned_store(x[*k], Simd$[u32, 4u]::bit_xor(xv, sv));
+            set k = *k + 4u;
         }
         salsa20_8_core(x);
         let out_idx = @var(*i >> 1u);
@@ -100,11 +121,15 @@ func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
         let out_off = *out_idx * 16u;
         set k = 0u;
         while (*k < 16u) {
-            set @offset(dst, @itoi(isize, out_off + *k)) = *(x[*k]);
-            set k = *k + 1u;
+            Simd$[u32, 4u]::unaligned_store(
+                @offset(dst, @itoi(isize, out_off + *k)),
+                Simd$[u32, 4u]::unaligned_load(x[*k])
+            );
+            set k = *k + 4u;
         }
         set i = *i + 1u;
     }
+    secure_zero$[[16u]u32](x);
 }
 
 @internal
@@ -140,9 +165,12 @@ func scrypt_romix(b: &u8, r: usize, n: usize, v: &u32, xy: &u32) {
         let vj = @offset(v, @itoi(isize, j * block_words));
         set k = 0u;
         while (*k < block_words) {
-            let xp = @offset(x, @itoi(isize, *k));
-            set xp = *xp ^ *@offset(vj, @itoi(isize, *k));
-            set k = *k + 1u;
+            let off = @itoi(isize, *k);
+            let xp = @offset(x, off);
+            let xv = Simd$[u32, 4u]::unaligned_load(xp);
+            let vv = Simd$[u32, 4u]::unaligned_load(@offset(vj, off));
+            Simd$[u32, 4u]::unaligned_store(xp, Simd$[u32, 4u]::bit_xor(xv, vv));
+            set k = *k + 4u;
         }
         scrypt_block_mix(x, y, r);
         Memory::copy$[u32](x, y, block_words);

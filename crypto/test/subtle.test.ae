@@ -16,6 +16,29 @@ func test_ct_equal_and_is_zero() {
     testing::assert(ct_is_zero(View$[u8]::empty()), "ct_is_zero empty");
     set zeros[7u] = 1_u8;
     testing::assert(!ct_is_zero(View$[u8]::from_array$[8u](zeros)), "ct_is_zero non-zero tail");
+
+    // SIMD 16B + tail coverage (>= 40 bytes)
+    let x1 = @var(@zeroed([41u]u8));
+    let x2 = @var(@zeroed([41u]u8));
+    testing::assert(ct_is_zero(View$[u8]::from_array$[41u](x1)), "ct_is_zero 41B zero");
+    testing::assert(ct_equal(View$[u8]::from_array$[41u](x1), View$[u8]::from_array$[41u](x2)), "ct_equal 41B eq");
+    set x2[19u] = 0x40_u8;
+    testing::assert(!ct_equal(View$[u8]::from_array$[41u](x1), View$[u8]::from_array$[41u](x2)), "ct_equal 41B vec2 diff");
+    testing::assert(!ct_is_zero(View$[u8]::from_array$[41u](x2)), "ct_is_zero 41B vec2 non-zero");
+    set x2[19u] = 0_u8;
+    set x2[40u] = 1_u8;
+    testing::assert(!ct_equal(View$[u8]::from_array$[41u](x1), View$[u8]::from_array$[41u](x2)), "ct_equal 41B tail diff");
+    testing::assert(!ct_is_zero(View$[u8]::from_array$[41u](x2)), "ct_is_zero 41B tail non-zero");
+
+    let c_dst = @var(@zeroed([41u]u8));
+    let c_src = @var(@zeroed([41u]u8));
+    set c_src[0u] = 0x11_u8;
+    set c_src[20u] = 0x22_u8;
+    set c_src[40u] = 0x33_u8;
+    ct_copy_if(false, Slice$[u8]::from_array$[41u](c_dst), View$[u8]::from_array$[41u](c_src));
+    testing::assert(ct_is_zero(View$[u8]::from_array$[41u](c_dst)), "ct_copy_if 41B false");
+    ct_copy_if(true, Slice$[u8]::from_array$[41u](c_dst), View$[u8]::from_array$[41u](c_src));
+    testing::assert(ct_equal(View$[u8]::from_array$[41u](c_dst), View$[u8]::from_array$[41u](c_src)), "ct_copy_if 41B true");
 }
 
 @test

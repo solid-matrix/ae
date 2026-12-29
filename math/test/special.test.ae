@@ -181,4 +181,20 @@ func test_lgamma_and_tgamma() {
     let lg32 = lgamma_f32(-1.5_f32);
     testing::assert_i64_eq(@itoi(i64, lg32.sign), 1_i64, "lgamma_f32(-1.5) sign");
     testing::assert_near_f32(tgamma_f32(6.0_f32), 120.0_f32, 1.0e-5_f32, "tgamma_f32(6) == 120");
+
+    // Regressions: tgamma large Stirling accuracy, lgamma huge finite range, erfc near 1
+    test_assert_ulp_f64(
+        tgamma_f64(155.838181767233_f64),
+        0x78AF_4CD5_BD1C_B410_u64,
+        2_u64,
+        "tgamma(155.838181767233) <= 2 ULP"
+    );
+    test_assert_ulp_f64(
+        lgamma_f64(2.55998e305_f64).value,
+        0x7FEF_FFFD_4519_BCF4_u64,
+        2_u64,
+        "lgamma(2.55998e305) finite <= 2 ULP"
+    );
+    test_assert_ulp_f64(erfc_f64(1.0_f64), 0x3FC4_2261_62FB_DDD5_u64, 1_u64, "erfc(1.0) <= 1 ULP");
+    test_assert_ulp_f64(erfc_f64(1.1_f64), 0x3FBE_AAE1_6C67_EA00_u64, 1_u64, "erfc(1.1) <= 1 ULP");
 }

@@ -308,6 +308,8 @@ func test_fma_exact() {
         "fma_f64 64<=d<127 sticky sub"
     );
     test_assert_bits_f64(fma_f64(1.5_f64, 1.5_f64, 2.0_f64), 0x4011_0000_0000_0000_u64, "fma_f64 same-sign carry");
+    testing::assert(mul_add_f64(2.0_f64, 3.0_f64, 4.0_f64) == 10.0_f64, "mul_add_f64 basic");
+    testing::assert(mul_add_f32(2.0_f32, 3.0_f32, 4.0_f32) == 10.0_f32, "mul_add_f32 basic");
     test_assert_bits_f64(
         fma_f64(f64::from_bits(0x1E68_0000_0000_0000_u64), f64::from_bits(0x1E60_0000_0000_0000_u64), f64::from_bits(0x8000_0000_0000_0001_u64)),
         0_u64,
@@ -362,6 +364,14 @@ func test_next_after_lerp_midpoint_approx_angles() {
     testing::assert(lerp_f32(10.0_f32, 20.0_f32, 0.0_f32) == 10.0_f32, "lerp_f32 t=0");
     testing::assert(lerp_f32(10.0_f32, 20.0_f32, 1.0_f32) == 20.0_f32, "lerp_f32 t=1");
     testing::assert(lerp_f32(-f32::MAX, f32::MAX, 0.5_f32) == 0.0_f32, "lerp_f32 opposite signs");
+    testing::assert(f64::is_nan(lerp_f64(f64::NAN, 2.0_f64, 1.0_f64)), "lerp_f64 NaN at t=1");
+    testing::assert(f64::is_nan(lerp_f64(f64::INF, 2.0_f64, 1.0_f64)), "lerp_f64 Inf at t=1");
+    testing::assert(f32::is_nan(lerp_f32(f32::NAN, 2.0_f32, 1.0_f32)), "lerp_f32 NaN at t=1");
+    testing::assert(f32::is_nan(lerp_f32(f32::INF, 2.0_f32, 1.0_f32)), "lerp_f32 Inf at t=1");
+    testing::assert(!approx_eq_f64(1.0e308_f64, -1.0e308_f64, 0.0_f64, 1.5_f64), "approx_eq_f64 huge diff false");
+    testing::assert(approx_eq_f64(1.0e308_f64, -1.0e308_f64, 0.0_f64, 2.0_f64), "approx_eq_f64 huge diff rel>=2 true");
+    testing::assert(!approx_eq_f32(2.0e38_f32, -2.0e38_f32, 0.0_f32, 1.5_f32), "approx_eq_f32 huge diff false");
+    testing::assert(approx_eq_f32(2.0e38_f32, -2.0e38_f32, 0.0_f32, 2.0_f32), "approx_eq_f32 huge diff rel>=2 true");
     testing::assert(f32::is_nan(fmod_f32(1.0_f32, 0.0_f32)), "fmod_f32 div0");
     testing::assert(f32::is_nan(remainder_f32(f32::INF, 1.0_f32)), "remainder_f32 inf");
     test_assert_bits_f32(fmod_f32(f32::from_bits(3_u32), f32::from_bits(2_u32)), 1_u32, "fmod_f32 subnormals");

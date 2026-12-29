@@ -1,0 +1,37 @@
+name: Bug Report
+description: Report a bug in an official `ae/*` library
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: library
+    attributes:
+      label: Library
+      options:
+        - ae/testing
+        - ae/ds
+        - ae/os
+        - ae/math
+        - ae/crypto
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Toolchain Version & Target
+      placeholder: "e.g. ae 0.1.6, target linux-x86_64-musl"
+    validations:
+      required: true

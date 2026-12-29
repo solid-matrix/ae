@@ -133,4 +133,18 @@ func test_bernoulli_and_weighted_sampling() {
     WeightedAliasTable::destroy(table);
     WeightedAliasTable::destroy(table);
     testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::len(table)), 0_u64, "destroyed alias table len == 0");
+
+    // Regression: tiny positive weight alongside zero must not overflow n / total -> 0 * Inf = NaN
+    let tiny_buf = @var(@zeroed([4096u]u8));
+    let tiny_arena = @var(FixedArena::from_array$[4096u](tiny_buf));
+    let w_tiny = @var([3u]f64{ 0.0_f64, 1.0e-308_f64, 0.0_f64 });
+    let t_tiny_res = WeightedAliasTable::new(FixedArena::as_allocator(tiny_arena), View$[f64]::from_array$[3u](w_tiny));
+    testing::assert((t_tiny_res is Result$[WeightedAliasTable, Error]::Ok), "tiny weight alias table ok");
+    let t_tiny = @var((t_tiny_res as Result$[WeightedAliasTable, Error]::Ok));
+    let ti = @var(0u);
+    while (*ti < 64u) {
+        testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::sample(t_tiny, rng)), 1_u64, "tiny weight always picks idx 1");
+        set ti = *ti + 1u;
+    }
+    WeightedAliasTable::destroy(t_tiny);
 }
