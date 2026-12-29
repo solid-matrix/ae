@@ -1,0 +1,538 @@
+// Comprehensive self-tests for `testing::MemoryChecker`.
+// Covers lifecycle, statistics, poisoning, inline SBO compaction, spilled hash table
+// growth (verified zero-leak via nested MemoryChecker), all violation categories,
+// front/back redzone guards, and OOM fault injection.
+
+@test
+func memory_checker_options_and_violation_mode_contracts() {
+    assert(ViolationMode::equal(ViolationMode::Abort, ViolationMode::Abort), @location());
+    assert(!ViolationMode::equal(ViolationMode::Abort, ViolationMode::Record), @location());
+    assert_eq_fmt$[ViolationMode](ViolationMode::Abort, ViolationMode::Abort, @location());
+    assert_eq_fmt$[ViolationMode](ViolationMode::Fail, ViolationMode::Fail, @location());
+    assert_eq_fmt$[ViolationMode](ViolationMode::Record, ViolationMode::Record, @location());
+
+    let buf = @var_uninit([32u]u8);
+    let w = @var(Writer::from_array$[32u](buf));
+    assert_status_ok$[Error](ViolationMode::format(w, ViolationMode::Abort, ""), @location());
+    assert_str_eq(Writer::buffered_string(w), "Abort", @location());
+    assert_status_err_kind(
+        ViolationMode::format(w, ViolationMode::Fail, "bad"),
+        ErrorKind::InvalidFormat,
+        @location()
+    );
+
+    let opts = MemoryCheckerOptions::make_default();
+    assert(opts.poison, @location("poison default true"));
+    assert(!opts.guard, @location("guard default false"));
+    assert_eq_fmt$[ViolationMode](opts.violation_mode, ViolationMode::Abort, @location());
+    assert_none$[Allocator](opts.meta_allocator, @location());
+}
+
+@test
+func memory_checker_basic_lifecycle_stats_and_poison() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let mc = @var(MemoryChecker::new(FixedArena::as_allocator(arena)));
+    defer {
+        MemoryChecker::destroy(mc);
+    }
+    let alloc = MemoryChecker::as_allocator(mc);
+
+    // Zero-size alloc/free does not record a block
+    let p0 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 0u, 8u), @location());
+    assert(p0 == @null(&u8), @location());
+    Allocator::free_raw(alloc, p0, 0u, 8u);
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::total_alloc_count(mc), 0u, @location());
+
+    // Default alloc poisons bytes with 0xAA
+    let p1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 16u), @location());
+    assert(Memory::is_aligned(@bitcast(usize, p1), 16u), @location());
+    assert_eq_fmt$[u8](*p1, 0xAA_u8, @location("alloc poison start"));
+    assert_eq_fmt$[u8](*@offset(p1, 31i), 0xAA_u8, @location("alloc poison end"));
+    Memory::fill_bytes(p1, 0x55_u8, 32u);
+
+    // alloc_raw_zeroed stays completely zeroed even when poison=true
+    let p2 = assert_ok$[&u8, Error](Allocator::alloc_raw_zeroed(alloc, 24u, 8u), @location());
+    assert_eq_fmt$[u8](*p2, 0_u8, @location("zeroed start"));
+    assert_eq_fmt$[u8](*@offset(p2, 23i), 0_u8, @location("zeroed end"));
+
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 2u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 56u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::peak_alloc_count(mc), 2u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::peak_bytes(mc), 56u, @location());
+
+    // In-place resize grow on last block (p2): preserves prefix, poisons grown tail with 0xAA
+    Memory::fill_bytes(p2, 0x33_u8, 24u);
+    assert(Allocator::resize_raw(alloc, p2, 24u, 48u, 8u), @location("resize grow p2"));
+    assert_eq_fmt$[u8](*p2, 0x33_u8, @location("resize preserved head"));
+    assert_eq_fmt$[u8](*@offset(p2, 23i), 0x33_u8, @location("resize preserved boundary"));
+    assert_eq_fmt$[u8](*@offset(p2, 24i), 0xAA_u8, @location("resize poisoned tail start"));
+    assert_eq_fmt$[u8](*@offset(p2, 47i), 0xAA_u8, @location("resize poisoned tail end"));
+    assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 80u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::peak_bytes(mc), 80u, @location());
+
+    // In-place shrink updates live_bytes while preserving peak_bytes
+    assert(Allocator::resize_raw(alloc, p2, 48u, 16u, 8u), @location("resize shrink p2"));
+    assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 48u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::peak_bytes(mc), 80u, @location());
+
+    // Relocating realloc on non-last block p1 (cannot grow in place on FixedArena)
+    let p1_moved = assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p1, 32u, 64u, 16u),
+        @location("realloc move p1")
+    );
+    assert(@bitcast(usize, p1_moved) != @bitcast(usize, p1), @location("p1 relocated"));
+    assert_eq_fmt$[u8](*p1_moved, 0x55_u8, @location("realloc preserved [0]"));
+    assert_eq_fmt$[u8](*@offset(p1_moved, 31i), 0x55_u8, @location("realloc preserved [31]"));
+    assert_eq_fmt$[u8](*@offset(p1_moved, 32i), 0xAA_u8, @location("realloc poisoned tail"));
+    // Old p1 backing memory was poisoned with 0xDD on free
+    assert_eq_fmt$[u8](*p1, 0xDD_u8, @location("freed p1 poisoned 0xDD"));
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 2u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 80u, @location());
+
+    Allocator::free_raw(alloc, p1_moved, 64u, 16u);
+    Allocator::free_raw(alloc, p2, 16u, 8u);
+    assert_eq_fmt$[u8](*p2, 0xDD_u8, @location("freed p2 poisoned 0xDD"));
+
+    assert(!MemoryChecker::has_leaks(mc), @location());
+    assert(!MemoryChecker::has_violations(mc), @location());
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 0u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::total_alloc_count(mc), 3u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::total_free_count(mc), 3u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::failed_alloc_count(mc), 0u, @location());
+
+    MemoryChecker::assert_no_leaks(mc, @location());
+    MemoryChecker::expect_no_leaks(mc, @location());
+    MemoryChecker::assert_clean(mc, @location());
+    MemoryChecker::expect_clean(mc, @location());
+
+    // Idempotent destroy
+    MemoryChecker::destroy(mc);
+    MemoryChecker::destroy(mc);
+}
+
+@test
+func memory_checker_poison_disabled() {
+    let mem = @var([128u]u8{
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+        0x11_u8,
+    });
+    let arena = @var(FixedArena::from_array$[128u](mem));
+    let opts = @var(MemoryCheckerOptions::make_default());
+    set opts.poison = false;
+    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    defer {
+        MemoryChecker::destroy(mc);
+    }
+    let alloc = MemoryChecker::as_allocator(mc);
+
+    let p = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    assert_eq_fmt$[u8](*p, 0x11_u8, @location("no alloc poison"));
+    set p = 0x77_u8;
+    Allocator::free_raw(alloc, p, 16u, 8u);
+    assert_eq_fmt$[u8](*p, 0x77_u8, @location("no free poison"));
+    MemoryChecker::assert_clean(mc, @location());
+}
+
+@test
+func memory_checker_inline_compaction_and_spilled_table() {
+    // 1. 200 sequential alloc/free cycles on a tiny 64-byte arena must NEVER spill metadata.
+    let tiny_mem = @var(@zeroed([64u]u8));
+    let tiny_arena = @var(FixedArena::from_array$[64u](tiny_mem));
+    let tiny_mc = @var(MemoryChecker::new(FixedArena::as_allocator(tiny_arena)));
+    defer {
+        MemoryChecker::destroy(tiny_mc);
+    }
+    let tiny_alloc = MemoryChecker::as_allocator(tiny_mc);
+
+    let round = @var(0u);
+    while (*round < 200u) {
+        let p = assert_ok$[&u8, Error](Allocator::alloc_raw(tiny_alloc, 32u, 8u), @location());
+        Allocator::free_raw(tiny_alloc, p, 32u, 8u);
+        set round = *round + 1u;
+    }
+    assert_eq_fmt$[usize](MemoryChecker::total_alloc_count(tiny_mc), 200u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::total_free_count(tiny_mc), 200u, @location());
+    assert_eq_fmt$[usize](FixedArena::used(tiny_arena), 0u, @location("zero spill into tiny arena"));
+    MemoryChecker::assert_clean(tiny_mc, @location());
+
+    // 2. 160 simultaneous live blocks: forces 64 -> 128 -> 256 -> 512 hash table growth.
+    //    Use an outer MemoryChecker as meta_allocator to prove inner.destroy leaks zero metadata!
+    let big_mem = @var_uninit([65536u]u8);
+    let big_arena = @var(FixedArena::from_array$[65536u](big_mem));
+    let meta_mem = @var_uninit([65536u]u8);
+    let meta_arena = @var(FixedArena::from_array$[65536u](meta_mem));
+
+    let meta_mc = @var(MemoryChecker::new(FixedArena::as_allocator(meta_arena)));
+    defer {
+        MemoryChecker::destroy(meta_mc);
+    }
+    let opts = @var(MemoryCheckerOptions::make_default());
+    set opts.meta_allocator = Option$[Allocator]::Some{ MemoryChecker::as_allocator(meta_mc) };
+
+    let inner_mc = @var(
+        MemoryChecker::new_with_options(FixedArena::as_allocator(big_arena), *opts)
+    );
+    let inner_alloc = MemoryChecker::as_allocator(inner_mc);
+
+    let ptrs = @var_uninit([160u]&u8);
+    let i = @var(0u);
+    while (*i < 160u) {
+        let len = 16u + (*i % 7u) * 8u;
+        let p = assert_ok$[&u8, Error](Allocator::alloc_raw(inner_alloc, len, 8u), @location());
+        set ptrs[*i] = p;
+        set i = *i + 1u;
+    }
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(inner_mc), 160u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::peak_alloc_count(inner_mc), 160u, @location());
+    assert(MemoryChecker::live_alloc_count(meta_mc) == 1u, @location("spilled table live"));
+
+    // Free in reverse/interleaved order: even indices first, then odd indices.
+    set i = 0u;
+    while (*i < 160u) {
+        let len = 16u + (*i % 7u) * 8u;
+        Allocator::free_raw(inner_alloc, *(ptrs[*i]), len, 8u);
+        set i = *i + 2u;
+    }
+    set i = 1u;
+    while (*i < 160u) {
+        let len = 16u + (*i % 7u) * 8u;
+        Allocator::free_raw(inner_alloc, *(ptrs[*i]), len, 8u);
+        set i = *i + 2u;
+    }
+    MemoryChecker::assert_clean(inner_mc, @location());
+    MemoryChecker::destroy(inner_mc);
+
+    // Outer checker confirms inner_mc released 100% of spilled table allocations!
+    MemoryChecker::assert_clean(meta_mc, @location("inner spilled metadata zero leak"));
+}
+
+@test
+func memory_checker_violations_recorded() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let opts = @var(MemoryCheckerOptions::make_default());
+    set opts.violation_mode = ViolationMode::Record;
+    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    defer {
+        MemoryChecker::destroy(mc);
+    }
+    let alloc = MemoryChecker::as_allocator(mc);
+
+    // 1. Double free (detected safely via freed_ring; backing not touched twice)
+    let p1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 8u), @location());
+    Allocator::free_raw(alloc, p1, 32u, 8u);
+    Allocator::free_raw(alloc, p1, 32u, 8u);
+    assert_eq_fmt$[usize](MemoryChecker::double_free_count(mc), 1u, @location("double free"));
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location());
+
+    // 2. Resize on already-freed pointer -> double_free_count increments
+    assert(!Allocator::resize_raw(alloc, p1, 32u, 64u, 8u), @location("resize after free"));
+    assert_eq_fmt$[usize](MemoryChecker::double_free_count(mc), 2u, @location("resize UAF"));
+
+    // 3. Invalid / foreign pointer free & resize (never allocated by mc)
+    let foreign = @var([16u]u8{
+        1_u8,
+        2_u8,
+        3_u8,
+        4_u8,
+        5_u8,
+        6_u8,
+        7_u8,
+        8_u8,
+        9_u8,
+        10_u8,
+        11_u8,
+        12_u8,
+        13_u8,
+        14_u8,
+        15_u8,
+        16_u8,
+    });
+    Allocator::free_raw(alloc, foreign[0u], 16u, 8u);
+    assert(!Allocator::resize_raw(alloc, foreign[0u], 16u, 32u, 8u), @location("resize foreign"));
+    assert_eq_fmt$[usize](MemoryChecker::invalid_free_count(mc), 2u, @location("invalid ptrs"));
+
+    // 4. Size mismatch & alignment mismatch on resize (refused; block stays live)
+    let p2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 64u, 16u), @location());
+    assert(!Allocator::resize_raw(alloc, p2, 32u, 96u, 16u), @location("resize size mismatch"));
+    assert(!Allocator::resize_raw(alloc, p2, 64u, 96u, 8u), @location("resize align mismatch"));
+    assert_eq_fmt$[usize](MemoryChecker::mismatch_count(mc), 2u, @location("resize mismatches"));
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 1u, @location("p2 still live"));
+
+    // 5. Free size mismatch (recorded, still safely freed with true size 64)
+    Allocator::free_raw(alloc, p2, 32u, 16u);
+    assert_eq_fmt$[usize](MemoryChecker::mismatch_count(mc), 3u, @location("free size mismatch"));
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location("p2 safely freed"));
+
+    // 6. Free alignment mismatch (recorded, still safely freed with true align 16)
+    let p3 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 48u, 16u), @location());
+    Allocator::free_raw(alloc, p3, 48u, 8u);
+    assert_eq_fmt$[usize](MemoryChecker::mismatch_count(mc), 4u, @location("free align mismatch"));
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location("p3 safely freed"));
+
+    // 7. Leak tracking (leave 2 blocks live)
+    let _leak1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let _leak2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 8u), @location());
+    assert(MemoryChecker::has_leaks(mc), @location("has leaks"));
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 2u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 40u, @location());
+    assert(MemoryChecker::has_violations(mc), @location("has violations"));
+    assert_eq_fmt$[usize](MemoryChecker::violation_count(mc), 8u, @location("total violations"));
+}
+
+@test
+func memory_checker_guard_redzones_and_overruns() {
+    let mem = @var(@zeroed([8192u]u8));
+    let arena = @var(FixedArena::from_array$[8192u](mem));
+    let opts = @var(MemoryCheckerOptions::make_default());
+    set opts.guard = true;
+    set opts.violation_mode = ViolationMode::Record;
+    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    defer {
+        MemoryChecker::destroy(mc);
+    }
+    let alloc = MemoryChecker::as_allocator(mc);
+
+    // Valid guarded operations: alloc_zeroed, high alignment (64B), resize grow & shrink, realloc
+    let z = assert_ok$[&u8, Error](Allocator::alloc_raw_zeroed(alloc, 32u, 64u), @location());
+    assert(Memory::is_aligned(@bitcast(usize, z), 64u), @location("guarded 64B aligned"));
+    assert_eq_fmt$[u8](*z, 0_u8, @location("guarded zeroed start"));
+    assert_eq_fmt$[u8](*@offset(z, 31i), 0_u8, @location("guarded zeroed end"));
+    assert(MemoryChecker::check_guards(mc), @location("guards intact after alloc_zeroed"));
+
+    Memory::fill_bytes(z, 0x22_u8, 32u);
+    assert(Allocator::resize_raw(alloc, z, 32u, 48u, 64u), @location("guarded resize grow"));
+    assert_eq_fmt$[u8](*@offset(z, 31i), 0x22_u8, @location("guarded grow preserved"));
+    assert_eq_fmt$[u8](*@offset(z, 32i), 0xAA_u8, @location("guarded grow poisoned"));
+    assert(MemoryChecker::check_guards(mc), @location("guards intact after grow"));
+
+    assert(Allocator::resize_raw(alloc, z, 48u, 16u, 64u), @location("guarded resize shrink"));
+    assert(MemoryChecker::check_guards(mc), @location("guards intact after shrink"));
+    Allocator::free_raw(alloc, z, 16u, 64u);
+    let after_free_used = FixedArena::used(arena);
+    assert(after_free_used < 64u, @location("guarded free rewinds arena to align padding"));
+    // Re-allocating with align=64 reuses the exact same address, confirming exact rewind
+    let z2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 64u), @location());
+    assert_eq_fmt$[usize](@bitcast(usize, z2), @bitcast(usize, z), @location("exact guarded rewind"));
+    Allocator::free_raw(alloc, z2, 16u, 64u);
+    assert_eq_fmt$[usize](FixedArena::used(arena), after_free_used, @location());
+    MemoryChecker::assert_clean(mc, @location());
+
+    // Buffer underflow detection (write 1 byte before ptr)
+    let pu = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 8u), @location());
+    set @offset(pu, -1i) = 0x00_u8;
+    assert(!MemoryChecker::check_guards(mc), @location("underflow detected by check_guards"));
+    assert_eq_fmt$[usize](MemoryChecker::guard_violation_count(mc), 1u, @location());
+    Allocator::free_raw(alloc, pu, 24u, 8u);
+    assert_eq_fmt$[usize](MemoryChecker::guard_violation_count(mc), 2u, @location("underflow on free"));
+
+    // Buffer overflow detection (write 1 byte past ptr + len)
+    let po = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 16u), @location());
+    set @offset(po, 24i) = 0x00_u8;
+    assert(!MemoryChecker::check_guards(mc), @location("overflow detected by check_guards"));
+    assert(!Allocator::resize_raw(alloc, po, 24u, 48u, 16u), @location("overflow blocks resize"));
+    Allocator::free_raw(alloc, po, 24u, 16u);
+    assert_eq_fmt$[usize](MemoryChecker::guard_violation_count(mc), 5u, @location("overflow counts"));
+    assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location("all freed cleanly"));
+}
+
+@test
+func memory_checker_oom_fault_injection() {
+    let mem = @var(@zeroed([4096u]u8));
+    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let mc = @var(MemoryChecker::new(FixedArena::as_allocator(arena)));
+    defer {
+        MemoryChecker::destroy(mc);
+    }
+    let alloc = MemoryChecker::as_allocator(mc);
+
+    // 1. set_fail_after(0): immediate OOM
+    MemoryChecker::set_fail_after(mc, 0u);
+    let _e0 = assert_err_kind$[&u8](Allocator::alloc_raw(alloc, 16u, 8u), ErrorKind::OutOfMemory, @location());
+    assert_eq_fmt$[usize](MemoryChecker::failed_alloc_count(mc), 1u, @location());
+
+    // 2. set_fail_after(2): alloc #1 succeeds, in-place grow #2 succeeds, grow/alloc #3 fails!
+    MemoryChecker::set_fail_after(mc, 2u);
+    let p = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let p2 = assert_ok$[&u8, Error](Allocator::realloc_raw(alloc, p, 16u, 32u, 8u), @location());
+    // Shrinking does NOT consume fail_after budget and still succeeds!
+    assert(Allocator::resize_raw(alloc, p2, 32u, 24u, 8u), @location("shrink allowed at OOM"));
+    // Next growth via realloc fails with OutOfMemory (and counts failed_alloc_count ONCE)
+    let _e1 = assert_err_kind$[&u8](
+        Allocator::realloc_raw(alloc, p2, 24u, 64u, 8u),
+        ErrorKind::OutOfMemory,
+        @location("realloc grow fails at 0 remaining")
+    );
+    assert_eq_fmt$[usize](MemoryChecker::failed_alloc_count(mc), 2u, @location("no double fail count"));
+    Allocator::free_raw(alloc, p2, 24u, 8u);
+    MemoryChecker::clear_fail_after(mc);
+
+    // 3. set_max_bytes(64): enforces live byte cap across alloc & resize
+    MemoryChecker::set_max_bytes(mc, 64u);
+    let a = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 40u, 8u), @location());
+    let _e2 = assert_err_kind$[&u8](Allocator::alloc_raw(alloc, 32u, 8u), ErrorKind::OutOfMemory, @location());
+    let b = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 8u), @location());
+    assert(!Allocator::resize_raw(alloc, b, 24u, 25u, 8u), @location("grow exceeds max_bytes"));
+    Allocator::free_raw(alloc, a, 40u, 8u);
+    let c = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 8u), @location());
+    Allocator::free_raw(alloc, c, 32u, 8u);
+    Allocator::free_raw(alloc, b, 24u, 8u);
+    MemoryChecker::clear_max_bytes(mc);
+
+    // 4. Exhaustive OOM sweep on core::Buffer: zero leaks at every single failure point
+    let limit = @var(0u);
+    let succeeded = @var(false);
+    while (!(*succeeded) && *limit < 16u) {
+        FixedArena::reset(arena);
+        MemoryChecker::set_fail_after(mc, *limit);
+        let buf = @var(Buffer::new(alloc));
+        let st1 = Buffer::push_string(buf, "hello world from memory checker!");
+        let st2 = @var(st1);
+        if (st1 is Status$[Error]::Ok) {
+            set st2 = Buffer::push_string(buf, " extra payload forcing growth beyond initial cap");
+        }
+        if (*st2 is Status$[Error]::Ok) {
+            assert_str_eq(
+                Buffer::as_string(buf),
+                "hello world from memory checker! extra payload forcing growth beyond initial cap",
+                @location()
+            );
+            set succeeded = true;
+        }
+        Buffer::destroy(buf);
+        MemoryChecker::assert_clean(mc, @location("OOM sweep zero leak"));
+        set limit = *limit + 1u;
+    }
+    assert(*succeeded, @location("OOM sweep eventually succeeded"));
+    MemoryChecker::clear_fail_after(mc);
+    MemoryChecker::assert_clean(mc, @location());
+}
