@@ -209,9 +209,77 @@ func rsa_public_op(pub_key: &readonly RsaPublicKey, input: View$[u8], out: Slice
     return Status$[Error]::Ok;
 }
 
-// RSADP / RSASP1: y = x^d mod n (constant-time CRT when factors available, with Bellcore fault check).
+// Derive a deterministic key-dependent blinding PRNG when the caller does not pass an external RNG.
 @internal
-func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$[u8]): Status$[Error] {
+func rsa_derive_blinding_rng(priv: &readonly RsaPrivateKey, input: View$[u8]): ChaCha20Rng {
+    let h = @var(Sha256::make());
+    Sha256::update(h, String::as_view("ae-crypto-rsa-blind-v1"));
+    let d_bytes = @var_uninit([64u]u8);
+    let d_limbs = usize::min(*(priv.d.n), 8u);
+    let i = @var(0u);
+    while (*i < d_limbs) {
+        store_le_u64(@offset(d_bytes[0u], @itoi(isize, *i * 8u)), *(priv.d.l[*i]));
+        set i = *i + 1u;
+    }
+    Sha256::update(h, View$[u8]{ data = d_bytes[0u], len = d_limbs * 8u });
+    Sha256::update(h, input);
+    let seed = @var(Sha256::finish(h));
+    let rng = ChaCha20Rng::make(seed);
+    secure_zero$[[64u]u8](d_bytes);
+    secure_zero$[[32u]u8](seed);
+    secure_zero$[Sha256](h);
+    return rng;
+}
+
+// Sample a full-width blinding pair (r^e mod n, r^-1 mod n) with 2 <= r < n and gcd(r, n) == 1.
+@internal
+func rsa_sample_blinding_pair(
+    pub_key: &readonly RsaPublicKey,
+    rng: &Random,
+    r_e_out: &BigUint,
+    r_inv_out: &BigUint
+) {
+    let n_limbs = *(pub_key.n_ctx.m.n);
+    let k = *(pub_key.mod_bytes);
+    let top_bits = *(pub_key.mod_bits) & 7u;
+    let top_mask = @var(0xFF_u8);
+    if (top_bits != 0u) {
+        set top_mask = @itoi(u8, (1_u32 << top_bits) - 1_u32);
+    }
+
+    let r_buf = @var_uninit([512u]u8);
+    let r = @var(bn_zero(n_limbs));
+    let two = @var(bn_from_u64(2_u64, n_limbs));
+
+    while (true) {
+        Random::fill(rng, Slice$[u8]{ data = r_buf[0u], len = k });
+        set r_buf[0u] = *(r_buf[0u]) & *top_mask;
+        if (!bn_from_be_bytes(View$[u8]{ data = r_buf[0u], len = k }, n_limbs, r)) {
+            continue;
+        }
+        if (!bn_gte(r, two) || bn_gte(r, pub_key.n_ctx.m)) {
+            continue;
+        }
+        if (!bn_mod_inv_odd(r, pub_key.n_ctx.m, r_inv_out)) {
+            continue;
+        }
+        bn_mod_pow_u64(r, *(pub_key.e), pub_key.n_ctx, r_e_out);
+        secure_zero$[[512u]u8](r_buf);
+        secure_zero$[BigUint](r);
+        return;
+    }
+}
+
+// RSADP / RSASP1 with full-width Kocher base blinding:
+//   x' = x * r^e (mod n),  y' = (x')^d (mod n),  y = y' * r^-1 (mod n).
+// Uses constant-time CRT + Bellcore fault check when factors are available.
+@internal
+func rsa_private_op_with_rng(
+    priv: &readonly RsaPrivateKey,
+    input: View$[u8],
+    rng: &Random,
+    out: Slice$[u8]
+): Status$[Error] {
     let k = *(priv.pub_key.mod_bytes);
     if (input.len != k || out.len < k) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
@@ -221,14 +289,30 @@ func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$
     if (!bn_from_be_bytes(input, n_limbs, x) || bn_gte(x, priv.pub_key.n_ctx.m)) {
         return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    let y = @var(bn_zero(n_limbs));
+
+    // Apply Kocher base blinding before secret exponentiation.
+    let r_e = @var(bn_zero(n_limbs));
+    let r_inv = @var(bn_zero(n_limbs));
+    rsa_sample_blinding_pair(priv.pub_key, rng, r_e, r_inv);
+
+    let x_m = @var(bn_zero(n_limbs));
+    let re_m = @var(bn_zero(n_limbs));
+    let xb_m = @var(bn_zero(n_limbs));
+    let x_blind = @var(bn_zero(n_limbs));
+    bn_to_mont(x, priv.pub_key.n_ctx, x_m);
+    bn_to_mont(r_e, priv.pub_key.n_ctx, re_m);
+    bn_mont_mul(x_m, re_m, priv.pub_key.n_ctx, xb_m);
+    bn_from_mont(xb_m, priv.pub_key.n_ctx, x_blind);
+
+    let y_blind = @var(bn_zero(n_limbs));
+    let faulted = @var(false);
 
     if (*(priv.has_crt)) {
         let half = *(priv.p_ctx.m.n);
         let xp = @var(bn_zero(half));
         let xq = @var(bn_zero(half));
-        bn_mod_wide(x, priv.p_ctx, xp);
-        bn_mod_wide(x, priv.q_ctx, xq);
+        bn_mod_wide(x_blind, priv.p_ctx, xp);
+        bn_mod_wide(x_blind, priv.q_ctx, xq);
 
         let m1 = @var(bn_zero(half));
         let m2 = @var(bn_zero(half));
@@ -247,10 +331,10 @@ func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$
         bn_mont_mul(diff_m, qinv_m, priv.p_ctx, h_m);
         bn_from_mont(h_m, priv.p_ctx, h);
 
-        // y = m2 + h * q
-        bn_mul_full(h, priv.q_ctx.m, y);
-        set y.n = n_limbs;
-        bn_add_inplace(y, m2);
+        // y_blind = m2 + h * q
+        bn_mul_full(h, priv.q_ctx.m, y_blind);
+        set y_blind.n = n_limbs;
+        bn_add_inplace(y_blind, m2);
 
         secure_zero$[BigUint](xp);
         secure_zero$[BigUint](xq);
@@ -262,20 +346,59 @@ func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$
         secure_zero$[BigUint](h_m);
         secure_zero$[BigUint](h);
 
-        // Bellcore fault-attack countermeasure: verify y^e == x (mod n).
+        // Bellcore fault-attack countermeasure: verify y_blind^e == x_blind (mod n).
         let check = @var(bn_zero(n_limbs));
-        bn_mod_pow_u64(y, *(priv.pub_key.e), priv.pub_key.n_ctx, check);
-        if (!bn_equal(check, x)) {
-            secure_zero$[BigUint](y);
-            return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
+        bn_mod_pow_u64(y_blind, *(priv.pub_key.e), priv.pub_key.n_ctx, check);
+        if (!bn_equal(check, x_blind)) {
+            set faulted = true;
         }
+        secure_zero$[BigUint](check);
     } else {
-        bn_mod_pow_ct(x, priv.d, priv.pub_key.n_ctx, y);
+        bn_mod_pow_ct(x_blind, priv.d, priv.pub_key.n_ctx, y_blind);
+    }
+
+    // Unblind: y = y_blind * r^-1 (mod n).
+    let y = @var(bn_zero(n_limbs));
+    if (!(*faulted)) {
+        let yb_m = @var(bn_zero(n_limbs));
+        let rinv_m = @var(bn_zero(n_limbs));
+        let y_m = @var(bn_zero(n_limbs));
+        bn_to_mont(y_blind, priv.pub_key.n_ctx, yb_m);
+        bn_to_mont(r_inv, priv.pub_key.n_ctx, rinv_m);
+        bn_mont_mul(yb_m, rinv_m, priv.pub_key.n_ctx, y_m);
+        bn_from_mont(y_m, priv.pub_key.n_ctx, y);
+        secure_zero$[BigUint](yb_m);
+        secure_zero$[BigUint](rinv_m);
+        secure_zero$[BigUint](y_m);
+    }
+
+    secure_zero$[BigUint](x);
+    secure_zero$[BigUint](r_e);
+    secure_zero$[BigUint](r_inv);
+    secure_zero$[BigUint](x_m);
+    secure_zero$[BigUint](re_m);
+    secure_zero$[BigUint](xb_m);
+    secure_zero$[BigUint](x_blind);
+    secure_zero$[BigUint](y_blind);
+
+    if (*faulted) {
+        secure_zero$[BigUint](y);
+        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
 
     bn_to_be_bytes(y, Slice$[u8]{ data = out.data, len = k });
     secure_zero$[BigUint](y);
     return Status$[Error]::Ok;
+}
+
+// RSADP / RSASP1 with deterministic key-dependent base blinding (used when caller provides no external RNG).
+@internal
+func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$[u8]): Status$[Error] {
+    let det_rng = @var(rsa_derive_blinding_rng(priv, input));
+    let rng = @var(ChaCha20Rng::as_random(det_rng));
+    let st = rsa_private_op_with_rng(priv, input, rng, out);
+    secure_zero$[ChaCha20Rng](det_rng);
+    return st;
 }
 
 // =========================================================================
@@ -442,7 +565,7 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
 
 /// 从一对大素数 `p_be`、`q_be`（大端编码）与公钥指数 `e` 构造带 CRT 加速的 RSA 私钥。
 @public
-func RsaPrivateKey::make_from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Result$[RsaPrivateKey, Error] {
+func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Result$[RsaPrivateKey, Error] {
     let p_start = @var(0u);
     while (*p_start < p_be.len && *@offset(p_be.data, @itoi(isize, *p_start)) == 0_u8) {
         set p_start = *p_start + 1u;
@@ -472,7 +595,7 @@ func RsaPrivateKey::make_from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): 
 
 /// 从原始分量 `(n_be, e, d_be)` 构造 RSA 私钥（无 CRT 加速，直接执行常量时间模幂）。
 @public
-func RsaPrivateKey::make_from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): Result$[RsaPrivateKey, Error] {
+func RsaPrivateKey::from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): Result$[RsaPrivateKey, Error] {
     let pub_res = RsaPublicKey::make(n_be, e);
     if ((pub_res is Result$[RsaPublicKey, Error]::Err)) {
         return Result$[RsaPrivateKey, Error]::Err{ (pub_res as Result$[RsaPublicKey, Error]::Err) };
@@ -578,6 +701,8 @@ func rsa_emsa_pkcs1v15_encode(h: RsaHash, message: View$[u8], em: Slice$[u8]): S
 }
 
 /// 生成 RSASSA-PKCS1-v1_5 签名（RFC 8017 §8.2.1）写入 `sig_out`（需 `>= modulus_len`），返回签名长度。
+///
+/// 内部启用确定性基盲化防侧信道；若需针对重复输入的完全随机基盲化，请使用 `Rsa::sign_pkcs1v15_with_random`。
 @public
 func Rsa::sign_pkcs1v15(
     priv: &readonly RsaPrivateKey,
@@ -596,6 +721,33 @@ func Rsa::sign_pkcs1v15(
         return Result$[usize, Error]::Err{ (st_enc as Status$[Error]::Err) };
     }
     let st_op = rsa_private_op(priv, View$[u8]{ data = em[0u], len = k }, sig_out);
+    secure_zero$[[512u]u8](em);
+    if ((st_op is Status$[Error]::Err)) {
+        return Result$[usize, Error]::Err{ (st_op as Status$[Error]::Err) };
+    }
+    return Result$[usize, Error]::Ok{ k };
+}
+
+/// 使用外部随机源 `rng` 执行随机基盲化的 RSASSA-PKCS1-v1_5 签名（RFC 8017 §8.2.1）。
+@public
+func Rsa::sign_pkcs1v15_with_random(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    message: View$[u8],
+    rng: &Random,
+    sig_out: Slice$[u8]
+): Result$[usize, Error] {
+    let k = *(priv.pub_key.mod_bytes);
+    if (sig_out.len < k) {
+        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+    }
+    let em = @var_uninit([512u]u8);
+    let em_slice = Slice$[u8]{ data = em[0u], len = k };
+    let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
+    if ((st_enc is Status$[Error]::Err)) {
+        return Result$[usize, Error]::Err{ (st_enc as Status$[Error]::Err) };
+    }
+    let st_op = rsa_private_op_with_rng(priv, View$[u8]{ data = em[0u], len = k }, rng, sig_out);
     secure_zero$[[512u]u8](em);
     if ((st_op is Status$[Error]::Err)) {
         return Result$[usize, Error]::Err{ (st_op as Status$[Error]::Err) };
@@ -665,13 +817,13 @@ func rsa_pss_mprime_hash(h: RsaHash, m_hash: View$[u8], salt: View$[u8], dst: &[
     return 64u;
 }
 
-/// 使用显式盐值 `salt` 生成确定性 RSASSA-PSS 签名（RFC 8017 §8.1.1，适用于确定性向量测试或自定义盐长）。
-@public
-func Rsa::sign_pss_with_salt(
+@internal
+func rsa_sign_pss_core(
     priv: &readonly RsaPrivateKey,
     hash: RsaHash,
     message: View$[u8],
     salt: View$[u8],
+    rng_opt: Option$[&Random],
     sig_out: Slice$[u8]
 ): Result$[usize, Error] {
     let k = *(priv.pub_key.mod_bytes);
@@ -714,16 +866,38 @@ func Rsa::sign_pss_with_salt(
     // Right-align em_len bytes into k bytes if em_len < k
     let in_buf = @var(@zeroed([512u]u8));
     Memory::copy_bytes(in_buf[k - em_len], em[0u], em_len);
-    let st_op = rsa_private_op(priv, View$[u8]{ data = in_buf[0u], len = k }, sig_out);
+    let st_op = @var(Status$[Error]::Ok);
+    if (rng_opt is Option$[&Random]::Some) {
+        set st_op = rsa_private_op_with_rng(
+            priv,
+            View$[u8]{ data = in_buf[0u], len = k },
+            rng_opt as Option$[&Random]::Some,
+            sig_out
+        );
+    } else {
+        set st_op = rsa_private_op(priv, View$[u8]{ data = in_buf[0u], len = k }, sig_out);
+    }
     secure_zero$[[512u]u8](em);
     secure_zero$[[512u]u8](in_buf);
-    if ((st_op is Status$[Error]::Err)) {
-        return Result$[usize, Error]::Err{ (st_op as Status$[Error]::Err) };
+    if (*st_op is Status$[Error]::Err) {
+        return Result$[usize, Error]::Err{ *st_op as Status$[Error]::Err };
     }
     return Result$[usize, Error]::Ok{ k };
 }
 
-/// 使用 `rng` 生成与哈希等长随机盐值的 RSASSA-PSS 签名（RFC 8017 §8.1.1，推荐默认签名方案）。
+/// 使用显式盐值 `salt` 生成确定性 RSASSA-PSS 签名（RFC 8017 §8.1.1，适用于确定性向量测试或自定义盐长）。
+@public
+func Rsa::sign_pss_with_salt(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    message: View$[u8],
+    salt: View$[u8],
+    sig_out: Slice$[u8]
+): Result$[usize, Error] {
+    return rsa_sign_pss_core(priv, hash, message, salt, Option$[&Random]::None, sig_out);
+}
+
+/// 使用 `rng` 生成与哈希等长随机盐值并启用随机基盲化的 RSASSA-PSS 签名（RFC 8017 §8.1.1，推荐默认签名方案）。
 @public
 func Rsa::sign_pss(
     priv: &readonly RsaPrivateKey,
@@ -735,7 +909,14 @@ func Rsa::sign_pss(
     let h_len = rsa_hash_len(hash);
     let salt = @var_uninit([64u]u8);
     Random::fill(rng, Slice$[u8]{ data = salt[0u], len = h_len });
-    let res = Rsa::sign_pss_with_salt(priv, hash, message, View$[u8]{ data = salt[0u], len = h_len }, sig_out);
+    let res = rsa_sign_pss_core(
+        priv,
+        hash,
+        message,
+        View$[u8]{ data = salt[0u], len = h_len },
+        Option$[&Random]::Some{ rng },
+        sig_out
+    );
     secure_zero$[[64u]u8](salt);
     return res;
 }
@@ -906,13 +1087,13 @@ func Rsa::encrypt_oaep(
     return res;
 }
 
-/// 执行 RSAES-OAEP 私钥解密（RFC 8017 §7.1.2，常量时间解填充校验防 Manger 侧信道攻击），返回明文字节数。
-@public
-func Rsa::decrypt_oaep(
+@internal
+func rsa_decrypt_oaep_core(
     priv: &readonly RsaPrivateKey,
     hash: RsaHash,
     label: View$[u8],
     ciphertext: View$[u8],
+    rng_opt: Option$[&Random],
     pt_out: Slice$[u8]
 ): Result$[usize, Error] {
     let k = *(priv.pub_key.mod_bytes);
@@ -922,8 +1103,18 @@ func Rsa::decrypt_oaep(
     }
 
     let em = @var_uninit([512u]u8);
-    let st_op = rsa_private_op(priv, ciphertext, Slice$[u8]{ data = em[0u], len = k });
-    if ((st_op is Status$[Error]::Err)) {
+    let st_op = @var(Status$[Error]::Ok);
+    if (rng_opt is Option$[&Random]::Some) {
+        set st_op = rsa_private_op_with_rng(
+            priv,
+            ciphertext,
+            rng_opt as Option$[&Random]::Some,
+            Slice$[u8]{ data = em[0u], len = k }
+        );
+    } else {
+        set st_op = rsa_private_op(priv, ciphertext, Slice$[u8]{ data = em[0u], len = k });
+    }
+    if (*st_op is Status$[Error]::Err) {
         secure_zero$[[512u]u8](em);
         return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
@@ -997,6 +1188,40 @@ func Rsa::decrypt_oaep(
     return Result$[usize, Error]::Ok{ msg_len };
 }
 
+/// 执行 RSAES-OAEP 私钥解密（RFC 8017 §7.1.2，常量时间解填充校验 + 确定性基盲化防侧信道），返回明文字节数。
+///
+/// 若需针对重复密文的完全随机基盲化，请使用 `Rsa::decrypt_oaep_with_random`。
+@public
+func Rsa::decrypt_oaep(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    label: View$[u8],
+    ciphertext: View$[u8],
+    pt_out: Slice$[u8]
+): Result$[usize, Error] {
+    return rsa_decrypt_oaep_core(priv, hash, label, ciphertext, Option$[&Random]::None, pt_out);
+}
+
+/// 使用外部随机源 `rng` 执行随机基盲化的 RSAES-OAEP 私钥解密（RFC 8017 §7.1.2）。
+@public
+func Rsa::decrypt_oaep_with_random(
+    priv: &readonly RsaPrivateKey,
+    hash: RsaHash,
+    label: View$[u8],
+    ciphertext: View$[u8],
+    rng: &Random,
+    pt_out: Slice$[u8]
+): Result$[usize, Error] {
+    return rsa_decrypt_oaep_core(
+        priv,
+        hash,
+        label,
+        ciphertext,
+        Option$[&Random]::Some{ rng },
+        pt_out
+    );
+}
+
 // =========================================================================
 // RSAES-PKCS1-v1_5 (RFC 8017 §7.2, legacy compatibility)
 // =========================================================================
@@ -1045,13 +1270,11 @@ func Rsa::encrypt_pkcs1v15(
     return Result$[usize, Error]::Ok{ k };
 }
 
-/// 执行 RSAES-PKCS1-v1_5 私钥解密（RFC 8017 §7.2.2，常量时间填充校验），返回明文字节数。
-///
-/// > 安全提示：仅用于兼容历史协议，新系统请优先使用 `Rsa::decrypt_oaep`。
-@public
-func Rsa::decrypt_pkcs1v15(
+@internal
+func rsa_decrypt_pkcs1v15_core(
     priv: &readonly RsaPrivateKey,
     ciphertext: View$[u8],
+    rng_opt: Option$[&Random],
     pt_out: Slice$[u8]
 ): Result$[usize, Error] {
     let k = *(priv.pub_key.mod_bytes);
@@ -1059,8 +1282,18 @@ func Rsa::decrypt_pkcs1v15(
         return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
     let em = @var_uninit([512u]u8);
-    let st_op = rsa_private_op(priv, ciphertext, Slice$[u8]{ data = em[0u], len = k });
-    if ((st_op is Status$[Error]::Err)) {
+    let st_op = @var(Status$[Error]::Ok);
+    if (rng_opt is Option$[&Random]::Some) {
+        set st_op = rsa_private_op_with_rng(
+            priv,
+            ciphertext,
+            rng_opt as Option$[&Random]::Some,
+            Slice$[u8]{ data = em[0u], len = k }
+        );
+    } else {
+        set st_op = rsa_private_op(priv, ciphertext, Slice$[u8]{ data = em[0u], len = k });
+    }
+    if (*st_op is Status$[Error]::Err) {
         secure_zero$[[512u]u8](em);
         return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
@@ -1097,4 +1330,27 @@ func Rsa::decrypt_pkcs1v15(
     }
     secure_zero$[[512u]u8](em);
     return Result$[usize, Error]::Ok{ msg_len };
+}
+
+/// 执行 RSAES-PKCS1-v1_5 私钥解密（RFC 8017 §7.2.2，常量时间填充校验 + 确定性基盲化），返回明文字节数。
+///
+/// > 安全提示：仅用于兼容历史协议，新系统请优先使用 `Rsa::decrypt_oaep` / `Rsa::decrypt_oaep_with_random`。
+@public
+func Rsa::decrypt_pkcs1v15(
+    priv: &readonly RsaPrivateKey,
+    ciphertext: View$[u8],
+    pt_out: Slice$[u8]
+): Result$[usize, Error] {
+    return rsa_decrypt_pkcs1v15_core(priv, ciphertext, Option$[&Random]::None, pt_out);
+}
+
+/// 使用外部随机源 `rng` 执行随机基盲化的 RSAES-PKCS1-v1_5 私钥解密（RFC 8017 §7.2.2）。
+@public
+func Rsa::decrypt_pkcs1v15_with_random(
+    priv: &readonly RsaPrivateKey,
+    ciphertext: View$[u8],
+    rng: &Random,
+    pt_out: Slice$[u8]
+): Result$[usize, Error] {
+    return rsa_decrypt_pkcs1v15_core(priv, ciphertext, Option$[&Random]::Some{ rng }, pt_out);
 }

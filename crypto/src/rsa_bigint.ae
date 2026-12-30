@@ -524,6 +524,135 @@ func if_limb_val(a: &readonly BigUint, idx: usize): u64 {
 }
 
 @internal
+func bn_is_one(a: &readonly BigUint): bool {
+    let n = *(a.n);
+    if (n == 0u) {
+        return false;
+    }
+    let acc = @var(*(a.l[0u]) ^ 1_u64);
+    let i = @var(1u);
+    while (*i < n) {
+        set acc = *acc | *(a.l[*i]);
+        set i = *i + 1u;
+    }
+    return ct_barrier_u64(*acc) == 0_u64;
+}
+
+@internal
+func bn_sub_raw(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
+    let n = *(a.n);
+    set out.n = n;
+    let brw = @var(0_u64);
+    let i = @var(0u);
+    while (*i < n) {
+        let ai = *(a.l[*i]);
+        let bi = *(b.l[*i]);
+        let t1 = ai - bi;
+        let b1 = u64_lt_bit(ai, bi);
+        let t2 = t1 - *brw;
+        let b2 = u64_lt_bit(t1, *brw);
+        set out.l[*i] = t2;
+        set brw = b1 + b2;
+        set i = *i + 1u;
+    }
+}
+
+// Compute out = a / 2 (mod m) for odd modulus m and 0 <= a < m.
+// Works identically in standard and Montgomery domains.
+@internal
+func bn_div2_mod(a: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
+    let n = *(m.n);
+    let is_odd = (*(a.l[0u]) & 1_u64) != 0_u64;
+    let carry = @var(0_u64);
+    let tmp = @var_uninit([64u]u64);
+    let i = @var(0u);
+    if (is_odd) {
+        while (*i < n) {
+            let ai = *(a.l[*i]);
+            let mi = *(m.l[*i]);
+            let s1 = ai + mi;
+            let c1 = u64_lt_bit(s1, ai);
+            let s2 = s1 + *carry;
+            let c2 = u64_lt_bit(s2, s1);
+            set tmp[*i] = s2;
+            set carry = c1 + c2;
+            set i = *i + 1u;
+        }
+    } else {
+        while (*i < n) {
+            set tmp[*i] = *(a.l[*i]);
+            set i = *i + 1u;
+        }
+    }
+    set out.n = n;
+    let top_carry = @var(*carry);
+    set i = n;
+    while (*i > 0u) {
+        set i = *i - 1u;
+        let w = *(tmp[*i]);
+        set out.l[*i] = (w >> 1u) | (*top_carry << 63u);
+        set top_carry = w & 1_u64;
+    }
+}
+
+// Binary extended GCD modular inverse: out = a^-1 mod m for odd m and 0 < a < m.
+// Returns false if gcd(a, m) != 1 or a == 0.
+@internal
+func bn_mod_inv_odd(a: &readonly BigUint, m: &readonly BigUint, out: &BigUint): bool {
+    if (bn_is_zero(a)) {
+        return false;
+    }
+    let n = *(m.n);
+    let u = @var(*a);
+    let v = @var(*m);
+    let x1 = @var(bn_from_u64(1_u64, n));
+    let x2 = @var(bn_zero(n));
+
+    let ok = @var(false);
+    while (true) {
+        if (bn_is_one(u)) {
+            set out.l = *(x1.l);
+            set out.n = n;
+            set ok = true;
+            break;
+        }
+        if (bn_is_one(v)) {
+            set out.l = *(x2.l);
+            set out.n = n;
+            set ok = true;
+            break;
+        }
+        while ((*(u.l[0u]) & 1_u64) == 0_u64) {
+            bn_shr1_inplace(u);
+            bn_div2_mod(x1, m, x1);
+        }
+        while ((*(v.l[0u]) & 1_u64) == 0_u64) {
+            bn_shr1_inplace(v);
+            bn_div2_mod(x2, m, x2);
+        }
+        if (bn_gte(u, v)) {
+            bn_sub_raw(u, v, u);
+            bn_sub_mod(x1, x2, m, x1);
+            if (bn_is_zero(u)) {
+                break;
+            }
+        } else {
+            bn_sub_raw(v, u, v);
+            bn_sub_mod(x2, x1, m, x2);
+            if (bn_is_zero(v)) {
+                break;
+            }
+        }
+    }
+
+    secure_zero$[BigUint](u);
+    secure_zero$[BigUint](v);
+    secure_zero$[BigUint](x1);
+    secure_zero$[BigUint](x2);
+    return *ok;
+}
+
+@internal
 func bn_sub_u64(a: &readonly BigUint, v: u64, out: &BigUint) {
     set out.n = *(a.n);
     let brw = @var(v);
@@ -786,15 +915,276 @@ func bn_miller_rabin_round(ctx: &readonly MontCtx, d: &readonly BigUint, s: usiz
     return false;
 }
 
+// Exact non-restoring bit-by-bit integer square root test (no multiplication or division).
+@internal
+func bn_is_perfect_square(a: &readonly BigUint): bool {
+    let bits = bn_bit_len(a);
+    if (bits == 0u) {
+        return true;
+    }
+    // Fast quadratic residue filter mod 64 (rejects 52/64 = 81.25% of non-squares in O(1)).
+    let r64 = *(a.l[0u]) & 63_u64;
+    let sq_mask64 = 0x0202_0212_0203_0213_u64;
+    if (((sq_mask64 >> @itoi(usize, r64)) & 1_u64) == 0_u64) {
+        return false;
+    }
+
+    let n = *(a.n);
+    let rem = @var(*a);
+    let res = @var(bn_zero(n));
+    let trial = @var(bn_zero(n));
+    let bit_pos = @var(((bits - 1u) >> 1u) << 1u);
+
+    while (true) {
+        // trial = res + (1 << bit_pos)
+        set trial.l = *(res.l);
+        set trial.n = n;
+        let w_idx = *bit_pos >> 6u;
+        let add_bit = 1_u64 << (*bit_pos & 63u);
+        let c = @var(add_bit);
+        let k = @var(w_idx);
+        while (*k < n && *c != 0_u64) {
+            let old = *(trial.l[*k]);
+            let sum = old + *c;
+            set trial.l[*k] = sum;
+            set c = u64_lt_bit(sum, old);
+            set k = *k + 1u;
+        }
+        let trial_overflow = *c != 0_u64;
+
+        bn_shr1_inplace(res);
+        if (!trial_overflow && bn_gte(rem, trial)) {
+            bn_sub_raw(rem, trial, rem);
+            set res.l[w_idx] = *(res.l[w_idx]) | add_bit;
+        }
+        if (*bit_pos == 0u) {
+            break;
+        }
+        set bit_pos = *bit_pos - 2u;
+    }
+    return bn_is_zero(rem);
+}
+
+// Compute Jacobi symbol (a / n) for odd n >= 1.
+@internal
+func u64_jacobi(a_in: u64, n_in: u64): i32 {
+    let a = @var(a_in % n_in);
+    let n = @var(n_in);
+    let res = @var(1_i32);
+    while (*a != 0_u64) {
+        while ((*a & 1_u64) == 0_u64) {
+            set a = *a >> 1u;
+            let n8 = *n & 7_u64;
+            if (n8 == 3_u64 || n8 == 5_u64) {
+                set res = -(*res);
+            }
+        }
+        let tmp = *a;
+        set a = *n;
+        set n = tmp;
+        if ((*a & 3_u64) == 3_u64 && (*n & 3_u64) == 3_u64) {
+            set res = -(*res);
+        }
+        set a = *a % *n;
+    }
+    if (*n == 1_u64) {
+        return *res;
+    }
+    return 0_i32;
+}
+
+// Compute Jacobi symbol (d_signed / n) for odd |d_signed| >= 3 and odd BigUint n >= 3.
+@internal
+func bn_jacobi_i64(d_signed: i64, n: &readonly BigUint): i32 {
+    let n_mod4 = *(n.l[0u]) & 3_u64;
+    let sign = @var(1_i32);
+    let a = @var(0_u64);
+    if (d_signed < 0_i64) {
+        if (n_mod4 == 3_u64) {
+            set sign = -1_i32;
+        }
+        set a = @itoi(u64, -d_signed);
+    } else {
+        set a = @itoi(u64, d_signed);
+    }
+    if ((*a & 3_u64) == 3_u64 && n_mod4 == 3_u64) {
+        set sign = -(*sign);
+    }
+    let r = bn_mod_u64(n, *a);
+    return *sign * u64_jacobi(r, *a);
+}
+
+@internal
+func bn_signed_i64_to_mont(val: i64, ctx: &readonly MontCtx, out: &BigUint) {
+    let n = *(ctx.m.n);
+    let mag = @var(0_u64);
+    let neg = val < 0_i64;
+    if (neg) {
+        set mag = @itoi(u64, -val);
+    } else {
+        set mag = @itoi(u64, val);
+    }
+    let raw = @var(bn_from_u64(*mag, n));
+    let tmp = @var(bn_zero(n));
+    bn_to_mont(raw, ctx, tmp);
+    if (neg) {
+        let zero = @var(bn_zero(n));
+        bn_sub_mod(zero, tmp, ctx.m, out);
+    } else {
+        set out.l = *(tmp.l);
+        set out.n = n;
+    }
+}
+
+// Strong Lucas probable prime test with Selfridge's Method A (P = 1, Q = (1 - D) / 4).
+// Combined with base-2 Miller-Rabin, forms the full Baillie-PSW primality test.
+@internal
+func bn_strong_lucas_test(cand: &readonly BigUint, ctx: &readonly MontCtx): bool {
+    if (bn_is_perfect_square(cand)) {
+        return false;
+    }
+    let n = *(cand.n);
+    let bits = bn_bit_len(cand);
+
+    // Selfridge Method A: first D in 5, -7, 9, -11, 13, -15, ... with Jacobi(D, n) == -1.
+    let d_val = @var(0_i64);
+    let k = @var(0_i64);
+    while (*k < 1000_i64) {
+        let mag = 2_i64 * (*k) + 5_i64;
+        let d_try = @var(mag);
+        if ((*k & 1_i64) != 0_i64) {
+            set d_try = -mag;
+        }
+        let j = bn_jacobi_i64(*d_try, cand);
+        if (j == 0_i32) {
+            if (bits > 64u || *(cand.l[0u]) > @itoi(u64, mag)) {
+                return false;
+            }
+        } else if (j == -1_i32) {
+            set d_val = *d_try;
+            break;
+        }
+        set k = *k + 1_i64;
+    }
+    if (*d_val == 0_i64) {
+        return false;
+    }
+
+    let q_val = (1_i64 - *d_val) / 4_i64;
+    let d_m = @var(bn_zero(n));
+    let q_m = @var(bn_zero(n));
+    bn_signed_i64_to_mont(*d_val, ctx, d_m);
+    bn_signed_i64_to_mont(q_val, ctx, q_m);
+    if (bn_is_zero(q_m)) {
+        return false;
+    }
+
+    // Factor delta = cand + 1 = d * 2^s with d odd (allow 1 extra limb if cand = 2^(64*n) - 1).
+    let delta = @var(bn_zero(n));
+    let c = @var(1_u64);
+    let i = @var(0u);
+    while (*i < n) {
+        let old = *(cand.l[*i]);
+        let sum = old + *c;
+        set delta.l[*i] = sum;
+        set c = u64_lt_bit(sum, old);
+        set i = *i + 1u;
+    }
+    if (*c != 0_u64) {
+        if (n >= RSA_MAX_LIMBS) {
+            return false;
+        }
+        set delta.l[n] = *c;
+        set delta.n = n + 1u;
+    }
+
+    let s = @var(0u);
+    while ((*(delta.l[0u]) & 1_u64) == 0_u64) {
+        bn_shr1_inplace(delta);
+        set s = *s + 1u;
+    }
+
+    // Binary Lucas chain (P = 1) in Montgomery domain: compute U_d, V_d, Q^d (mod cand).
+    let u = @var(*(ctx.r1));
+    let v = @var(*(ctx.r1));
+    let qk = @var(*q_m);
+    let t1 = @var(bn_zero(n));
+    let t2 = @var(bn_zero(n));
+    let t3 = @var(bn_zero(n));
+
+    let d_bits = bn_bit_len(delta);
+    let bit = @var(d_bits - 1u);
+    while (*bit > 0u) {
+        set bit = *bit - 1u;
+
+        // Doubling step: U' = U * V, V' = V^2 - 2*Qk, Qk' = Qk^2
+        bn_mont_mul(u, v, ctx, t1);
+        bn_mont_mul(v, v, ctx, t2);
+        bn_add_mod(qk, qk, ctx.m, t3);
+        bn_sub_mod(t2, t3, ctx.m, v);
+        set u.l = *(t1.l);
+        bn_mont_mul(qk, qk, ctx, qk);
+
+        // If bit of d is 1: U'' = (U' + V')/2, V'' = (D*U' + V')/2, Qk'' = Qk' * Q
+        if (((*(delta.l[*bit >> 6u]) >> (*bit & 63u)) & 1_u64) != 0_u64) {
+            bn_add_mod(u, v, ctx.m, t1);
+            bn_div2_mod(t1, ctx.m, t1);
+
+            bn_mont_mul(d_m, u, ctx, t2);
+            bn_add_mod(t2, v, ctx.m, t2);
+            bn_div2_mod(t2, ctx.m, v);
+
+            set u.l = *(t1.l);
+            bn_mont_mul(qk, q_m, ctx, qk);
+        }
+    }
+
+    if (bn_is_zero(u) || bn_is_zero(v)) {
+        return true;
+    }
+
+    let r = @var(1u);
+    while (*r < *s) {
+        // V_{2k} = V_k^2 - 2*Qk, Qk = Qk^2
+        bn_mont_mul(v, v, ctx, t2);
+        bn_add_mod(qk, qk, ctx.m, t3);
+        bn_sub_mod(t2, t3, ctx.m, v);
+        if (bn_is_zero(v)) {
+            return true;
+        }
+        bn_mont_mul(qk, qk, ctx, qk);
+        set r = *r + 1u;
+    }
+    return false;
+}
+
 @internal
 func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize): bool {
+    let bits = bn_bit_len(cand);
+    if (bits <= 1u) {
+        return false;
+    }
+    if (bits == 2u) {
+        return *(cand.l[0u]) == 2_u64 || *(cand.l[0u]) == 3_u64;
+    }
+    if ((*(cand.l[0u]) & 1_u64) == 0_u64) {
+        return false;
+    }
+
     // Small prime trial division
     let i = @var(0u);
     while (*i < 64u) {
-        if (bn_mod_u64(cand, RSA_SMALL_PRIMES[*i]) == 0_u64) {
+        let p = RSA_SMALL_PRIMES[*i];
+        if (bits <= 10u && *(cand.l[0u]) == p) {
+            return true;
+        }
+        if (bn_mod_u64(cand, p) == 0_u64) {
             return false;
         }
         set i = *i + 1u;
+    }
+    if (bits <= 17u && *(cand.l[0u]) < 100_489_u64) {
+        return true;
     }
 
     let n = *(cand.n);
@@ -809,16 +1199,26 @@ func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize):
     let ctx = @var_uninit(MontCtx);
     bn_mont_ctx_init(cand, ctx);
 
-    // Base 2 fast filter first
+    // 1. Baillie-PSW: base-2 Miller-Rabin followed by Strong Lucas probable prime test.
     let base = @var(bn_from_u64(2_u64, n));
     if (!bn_miller_rabin_round(ctx, d, *s, base)) {
         return false;
     }
+    if (!bn_strong_lucas_test(cand, ctx)) {
+        return false;
+    }
 
-    // Additional random bases
+    // 2. Additional random Miller-Rabin bases for cryptographic prime generation.
+    let max_a = @var(0xFFFF_FFFF_FFFF_FFFF_u64);
+    if (bits <= 64u && *(cand.l[0u]) <= *max_a) {
+        set max_a = *(cand.l[0u]) - 1_u64;
+    }
+    if (*max_a <= 3_u64) {
+        return true;
+    }
     let r = @var(1u);
     while (*r < rounds) {
-        let a_val = u64::random_range(rng, 3_u64, 0xFFFF_FFFF_FFFF_FFFF_u64);
+        let a_val = u64::random_range(rng, 3_u64, *max_a);
         set base = bn_from_u64(a_val, n);
         if (!bn_miller_rabin_round(ctx, d, *s, base)) {
             return false;

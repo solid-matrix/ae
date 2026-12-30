@@ -110,7 +110,7 @@ struct ChaCha20Rng {
 @public
 let ChaCha20Rng::SEED_SIZE: usize = 32u;
 
-/// 使用 32 字节高熵种子引用构造 ChaCha20Rng（生产环境请从 `os::random_bytes` 获取种子）。
+/// 使用 32 字节高熵种子引用构造 ChaCha20Rng（生产环境请从 `os::Entropy::fill` 获取种子）。
 @public
 func ChaCha20Rng::make(seed: &readonly [32u]u8): ChaCha20Rng {
     return ChaCha20Rng{ core = chacha_rng_core_make(seed, 0_u64, 10u) };

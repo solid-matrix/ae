@@ -38,3 +38,97 @@ func test_fnv1a_vectors() {
     testing::assert_u64_eq(Fnv1a64::hash(String::as_view("foobar")), 0x8594_4171_F739_67E8_u64, "fnv1a64 foobar");
     testing::assert_u64_eq(Fnv1a64::hash(String::as_view("123456789")), 0x06D5_5739_23C6_CDFC_u64, "fnv1a64 123456789");
 }
+
+@internal
+func ref_crc32_bitwise(data: View$[u8], poly: u32): u32 {
+    let crc = @var(0xFFFF_FFFF_u32);
+    let i = @var(0u);
+    while (*i < data.len) {
+        set crc = *crc ^ @itoi(u32, *@offset(data.data, @itoi(isize, *i)));
+        let b = @var(0u);
+        while (*b < 8u) {
+            if ((*crc & 1_u32) != 0_u32) {
+                set crc = (*crc >> 1u) ^ poly;
+            } else {
+                set crc = *crc >> 1u;
+            }
+            set b = *b + 1u;
+        }
+        set i = *i + 1u;
+    }
+    return ~(*crc);
+}
+
+@internal
+func ref_crc64_bitwise(data: View$[u8], poly: u64): u64 {
+    let crc = @var(0xFFFF_FFFF_FFFF_FFFF_u64);
+    let i = @var(0u);
+    while (*i < data.len) {
+        set crc = *crc ^ @itoi(u64, *@offset(data.data, @itoi(isize, *i)));
+        let b = @var(0u);
+        while (*b < 8u) {
+            if ((*crc & 1_u64) != 0_u64) {
+                set crc = (*crc >> 1u) ^ poly;
+            } else {
+                set crc = *crc >> 1u;
+            }
+            set b = *b + 1u;
+        }
+        set i = *i + 1u;
+    }
+    return ~(*crc);
+}
+
+@test
+func test_crc_slice8_boundaries_and_unaligned() {
+    let buf = @var_uninit([96u]u8);
+    let i = @var(0u);
+    while (*i < 96u) {
+        set buf[*i] = @itoi(u8, (*i * 131u + 17u) & 255u);
+        set i = *i + 1u;
+    }
+    let full = View$[u8]::from_array$[96u](buf);
+
+    // Verify every length 0..=73 against bit-by-bit reference across all 4 CRCs
+    let len = @var(0u);
+    while (*len <= 73u) {
+        let sub = View$[u8]::sub(full, 0u, *len);
+        testing::assert_u64_eq(@itoi(u64, Crc32::hash(sub)), @itoi(u64, ref_crc32_bitwise(sub, 0xEDB8_8320_u32)), "crc32 slice8 len");
+        testing::assert_u64_eq(@itoi(u64, Crc32c::hash(sub)), @itoi(u64, ref_crc32_bitwise(sub, 0x82F6_3B78_u32)), "crc32c slice8 len");
+        testing::assert_u64_eq(Crc64::hash(sub), ref_crc64_bitwise(sub, 0xC96C_5795_D787_0F42_u64), "crc64 slice8 len");
+        testing::assert_u64_eq(Crc64Iso::hash(sub), ref_crc64_bitwise(sub, 0xD800_0000_0000_0000_u64), "crc64iso slice8 len");
+        set len = *len + 1u;
+    }
+
+    // Verify unaligned starting offsets 1..=7 and streaming split across 8-byte boundaries
+    let off = @var(1u);
+    while (*off < 8u) {
+        let sub = View$[u8]::sub(full, *off, 67u);
+        testing::assert_u64_eq(@itoi(u64, Crc32::hash(sub)), @itoi(u64, ref_crc32_bitwise(sub, 0xEDB8_8320_u32)), "crc32 unaligned");
+        testing::assert_u64_eq(@itoi(u64, Crc32c::hash(sub)), @itoi(u64, ref_crc32_bitwise(sub, 0x82F6_3B78_u32)), "crc32c unaligned");
+        testing::assert_u64_eq(Crc64::hash(sub), ref_crc64_bitwise(sub, 0xC96C_5795_D787_0F42_u64), "crc64 unaligned");
+        testing::assert_u64_eq(Crc64Iso::hash(sub), ref_crc64_bitwise(sub, 0xD800_0000_0000_0000_u64), "crc64iso unaligned");
+        set off = *off + 1u;
+    }
+
+    let c32 = @var(Crc32::make());
+    let c32c = @var(Crc32c::make());
+    let c64 = @var(Crc64::make());
+    let c64i = @var(Crc64Iso::make());
+    let pos = @var(0u);
+    let step = @var(1u);
+    while (*pos < 96u) {
+        let take = usize::min(*step, 96u - *pos);
+        let chunk = View$[u8]::sub(full, *pos, take);
+        Crc32::update(c32, chunk);
+        Crc32c::update(c32c, chunk);
+        Crc64::update(c64, chunk);
+        Crc64Iso::update(c64i, chunk);
+        set pos = *pos + take;
+        set step = (*step % 13u) + 1u;
+    }
+    testing::assert_u64_eq(@itoi(u64, Crc32::finish(c32)), @itoi(u64, Crc32::hash(full)), "crc32 streaming vs oneshot");
+    testing::assert_u64_eq(@itoi(u64, Crc32c::finish(c32c)), @itoi(u64, Crc32c::hash(full)), "crc32c streaming vs oneshot");
+    testing::assert_u64_eq(Crc64::finish(c64), Crc64::hash(full), "crc64 streaming vs oneshot");
+    testing::assert_u64_eq(Crc64Iso::finish(c64i), Crc64Iso::hash(full), "crc64iso streaming vs oneshot");
+}

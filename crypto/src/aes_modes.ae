@@ -421,6 +421,13 @@ func aes_cmac_core_make(rk: &readonly [60u]u32, nr: usize): AesCmacCore {
 }
 
 @internal
+func aes_cmac_core_reset(c: &AesCmacCore) {
+    secure_zero$[[16u]u8](c.state);
+    secure_zero$[[16u]u8](c.buf);
+    set c.buf_len = 0u;
+}
+
+@internal
 func aes_cmac_core_update(c: &AesCmacCore, data: View$[u8]) {
     if (data.len == 0u) {
         return;
@@ -504,6 +511,12 @@ func Aes128Cmac::make(key: [16u]u8): Aes128Cmac {
     return res;
 }
 
+/// 重置 AES-128-CMAC 状态至初始空消息状态（保留已展开的密钥与子密钥）。
+@public
+func Aes128Cmac::reset(m: &Aes128Cmac) {
+    aes_cmac_core_reset(m.core);
+}
+
 /// 向 AES-128-CMAC 追加消息字节。
 @public
 func Aes128Cmac::update(m: &Aes128Cmac, data: View$[u8]) {
@@ -563,6 +576,12 @@ func Aes256Cmac::make(key: &readonly [32u]u8): Aes256Cmac {
     let res = Aes256Cmac{ core = aes_cmac_core_make(c.rk, 14u) };
     secure_zero$[Aes256](c);
     return res;
+}
+
+/// 重置 AES-256-CMAC 状态至初始空消息状态（保留已展开的密钥与子密钥）。
+@public
+func Aes256Cmac::reset(m: &Aes256Cmac) {
+    aes_cmac_core_reset(m.core);
 }
 
 /// 向 AES-256-CMAC 追加消息字节。

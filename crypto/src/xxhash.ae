@@ -273,6 +273,19 @@ func XxHash32::make(): XxHash32 {
     return XxHash32::with_seed(0_u32);
 }
 
+/// 重置 XXH32 状态至初始空输入状态（保留原种子）。
+@public
+func XxHash32::reset(h: &XxHash32) {
+    let seed = *(h.seed);
+    set h.v1 = seed + XXH_PRIME32_1 + XXH_PRIME32_2;
+    set h.v2 = seed + XXH_PRIME32_2;
+    set h.v3 = seed;
+    set h.v4 = seed - XXH_PRIME32_1;
+    set h.total_len = 0_u64;
+    Memory::zero_bytes(h.buf[0u], 16u);
+    set h.buf_len = 0u;
+}
+
 @internal
 func xxh32_round_vec(acc: Simd$[u32, 4u], input: Simd$[u32, 4u]): Simd$[u32, 4u] {
     let vp1 = Simd$[u32, 4u]::splat(XXH_PRIME32_1);
@@ -431,6 +444,19 @@ func XxHash64::with_seed(seed: u64): XxHash64 {
 @public
 func XxHash64::make(): XxHash64 {
     return XxHash64::with_seed(0_u64);
+}
+
+/// 重置 XXH64 状态至初始空输入状态（保留原种子）。
+@public
+func XxHash64::reset(h: &XxHash64) {
+    let seed = *(h.seed);
+    set h.v1 = seed + XXH_PRIME64_1 + XXH_PRIME64_2;
+    set h.v2 = seed + XXH_PRIME64_2;
+    set h.v3 = seed;
+    set h.v4 = seed - XXH_PRIME64_1;
+    set h.total_len = 0_u64;
+    Memory::zero_bytes(h.buf[0u], 32u);
+    set h.buf_len = 0u;
 }
 
 /// 向 XXH64 追加字节数据。
@@ -873,6 +899,24 @@ func xxh3_state_make(seed: u64): Xxh3State {
 }
 
 @internal
+func xxh3_state_reset(st: &Xxh3State) {
+    set st.acc = [8u]u64{
+        @itoi(u64, XXH_PRIME32_3),
+        XXH_PRIME64_1,
+        XXH_PRIME64_2,
+        XXH_PRIME64_3,
+        XXH_PRIME64_4,
+        @itoi(u64, XXH_PRIME32_2),
+        XXH_PRIME64_5,
+        @itoi(u64, XXH_PRIME32_1),
+    };
+    Memory::zero_bytes(st.buf[0u], 256u);
+    set st.buf_len = 0u;
+    set st.stripes_so_far = 0u;
+    set st.total_len = 0_u64;
+}
+
+@internal
 func xxh3_consume_stripes(st: &Xxh3State, data: &readonly u8, count: usize) {
     let i = @var(0u);
     while (*i < count) {
@@ -980,6 +1024,12 @@ func XxHash3::make(): XxHash3 {
     return XxHash3::with_seed(0_u64);
 }
 
+/// 重置 XXH3（64 位）状态至初始空输入状态（保留原种子与派生密钥表）。
+@public
+func XxHash3::reset(h: &XxHash3) {
+    xxh3_state_reset(h.st);
+}
+
 /// 向 XXH3（64 位）追加字节数据。
 @public
 func XxHash3::update(h: &XxHash3, data: View$[u8]) {
@@ -1042,6 +1092,12 @@ func XxHash3_128::with_seed(seed: u64): XxHash3_128 {
 @public
 func XxHash3_128::make(): XxHash3_128 {
     return XxHash3_128::with_seed(0_u64);
+}
+
+/// 重置 XXH3（128 位）状态至初始空输入状态（保留原种子与派生密钥表）。
+@public
+func XxHash3_128::reset(h: &XxHash3_128) {
+    xxh3_state_reset(h.st);
 }
 
 /// 向 XXH3（128 位）追加字节数据。

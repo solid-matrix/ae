@@ -53,6 +53,8 @@ struct Blake2b {
     @internal buf: [128u]u8,
     @internal buf_len: usize,
     @internal out_len: usize,
+    @internal key_buf: [64u]u8,
+    @internal key_len: usize,
 }
 
 /// BLAKE2b 默认与最大摘要长度（64 字节）。
@@ -192,10 +194,13 @@ func Blake2b::with_len(out_len: usize, key: View$[u8]): Result$[Blake2b, Error] 
         buf = @zeroed([128u]u8),
         buf_len = 0u,
         out_len = out_len,
+        key_buf = @zeroed([64u]u8),
+        key_len = key.len,
     });
     let param0 = 0x0101_0000_u64 | (@itoi(u64, key.len) << 8u) | @itoi(u64, out_len);
     set st.h[0u] = *(st.h[0u]) ^ param0;
     if (key.len > 0u) {
+        Memory::copy_bytes(st.key_buf[0u], key.data, key.len);
         Memory::copy_bytes(st.buf[0u], key.data, key.len);
         set st.buf_len = 128u;
     }
@@ -213,6 +218,23 @@ func Blake2b::make(): Blake2b {
 @public
 func Blake2b::make_keyed(key: View$[u8]): Result$[Blake2b, Error] {
     return Blake2b::with_len(64u, key);
+}
+
+/// 重置 BLAKE2b 状态至初始空输入状态（保留原有的输出长度与密钥配置）。
+@public
+func Blake2b::reset(s: &Blake2b) {
+    set s.h = *BLAKE2B_IV;
+    let param0 = 0x0101_0000_u64 | (@itoi(u64, *(s.key_len)) << 8u) | @itoi(u64, *(s.out_len));
+    set s.h[0u] = *(s.h[0u]) ^ param0;
+    set s.t0 = 0_u64;
+    set s.t1 = 0_u64;
+    secure_zero$[[128u]u8](s.buf);
+    if (*(s.key_len) > 0u) {
+        Memory::copy_bytes(s.buf[0u], s.key_buf[0u], *(s.key_len));
+        set s.buf_len = 128u;
+    } else {
+        set s.buf_len = 0u;
+    }
 }
 
 /// 向 BLAKE2b 状态追加输入字节。
@@ -332,6 +354,8 @@ struct Blake2s {
     @internal buf: [64u]u8,
     @internal buf_len: usize,
     @internal out_len: usize,
+    @internal key_buf: [32u]u8,
+    @internal key_len: usize,
 }
 
 /// BLAKE2s 默认与最大摘要长度（32 字节）。
@@ -471,10 +495,13 @@ func Blake2s::with_len(out_len: usize, key: View$[u8]): Result$[Blake2s, Error] 
         buf = @zeroed([64u]u8),
         buf_len = 0u,
         out_len = out_len,
+        key_buf = @zeroed([32u]u8),
+        key_len = key.len,
     });
     let param0 = 0x0101_0000_u32 | (@itoi(u32, key.len) << 8u) | @itoi(u32, out_len);
     set st.h[0u] = *(st.h[0u]) ^ param0;
     if (key.len > 0u) {
+        Memory::copy_bytes(st.key_buf[0u], key.data, key.len);
         Memory::copy_bytes(st.buf[0u], key.data, key.len);
         set st.buf_len = 64u;
     }
@@ -492,6 +519,23 @@ func Blake2s::make(): Blake2s {
 @public
 func Blake2s::make_keyed(key: View$[u8]): Result$[Blake2s, Error] {
     return Blake2s::with_len(32u, key);
+}
+
+/// 重置 BLAKE2s 状态至初始空输入状态（保留原有的输出长度与密钥配置）。
+@public
+func Blake2s::reset(s: &Blake2s) {
+    set s.h = *BLAKE2S_IV;
+    let param0 = 0x0101_0000_u32 | (@itoi(u32, *(s.key_len)) << 8u) | @itoi(u32, *(s.out_len));
+    set s.h[0u] = *(s.h[0u]) ^ param0;
+    set s.t0 = 0_u32;
+    set s.t1 = 0_u32;
+    secure_zero$[[64u]u8](s.buf);
+    if (*(s.key_len) > 0u) {
+        Memory::copy_bytes(s.buf[0u], s.key_buf[0u], *(s.key_len));
+        set s.buf_len = 64u;
+    } else {
+        set s.buf_len = 0u;
+    }
 }
 
 /// 向 BLAKE2s 状态追加输入字节。

@@ -114,6 +114,18 @@ func Poly1305::make(key: &readonly [32u]u8): Poly1305 {
     };
 }
 
+/// 重置 Poly1305 累加器状态至初始空消息状态（保留内部密钥参数）。
+///
+/// > 安全警告：Poly1305 是一次性消息认证码（one-time MAC），严禁使用同一 32 字节密钥对两条不同的传输消息生成认证标签，否则攻击者可直接恢复密钥并伪造任意消息；此方法仅适用于测试或放弃未发送草稿后的重算。
+@public
+func Poly1305::reset(p: &Poly1305) {
+    set p.h0 = 0_u64;
+    set p.h1 = 0_u64;
+    set p.h2 = 0_u64;
+    secure_zero$[[16u]u8](p.buf);
+    set p.buf_len = 0u;
+}
+
 /// 向 Poly1305 追加消息字节。
 @public
 func Poly1305::update(p: &Poly1305, data: View$[u8]) {

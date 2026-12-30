@@ -3,108 +3,50 @@
 // Adler32 (RFC 1950), Fnv1a32, and Fnv1a64.
 
 @internal
-let CRC32_IEEE_NIB: &readonly [16u]u32 = @const([16u]u32{
-    0x0000_0000_u32,
-    0x1DB7_1064_u32,
-    0x3B6E_20C8_u32,
-    0x26D9_30AC_u32,
-    0x76DC_4190_u32,
-    0x6B6B_51F4_u32,
-    0x4DB2_6158_u32,
-    0x5005_713C_u32,
-    0xEDB8_8320_u32,
-    0xF00F_9344_u32,
-    0xD6D6_A3E8_u32,
-    0xCB61_B38C_u32,
-    0x9B64_C2B0_u32,
-    0x86D3_D2D4_u32,
-    0xA00A_E278_u32,
-    0xBDBDF21C_u32,
-});
-
-@internal
-let CRC32_CAST_NIB: &readonly [16u]u32 = @const([16u]u32{
-    0x0000_0000_u32,
-    0x105E_C76F_u32,
-    0x20BD_8EDE_u32,
-    0x30E3_49B1_u32,
-    0x417B_1DBC_u32,
-    0x5125_DAD3_u32,
-    0x61C6_9362_u32,
-    0x7198_540D_u32,
-    0x82F6_3B78_u32,
-    0x92A8_FC17_u32,
-    0xA24B_B5A6_u32,
-    0xB215_72C9_u32,
-    0xC38D_26C4_u32,
-    0xD3D3_E1AB_u32,
-    0xE330_A81A_u32,
-    0xF36E_6F75_u32,
-});
-
-@internal
-let CRC64_ECMA_NIB: &readonly [16u]u64 = @const([16u]u64{
-    0x0000_0000_0000_0000_u64,
-    0x7D9B_A138_5133_6649_u64,
-    0xFB37_4270_A266_CC92_u64,
-    0x86AC_E348_F355_AADB_u64,
-    0x64B6_2BCA_EBC3_87A1_u64,
-    0x192D_8AF2_BAF0_E1E8_u64,
-    0x9F81_69BA_49A5_4B33_u64,
-    0xE21A_C882_1896_2D7A_u64,
-    0xC96C_5795_D787_0F42_u64,
-    0xB4F7_F6AD_86B4_690B_u64,
-    0x325B_15E5_75E1_C3D0_u64,
-    0x4FC0_B4DD_24D2_A599_u64,
-    0xADDA_7C5F_3C44_88E3_u64,
-    0xD041_DD67_6D77_EEAA_u64,
-    0x56ED_3E2F_9E22_4471_u64,
-    0x2B76_9F17_CF11_2238_u64,
-});
-
-@internal
-let CRC64_ISO_NIB: &readonly [16u]u64 = @const([16u]u64{
-    0x0000_0000_0000_0000_u64,
-    0x1B00_0000_0000_0000_u64,
-    0x3600_0000_0000_0000_u64,
-    0x2D00_0000_0000_0000_u64,
-    0x6C00_0000_0000_0000_u64,
-    0x7700_0000_0000_0000_u64,
-    0x5A00_0000_0000_0000_u64,
-    0x4100_0000_0000_0000_u64,
-    0xD800_0000_0000_0000_u64,
-    0xC300_0000_0000_0000_u64,
-    0xEE00_0000_0000_0000_u64,
-    0xF500_0000_0000_0000_u64,
-    0xB400_0000_0000_0000_u64,
-    0xAF00_0000_0000_0000_u64,
-    0x8200_0000_0000_0000_u64,
-    0x9900_0000_0000_0000_u64,
-});
-
-@internal
-func crc32_update_table(crc: u32, data: View$[u8], tbl: &readonly [16u]u32): u32 {
+func crc32_update_slice8(crc: u32, data: View$[u8], tbl: &readonly [8u][256u]u32): u32 {
     let c = @var(crc);
     let i = @var(0u);
+    while (*i + 8u <= data.len) {
+        let p = @offset(data.data, @itoi(isize, *i));
+        let w0 = *c ^ load_le_u32(p);
+        let w1 = load_le_u32(@offset(p, 4i));
+        set c = *(tbl[7u][@itoi(usize, w0 & 0xFF_u32)])
+            ^ *(tbl[6u][@itoi(usize, (w0 >> 8u) & 0xFF_u32)])
+            ^ *(tbl[5u][@itoi(usize, (w0 >> 16u) & 0xFF_u32)])
+            ^ *(tbl[4u][@itoi(usize, w0 >> 24u)])
+            ^ *(tbl[3u][@itoi(usize, w1 & 0xFF_u32)])
+            ^ *(tbl[2u][@itoi(usize, (w1 >> 8u) & 0xFF_u32)])
+            ^ *(tbl[1u][@itoi(usize, (w1 >> 16u) & 0xFF_u32)])
+            ^ *(tbl[0u][@itoi(usize, w1 >> 24u)]);
+        set i = *i + 8u;
+    }
     while (*i < data.len) {
         let b = @itoi(u32, *@offset(data.data, @itoi(isize, *i)));
-        set c = *c ^ b;
-        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u32)]);
-        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u32)]);
+        set c = (*c >> 8u) ^ *(tbl[0u][@itoi(usize, (*c ^ b) & 0xFF_u32)]);
         set i = *i + 1u;
     }
     return *c;
 }
 
 @internal
-func crc64_update_table(crc: u64, data: View$[u8], tbl: &readonly [16u]u64): u64 {
+func crc64_update_slice8(crc: u64, data: View$[u8], tbl: &readonly [8u][256u]u64): u64 {
     let c = @var(crc);
     let i = @var(0u);
+    while (*i + 8u <= data.len) {
+        let w = *c ^ load_le_u64(@offset(data.data, @itoi(isize, *i)));
+        set c = *(tbl[7u][@itoi(usize, w & 0xFF_u64)])
+            ^ *(tbl[6u][@itoi(usize, (w >> 8u) & 0xFF_u64)])
+            ^ *(tbl[5u][@itoi(usize, (w >> 16u) & 0xFF_u64)])
+            ^ *(tbl[4u][@itoi(usize, (w >> 24u) & 0xFF_u64)])
+            ^ *(tbl[3u][@itoi(usize, (w >> 32u) & 0xFF_u64)])
+            ^ *(tbl[2u][@itoi(usize, (w >> 40u) & 0xFF_u64)])
+            ^ *(tbl[1u][@itoi(usize, (w >> 48u) & 0xFF_u64)])
+            ^ *(tbl[0u][@itoi(usize, w >> 56u)]);
+        set i = *i + 8u;
+    }
     while (*i < data.len) {
         let b = @itoi(u64, *@offset(data.data, @itoi(isize, *i)));
-        set c = *c ^ b;
-        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u64)]);
-        set c = (*c >> 4u) ^ *(tbl[@itoi(usize, *c & 0x0F_u64)]);
+        set c = (*c >> 8u) ^ *(tbl[0u][@itoi(usize, (*c ^ b) & 0xFF_u64)]);
         set i = *i + 1u;
     }
     return *c;
@@ -135,7 +77,7 @@ func Crc32::reset(h: &Crc32) {
 /// 向 CRC-32 追加字节数据。
 @public
 func Crc32::update(h: &Crc32, data: View$[u8]) {
-    set h.crc = crc32_update_table(*(h.crc), data, CRC32_IEEE_NIB);
+    set h.crc = crc32_update_slice8(*(h.crc), data, CRC32_IEEE_T8);
 }
 
 /// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
@@ -179,7 +121,7 @@ func Crc32c::reset(h: &Crc32c) {
 /// 向 CRC-32C 追加字节数据。
 @public
 func Crc32c::update(h: &Crc32c, data: View$[u8]) {
-    set h.crc = crc32_update_table(*(h.crc), data, CRC32_CAST_NIB);
+    set h.crc = crc32_update_slice8(*(h.crc), data, CRC32_CAST_T8);
 }
 
 /// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
@@ -227,7 +169,7 @@ func Crc64::reset(h: &Crc64) {
 /// 向 CRC-64 追加字节数据。
 @public
 func Crc64::update(h: &Crc64, data: View$[u8]) {
-    set h.crc = crc64_update_table(*(h.crc), data, CRC64_ECMA_NIB);
+    set h.crc = crc64_update_slice8(*(h.crc), data, CRC64_ECMA_T8);
 }
 
 /// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
@@ -271,7 +213,7 @@ func Crc64Iso::reset(h: &Crc64Iso) {
 /// 向 CRC-64/ISO 追加字节数据。
 @public
 func Crc64Iso::update(h: &Crc64Iso, data: View$[u8]) {
-    set h.crc = crc64_update_table(*(h.crc), data, CRC64_ISO_NIB);
+    set h.crc = crc64_update_slice8(*(h.crc), data, CRC64_ISO_T8);
 }
 
 /// 借出对接 `core::Writer` 的流式写入接口（无缓冲直通 `update`）。
