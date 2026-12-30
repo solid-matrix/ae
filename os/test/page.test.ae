@@ -61,12 +61,12 @@ func test_page_allocator_basic_and_overaligned() {
     );
     let i = @var(0u);
     while (*i < ps + 123u) {
-        testing::assert_eq_fmt$[u8](*@offset(p1, @itoi(isize, *i)), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(p1, *i), 0_u8, @location());
         set i = *i + 1u;
     }
     Memory::fill_bytes(p1, 0x5A_u8, ps + 123u);
     testing::assert_eq_fmt$[u8](*p1, 0x5A_u8, @location());
-    testing::assert_eq_fmt$[u8](*@offset(p1, @itoi(isize, ps + 122u)), 0x5A_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p1, ps + 122u), 0x5A_u8, @location());
     Allocator::free_raw(alloc, p1, ps + 123u, 8u);
 
     // Over-aligned allocations exceeding both page_size (4 KiB) and Windows granularity (64 KiB).
@@ -82,7 +82,7 @@ func test_page_allocator_basic_and_overaligned() {
         testing::assert(Memory::is_aligned(@bitcast(usize, ptr), al), @location());
         Memory::fill_bytes(ptr, 0xC3_u8, req_len);
         testing::assert_eq_fmt$[u8](*ptr, 0xC3_u8, @location());
-        testing::assert_eq_fmt$[u8](*@offset(ptr, @itoi(isize, req_len - 1u)), 0xC3_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(ptr, req_len - 1u), 0xC3_u8, @location());
 
         // Realloc growing across pages must preserve both data and over-alignment.
         let grown_len = ps * 10u + 33u;
@@ -92,7 +92,7 @@ func test_page_allocator_basic_and_overaligned() {
         );
         testing::assert(Memory::is_aligned(@bitcast(usize, ptr2), al), @location());
         testing::assert_eq_fmt$[u8](*ptr2, 0xC3_u8, @location());
-        testing::assert_eq_fmt$[u8](*@offset(ptr2, @itoi(isize, req_len - 1u)), 0xC3_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(ptr2, req_len - 1u), 0xC3_u8, @location());
         Allocator::free_raw(alloc, ptr2, grown_len, al);
         set idx = *idx + 1u;
     }
@@ -108,7 +108,7 @@ func test_page_allocator_resize_remap_and_buffer() {
 
     // Same-page resize succeeds in place.
     testing::assert(Allocator::resize_raw(alloc, p, ps * 2u, ps + 100u, 16u), @location());
-    testing::assert_eq_fmt$[u8](*@offset(p, @itoi(isize, ps + 99u)), 0x33_u8, @location());
+    testing::assert_eq_fmt$[u8](*@offset(p, ps + 99u), 0x33_u8, @location());
 
     // Cross-page in-place grow must fail (preserving old block).
     testing::assert(!Allocator::resize_raw(alloc, p, ps + 100u, ps * 4u, 16u), @location());

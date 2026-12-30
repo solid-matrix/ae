@@ -432,68 +432,78 @@ func expect_near_f32(actual: f32, expected: f32, tol: f32, msg: String) {
 }
 
 // =========================================================================
-// Result / Status / Option / Error assertions (auto-formats Err on failure)
+// Result / Status / Option / Error assertions (auto-formats Error on failure)
 // =========================================================================
 
 @public
 func assert_ok$[T, E](res: Result$[T, E], msg: String): T
     require E::format(&Writer, E, String): Status$[Error]
 {
-    if (res is Result$[T, E]::Ok) {
-        return res as Result$[T, E]::Ok;
+    match (res)
+    ::Value as val {
+        return val;
     }
-    let buf = @var_uninit([768u]u8);
-    let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
-    w_str(w, "assert_ok failed: got Err(");
-    w_fmt$[E](w, res as Result$[T, E]::Err);
-    w_str(w, ")");
-    w_msg_suffix(w, msg);
-    abort(Writer::buffered_string(w));
+    ::Error as err {
+        let buf = @var_uninit([768u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        w_str(w, "assert_ok failed: got Error(");
+        w_fmt$[E](w, err);
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
+    }
 }
 
 @public
 func assert_err$[T, E](res: Result$[T, E], msg: String): E {
-    if (res is Result$[T, E]::Err) {
-        return res as Result$[T, E]::Err;
+    match (res)
+    ::Error as err {
+        return err;
     }
-    emit_simple_failure(true, "assert_err failed: got Ok", msg);
-    abort(msg);
+    ::Value {
+        emit_simple_failure(true, "assert_err failed: got Value", msg);
+        abort(msg);
+    }
 }
 
 @public
 func assert_err_kind$[T](res: Result$[T, Error], expected: ErrorKind, msg: String): Error {
-    if (res is Result$[T, Error]::Ok) {
+    match (res)
+    ::Value {
         let buf = @var_uninit([512u]u8);
         let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
-        w_str(w, "assert_err_kind failed: got Ok, expected Err(");
+        w_str(w, "assert_err_kind failed: got Value, expected Error(");
         w_str(w, ErrorKind::name(expected));
         w_str(w, ")");
         w_msg_suffix(w, msg);
         abort(Writer::buffered_string(w));
     }
-    let err = res as Result$[T, Error]::Err;
-    if (err.kind != expected) {
-        let buf = @var_uninit([768u]u8);
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
-        w_str(w, "assert_err_kind failed: actual=");
-        w_fmt$[Error](w, err);
-        w_str(w, ", expected kind=");
-        w_str(w, ErrorKind::name(expected));
-        w_msg_suffix(w, msg);
-        abort(Writer::buffered_string(w));
+    ::Error as err {
+        if (err.kind != expected) {
+            let buf = @var_uninit([768u]u8);
+            let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+            w_str(w, "assert_err_kind failed: actual=");
+            w_fmt$[Error](w, err);
+            w_str(w, ", expected kind=");
+            w_str(w, ErrorKind::name(expected));
+            w_msg_suffix(w, msg);
+            abort(Writer::buffered_string(w));
+        }
+        return err;
     }
-    return err;
 }
 
 @public
 func assert_status_ok$[E](st: Status$[E], msg: String)
     require E::format(&Writer, E, String): Status$[Error]
 {
-    if (st is Status$[E]::Err) {
+    match (st)
+    ::Success {}
+    ::Error as err {
         let buf = @var_uninit([768u]u8);
         let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
-        w_str(w, "assert_status_ok failed: got Err(");
-        w_fmt$[E](w, st as Status$[E]::Err);
+        w_str(w, "assert_status_ok failed: got Error(");
+        w_fmt$[E](w, err);
         w_str(w, ")");
         w_msg_suffix(w, msg);
         abort(Writer::buffered_string(w));
@@ -502,36 +512,41 @@ func assert_status_ok$[E](st: Status$[E], msg: String)
 
 @public
 func assert_status_err$[E](st: Status$[E], msg: String): E {
-    if (st is Status$[E]::Err) {
-        return st as Status$[E]::Err;
+    match (st)
+    ::Error as err {
+        return err;
     }
-    emit_simple_failure(true, "assert_status_err failed: got Ok", msg);
-    abort(msg);
+    ::Success {
+        emit_simple_failure(true, "assert_status_err failed: got Success", msg);
+        abort(msg);
+    }
 }
 
 @public
 func assert_status_err_kind(st: Status$[Error], expected: ErrorKind, msg: String): Error {
-    if (st is Status$[Error]::Ok) {
+    match (st)
+    ::Success {
         let buf = @var_uninit([512u]u8);
         let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
-        w_str(w, "assert_status_err_kind failed: got Ok, expected Err(");
+        w_str(w, "assert_status_err_kind failed: got Success, expected Error(");
         w_str(w, ErrorKind::name(expected));
         w_str(w, ")");
         w_msg_suffix(w, msg);
         abort(Writer::buffered_string(w));
     }
-    let err = st as Status$[Error]::Err;
-    if (err.kind != expected) {
-        let buf = @var_uninit([768u]u8);
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
-        w_str(w, "assert_status_err_kind failed: actual=");
-        w_fmt$[Error](w, err);
-        w_str(w, ", expected kind=");
-        w_str(w, ErrorKind::name(expected));
-        w_msg_suffix(w, msg);
-        abort(Writer::buffered_string(w));
+    ::Error as err {
+        if (err.kind != expected) {
+            let buf = @var_uninit([768u]u8);
+            let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+            w_str(w, "assert_status_err_kind failed: actual=");
+            w_fmt$[Error](w, err);
+            w_str(w, ", expected kind=");
+            w_str(w, ErrorKind::name(expected));
+            w_msg_suffix(w, msg);
+            abort(Writer::buffered_string(w));
+        }
+        return err;
     }
-    return err;
 }
 
 @internal
@@ -566,23 +581,26 @@ func expect_error_kind(actual: Error, expected: ErrorKind, msg: String) {
 
 @public
 func assert_some$[T](opt: Option$[T], msg: String): T {
-    if (opt is Option$[T]::Some) {
-        return opt as Option$[T]::Some;
+    match (opt)
+    ::Some as val {
+        return val;
     }
-    emit_simple_failure(true, "assert_some failed: got None", msg);
-    abort(msg);
+    ::None {
+        emit_simple_failure(true, "assert_some failed: got None", msg);
+        abort(msg);
+    }
 }
 
 @public
 func assert_none$[T](opt: Option$[T], msg: String) {
-    if (opt is Option$[T]::Some) {
+    if (opt is ::Some) {
         emit_simple_failure(true, "assert_none failed: got Some", msg);
     }
 }
 
 @public
 func expect_none$[T](opt: Option$[T], msg: String) {
-    if (opt is Option$[T]::Some) {
+    if (opt is ::Some) {
         emit_simple_failure(false, "expect_none failed: got Some", msg);
     }
 }

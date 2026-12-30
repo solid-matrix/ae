@@ -1,28 +1,26 @@
 // macOS (Darwin) POSIX fork + execve + FD_CLOEXEC error pipe + poll(2) backend for Child.
 
-// "/dev/null\0"
 @internal
 let MACOS_DEV_NULL: &readonly [10u]u8 = @const([10u]u8{
-    47_u8,
-    100_u8,
-    101_u8,
-    118_u8,
-    47_u8,
-    110_u8,
-    117_u8,
-    108_u8,
-    108_u8,
-    0_u8,
+    b'/',
+    b'd',
+    b'e',
+    b'v',
+    b'/',
+    b'n',
+    b'u',
+    b'l',
+    b'l',
+    b'\0',
 });
 
-// "PATH\0"
 @internal
 let MACOS_PATH_ENV_CSTR: &readonly [5u]u8 = @const([5u]u8{
-    80_u8,
-    65_u8,
-    84_u8,
-    72_u8,
-    0_u8,
+    b'P',
+    b'A',
+    b'T',
+    b'H',
+    b'\0',
 });
 
 // Empty NULL-terminated envp fallback
@@ -98,19 +96,19 @@ func macos_child_is_executable_file(cpath: &readonly u8): Result$[bool, Error] {
     if (macos::access(cpath, macos::X_OK) != 0_i32) {
         let err = macos::get_errno();
         if (err == macos::EACCES) {
-            return Result$[bool, Error]::Err{ macos::error_from_code(err) };
+            return Result$[bool, Error]::Error{ macos::error_from_code(err) };
         }
-        return Result$[bool, Error]::Ok{ false };
+        return Result$[bool, Error]::Value{ false };
     }
     let st = @var(@zeroed(macos::Stat));
     if (macos::stat(cpath, st) != 0_i32) {
-        return Result$[bool, Error]::Ok{ false };
+        return Result$[bool, Error]::Value{ false };
     }
     let ft = @itoi(u32, *(st.st_mode)) & macos::S_IFMT;
     if (ft != macos::S_IFREG) {
-        return Result$[bool, Error]::Ok{ false };
+        return Result$[bool, Error]::Value{ false };
     }
-    return Result$[bool, Error]::Ok{ true };
+    return Result$[bool, Error]::Value{ true };
 }
 
 @internal
@@ -120,18 +118,18 @@ func macos_child_resolve_program(
     cwd_opt: Option$[String],
     dst: &Buffer
 ): Status$[Error] {
-    if (Memory::find_byte(program.data, program.len, 47_u8) is Option$[usize]::Some) {
+    if (Memory::find_byte(program.data, program.len, b'/') is ::Some) {
         let st1 = Buffer::push_string(dst, program);
-        if (st1 is Status$[Error]::Err) {
+        if (st1 is ::Error) {
             return st1;
         }
-        return Buffer::push_byte(dst, 0_u8);
+        return Buffer::push_byte(dst, b'\0');
     }
 
     let path_str = @var(String::empty());
     let has_custom_path = @var(false);
-    if (env_opt is Option$[View$[EnvEntry]]::Some) {
-        let entries = env_opt as Option$[View$[EnvEntry]]::Some;
+    if (env_opt is ::Some) {
+        let entries = env_opt as ::Some;
         let idx = @var(0u);
         while (*idx < entries.len) {
             let e = *View$[EnvEntry]::at(entries, *idx);
@@ -157,14 +155,14 @@ func macos_child_resolve_program(
             let raw_len = macos_cstr_len(raw_path);
             if (raw_len > 0u) {
                 let st_p = Buffer::push_view(path_env_buf, View$[u8]{ data = raw_path, len = raw_len });
-                if (st_p is Status$[Error]::Err) {
-                    set copy_err = Option$[Error]::Some{ st_p as Status$[Error]::Err };
+                if (st_p is ::Error) {
+                    set copy_err = Option$[Error]::Some{ st_p as ::Error };
                 }
             }
         }
         RwLock::unlock_read(g_posix_env_lock);
-        if (*copy_err is Option$[Error]::Some) {
-            return Status$[Error]::Err{ *copy_err as Option$[Error]::Some };
+        if (*copy_err is ::Some) {
+            return Status$[Error]::Error{ *copy_err as ::Some };
         }
         if (*found_env_path) {
             set path_str = Buffer::as_string(path_env_buf);
@@ -175,7 +173,7 @@ func macos_child_resolve_program(
 
     let p = *path_str;
     if (p.len == 0u) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotFound) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::NotFound) };
     }
 
     let probe_buf = @var(Buffer::new(Page::allocator()));
@@ -188,7 +186,7 @@ func macos_child_resolve_program(
     while (*pos <= p.len) {
         let seg_start = *pos;
         let seg_end = @var(seg_start);
-        while (*seg_end < p.len && *String::at(p, *seg_end) != 58_u8) {
+        while (*seg_end < p.len && *String::at(p, *seg_end) != b':') {
             set seg_end = *seg_end + 1u;
         }
 
@@ -197,61 +195,62 @@ func macos_child_resolve_program(
         let is_rel_seg = @var(true);
         if (seg_len == 0u) {
             let s1 = Buffer::push_string(dst, "./");
-            if (s1 is Status$[Error]::Err) {
+            if (s1 is ::Error) {
                 return s1;
             }
         } else {
             let dir = String::sub(p, seg_start, seg_len);
-            if (*String::at(dir, 0u) == 47_u8) {
+            if (*String::at(dir, 0u) == b'/') {
                 set is_rel_seg = false;
             }
             let s1 = Buffer::push_string(dst, dir);
-            if (s1 is Status$[Error]::Err) {
+            if (s1 is ::Error) {
                 return s1;
             }
-            if (*String::at(dir, dir.len - 1u) != 47_u8) {
-                let s2 = Buffer::push_byte(dst, 47_u8);
-                if (s2 is Status$[Error]::Err) {
+            if (*String::at(dir, dir.len - 1u) != b'/') {
+                let s2 = Buffer::push_byte(dst, b'/');
+                if (s2 is ::Error) {
                     return s2;
                 }
             }
         }
         let s3 = Buffer::push_string(dst, program);
-        if (s3 is Status$[Error]::Err) {
+        if (s3 is ::Error) {
             return s3;
         }
-        let s4 = Buffer::push_byte(dst, 0_u8);
-        if (s4 is Status$[Error]::Err) {
+        let s4 = Buffer::push_byte(dst, b'\0');
+        if (s4 is ::Error) {
             return s4;
         }
 
         let probe_ptr = @var(Buffer::as_view(dst).data);
-        if (*is_rel_seg && cwd_opt is Option$[String]::Some) {
-            let cwd = cwd_opt as Option$[String]::Some;
+        if (*is_rel_seg && cwd_opt is ::Some) {
+            let cwd = cwd_opt as ::Some;
             Buffer::clear(probe_buf);
             let p1 = Buffer::push_string(probe_buf, cwd);
-            if (p1 is Status$[Error]::Err) {
+            if (p1 is ::Error) {
                 return p1;
             }
-            if (cwd.len > 0u && *String::at(cwd, cwd.len - 1u) != 47_u8) {
-                let p2 = Buffer::push_byte(probe_buf, 47_u8);
-                if (p2 is Status$[Error]::Err) {
+            if (cwd.len > 0u && *String::at(cwd, cwd.len - 1u) != b'/') {
+                let p2 = Buffer::push_byte(probe_buf, b'/');
+                if (p2 is ::Error) {
                     return p2;
                 }
             }
             let p3 = Buffer::push_view(probe_buf, Buffer::as_view(dst));
-            if (p3 is Status$[Error]::Err) {
+            if (p3 is ::Error) {
                 return p3;
             }
             set probe_ptr = Buffer::as_view(probe_buf).data;
         }
 
-        let chk = macos_child_is_executable_file(*probe_ptr);
-        if (chk is Result$[bool, Error]::Ok) {
-            if (chk as Result$[bool, Error]::Ok) {
-                return Status$[Error]::Ok;
+        match (macos_child_is_executable_file(*probe_ptr))
+        ::Value as is_exec {
+            if (is_exec) {
+                return Status$[Error]::Success;
             }
-        } else {
+        }
+        ::Error {
             set saw_eacces = true;
         }
 
@@ -262,9 +261,9 @@ func macos_child_resolve_program(
     }
 
     if (*saw_eacces) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::PermissionDenied) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::PermissionDenied) };
     }
-    return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotFound) };
+    return Status$[Error]::Error{ Error::from_kind(ErrorKind::NotFound) };
 }
 
 @internal
@@ -277,7 +276,7 @@ func macos_child_write_errno_and_exit(err_fd: i32, err_code: i32): never {
     });
     let off = @var(0u);
     while (*off < 4u) {
-        let n = macos::write(err_fd, @offset(raw[0u], @itoi(isize, *off)), 4u - *off);
+        let n = macos::write(err_fd, @offset(raw[0u], *off), 4u - *off);
         if (n > 0i) {
             set off = *off + @itoi(usize, n);
         } else if (n < 0i && macos::get_errno() == macos::EINTR) {
@@ -321,8 +320,8 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         Buffer::destroy(exec_buf);
     }
     let r_st = macos_child_resolve_program(options.program, options.env, options.current_dir, exec_buf);
-    if (r_st is Status$[Error]::Err) {
-        return Result$[OsChild, Error]::Err{ r_st as Status$[Error]::Err };
+    if (r_st is ::Error) {
+        return Result$[OsChild, Error]::Error{ r_st as ::Error };
     }
 
     let argc = options.args.len + 1u;
@@ -331,54 +330,54 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         Buffer::destroy(argv_buf);
     }
     let argv_offs_res = Allocator::alloc$[usize](page_alloc, argc);
-    if (argv_offs_res is Result$[&usize, Error]::Err) {
-        return Result$[OsChild, Error]::Err{ argv_offs_res as Result$[&usize, Error]::Err };
+    if (argv_offs_res is ::Error) {
+        return Result$[OsChild, Error]::Error{ argv_offs_res as ::Error };
     }
-    let argv_offs = argv_offs_res as Result$[&usize, Error]::Ok;
+    let argv_offs = argv_offs_res as ::Value;
     defer {
         Allocator::free$[usize](page_alloc, argv_offs, argc);
     }
 
-    set @offset(argv_offs, 0i) = 0u;
+    set @offset(argv_offs, 0u) = 0u;
     let st_p0 = Buffer::push_string(argv_buf, options.program);
-    if (st_p0 is Status$[Error]::Err) {
-        return Result$[OsChild, Error]::Err{ st_p0 as Status$[Error]::Err };
+    if (st_p0 is ::Error) {
+        return Result$[OsChild, Error]::Error{ st_p0 as ::Error };
     }
-    let st_p1 = Buffer::push_byte(argv_buf, 0_u8);
-    if (st_p1 is Status$[Error]::Err) {
-        return Result$[OsChild, Error]::Err{ st_p1 as Status$[Error]::Err };
+    let st_p1 = Buffer::push_byte(argv_buf, b'\0');
+    if (st_p1 is ::Error) {
+        return Result$[OsChild, Error]::Error{ st_p1 as ::Error };
     }
 
     let ai = @var(0u);
     while (*ai < options.args.len) {
-        set @offset(argv_offs, @itoi(isize, *ai + 1u)) = Buffer::len(argv_buf);
+        set @offset(argv_offs, *ai + 1u) = Buffer::len(argv_buf);
         let st_a = Buffer::push_string(argv_buf, *View$[String]::at(options.args, *ai));
-        if (st_a is Status$[Error]::Err) {
-            return Result$[OsChild, Error]::Err{ st_a as Status$[Error]::Err };
+        if (st_a is ::Error) {
+            return Result$[OsChild, Error]::Error{ st_a as ::Error };
         }
-        let st_z = Buffer::push_byte(argv_buf, 0_u8);
-        if (st_z is Status$[Error]::Err) {
-            return Result$[OsChild, Error]::Err{ st_z as Status$[Error]::Err };
+        let st_z = Buffer::push_byte(argv_buf, b'\0');
+        if (st_z is ::Error) {
+            return Result$[OsChild, Error]::Error{ st_z as ::Error };
         }
         set ai = *ai + 1u;
     }
 
     let argv_ptrs_res = Allocator::alloc$[&readonly u8](page_alloc, argc + 1u);
-    if (argv_ptrs_res is Result$[& &readonly u8, Error]::Err) {
-        return Result$[OsChild, Error]::Err{ argv_ptrs_res as Result$[& &readonly u8, Error]::Err };
+    if (argv_ptrs_res is ::Error) {
+        return Result$[OsChild, Error]::Error{ argv_ptrs_res as ::Error };
     }
-    let argv_ptrs = argv_ptrs_res as Result$[& &readonly u8, Error]::Ok;
+    let argv_ptrs = argv_ptrs_res as ::Value;
     defer {
         Allocator::free$[&readonly u8](page_alloc, argv_ptrs, argc + 1u);
     }
     let argv_base = Buffer::as_view(argv_buf).data;
     let ak = @var(0u);
     while (*ak < argc) {
-        let off = *@offset(argv_offs, @itoi(isize, *ak));
-        set @offset(argv_ptrs, @itoi(isize, *ak)) = @offset(argv_base, @itoi(isize, off));
+        let off = *@offset(argv_offs, *ak);
+        set @offset(argv_ptrs, *ak) = @offset(argv_base, off);
         set ak = *ak + 1u;
     }
-    set @offset(argv_ptrs, @itoi(isize, argc)) = @null(&readonly u8);
+    set @offset(argv_ptrs, argc) = @null(&readonly u8);
 
     let env_buf = @var(Buffer::new(page_alloc));
     defer {
@@ -392,16 +391,16 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         }
     }
 
-    let inherit_env = !(options.env is Option$[View$[EnvEntry]]::Some);
+    let inherit_env = !(options.env is ::Some);
     let envp = @var(MACOS_EMPTY_ENVP[0u]);
-    if (options.env is Option$[View$[EnvEntry]]::Some) {
-        let entries = options.env as Option$[View$[EnvEntry]]::Some;
+    if (options.env is ::Some) {
+        let entries = options.env as ::Some;
         if (entries.len > 0u) {
             let env_offs_res = Allocator::alloc$[usize](page_alloc, entries.len);
-            if (env_offs_res is Result$[&usize, Error]::Err) {
-                return Result$[OsChild, Error]::Err{ env_offs_res as Result$[&usize, Error]::Err };
+            if (env_offs_res is ::Error) {
+                return Result$[OsChild, Error]::Error{ env_offs_res as ::Error };
             }
-            let env_offs = env_offs_res as Result$[&usize, Error]::Ok;
+            let env_offs = env_offs_res as ::Value;
             defer {
                 Allocator::free$[usize](page_alloc, env_offs, entries.len);
             }
@@ -409,42 +408,42 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
             let ei = @var(0u);
             while (*ei < entries.len) {
                 let e = *View$[EnvEntry]::at(entries, *ei);
-                set @offset(env_offs, @itoi(isize, *ei)) = Buffer::len(env_buf);
+                set @offset(env_offs, *ei) = Buffer::len(env_buf);
                 let s1 = Buffer::push_string(env_buf, e.name);
-                if (s1 is Status$[Error]::Err) {
-                    return Result$[OsChild, Error]::Err{ s1 as Status$[Error]::Err };
+                if (s1 is ::Error) {
+                    return Result$[OsChild, Error]::Error{ s1 as ::Error };
                 }
-                let s2 = Buffer::push_byte(env_buf, 61_u8);
-                if (s2 is Status$[Error]::Err) {
-                    return Result$[OsChild, Error]::Err{ s2 as Status$[Error]::Err };
+                let s2 = Buffer::push_byte(env_buf, b'=');
+                if (s2 is ::Error) {
+                    return Result$[OsChild, Error]::Error{ s2 as ::Error };
                 }
                 let s3 = Buffer::push_string(env_buf, e.value);
-                if (s3 is Status$[Error]::Err) {
-                    return Result$[OsChild, Error]::Err{ s3 as Status$[Error]::Err };
+                if (s3 is ::Error) {
+                    return Result$[OsChild, Error]::Error{ s3 as ::Error };
                 }
-                let s4 = Buffer::push_byte(env_buf, 0_u8);
-                if (s4 is Status$[Error]::Err) {
-                    return Result$[OsChild, Error]::Err{ s4 as Status$[Error]::Err };
+                let s4 = Buffer::push_byte(env_buf, b'\0');
+                if (s4 is ::Error) {
+                    return Result$[OsChild, Error]::Error{ s4 as ::Error };
                 }
                 set ei = *ei + 1u;
             }
 
             let ep_res = Allocator::alloc$[&readonly u8](page_alloc, entries.len + 1u);
-            if (ep_res is Result$[& &readonly u8, Error]::Err) {
-                return Result$[OsChild, Error]::Err{ ep_res as Result$[& &readonly u8, Error]::Err };
+            if (ep_res is ::Error) {
+                return Result$[OsChild, Error]::Error{ ep_res as ::Error };
             }
-            let ep = ep_res as Result$[& &readonly u8, Error]::Ok;
+            let ep = ep_res as ::Value;
             set env_ptrs_alloc = ep;
             set env_ptrs_cap = entries.len + 1u;
 
             let env_base = Buffer::as_view(env_buf).data;
             let ek = @var(0u);
             while (*ek < entries.len) {
-                let off = *@offset(env_offs, @itoi(isize, *ek));
-                set @offset(ep, @itoi(isize, *ek)) = @offset(env_base, @itoi(isize, off));
+                let off = *@offset(env_offs, *ek);
+                set @offset(ep, *ek) = @offset(env_base, off);
                 set ek = *ek + 1u;
             }
-            set @offset(ep, @itoi(isize, entries.len)) = @null(&readonly u8);
+            set @offset(ep, entries.len) = @null(&readonly u8);
             set envp = ep;
         }
     }
@@ -455,10 +454,10 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
     defer {
         macos_cpath_destroy(cwd_cp);
     }
-    if (options.current_dir is Option$[String]::Some) {
-        let st_cwd = macos_cpath_init(cwd_cp, options.current_dir as Option$[String]::Some);
-        if (st_cwd is Status$[Error]::Err) {
-            return Result$[OsChild, Error]::Err{ st_cwd as Status$[Error]::Err };
+    if (options.current_dir is ::Some) {
+        let st_cwd = macos_cpath_init(cwd_cp, options.current_dir as ::Some);
+        if (st_cwd is ::Error) {
+            return Result$[OsChild, Error]::Error{ st_cwd as ::Error };
         }
         set cwd_ptr = macos_cpath_ptr(cwd_cp);
     }
@@ -487,81 +486,96 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
     }
 
     let child_in = @var(-1_i32);
-    if (options.stdin is ChildIo::Null) {
+    match (options.stdin)
+    ::Inherit {}
+    ::Null {
         let fd = macos::open(MACOS_DEV_NULL[0u], macos::O_RDONLY | macos::O_CLOEXEC, 0_u32);
         if (fd < 0_i32) {
-            return Result$[OsChild, Error]::Err{ macos::last_error() };
+            return Result$[OsChild, Error]::Error{ macos::last_error() };
         }
         set devnull_rd = fd;
         set child_in = fd;
-    } else if (options.stdin is ChildIo::Piped) {
-        let pr = Pipe::open();
-        if (pr is Result$[Pipe, Error]::Err) {
-            return Result$[OsChild, Error]::Err{ pr as Result$[Pipe, Error]::Err };
+    }
+    ::Piped {
+        match (Pipe::open())
+        ::Value as p {
+            set stdin_pipe = p;
+            set child_in = *(stdin_pipe.inner.read_fd);
         }
-        set stdin_pipe = pr as Result$[Pipe, Error]::Ok;
-        set child_in = *(stdin_pipe.inner.read_fd);
-    } else if (options.stdin is ChildIo::File) {
-        let f = options.stdin as ChildIo::File;
+        ::Error as err {
+            return Result$[OsChild, Error]::Error{ err };
+        }
+    }
+    ::File as f {
         set child_in = *(f.inner.fd);
-    } else if (options.stdin is ChildIo::Pipe) {
-        let p = options.stdin as ChildIo::Pipe;
+    }
+    ::Pipe as p {
         set child_in = *(p.inner.read_fd);
     }
 
     let child_out = @var(-1_i32);
-    if (options.stdout is ChildIo::Null) {
+    match (options.stdout)
+    ::Inherit {}
+    ::Null {
         let fd = macos::open(MACOS_DEV_NULL[0u], macos::O_WRONLY | macos::O_CLOEXEC, 0_u32);
         if (fd < 0_i32) {
-            return Result$[OsChild, Error]::Err{ macos::last_error() };
+            return Result$[OsChild, Error]::Error{ macos::last_error() };
         }
         set devnull_wr = fd;
         set child_out = fd;
-    } else if (options.stdout is ChildIo::Piped) {
-        let pr = Pipe::open();
-        if (pr is Result$[Pipe, Error]::Err) {
-            return Result$[OsChild, Error]::Err{ pr as Result$[Pipe, Error]::Err };
+    }
+    ::Piped {
+        match (Pipe::open())
+        ::Value as p {
+            set stdout_pipe = p;
+            set child_out = *(stdout_pipe.inner.write_fd);
         }
-        set stdout_pipe = pr as Result$[Pipe, Error]::Ok;
-        set child_out = *(stdout_pipe.inner.write_fd);
-    } else if (options.stdout is ChildIo::File) {
-        let f = options.stdout as ChildIo::File;
+        ::Error as err {
+            return Result$[OsChild, Error]::Error{ err };
+        }
+    }
+    ::File as f {
         set child_out = *(f.inner.fd);
-    } else if (options.stdout is ChildIo::Pipe) {
-        let p = options.stdout as ChildIo::Pipe;
+    }
+    ::Pipe as p {
         set child_out = *(p.inner.write_fd);
     }
 
     let child_err = @var(-1_i32);
-    if (options.stderr is ChildIo::Null) {
+    match (options.stderr)
+    ::Inherit {}
+    ::Null {
         if (*devnull_wr < 0_i32) {
             let fd = macos::open(MACOS_DEV_NULL[0u], macos::O_WRONLY | macos::O_CLOEXEC, 0_u32);
             if (fd < 0_i32) {
-                return Result$[OsChild, Error]::Err{ macos::last_error() };
+                return Result$[OsChild, Error]::Error{ macos::last_error() };
             }
             set devnull_wr = fd;
         }
         set child_err = *devnull_wr;
-    } else if (options.stderr is ChildIo::Piped) {
-        let pr = Pipe::open();
-        if (pr is Result$[Pipe, Error]::Err) {
-            return Result$[OsChild, Error]::Err{ pr as Result$[Pipe, Error]::Err };
+    }
+    ::Piped {
+        match (Pipe::open())
+        ::Value as p {
+            set stderr_pipe = p;
+            set child_err = *(stderr_pipe.inner.write_fd);
         }
-        set stderr_pipe = pr as Result$[Pipe, Error]::Ok;
-        set child_err = *(stderr_pipe.inner.write_fd);
-    } else if (options.stderr is ChildIo::File) {
-        let f = options.stderr as ChildIo::File;
+        ::Error as err {
+            return Result$[OsChild, Error]::Error{ err };
+        }
+    }
+    ::File as f {
         set child_err = *(f.inner.fd);
-    } else if (options.stderr is ChildIo::Pipe) {
-        let p = options.stderr as ChildIo::Pipe;
+    }
+    ::Pipe as p {
         set child_err = *(p.inner.write_fd);
     }
 
     let err_pipe_res = Pipe::open();
-    if (err_pipe_res is Result$[Pipe, Error]::Err) {
-        return Result$[OsChild, Error]::Err{ err_pipe_res as Result$[Pipe, Error]::Err };
+    if (err_pipe_res is ::Error) {
+        return Result$[OsChild, Error]::Error{ err_pipe_res as ::Error };
     }
-    let err_pipe = @var(err_pipe_res as Result$[Pipe, Error]::Ok);
+    let err_pipe = @var(err_pipe_res as ::Value);
     defer {
         let _ce = Pipe::close(err_pipe);
     }
@@ -581,7 +595,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         RwLock::unlock_read(g_posix_env_lock);
     }
     if (pid < 0_i32) {
-        return Result$[OsChild, Error]::Err{ macos::last_error() };
+        return Result$[OsChild, Error]::Error{ macos::last_error() };
     }
 
     if (pid == 0_i32) {
@@ -658,10 +672,10 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
             err_pipe,
             Slice$[u8]::sub(Slice$[u8]::from_array$[4u](err_bytes), *err_got, 4u - *err_got)
         );
-        if (rd is Result$[usize, Error]::Err) {
+        if (rd is ::Error) {
             break;
         }
-        let n = rd as Result$[usize, Error]::Ok;
+        let n = rd as ::Value;
         if (n == 0u) {
             break;
         }
@@ -681,11 +695,11 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
             }
             break;
         }
-        return Result$[OsChild, Error]::Err{ macos::error_from_code(@bitcast(i32, code_u)) };
+        return Result$[OsChild, Error]::Error{ macos::error_from_code(@bitcast(i32, code_u)) };
     }
 
     set succeeded = true;
-    return Result$[OsChild, Error]::Ok{
+    return Result$[OsChild, Error]::Value{
         OsChild{
             pid = pid,
             stdin_pipe = *stdin_pipe,
@@ -710,11 +724,11 @@ func os_child_join(inner: &OsChild): Result$[ExitStatus, Error] {
         }
         set inner.pid = -1_i32;
         macos_child_close_pipes(inner);
-        return Result$[ExitStatus, Error]::Err{ macos::error_from_code(err) };
+        return Result$[ExitStatus, Error]::Error{ macos::error_from_code(err) };
     }
     set inner.pid = -1_i32;
     macos_child_close_pipes(inner);
-    return Result$[ExitStatus, Error]::Ok{ macos_exit_status_from_wait(*wstatus) };
+    return Result$[ExitStatus, Error]::Value{ macos_exit_status_from_wait(*wstatus) };
 }
 
 @internal
@@ -724,12 +738,12 @@ func os_child_try_join(inner: &OsChild): Result$[Option$[ExitStatus], Error] {
     while (true) {
         let wpid = macos::waitpid(pid, wstatus, macos::WNOHANG);
         if (wpid == 0_i32) {
-            return Result$[Option$[ExitStatus], Error]::Ok{ Option$[ExitStatus]::None };
+            return Result$[Option$[ExitStatus], Error]::Value{ Option$[ExitStatus]::None };
         }
         if (wpid > 0_i32) {
             set inner.pid = -1_i32;
             macos_child_close_pipes(inner);
-            return Result$[Option$[ExitStatus], Error]::Ok{
+            return Result$[Option$[ExitStatus], Error]::Value{
                 Option$[ExitStatus]::Some{ macos_exit_status_from_wait(*wstatus) },
             };
         }
@@ -737,9 +751,9 @@ func os_child_try_join(inner: &OsChild): Result$[Option$[ExitStatus], Error] {
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[Option$[ExitStatus], Error]::Err{ macos::error_from_code(err) };
+        return Result$[Option$[ExitStatus], Error]::Error{ macos::error_from_code(err) };
     }
-    return Result$[Option$[ExitStatus], Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[Option$[ExitStatus], Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }
 
 @internal
@@ -748,11 +762,11 @@ func os_child_kill(inner: &OsChild): Status$[Error] {
     if (macos::kill(pid, macos::SIGKILL) != 0_i32) {
         let err = macos::get_errno();
         if (err == macos::ESRCH) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
-        return Status$[Error]::Err{ macos::error_from_code(err) };
+        return Status$[Error]::Error{ macos::error_from_code(err) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -762,10 +776,10 @@ func os_child_capture_output(
     stderr: &Buffer
 ): Result$[ExitStatus, Error] {
     let spawn_res = os_child_spawn(options);
-    if (spawn_res is Result$[OsChild, Error]::Err) {
-        return Result$[ExitStatus, Error]::Err{ spawn_res as Result$[OsChild, Error]::Err };
+    if (spawn_res is ::Error) {
+        return Result$[ExitStatus, Error]::Error{ spawn_res as ::Error };
     }
-    let child = @var(Child{ inner = spawn_res as Result$[OsChild, Error]::Ok });
+    let child = @var(Child{ inner = spawn_res as ::Value });
     defer {
         if (Child::is_valid(child)) {
             let _k = Child::kill(child);
@@ -797,7 +811,7 @@ func os_child_capture_output(
             if (err == macos::EINTR) {
                 continue;
             }
-            return Result$[ExitStatus, Error]::Err{ macos::error_from_code(err) };
+            return Result$[ExitStatus, Error]::Error{ macos::error_from_code(err) };
         }
 
         if (*(fds[0u].fd) >= 0_i32 && *(fds[0u].revents) != 0_i16) {
@@ -806,17 +820,17 @@ func os_child_capture_output(
                 set fds[0u].fd = -1_i32;
             } else {
                 let rd = Pipe::read(child.inner.stdout_pipe, chunk_slice);
-                if (rd is Result$[usize, Error]::Err) {
-                    return Result$[ExitStatus, Error]::Err{ rd as Result$[usize, Error]::Err };
+                if (rd is ::Error) {
+                    return Result$[ExitStatus, Error]::Error{ rd as ::Error };
                 }
-                let n = rd as Result$[usize, Error]::Ok;
+                let n = rd as ::Value;
                 if (n == 0u) {
                     let _sh = Pipe::shutdown_read(child.inner.stdout_pipe);
                     set fds[0u].fd = -1_i32;
                 } else {
                     let st = Buffer::push_view(stdout, View$[u8]{ data = chunk[0u], len = n });
-                    if (st is Status$[Error]::Err) {
-                        return Result$[ExitStatus, Error]::Err{ st as Status$[Error]::Err };
+                    if (st is ::Error) {
+                        return Result$[ExitStatus, Error]::Error{ st as ::Error };
                     }
                 }
             }
@@ -828,17 +842,17 @@ func os_child_capture_output(
                 set fds[1u].fd = -1_i32;
             } else {
                 let rd = Pipe::read(child.inner.stderr_pipe, chunk_slice);
-                if (rd is Result$[usize, Error]::Err) {
-                    return Result$[ExitStatus, Error]::Err{ rd as Result$[usize, Error]::Err };
+                if (rd is ::Error) {
+                    return Result$[ExitStatus, Error]::Error{ rd as ::Error };
                 }
-                let n = rd as Result$[usize, Error]::Ok;
+                let n = rd as ::Value;
                 if (n == 0u) {
                     let _sh = Pipe::shutdown_read(child.inner.stderr_pipe);
                     set fds[1u].fd = -1_i32;
                 } else {
                     let st = Buffer::push_view(stderr, View$[u8]{ data = chunk[0u], len = n });
-                    if (st is Status$[Error]::Err) {
-                        return Result$[ExitStatus, Error]::Err{ st as Status$[Error]::Err };
+                    if (st is ::Error) {
+                        return Result$[ExitStatus, Error]::Error{ st as ::Error };
                     }
                 }
             }

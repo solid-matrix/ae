@@ -53,14 +53,14 @@ func os_entropy_fill(dst: Slice$[u8]): Status$[Error] {
         let chunk = usize::min(rem, WIN_ENTROPY_MAX_CHUNK);
         let st = windows::BCryptGenRandom(
             @null(&Opaque),
-            @offset(dst.data, @itoi(isize, *offset)),
+            @offset(dst.data, *offset),
             @itoi(u32, chunk),
             windows::BCRYPT_USE_SYSTEM_PREFERRED_RNG
         );
         if (st != windows::STATUS_SUCCESS) {
-            return Status$[Error]::Err{ error_from_ntstatus(st) };
+            return Status$[Error]::Error{ error_from_ntstatus(st) };
         }
         set offset = *offset + chunk;
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }

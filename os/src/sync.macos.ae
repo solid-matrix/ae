@@ -167,12 +167,12 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
     });
     let rc = macos::pthread_cond_timedwait_relative_np(cv.raw, m.raw, rel);
     if (rc == 0_i32 || rc == macos::EINTR) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (rc == macos::ETIMEDOUT) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::TimedOut) };
     }
-    return Status$[Error]::Err{ macos::error_from_code(rc) };
+    return Status$[Error]::Error{ macos::error_from_code(rc) };
 }
 
 @internal

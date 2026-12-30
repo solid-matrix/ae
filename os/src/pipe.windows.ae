@@ -35,9 +35,9 @@ func os_pipe_open(): Result$[OsPipe, Error] {
     let w = @var(windows::INVALID_HANDLE_VALUE);
     // Null SecurityAttributes keeps both ends non-inheritable by default.
     if (windows::CreatePipe(r, w, @null(&readonly windows::SecurityAttributes), 0_u32) == 0_i32) {
-        return Result$[OsPipe, Error]::Err{ windows::last_error() };
+        return Result$[OsPipe, Error]::Error{ windows::last_error() };
     }
-    return Result$[OsPipe, Error]::Ok{
+    return Result$[OsPipe, Error]::Value{
         OsPipe{ read_handle = *r, write_handle = *w },
     };
 }
@@ -47,12 +47,12 @@ func os_pipe_shutdown_read(inner: &OsPipe): Status$[Error] {
     let h = *(inner.read_handle);
     set inner.read_handle = windows::INVALID_HANDLE_VALUE;
     if (!os_pipe_handle_valid(h)) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (windows::CloseHandle(h) == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
+        return Status$[Error]::Error{ windows::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -60,12 +60,12 @@ func os_pipe_shutdown_write(inner: &OsPipe): Status$[Error] {
     let h = *(inner.write_handle);
     set inner.write_handle = windows::INVALID_HANDLE_VALUE;
     if (!os_pipe_handle_valid(h)) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (windows::CloseHandle(h) == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
+        return Status$[Error]::Error{ windows::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -86,11 +86,11 @@ func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize, Error] {
         let code = windows::GetLastError();
         // On Windows, closing all write ends causes ReadFile to fail with ERROR_BROKEN_PIPE.
         if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
-            return Result$[usize, Error]::Ok{ 0u };
+            return Result$[usize, Error]::Value{ 0u };
         }
-        return Result$[usize, Error]::Err{ windows::error_from_code(code) };
+        return Result$[usize, Error]::Error{ windows::error_from_code(code) };
     }
-    return Result$[usize, Error]::Ok{ @itoi(usize, *got) };
+    return Result$[usize, Error]::Value{ @itoi(usize, *got) };
 }
 
 @internal
@@ -108,7 +108,7 @@ func os_pipe_write(inner: &OsPipe, src: View$[u8]): Result$[usize, Error] {
         @null(&windows::Overlapped)
     );
     if (ok == 0_i32) {
-        return Result$[usize, Error]::Err{ windows::last_error() };
+        return Result$[usize, Error]::Error{ windows::last_error() };
     }
-    return Result$[usize, Error]::Ok{ @itoi(usize, *wrote) };
+    return Result$[usize, Error]::Value{ @itoi(usize, *wrote) };
 }

@@ -517,10 +517,10 @@ func memory_checker_oom_fault_injection() {
         let buf = @var(Buffer::new(alloc));
         let st1 = Buffer::push_string(buf, "hello world from memory checker!");
         let st2 = @var(st1);
-        if (st1 is Status$[Error]::Ok) {
+        if (st1 is ::Success) {
             set st2 = Buffer::push_string(buf, " extra payload forcing growth beyond initial cap");
         }
-        if (*st2 is Status$[Error]::Ok) {
+        if (*st2 is ::Success) {
             assert_str_eq(
                 Buffer::as_string(buf),
                 "hello world from memory checker! extra payload forcing growth beyond initial cap",

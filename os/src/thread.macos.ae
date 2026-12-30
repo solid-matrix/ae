@@ -42,12 +42,12 @@ func os_thread_spawn(
     if (stack_size > 0u) {
         let irc = macos::pthread_attr_init(attr);
         if (irc != 0_i32) {
-            return Result$[OsThread, Error]::Err{ macos::error_from_code(irc) };
+            return Result$[OsThread, Error]::Error{ macos::error_from_code(irc) };
         }
         set has_attr = true;
         let src = macos::pthread_attr_setstacksize(attr, stack_size);
         if (src != 0_i32) {
-            return Result$[OsThread, Error]::Err{ macos::error_from_code(src) };
+            return Result$[OsThread, Error]::Error{ macos::error_from_code(src) };
         }
         set attr_ptr = attr;
     }
@@ -60,10 +60,10 @@ func os_thread_spawn(
     let tid = @var(0u);
     let rc = macos::pthread_create(tid, *attr_ptr, macos_thread_trampoline, @bitcast(&Opaque, start));
     if (rc != 0_i32) {
-        return Result$[OsThread, Error]::Err{ macos::error_from_code(rc) };
+        return Result$[OsThread, Error]::Error{ macos::error_from_code(rc) };
     }
     thread_wait_handshake(start);
-    return Result$[OsThread, Error]::Ok{ OsThread{ id = *tid, valid = true } };
+    return Result$[OsThread, Error]::Value{ OsThread{ id = *tid, valid = true } };
 }
 
 @internal
@@ -74,9 +74,9 @@ func os_thread_join(inner: &OsThread): Status$[Error] {
     let retval = @var(@null(&Opaque));
     let rc = macos::pthread_join(tid, retval);
     if (rc != 0_i32) {
-        return Status$[Error]::Err{ macos::error_from_code(rc) };
+        return Status$[Error]::Error{ macos::error_from_code(rc) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal

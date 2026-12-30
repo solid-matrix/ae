@@ -104,7 +104,7 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
     let fb_meta = linux_meta_from_statx(stx_fb);
     testing::assert_eq_fmt$[FileKind](fb_meta.kind, FileKind::File, @location());
     testing::assert_eq_fmt$[u64](fb_meta.size, @itoi(u64, payload.len), @location());
-    testing::assert(fb_meta.created is Option$[Time]::None, @location());
+    testing::assert(fb_meta.created is ::None, @location());
 
     // 2. Compare AT_EMPTY_PATH fd-based fstatat fallback against os_file_statx.
     let f = @var(testing::assert_ok$[File, Error](

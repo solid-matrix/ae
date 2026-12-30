@@ -224,8 +224,8 @@ func test_list_search_and_view_projection_contracts() {
     let vb = List$[i32]::as_view(b);
     testing::assert_eq_fmt$[View$[i32]](va, vac, "a == a_copy");
     testing::assert_ne_fmt$[View$[i32]](va, vb, "a != b");
-    testing::assert(View$[i32]::compare(va, vb) is Ordering::Less, "a < b");
-    testing::assert(View$[i32]::compare(va, vac) is Ordering::Equal, "a == a_copy compare");
+    testing::assert(View$[i32]::compare(va, vb) is ::Less, "a < b");
+    testing::assert(View$[i32]::compare(va, vac) is ::Equal, "a == a_copy compare");
 
     // hash consistency via View
     let h1 = @var(Hasher::make_default());

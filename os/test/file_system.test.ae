@@ -592,14 +592,14 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
         Buffer::clear(name_buf);
         testing::assert_status_ok$[Error](Buffer::push_string(name_buf, "pfx:"), @location());
         let res = Dir::next(dir, name_buf);
-        if (res is Result$[DirEntry, Error]::Err) {
-            let err = res as Result$[DirEntry, Error]::Err;
+        if (res is ::Error) {
+            let err = res as ::Error;
             testing::assert_error_kind(err, ErrorKind::EndOfStream, @location());
             // Error rollback leaves "pfx:" untouched.
             testing::assert_str_eq(Buffer::as_string(name_buf), "pfx:", @location());
             break;
         }
-        let entry = res as Result$[DirEntry, Error]::Ok;
+        let entry = res as ::Value;
         testing::assert(!String::equal(entry.name, "."), @location());
         testing::assert(!String::equal(entry.name, ".."), @location());
         if (String::equal(entry.name, "alpha.txt")) {
@@ -791,15 +791,15 @@ func test_long_path_create_io_dir_and_remove() {
     while (true) {
         Buffer::clear(entry_buf);
         let next_res = Dir::next(dir, entry_buf);
-        if (next_res is Result$[DirEntry, Error]::Err) {
+        if (next_res is ::Error) {
             testing::assert_error_kind(
-                next_res as Result$[DirEntry, Error]::Err,
+                next_res as ::Error,
                 ErrorKind::EndOfStream,
                 @location()
             );
             break;
         }
-        let e = next_res as Result$[DirEntry, Error]::Ok;
+        let e = next_res as ::Value;
         if (String::equal(e.name, "payload.txt")) {
             testing::assert_eq_fmt$[FileKind](e.kind, FileKind::File, @location());
             set saw_f1 = true;

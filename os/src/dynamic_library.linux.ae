@@ -34,7 +34,7 @@ func linux_dylib_classify_open_error(
             return Error::from_kind(ErrorKind::NotFound);
         }
     }
-    if (Memory::find_byte(path.data, path.len, 47_u8) is Option$[usize]::Some) {
+    if (Memory::find_byte(path.data, path.len, b'/') is ::Some) {
         if (linux::access(cpath, linux::F_OK) != 0_i32) {
             return linux::last_error();
         }
@@ -46,8 +46,8 @@ func linux_dylib_classify_open_error(
 func os_dylib_open(path: String): Result$[OsDynamicLibrary, Error] {
     let cp = @var_uninit(LinuxCPath);
     let cst = linux_cpath_init(cp, path);
-    if (cst is Status$[Error]::Err) {
-        return Result$[OsDynamicLibrary, Error]::Err{ cst as Status$[Error]::Err };
+    if (cst is ::Error) {
+        return Result$[OsDynamicLibrary, Error]::Error{ cst as ::Error };
     }
     defer {
         linux_cpath_destroy(cp);
@@ -58,11 +58,11 @@ func os_dylib_open(path: String): Result$[OsDynamicLibrary, Error] {
     let h = linux::dlopen(cpath, linux::RTLD_NOW | linux::RTLD_LOCAL);
     if (h == @null(&Opaque)) {
         let err_msg = linux::dlerror();
-        return Result$[OsDynamicLibrary, Error]::Err{
+        return Result$[OsDynamicLibrary, Error]::Error{
             linux_dylib_classify_open_error(path, cpath, err_msg),
         };
     }
-    return Result$[OsDynamicLibrary, Error]::Ok{ OsDynamicLibrary{ handle = h } };
+    return Result$[OsDynamicLibrary, Error]::Value{ OsDynamicLibrary{ handle = h } };
 }
 
 @internal
@@ -70,14 +70,14 @@ func os_dylib_close(inner: &OsDynamicLibrary): Status$[Error] {
     let h = *(inner.handle);
     set inner.handle = @null(&Opaque);
     if (h == @null(&Opaque)) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let _clear = linux::dlerror();
     if (linux::dlclose(h) != 0_i32) {
         let _msg = linux::dlerror();
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidHandle) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidHandle) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -87,8 +87,8 @@ func os_dylib_get_symbol_raw(
 ): Result$[&Opaque, Error] {
     let cp = @var_uninit(LinuxCPath);
     let cst = linux_cpath_init(cp, name);
-    if (cst is Status$[Error]::Err) {
-        return Result$[&Opaque, Error]::Err{ cst as Status$[Error]::Err };
+    if (cst is ::Error) {
+        return Result$[&Opaque, Error]::Error{ cst as ::Error };
     }
     defer {
         linux_cpath_destroy(cp);
@@ -99,8 +99,8 @@ func os_dylib_get_symbol_raw(
     if (sym == @null(&Opaque)) {
         let err_msg = linux::dlerror();
         if (err_msg != @null(&readonly u8)) {
-            return Result$[&Opaque, Error]::Err{ Error::from_kind(ErrorKind::NotFound) };
+            return Result$[&Opaque, Error]::Error{ Error::from_kind(ErrorKind::NotFound) };
         }
     }
-    return Result$[&Opaque, Error]::Ok{ sym };
+    return Result$[&Opaque, Error]::Value{ sym };
 }

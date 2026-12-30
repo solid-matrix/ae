@@ -58,23 +58,23 @@ func numeric_and_float_near() {
 
 @test
 func unwrap_variants_and_errors() {
-    let ok_res: Result$[i32, Error] = Result$[i32, Error]::Ok{ 99_i32 };
+    let ok_res: Result$[i32, Error] = Result$[i32, Error]::Value{ 99_i32 };
     let v: i32 = assert_ok$[i32, Error](ok_res, @location());
     expect_i64_eq(@itoi(i64, v), 99_i64, @location());
 
-    let err_res: Result$[i32, Error] = Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::NotFound) };
+    let err_res: Result$[i32, Error] = Result$[i32, Error]::Error{ Error::from_kind(ErrorKind::NotFound) };
     let e: Error = assert_err$[i32, Error](err_res, @location());
     assert_error_kind(e, ErrorKind::NotFound, @location());
     expect_error_kind(e, ErrorKind::NotFound, @location());
 
     let dom_err = Error::make(demo_err_format, ErrorKind::InvalidData, 7_u32);
-    let e2 = assert_err_kind$[i32](Result$[i32, Error]::Err{ dom_err }, ErrorKind::InvalidData, @location());
+    let e2 = assert_err_kind$[i32](Result$[i32, Error]::Error{ dom_err }, ErrorKind::InvalidData, @location());
     assert_eq_fmt$[Error](e2, dom_err, @location());
 
-    assert_status_ok$[Error](Status$[Error]::Ok, @location());
-    let se: Error = assert_status_err$[Error](Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) }, @location());
+    assert_status_ok$[Error](Status$[Error]::Success, @location());
+    let se: Error = assert_status_err$[Error](Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) }, @location());
     expect_error_kind(se, ErrorKind::InvalidArgument, @location());
-    let se2: Error = assert_status_err_kind(Status$[Error]::Err{ dom_err }, ErrorKind::InvalidData, @location());
+    let se2: Error = assert_status_err_kind(Status$[Error]::Error{ dom_err }, ErrorKind::InvalidData, @location());
     assert_eq_fmt$[u32](se2.code, 7_u32, @location());
 
     let some_v: i32 = assert_some$[i32](Option$[i32]::Some{ 7_i32 }, @location());

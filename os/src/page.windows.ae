@@ -68,18 +68,18 @@ func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
         windows::PAGE_NOACCESS
     );
     if (raw == @null(&Opaque)) {
-        return Result$[&u8, Error]::Err{ windows::last_error() };
+        return Result$[&u8, Error]::Error{ windows::last_error() };
     }
-    return Result$[&u8, Error]::Ok{ @bitcast(&u8, raw) };
+    return Result$[&u8, Error]::Value{ @bitcast(&u8, raw) };
 }
 
 @internal
 func os_region_unreserve(base: &u8, len: usize): Status$[Error] {
     let ok = windows::VirtualFree(@bitcast(&Opaque, base), 0u, windows::MEM_RELEASE);
     if (ok == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
+        return Status$[Error]::Error{ windows::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -91,18 +91,18 @@ func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Erro
         win32_page_protect(protect)
     );
     if (raw == @null(&Opaque)) {
-        return Status$[Error]::Err{ windows::last_error() };
+        return Status$[Error]::Error{ windows::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
     let ok = windows::VirtualFree(@bitcast(&Opaque, addr), len, windows::MEM_DECOMMIT);
     if (ok == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
+        return Status$[Error]::Error{ windows::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -115,18 +115,18 @@ func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Err
         old_prot
     );
     if (ok == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
+        return Status$[Error]::Error{ windows::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_page_alloc_overaligned(aligned_len: usize, align: usize): &u8 {
     let probe_res = usize::checked_add(aligned_len, align);
-    if (probe_res is Result$[usize, Error]::Err) {
+    if (probe_res is ::Error) {
         return @null(&u8);
     }
-    let probe_len = probe_res as Result$[usize, Error]::Ok;
+    let probe_len = probe_res as ::Value;
 
     let attempt = @var(0u);
     while (*attempt < 16u) {
@@ -142,10 +142,10 @@ func os_page_alloc_overaligned(aligned_len: usize, align: usize): &u8 {
         let probe_addr = @bitcast(usize, probe);
         let aligned_addr_res = Memory::align_up(probe_addr, align);
         let _freed = windows::VirtualFree(probe, 0u, windows::MEM_RELEASE);
-        if (aligned_addr_res is Result$[usize, Error]::Err) {
+        if (aligned_addr_res is ::Error) {
             return @null(&u8);
         }
-        let candidate = @bitcast(&Opaque, aligned_addr_res as Result$[usize, Error]::Ok);
+        let candidate = @bitcast(&Opaque, aligned_addr_res as ::Value);
         let raw = windows::VirtualAlloc(
             candidate,
             aligned_len,
@@ -164,10 +164,10 @@ func os_page_alloc_overaligned(aligned_len: usize, align: usize): &u8 {
 func os_page_alloc_raw(len: usize, align: usize): &u8 {
     let ps = os_page_size();
     let aligned_res = Memory::align_up(len, ps);
-    if (aligned_res is Result$[usize, Error]::Err) {
+    if (aligned_res is ::Error) {
         return @null(&u8);
     }
-    let aligned_len = aligned_res as Result$[usize, Error]::Ok;
+    let aligned_len = aligned_res as ::Value;
     if (align > os_page_granularity()) {
         return os_page_alloc_overaligned(aligned_len, align);
     }
@@ -193,16 +193,16 @@ func os_page_resize_raw(
     let ps = os_page_size();
     let old_aligned_res = Memory::align_up(old_len, ps);
     let new_aligned_res = Memory::align_up(new_len, ps);
-    if (old_aligned_res is Result$[usize, Error]::Err || new_aligned_res is Result$[usize, Error]::Err) {
+    if (old_aligned_res is ::Error || new_aligned_res is ::Error) {
         return @null(&u8);
     }
-    let old_aligned = old_aligned_res as Result$[usize, Error]::Ok;
-    let new_aligned = new_aligned_res as Result$[usize, Error]::Ok;
+    let old_aligned = old_aligned_res as ::Value;
+    let new_aligned = new_aligned_res as ::Value;
     if (new_aligned > old_aligned) {
         return @null(&u8);
     }
     if (new_aligned < old_aligned) {
-        let tail = @offset(old_ref, @itoi(isize, new_aligned));
+        let tail = @offset(old_ref, new_aligned);
         let _ok = windows::VirtualFree(
             @bitcast(&Opaque, tail),
             old_aligned - new_aligned,

@@ -58,10 +58,10 @@ func os_pipe_is_writable(inner: &readonly OsPipe): bool {
 func os_pipe_open(): Result$[OsPipe, Error] {
     let fds = @var([2u]i32{ -1_i32, -1_i32 });
     if (linux::pipe2(fds, linux::O_CLOEXEC) != 0_i32) {
-        return Result$[OsPipe, Error]::Err{ linux::last_error() };
+        return Result$[OsPipe, Error]::Error{ linux::last_error() };
     }
     linux_ensure_sigpipe_ignored();
-    return Result$[OsPipe, Error]::Ok{
+    return Result$[OsPipe, Error]::Value{
         OsPipe{ read_fd = *fds[0u], write_fd = *fds[1u] },
     };
 }
@@ -71,12 +71,12 @@ func os_pipe_shutdown_read(inner: &OsPipe): Status$[Error] {
     let fd = *(inner.read_fd);
     set inner.read_fd = -1_i32;
     if (fd < 0_i32) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (linux::close(fd) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -84,12 +84,12 @@ func os_pipe_shutdown_write(inner: &OsPipe): Status$[Error] {
     let fd = *(inner.write_fd);
     set inner.write_fd = -1_i32;
     if (fd < 0_i32) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (linux::close(fd) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -102,15 +102,15 @@ func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize, Error] {
     while (true) {
         let n = linux::read(fd, dst.data, *chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+            return Result$[usize, Error]::Value{ @itoi(usize, n) };
         }
         let err = linux::get_errno();
         if (err == linux::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Err{ linux::error_from_code(err) };
+        return Result$[usize, Error]::Error{ linux::error_from_code(err) };
     }
-    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }
 
 @internal
@@ -124,13 +124,13 @@ func os_pipe_write(inner: &OsPipe, src: View$[u8]): Result$[usize, Error] {
     while (true) {
         let n = linux::write(fd, src.data, *chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+            return Result$[usize, Error]::Value{ @itoi(usize, n) };
         }
         let err = linux::get_errno();
         if (err == linux::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Err{ linux::error_from_code(err) };
+        return Result$[usize, Error]::Error{ linux::error_from_code(err) };
     }
-    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }

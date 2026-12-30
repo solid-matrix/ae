@@ -2,13 +2,16 @@
 
 @internal
 func macos_std_fd(stream: Console): i32 {
-    if (stream is Console::Stdin) {
+    match (stream)
+    ::Stdin {
         return macos::STDIN_FILENO;
     }
-    if (stream is Console::Stdout) {
+    ::Stdout {
         return macos::STDOUT_FILENO;
     }
-    return macos::STDERR_FILENO;
+    ::Stderr {
+        return macos::STDERR_FILENO;
+    }
 }
 
 @internal
@@ -19,25 +22,25 @@ func os_console_is_terminal(stream: Console): bool {
 @internal
 func os_console_enable_vt(stream: Console): Status$[Error] {
     if (!os_console_is_terminal(stream)) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Unsupported) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_console_size(stream: Console): Result$[ConsoleSize, Error] {
     let fd = macos_std_fd(stream);
     if (macos::isatty(fd) == 0_i32) {
-        return Result$[ConsoleSize, Error]::Err{ Error::from_kind(ErrorKind::Unsupported) };
+        return Result$[ConsoleSize, Error]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
     let ws = @var(@zeroed(macos::Winsize));
     if (macos::ioctl(fd, macos::TIOCGWINSZ, @bitcast(&Opaque, ws)) != 0_i32) {
-        return Result$[ConsoleSize, Error]::Err{ macos::last_error() };
+        return Result$[ConsoleSize, Error]::Error{ macos::last_error() };
     }
     if (*(ws.ws_col) == 0_u16 || *(ws.ws_row) == 0_u16) {
-        return Result$[ConsoleSize, Error]::Err{ Error::from_kind(ErrorKind::Unsupported) };
+        return Result$[ConsoleSize, Error]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
-    return Result$[ConsoleSize, Error]::Ok{
+    return Result$[ConsoleSize, Error]::Value{
         ConsoleSize{
             columns = *(ws.ws_col),
             rows = *(ws.ws_row),
@@ -51,15 +54,15 @@ func macos_console_write_once(fd: i32, data: View$[u8]): Result$[usize, Error] {
     while (true) {
         let n = macos::write(fd, data.data, chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+            return Result$[usize, Error]::Value{ @itoi(usize, n) };
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Err{ macos::error_from_code(err) };
+        return Result$[usize, Error]::Error{ macos::error_from_code(err) };
     }
-    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }
 
 @internal
@@ -69,16 +72,16 @@ func os_console_write_all(stream: Console, data: View$[u8]): Status$[Error] {
     while (*off < data.len) {
         let rem = View$[u8]::sub(data, *off, data.len - *off);
         let res = macos_console_write_once(fd, rem);
-        if (res is Result$[usize, Error]::Err) {
-            return Status$[Error]::Err{ res as Result$[usize, Error]::Err };
+        if (res is ::Error) {
+            return Status$[Error]::Error{ res as ::Error };
         }
-        let n = res as Result$[usize, Error]::Ok;
+        let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::WriteZero) };
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
         set off = *off + n;
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -87,17 +90,17 @@ func macos_console_drain(stream: Console, w: &Writer, data: View$[u8]): Status$[
     while (Writer::buffered(w).len > 0u) {
         let pending = Writer::buffered(w);
         let res = macos_console_write_once(fd, pending);
-        if (res is Result$[usize, Error]::Err) {
-            return Status$[Error]::Err{ res as Result$[usize, Error]::Err };
+        if (res is ::Error) {
+            return Status$[Error]::Error{ res as ::Error };
         }
-        let n = res as Result$[usize, Error]::Ok;
+        let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::WriteZero) };
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
         Writer::consume(w, n);
     }
     if (data.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (data.len >= Writer::cap(w)) {
         return os_console_write_all(stream, data);
@@ -117,7 +120,7 @@ func macos_stderr_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Erro
 
 @internal
 func os_console_writer(stream: Console, buffer: Slice$[u8]): Writer {
-    if (stream is Console::Stderr) {
+    if (stream is ::Stderr) {
         return Writer::make(@null(&Opaque), macos_stderr_drain, buffer);
     }
     return Writer::make(@null(&Opaque), macos_stdout_drain, buffer);
@@ -129,13 +132,13 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
     while (true) {
         let n = macos::read(macos::STDIN_FILENO, dst.data, chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+            return Result$[usize, Error]::Value{ @itoi(usize, n) };
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Err{ macos::error_from_code(err) };
+        return Result$[usize, Error]::Error{ macos::error_from_code(err) };
     }
-    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }

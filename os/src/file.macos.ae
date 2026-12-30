@@ -21,8 +21,8 @@ func os_file_open(
 ): Result$[OsFile, Error] {
     let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
-        return Result$[OsFile, Error]::Err{ st as Status$[Error]::Err };
+    if (st is ::Error) {
+        return Result$[OsFile, Error]::Error{ st as ::Error };
     }
     defer {
         macos_cpath_destroy(cp);
@@ -52,15 +52,15 @@ func os_file_open(
     while (true) {
         let fd = macos::open(macos_cpath_ptr(cp), *flags, 0o666_u32);
         if (fd >= 0_i32) {
-            return Result$[OsFile, Error]::Ok{ OsFile{ fd = fd } };
+            return Result$[OsFile, Error]::Value{ OsFile{ fd = fd } };
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[OsFile, Error]::Err{ macos::error_from_code(err) };
+        return Result$[OsFile, Error]::Error{ macos::error_from_code(err) };
     }
-    return Result$[OsFile, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[OsFile, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }
 
 @internal
@@ -68,12 +68,12 @@ func os_file_close(inner: &OsFile): Status$[Error] {
     let fd = *(inner.fd);
     set inner.fd = -1_i32;
     if (fd < 0_i32) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (macos::close(fd) != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -82,15 +82,15 @@ func os_file_read(inner: OsFile, dst: Slice$[u8]): Result$[usize, Error] {
     while (true) {
         let n = macos::read(inner.fd, dst.data, chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+            return Result$[usize, Error]::Value{ @itoi(usize, n) };
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Err{ macos::error_from_code(err) };
+        return Result$[usize, Error]::Error{ macos::error_from_code(err) };
     }
-    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }
 
 @internal
@@ -99,63 +99,66 @@ func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize, Error] {
     while (true) {
         let n = macos::write(inner.fd, data.data, chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Ok{ @itoi(usize, n) };
+            return Result$[usize, Error]::Value{ @itoi(usize, n) };
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Err{ macos::error_from_code(err) };
+        return Result$[usize, Error]::Error{ macos::error_from_code(err) };
     }
-    return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }
 
 @internal
 func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64, Error] {
     let offset = @var(0_i64);
     let whence = @var(macos::SEEK_SET);
-    if (pos is SeekPos::Start) {
-        set offset = @itoi(i64, pos as SeekPos::Start);
+    match (pos)
+    ::Start as off {
+        set offset = @itoi(i64, off);
         set whence = macos::SEEK_SET;
-    } else if (pos is SeekPos::Current) {
-        set offset = pos as SeekPos::Current;
+    }
+    ::Current as delta {
+        set offset = delta;
         set whence = macos::SEEK_CUR;
-    } else {
-        set offset = pos as SeekPos::End;
+    }
+    ::End as delta {
+        set offset = delta;
         set whence = macos::SEEK_END;
     }
     let out = macos::lseek(inner.fd, *offset, *whence);
     if (out < 0_i64) {
-        return Result$[u64, Error]::Err{ macos::last_error() };
+        return Result$[u64, Error]::Error{ macos::last_error() };
     }
-    return Result$[u64, Error]::Ok{ @itoi(u64, out) };
+    return Result$[u64, Error]::Value{ @itoi(u64, out) };
 }
 
 @internal
 func os_file_size(inner: OsFile): Result$[u64, Error] {
     let st = @var(@zeroed(macos::Stat));
     if (macos::fstat(inner.fd, st) != 0_i32) {
-        return Result$[u64, Error]::Err{ macos::last_error() };
+        return Result$[u64, Error]::Error{ macos::last_error() };
     }
     if (*(st.st_size) < 0_i64) {
-        return Result$[u64, Error]::Err{ Error::from_kind(ErrorKind::IoFailed) };
+        return Result$[u64, Error]::Error{ Error::from_kind(ErrorKind::IoFailed) };
     }
-    return Result$[u64, Error]::Ok{ @itoi(u64, *(st.st_size)) };
+    return Result$[u64, Error]::Value{ @itoi(u64, *(st.st_size)) };
 }
 
 @internal
 func os_file_set_size(inner: OsFile, size: u64): Status$[Error] {
     while (true) {
         if (macos::ftruncate(inner.fd, @itoi(i64, size)) == 0_i32) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Status$[Error]::Err{ macos::error_from_code(err) };
+        return Status$[Error]::Error{ macos::error_from_code(err) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -164,7 +167,7 @@ func os_file_sync(inner: OsFile): Status$[Error] {
     // fall back to fsync only on filesystems/devices where F_FULLFSYNC is unsupported.
     while (true) {
         if (macos::fcntl(inner.fd, macos::F_FULLFSYNC, 0i) != -1_i32) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
@@ -176,19 +179,19 @@ func os_file_sync(inner: OsFile): Status$[Error] {
             || err == macos::EINVAL) {
             break;
         }
-        return Status$[Error]::Err{ macos::error_from_code(err) };
+        return Status$[Error]::Error{ macos::error_from_code(err) };
     }
     while (true) {
         if (macos::fsync(inner.fd) == 0_i32) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Status$[Error]::Err{ macos::error_from_code(err) };
+        return Status$[Error]::Error{ macos::error_from_code(err) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -200,7 +203,7 @@ func os_file_sync_data(inner: OsFile): Status$[Error] {
 func os_file_meta(inner: OsFile): Result$[FileMeta, Error] {
     let st = @var(@zeroed(macos::Stat));
     if (macos::fstat(inner.fd, st) != 0_i32) {
-        return Result$[FileMeta, Error]::Err{ macos::last_error() };
+        return Result$[FileMeta, Error]::Error{ macos::last_error() };
     }
-    return Result$[FileMeta, Error]::Ok{ macos_meta_from_stat(st) };
+    return Result$[FileMeta, Error]::Value{ macos_meta_from_stat(st) };
 }

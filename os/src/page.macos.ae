@@ -51,27 +51,27 @@ func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
         0_i64
     );
     if (raw == macos::MAP_FAILED) {
-        return Result$[&u8, Error]::Err{ macos::last_error() };
+        return Result$[&u8, Error]::Error{ macos::last_error() };
     }
-    return Result$[&u8, Error]::Ok{ @bitcast(&u8, raw) };
+    return Result$[&u8, Error]::Value{ @bitcast(&u8, raw) };
 }
 
 @internal
 func os_region_unreserve(base: &u8, len: usize): Status$[Error] {
     let rc = macos::munmap(@bitcast(&Opaque, base), len);
     if (rc != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
     let rc = macos::mprotect(@bitcast(&Opaque, addr), len, macos_page_protect(protect));
     if (rc != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -87,28 +87,28 @@ func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
         0_i64
     );
     if (raw == macos::MAP_FAILED) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
     let rc = macos::mprotect(@bitcast(&Opaque, addr), len, macos_page_protect(protect));
     if (rc != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_page_alloc_raw(len: usize, align: usize): &u8 {
     let ps = os_page_size();
     let aligned_res = Memory::align_up(len, ps);
-    if (aligned_res is Result$[usize, Error]::Err) {
+    if (aligned_res is ::Error) {
         return @null(&u8);
     }
-    let aligned_len = aligned_res as Result$[usize, Error]::Ok;
+    let aligned_len = aligned_res as ::Value;
 
     if (align <= ps) {
         let raw = macos::mmap(
@@ -127,10 +127,10 @@ func os_page_alloc_raw(len: usize, align: usize): &u8 {
 
     let extra = align - ps;
     let total_res = usize::checked_add(aligned_len, extra);
-    if (total_res is Result$[usize, Error]::Err) {
+    if (total_res is ::Error) {
         return @null(&u8);
     }
-    let total_len = total_res as Result$[usize, Error]::Ok;
+    let total_len = total_res as ::Value;
     let raw = macos::mmap(
         @null(&Opaque),
         total_len,
@@ -144,11 +144,11 @@ func os_page_alloc_raw(len: usize, align: usize): &u8 {
     }
     let raw_addr = @bitcast(usize, raw);
     let aligned_addr_res = Memory::align_up(raw_addr, align);
-    if (aligned_addr_res is Result$[usize, Error]::Err) {
+    if (aligned_addr_res is ::Error) {
         let _rc = macos::munmap(raw, total_len);
         return @null(&u8);
     }
-    let aligned_addr = aligned_addr_res as Result$[usize, Error]::Ok;
+    let aligned_addr = aligned_addr_res as ::Value;
     let prefix = aligned_addr - raw_addr;
     if (prefix > 0u) {
         let _rc = macos::munmap(raw, prefix);
@@ -171,16 +171,16 @@ func os_page_resize_raw(
     let ps = os_page_size();
     let old_aligned_res = Memory::align_up(old_len, ps);
     let new_aligned_res = Memory::align_up(new_len, ps);
-    if (old_aligned_res is Result$[usize, Error]::Err || new_aligned_res is Result$[usize, Error]::Err) {
+    if (old_aligned_res is ::Error || new_aligned_res is ::Error) {
         return @null(&u8);
     }
-    let old_aligned = old_aligned_res as Result$[usize, Error]::Ok;
-    let new_aligned = new_aligned_res as Result$[usize, Error]::Ok;
+    let old_aligned = old_aligned_res as ::Value;
+    let new_aligned = new_aligned_res as ::Value;
     if (new_aligned > old_aligned) {
         return @null(&u8);
     }
     if (new_aligned < old_aligned) {
-        let tail = @offset(old_ref, @itoi(isize, new_aligned));
+        let tail = @offset(old_ref, new_aligned);
         let _rc = macos::munmap(@bitcast(&Opaque, tail), old_aligned - new_aligned);
     }
     return old_ref;
@@ -199,10 +199,10 @@ func os_page_remap_raw(
 @internal
 func os_page_free_raw(old_ref: &u8, old_len: usize, align: usize) {
     let aligned_res = Memory::align_up(old_len, os_page_size());
-    if (aligned_res is Result$[usize, Error]::Ok) {
+    if (aligned_res is ::Value) {
         let _rc = macos::munmap(
             @bitcast(&Opaque, old_ref),
-            aligned_res as Result$[usize, Error]::Ok
+            aligned_res as ::Value
         );
     }
 }

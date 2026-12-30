@@ -47,68 +47,80 @@ struct Child {
 /// 判断子进程是否以退出码 `0` 正常退出。
 @public
 func ExitStatus::is_success(status: ExitStatus): bool {
-    if (status is ExitStatus::Exited) {
-        return (status as ExitStatus::Exited) == 0_i32;
+    match (status)
+    ::Exited as code {
+        return code == 0_i32;
     }
-    return false;
+    ::Signaled {
+        return false;
+    }
 }
 
 /// 若子进程正常退出则返回退出码，否则返回 `Option::None`。
 @public
 func ExitStatus::code(status: ExitStatus): Option$[i32] {
-    if (status is ExitStatus::Exited) {
-        return Option$[i32]::Some{ status as ExitStatus::Exited };
+    match (status)
+    ::Exited as code {
+        return Option$[i32]::Some{ code };
     }
-    return Option$[i32]::None;
+    ::Signaled {
+        return Option$[i32]::None;
+    }
 }
 
 /// 若子进程因信号终止则返回信号编号，否则返回 `Option::None`。
 @public
 func ExitStatus::signal(status: ExitStatus): Option$[i32] {
-    if (status is ExitStatus::Signaled) {
-        return Option$[i32]::Some{ status as ExitStatus::Signaled };
+    match (status)
+    ::Signaled as sig {
+        return Option$[i32]::Some{ sig };
     }
-    return Option$[i32]::None;
+    ::Exited {
+        return Option$[i32]::None;
+    }
 }
 
 /// 比较两个退出状态是否相等。
 @public
 func ExitStatus::equal(left: ExitStatus, right: ExitStatus): bool {
-    if (left is ExitStatus::Exited && right is ExitStatus::Exited) {
-        return (left as ExitStatus::Exited) == (right as ExitStatus::Exited);
+    match (left)
+    ::Exited as lc {
+        return right is ::Exited && lc == (right as ::Exited);
     }
-    if (left is ExitStatus::Signaled && right is ExitStatus::Signaled) {
-        return (left as ExitStatus::Signaled) == (right as ExitStatus::Signaled);
+    ::Signaled as ls {
+        return right is ::Signaled && ls == (right as ::Signaled);
     }
-    return false;
 }
 
 /// 格式化退出状态（`exited(0)` 或 `signaled(9)`）；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
 func ExitStatus::format(w: &Writer, status: ExitStatus, spec: String): Status$[Error] {
     if (spec.len != 0u) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidFormat) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }
-    if (status is ExitStatus::Exited) {
+    match (status)
+    ::Exited as code {
         let s1 = Writer::write_string(w, "exited(");
-        if (s1 is Status$[Error]::Err) {
+        if (s1 is ::Error) {
             return s1;
         }
-        let s2 = i32::format(w, status as ExitStatus::Exited, "");
-        if (s2 is Status$[Error]::Err) {
+        let s2 = i32::format(w, code, "");
+        if (s2 is ::Error) {
             return s2;
         }
         return Writer::write_string(w, ")");
     }
-    let s1 = Writer::write_string(w, "signaled(");
-    if (s1 is Status$[Error]::Err) {
-        return s1;
+    ::Signaled as sig {
+        let s1 = Writer::write_string(w, "signaled(");
+        if (s1 is ::Error) {
+            return s1;
+        }
+        let s2 = i32::format(w, sig, "");
+        if (s2 is ::Error) {
+            return s2;
+        }
+        return Writer::write_string(w, ")");
     }
-    let s2 = i32::format(w, status as ExitStatus::Signaled, "");
-    if (s2 is Status$[Error]::Err) {
-        return s2;
-    }
-    return Writer::write_string(w, ")");
 }
 
 // =========================================================================
@@ -131,70 +143,72 @@ func ChildOptions::with_command(program: String, args: View$[String]): ChildOpti
 
 @internal
 func child_validate_io(io: ChildIo, is_stdin: bool): Status$[Error] {
-    if (io is ChildIo::File) {
-        let f = io as ChildIo::File;
-        if (f == @null(&readonly File) || !File::is_valid(f)) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
-        }
-        return Status$[Error]::Ok;
+    match (io)
+    ::Inherit, ::Null, ::Piped {
+        return Status$[Error]::Success;
     }
-    if (io is ChildIo::Pipe) {
-        let p = io as ChildIo::Pipe;
+    ::File as f {
+        if (f == @null(&readonly File) || !File::is_valid(f)) {
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        }
+        return Status$[Error]::Success;
+    }
+    ::Pipe as p {
         if (p == @null(&readonly Pipe)) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
         }
         if (is_stdin) {
             if (!Pipe::is_readable(p)) {
-                return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+                return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
             }
         } else {
             if (!Pipe::is_writable(p)) {
-                return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+                return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
             }
         }
+        return Status$[Error]::Success;
     }
-    return Status$[Error]::Ok;
 }
 
 @internal
 func child_validate_options(options: ChildOptions): Status$[Error] {
     if (options.program.len == 0u) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    if (Memory::find_byte(options.program.data, options.program.len, 0_u8) is Option$[usize]::Some) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    if (Memory::find_byte(options.program.data, options.program.len, b'\0') is ::Some) {
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let i = @var(0u);
     while (*i < options.args.len) {
         let arg = *View$[String]::at(options.args, *i);
-        if (arg.len > 0u && Memory::find_byte(arg.data, arg.len, 0_u8) is Option$[usize]::Some) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        if (arg.len > 0u && Memory::find_byte(arg.data, arg.len, b'\0') is ::Some) {
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
         }
         set i = *i + 1u;
     }
-    if (options.current_dir is Option$[String]::Some) {
-        let dir = options.current_dir as Option$[String]::Some;
-        if (dir.len == 0u || Memory::find_byte(dir.data, dir.len, 0_u8) is Option$[usize]::Some) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    if (options.current_dir is ::Some) {
+        let dir = options.current_dir as ::Some;
+        if (dir.len == 0u || Memory::find_byte(dir.data, dir.len, b'\0') is ::Some) {
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
         }
     }
-    if (options.env is Option$[View$[EnvEntry]]::Some) {
-        let entries = options.env as Option$[View$[EnvEntry]]::Some;
+    if (options.env is ::Some) {
+        let entries = options.env as ::Some;
         let j = @var(0u);
         while (*j < entries.len) {
             let e = *View$[EnvEntry]::at(entries, *j);
             if (!env_name_valid(e.name) || !env_value_valid(e.value)) {
-                return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+                return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
             }
             set j = *j + 1u;
         }
     }
     let st_in = child_validate_io(options.stdin, true);
-    if (st_in is Status$[Error]::Err) {
+    if (st_in is ::Error) {
         return st_in;
     }
     let st_out = child_validate_io(options.stdout, false);
-    if (st_out is Status$[Error]::Err) {
+    if (st_out is ::Error) {
         return st_out;
     }
     return child_validate_io(options.stderr, false);
@@ -214,33 +228,33 @@ func Child::spawn(program: String, args: View$[String]): Result$[Child, Error] {
 @public
 func Child::spawn_with_options(options: ChildOptions): Result$[Child, Error] {
     let vst = child_validate_options(options);
-    if (vst is Status$[Error]::Err) {
-        return Result$[Child, Error]::Err{ vst as Status$[Error]::Err };
+    if (vst is ::Error) {
+        return Result$[Child, Error]::Error{ vst as ::Error };
     }
-    let res = os_child_spawn(options);
-    if (res is Result$[OsChild, Error]::Err) {
-        return Result$[Child, Error]::Err{ res as Result$[OsChild, Error]::Err };
+    match (os_child_spawn(options))
+    ::Value as inner {
+        return Result$[Child, Error]::Value{ Child{ inner = inner } };
     }
-    return Result$[Child, Error]::Ok{
-        Child{ inner = res as Result$[OsChild, Error]::Ok },
-    };
+    ::Error as err {
+        return Result$[Child, Error]::Error{ err };
+    }
 }
 
 /// 阻塞等待子进程退出、回收内核进程条目并释放全部管道与 OS 句柄（`-1` 湮灭）。
 @public
 func Child::join(child: &Child): Result$[ExitStatus, Error] {
     if (!Child::is_valid(child)) {
-        return Result$[ExitStatus, Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[ExitStatus, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     return os_child_join(child.inner);
 }
 
-/// 非阻塞尝试汇合子进程：仍在运行返回 `Ok(Option::None)`（句柄保持有效）；
-/// 已退出则回收进程与全部句柄并返回 `Ok(Option::Some{ status })`（`-1` 湮灭）。
+/// 非阻塞尝试汇合子进程：仍在运行返回 `Value(Option::None)`（句柄保持有效）；
+/// 已退出则回收进程与全部句柄并返回 `Value(Option::Some{ status })`（`-1` 湮灭）。
 @public
 func Child::try_join(child: &Child): Result$[Option$[ExitStatus], Error] {
     if (!Child::is_valid(child)) {
-        return Result$[Option$[ExitStatus], Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[Option$[ExitStatus], Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     return os_child_try_join(child.inner);
 }
@@ -261,7 +275,7 @@ func Child::id(child: &readonly Child): u32 {
 @public
 func Child::kill(child: &Child): Status$[Error] {
     if (!Child::is_valid(child)) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     return os_child_kill(child.inner);
 }
@@ -303,8 +317,8 @@ func Child::capture_output(
     stdout: &Buffer,
     stderr: &Buffer
 ): Result$[ExitStatus, Error] {
-    if (options.stdin is ChildIo::Piped) {
-        return Result$[ExitStatus, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    if (options.stdin is ::Piped) {
+        return Result$[ExitStatus, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let eff = ChildOptions{
         program = options.program,
@@ -316,13 +330,13 @@ func Child::capture_output(
         stderr = ChildIo::Piped,
     };
     let vst = child_validate_options(eff);
-    if (vst is Status$[Error]::Err) {
-        return Result$[ExitStatus, Error]::Err{ vst as Status$[Error]::Err };
+    if (vst is ::Error) {
+        return Result$[ExitStatus, Error]::Error{ vst as ::Error };
     }
     let out_start = Buffer::len(stdout);
     let err_start = Buffer::len(stderr);
     let res = os_child_capture_output(eff, stdout, stderr);
-    if (res is Result$[ExitStatus, Error]::Err) {
+    if (res is ::Error) {
         Buffer::truncate(stderr, err_start);
         Buffer::truncate(stdout, out_start);
     }

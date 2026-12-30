@@ -26,39 +26,42 @@ struct List$[T] {
 func list_grow_to$[T](l: &List$[T], target_cap: usize): Status$[Error] {
     let cur_cap = *(l.item_cap);
     if (target_cap <= cur_cap) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let cur_len = *(l.item_len);
     let alloc = *(l.alloc);
     if (cur_cap > 0u) {
         if (cur_len == cur_cap) {
-            let r = Allocator::realloc$[T](alloc, *(l.data), cur_cap, target_cap);
-            if (r is Result$[&T, Error]::Err) {
-                return Status$[Error]::Err{ r as Result$[&T, Error]::Err };
+            match (Allocator::realloc$[T](alloc, *(l.data), cur_cap, target_cap))
+            ::Value as data {
+                set l.data = data;
+                set l.item_cap = target_cap;
+                return Status$[Error]::Success;
             }
-            set l.data = r as Result$[&T, Error]::Ok;
-            set l.item_cap = target_cap;
-            return Status$[Error]::Ok;
+            ::Error as err {
+                return Status$[Error]::Error{ err };
+            }
         }
         if (Allocator::resize$[T](alloc, *(l.data), cur_cap, target_cap)) {
             set l.item_cap = target_cap;
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
     }
-    let res = Allocator::alloc$[T](alloc, target_cap);
-    if (res is Result$[&T, Error]::Err) {
-        return Status$[Error]::Err{ res as Result$[&T, Error]::Err };
+    match (Allocator::alloc$[T](alloc, target_cap))
+    ::Value as fresh {
+        if (cur_len > 0u) {
+            Memory::copy$[T](fresh, *(l.data), cur_len);
+        }
+        if (cur_cap > 0u) {
+            Allocator::free$[T](alloc, *(l.data), cur_cap);
+        }
+        set l.data = fresh;
+        set l.item_cap = target_cap;
+        return Status$[Error]::Success;
     }
-    let fresh = res as Result$[&T, Error]::Ok;
-    if (cur_len > 0u) {
-        Memory::copy$[T](fresh, *(l.data), cur_len);
+    ::Error as err {
+        return Status$[Error]::Error{ err };
     }
-    if (cur_cap > 0u) {
-        Allocator::free$[T](alloc, *(l.data), cur_cap);
-    }
-    set l.data = fresh;
-    set l.item_cap = target_cap;
-    return Status$[Error]::Ok;
 }
 
 // =========================================================================
@@ -80,42 +83,45 @@ func List$[T]::new(alloc: Allocator): List$[T] {
 @public
 func List$[T]::new_with_cap(alloc: Allocator, cap: usize): Result$[List$[T], Error] {
     if (cap == 0u) {
-        return Result$[List$[T], Error]::Ok{ List$[T]::new(alloc) };
+        return Result$[List$[T], Error]::Value{ List$[T]::new(alloc) };
     }
-    let res = Allocator::alloc$[T](alloc, cap);
-    if (res is Result$[&T, Error]::Err) {
-        return Result$[List$[T], Error]::Err{ res as Result$[&T, Error]::Err };
+    match (Allocator::alloc$[T](alloc, cap))
+    ::Value as data {
+        return Result$[List$[T], Error]::Value{
+            List$[T]{
+                data = data,
+                item_len = 0u,
+                item_cap = cap,
+                alloc = alloc,
+            },
+        };
     }
-    return Result$[List$[T], Error]::Ok{
-        List$[T]{
-            data = res as Result$[&T, Error]::Ok,
-            item_len = 0u,
-            item_cap = cap,
-            alloc = alloc,
-        },
-    };
+    ::Error as err {
+        return Result$[List$[T], Error]::Error{ err };
+    }
 }
 
 /// 使用 `alloc` 从只读视图 `items` 浅拷贝构造新列表。
 @public
 func List$[T]::new_from_view(alloc: Allocator, items: View$[T]): Result$[List$[T], Error] {
     if (items.len == 0u) {
-        return Result$[List$[T], Error]::Ok{ List$[T]::new(alloc) };
+        return Result$[List$[T], Error]::Value{ List$[T]::new(alloc) };
     }
-    let res = Allocator::alloc$[T](alloc, items.len);
-    if (res is Result$[&T, Error]::Err) {
-        return Result$[List$[T], Error]::Err{ res as Result$[&T, Error]::Err };
+    match (Allocator::alloc$[T](alloc, items.len))
+    ::Value as data {
+        Memory::copy$[T](data, items.data, items.len);
+        return Result$[List$[T], Error]::Value{
+            List$[T]{
+                data = data,
+                item_len = items.len,
+                item_cap = items.len,
+                alloc = alloc,
+            },
+        };
     }
-    let data = res as Result$[&T, Error]::Ok;
-    Memory::copy$[T](data, items.data, items.len);
-    return Result$[List$[T], Error]::Ok{
-        List$[T]{
-            data = data,
-            item_len = items.len,
-            item_cap = items.len,
-            alloc = alloc,
-        },
-    };
+    ::Error as err {
+        return Result$[List$[T], Error]::Error{ err };
+    }
 }
 
 /// 销毁列表并归还底层内存（幂等，不隐式析构单个元素）。
@@ -139,7 +145,7 @@ func List$[T]::destroy_with(l: &List$[T], elem_destroy: &func(&T)) {
     let cur_len = *(l.item_len);
     let i = @var(0u);
     while (*i < cur_len) {
-        elem_destroy(@offset(*(l.data), @itoi(isize, *i)));
+        elem_destroy(@offset(*(l.data), *i));
         set i = *i + 1u;
     }
     List$[T]::destroy(l);
@@ -206,35 +212,35 @@ func List$[T]::at(l: &List$[T], index: usize): &T {
     if (index >= *(l.item_len)) {
         trap("List::at: out of range: index out of bounds");
     }
-    return @offset(*(l.data), @itoi(isize, index));
+    return @offset(*(l.data), index);
 }
 
 /// 按值安全读取 `index` 处元素；越界时返回 `ErrorKind::OutOfRange`。
 @public
 func List$[T]::get(l: &readonly List$[T], index: usize): Result$[T, Error] {
     if (index >= *(l.item_len)) {
-        return Result$[T, Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+        return Result$[T, Error]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    return Result$[T, Error]::Ok{ *@offset(*(l.data), @itoi(isize, index)) };
+    return Result$[T, Error]::Value{ *@offset(*(l.data), index) };
 }
 
 /// 安全写入 `index` 处元素；越界时返回 `ErrorKind::OutOfRange`。
 @public
 func List$[T]::put(l: &List$[T], index: usize, value: T): Status$[Error] {
     if (index >= *(l.item_len)) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    set @offset(*(l.data), @itoi(isize, index)) = value;
-    return Status$[Error]::Ok;
+    set @offset(*(l.data), index) = value;
+    return Status$[Error]::Success;
 }
 
 /// 将 `index` 处元素替换为 `value` 并返回旧值；越界时返回 `ErrorKind::OutOfRange`。
 @public
 func List$[T]::replace(l: &List$[T], index: usize, value: T): Result$[T, Error] {
     if (index >= *(l.item_len)) {
-        return Result$[T, Error]::Err{ Error::from_kind(ErrorKind::OutOfRange) };
+        return Result$[T, Error]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    return Result$[T, Error]::Ok{ Memory::replace$[T](@offset(*(l.data), @itoi(isize, index)), value) };
+    return Result$[T, Error]::Value{ Memory::replace$[T](@offset(*(l.data), index), value) };
 }
 
 /// 按值安全读取首元素；列表为空时返回 `Option::None`。
@@ -253,7 +259,7 @@ func List$[T]::last(l: &readonly List$[T]): Option$[T] {
     if (cur_len == 0u) {
         return Option$[T]::None;
     }
-    return Option$[T]::Some{ *@offset(*(l.data), @itoi(isize, cur_len - 1u)) };
+    return Option$[T]::Some{ *@offset(*(l.data), cur_len - 1u) };
 }
 
 // =========================================================================
@@ -264,27 +270,27 @@ func List$[T]::last(l: &readonly List$[T]): Option$[T] {
 @public
 func List$[T]::reserve(l: &List$[T], additional: usize): Status$[Error] {
     if (additional == 0u) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let cur_len = *(l.item_len);
     let cur_cap = *(l.item_cap);
     let req_res = usize::checked_add(cur_len, additional);
-    if (req_res is Result$[usize, Error]::Err) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+    if (req_res is ::Error) {
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
-    let required = req_res as Result$[usize, Error]::Ok;
+    let required = req_res as ::Value;
     if (required <= cur_cap) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let new_cap = @var(LIST_MIN_CAP);
     if (cur_cap > 0u) {
-        let doubled = usize::checked_mul(cur_cap, 2u);
-        if (doubled is Result$[usize, Error]::Ok) {
-            let d = doubled as Result$[usize, Error]::Ok;
+        match (usize::checked_mul(cur_cap, 2u))
+        ::Value as d {
             if (d > *new_cap) {
                 set new_cap = d;
             }
-        } else {
+        }
+        ::Error {
             set new_cap = required;
         }
     }
@@ -298,14 +304,15 @@ func List$[T]::reserve(l: &List$[T], additional: usize): Status$[Error] {
 @public
 func List$[T]::reserve_exact(l: &List$[T], additional: usize): Status$[Error] {
     if (additional == 0u) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
-    let req_res = usize::checked_add(*(l.item_len), additional);
-    if (req_res is Result$[usize, Error]::Err) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) };
+    match (usize::checked_add(*(l.item_len), additional))
+    ::Value as required {
+        return list_grow_to$[T](l, required);
     }
-    let required = req_res as Result$[usize, Error]::Ok;
-    return list_grow_to$[T](l, required);
+    ::Error {
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
 }
 
 /// 将多余容量收缩至与当前 `len` 相等（`len == 0` 时归还全部底层内存）。
@@ -314,15 +321,17 @@ func List$[T]::shrink_to_fit(l: &List$[T]): Status$[Error] {
     let cur_len = *(l.item_len);
     let cur_cap = *(l.item_cap);
     if (cur_len >= cur_cap) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
-    let res = Allocator::realloc$[T](*(l.alloc), *(l.data), cur_cap, cur_len);
-    if (res is Result$[&T, Error]::Err) {
-        return Status$[Error]::Err{ res as Result$[&T, Error]::Err };
+    match (Allocator::realloc$[T](*(l.alloc), *(l.data), cur_cap, cur_len))
+    ::Value as data {
+        set l.data = data;
+        set l.item_cap = cur_len;
+        return Status$[Error]::Success;
     }
-    set l.data = res as Result$[&T, Error]::Ok;
-    set l.item_cap = cur_len;
-    return Status$[Error]::Ok;
+    ::Error as err {
+        return Status$[Error]::Error{ err };
+    }
 }
 
 /// 清空全部元素（`len` 置 0，保留已分配容量）。
@@ -343,7 +352,7 @@ func List$[T]::clear_with(l: &List$[T], elem_destroy: &func(&T)) {
     let cur_len = *(l.item_len);
     let i = @var(0u);
     while (*i < cur_len) {
-        elem_destroy(@offset(*(l.data), @itoi(isize, *i)));
+        elem_destroy(@offset(*(l.data), *i));
         set i = *i + 1u;
     }
     set l.item_len = 0u;
@@ -372,7 +381,7 @@ func List$[T]::truncate_with(l: &List$[T], new_len: usize, elem_destroy: &func(&
     }
     let i = @var(new_len);
     while (*i < cur_len) {
-        elem_destroy(@offset(*(l.data), @itoi(isize, *i)));
+        elem_destroy(@offset(*(l.data), *i));
         set i = *i + 1u;
     }
     set l.item_len = new_len;
@@ -384,16 +393,16 @@ func List$[T]::resize(l: &List$[T], new_len: usize, fill: T): Status$[Error] {
     let cur_len = *(l.item_len);
     if (new_len <= cur_len) {
         set l.item_len = new_len;
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let extra = new_len - cur_len;
     let st = List$[T]::reserve(l, extra);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
-    Memory::fill$[T](@offset(*(l.data), @itoi(isize, cur_len)), fill, extra);
+    Memory::fill$[T](@offset(*(l.data), cur_len), fill, extra);
     set l.item_len = new_len;
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 /// 将列表长度调整为 `new_len`：变长时将新增槽位按字节清零，变短时截断。
@@ -402,16 +411,16 @@ func List$[T]::resize_zeroed(l: &List$[T], new_len: usize): Status$[Error] {
     let cur_len = *(l.item_len);
     if (new_len <= cur_len) {
         set l.item_len = new_len;
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let extra = new_len - cur_len;
     let st = List$[T]::reserve(l, extra);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
-    Memory::zero$[T](@offset(*(l.data), @itoi(isize, cur_len)), extra);
+    Memory::zero$[T](@offset(*(l.data), cur_len), extra);
     set l.item_len = new_len;
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 // =========================================================================
@@ -422,34 +431,34 @@ func List$[T]::resize_zeroed(l: &List$[T], new_len: usize): Status$[Error] {
 @public
 func List$[T]::push(l: &List$[T], value: T): Status$[Error] {
     let st = List$[T]::reserve(l, 1u);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     let cur_len = *(l.item_len);
-    set @offset(*(l.data), @itoi(isize, cur_len)) = value;
+    set @offset(*(l.data), cur_len) = value;
     set l.item_len = cur_len + 1u;
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 /// 在尾部追加一个按字节清零的新槽位并返回其可变引用（便于大结构体零拷贝原地初始化）。
 @public
 func List$[T]::push_zeroed(l: &List$[T]): Result$[&T, Error] {
     let st = List$[T]::reserve(l, 1u);
-    if (st is Status$[Error]::Err) {
-        return Result$[&T, Error]::Err{ st as Status$[Error]::Err };
+    if (st is ::Error) {
+        return Result$[&T, Error]::Error{ st as ::Error };
     }
     let cur_len = *(l.item_len);
-    let slot = @offset(*(l.data), @itoi(isize, cur_len));
+    let slot = @offset(*(l.data), cur_len);
     Memory::zero$[T](slot, 1u);
     set l.item_len = cur_len + 1u;
-    return Result$[&T, Error]::Ok{ slot };
+    return Result$[&T, Error]::Value{ slot };
 }
 
 /// 在尾部批量追加视图 `items`（安全支持传入列表自身的子视图）。
 @public
 func List$[T]::push_view(l: &List$[T], items: View$[T]): Status$[Error] {
     if (items.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let cur_len = *(l.item_len);
     let cur_cap = *(l.item_cap);
@@ -468,7 +477,7 @@ func List$[T]::push_view(l: &List$[T], items: View$[T]): Status$[Error] {
     }
 
     let st = List$[T]::reserve(l, items.len);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
 
@@ -476,9 +485,9 @@ func List$[T]::push_view(l: &List$[T], items: View$[T]): Status$[Error] {
     if (*is_self) {
         set src_ptr = @bitcast(&readonly T, @bitcast(usize, *(l.data)) + *self_byte_off);
     }
-    Memory::copy$[T](@offset(*(l.data), @itoi(isize, cur_len)), *src_ptr, items.len);
+    Memory::copy$[T](@offset(*(l.data), cur_len), *src_ptr, items.len);
     set l.item_len = cur_len + items.len;
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 /// 弹出并返回尾部元素（`O(1)`）；列表为空时返回 `Option::None`。
@@ -489,7 +498,7 @@ func List$[T]::pop(l: &List$[T]): Option$[T] {
         return Option$[T]::None;
     }
     let next_len = cur_len - 1u;
-    let val = *@offset(*(l.data), @itoi(isize, next_len));
+    let val = *@offset(*(l.data), next_len);
     set l.item_len = next_len;
     return Option$[T]::Some{ val };
 }
@@ -505,21 +514,21 @@ func List$[T]::insert(l: &List$[T], index: usize, value: T): Status$[Error] {
         trap("List::insert: out of range: index out of bounds");
     }
     let st = List$[T]::reserve(l, 1u);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     let base = *(l.data);
     let tail = cur_len - index;
     if (tail > 0u) {
         Memory::move$[T](
-            @offset(base, @itoi(isize, index + 1u)),
-            @offset(base, @itoi(isize, index)),
+            @offset(base, index + 1u),
+            @offset(base, index),
             tail
         );
     }
-    set @offset(base, @itoi(isize, index)) = value;
+    set @offset(base, index) = value;
     set l.item_len = cur_len + 1u;
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 /// 在 `index` 处保序批量插入视图 `items`（安全支持传入列表自身的子视图）。
@@ -533,7 +542,7 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status$
         trap("List::insert_view: out of range: index out of bounds");
     }
     if (items.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
 
     let n = items.len;
@@ -552,7 +561,7 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status$
     }
 
     let st = List$[T]::reserve(l, n);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
 
@@ -560,13 +569,13 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status$
     let tail = cur_len - index;
     if (tail > 0u) {
         Memory::move$[T](
-            @offset(base, @itoi(isize, index + n)),
-            @offset(base, @itoi(isize, index)),
+            @offset(base, index + n),
+            @offset(base, index),
             tail
         );
     }
     if (!(*is_self)) {
-        Memory::copy$[T](@offset(base, @itoi(isize, index)), items.data, n);
+        Memory::copy$[T](@offset(base, index), items.data, n);
     } else {
         let before_count = @var(0u);
         if (*src_start < index) {
@@ -574,22 +583,22 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status$
         }
         if (*before_count > 0u) {
             Memory::copy$[T](
-                @offset(base, @itoi(isize, index)),
-                @offset(base, @itoi(isize, *src_start)),
+                @offset(base, index),
+                @offset(base, *src_start),
                 *before_count
             );
         }
         let after_count = n - *before_count;
         if (after_count > 0u) {
             Memory::copy$[T](
-                @offset(base, @itoi(isize, index + *before_count)),
-                @offset(base, @itoi(isize, *src_start + *before_count + n)),
+                @offset(base, index + *before_count),
+                @offset(base, *src_start + *before_count + n),
                 after_count
             );
         }
     }
     set l.item_len = cur_len + n;
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 /// 保序删除并返回 `index` 处元素（`O(n)`）。
@@ -603,12 +612,12 @@ func List$[T]::remove(l: &List$[T], index: usize): T {
         trap("List::remove: out of range: index out of bounds");
     }
     let base = *(l.data);
-    let removed = *@offset(base, @itoi(isize, index));
+    let removed = *@offset(base, index);
     let tail = cur_len - index - 1u;
     if (tail > 0u) {
         Memory::move$[T](
-            @offset(base, @itoi(isize, index)),
-            @offset(base, @itoi(isize, index + 1u)),
+            @offset(base, index),
+            @offset(base, index + 1u),
             tail
         );
     }
@@ -628,9 +637,9 @@ func List$[T]::swap_remove(l: &List$[T], index: usize): T {
     }
     let base = *(l.data);
     let last_idx = cur_len - 1u;
-    let removed = *@offset(base, @itoi(isize, index));
+    let removed = *@offset(base, index);
     if (index != last_idx) {
-        set @offset(base, @itoi(isize, index)) = *@offset(base, @itoi(isize, last_idx));
+        set @offset(base, index) = *@offset(base, last_idx);
     }
     set l.item_len = last_idx;
     return removed;

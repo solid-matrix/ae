@@ -234,10 +234,10 @@ func heap_refill_class(h: &Heap, cls: usize): bool {
     let slot_size = heap_slot_size(cls);
     let slot_align = heap_slot_align(cls);
     let off_res = Memory::align_up(@sizeof(HeapPage), slot_align);
-    if (off_res is Result$[usize, Error]::Err) {
+    if (off_res is ::Error) {
         return false;
     }
-    let payload_off = off_res as Result$[usize, Error]::Ok;
+    let payload_off = off_res as ::Value;
     let slab_bytes = *(h.slab_bytes);
     if (payload_off >= slab_bytes) {
         return false;
@@ -255,10 +255,10 @@ func heap_refill_class(h: &Heap, cls: usize): bool {
         set h.cached_empty_count = *(h.cached_empty_count) - 1u;
     } else {
         let raw_res = Allocator::alloc_raw(*(h.backing_alloc), slab_bytes, slab_bytes);
-        if (raw_res is Result$[&u8, Error]::Err) {
+        if (raw_res is ::Error) {
             return false;
         }
-        set page = @bitcast(&HeapPage, raw_res as Result$[&u8, Error]::Ok);
+        set page = @bitcast(&HeapPage, raw_res as ::Value);
         set h.slab_count_val = *(h.slab_count_val) + 1u;
         set is_fresh_zeroed = *(h.backing_is_zeroed_pages);
     }
@@ -296,7 +296,7 @@ func heap_slab_alloc_slot(h: &Heap, cls: usize, len: usize, zeroed: bool): &u8 {
     } else {
         let off = *(page.bump_off);
         set page.bump_off = off + heap_slot_size(cls);
-        set ptr = @offset(@bitcast(&u8, page), @itoi(isize, off));
+        set ptr = @offset(@bitcast(&u8, page), off);
         set need_zero = zeroed && !(*(page.bump_clean));
     }
 
@@ -381,7 +381,7 @@ func heap_large_table_raw_insert(
     let mask = cap - 1u;
     let idx = @var(heap_ptr_hash(*(node.ptr)) & mask);
     while (true) {
-        let slot = @offset(slots, @itoi(isize, *idx));
+        let slot = @offset(slots, *idx);
         if (*slot == @null(&HeapLargeNode)) {
             set slot = node;
             return;
@@ -397,20 +397,20 @@ func heap_large_table_ensure_slot(h: &Heap): bool {
         return true;
     }
     let doubled = usize::checked_mul(cap, 2u);
-    if (doubled is Result$[usize, Error]::Err) {
+    if (doubled is ::Error) {
         return false;
     }
-    let new_cap = doubled as Result$[usize, Error]::Ok;
+    let new_cap = doubled as ::Value;
     let new_res = Allocator::alloc_zeroed$[&HeapLargeNode](*(h.backing_alloc), new_cap);
-    if (new_res is Result$[& &HeapLargeNode, Error]::Err) {
+    if (new_res is ::Error) {
         return false;
     }
-    let new_slots = new_res as Result$[& &HeapLargeNode, Error]::Ok;
+    let new_slots = new_res as ::Value;
     let old_slots = heap_large_table_ptr(h);
 
     let i = @var(0u);
     while (*i < cap) {
-        let entry = *@offset(old_slots, @itoi(isize, *i));
+        let entry = *@offset(old_slots, *i);
         if (entry != @null(&HeapLargeNode)) {
             heap_large_table_raw_insert(new_slots, new_cap, entry);
         }
@@ -437,7 +437,7 @@ func heap_large_table_find_index(
     let idx = @var(heap_ptr_hash(ptr) & mask);
     let step = @var(0u);
     while (*step < cap) {
-        let cand = *@offset(slots, @itoi(isize, *idx));
+        let cand = *@offset(slots, *idx);
         if (cand == @null(&HeapLargeNode)) {
             return Option$[usize]::None;
         }
@@ -456,10 +456,10 @@ func heap_large_table_remove_at(slots: & &HeapLargeNode, cap: usize, idx: usize)
     let hole = @var(idx);
     let scan = @var((idx + 1u) & mask);
     while (true) {
-        let scan_slot = @offset(slots, @itoi(isize, *scan));
+        let scan_slot = @offset(slots, *scan);
         let cand = *scan_slot;
         if (cand == @null(&HeapLargeNode)) {
-            let hole_slot = @offset(slots, @itoi(isize, *hole));
+            let hole_slot = @offset(slots, *hole);
             set hole_slot = @null(&HeapLargeNode);
             return;
         }
@@ -467,7 +467,7 @@ func heap_large_table_remove_at(slots: & &HeapLargeNode, cap: usize, idx: usize)
         let hole_dist = ((*hole + cap) - home) & mask;
         let scan_dist = ((*scan + cap) - home) & mask;
         if (hole_dist < scan_dist) {
-            let hole_slot = @offset(slots, @itoi(isize, *hole));
+            let hole_slot = @offset(slots, *hole);
             set hole_slot = cand;
             set hole = *scan;
         }
@@ -477,25 +477,23 @@ func heap_large_table_remove_at(slots: & &HeapLargeNode, cap: usize, idx: usize)
 
 @internal
 func heap_alloc_large_node(h: &Heap): &HeapLargeNode {
-    let cls_opt = heap_class_for(h, @sizeof(HeapLargeNode), @alignof(HeapLargeNode));
-    if (cls_opt is Option$[usize]::None) {
+    match (heap_class_for(h, @sizeof(HeapLargeNode), @alignof(HeapLargeNode)))
+    ::Some as cls {
+        let raw = heap_slab_alloc_slot(h, cls, @sizeof(HeapLargeNode), false);
+        return @bitcast(&HeapLargeNode, raw);
+    }
+    ::None {
         return @null(&HeapLargeNode);
     }
-    let raw = heap_slab_alloc_slot(
-        h,
-        cls_opt as Option$[usize]::Some,
-        @sizeof(HeapLargeNode),
-        false
-    );
-    return @bitcast(&HeapLargeNode, raw);
 }
 
 @internal
 func heap_free_large_node(h: &Heap, node: &HeapLargeNode) {
-    let cls_opt = heap_class_for(h, @sizeof(HeapLargeNode), @alignof(HeapLargeNode));
-    if (cls_opt is Option$[usize]::Some) {
-        heap_slab_free_slot(h, @bitcast(&u8, node), cls_opt as Option$[usize]::Some);
+    match (heap_class_for(h, @sizeof(HeapLargeNode), @alignof(HeapLargeNode)))
+    ::Some as cls {
+        heap_slab_free_slot(h, @bitcast(&u8, node), cls);
     }
+    ::None {}
 }
 
 // =========================================================================
@@ -512,18 +510,18 @@ func heap_large_alloc(h: &Heap, align: usize, len: usize, zeroed: bool): &u8 {
         return @null(&u8);
     }
 
-    let res = @var(Result$[&u8, Error]::Err{ Error::from_kind(ErrorKind::OutOfMemory) });
+    let res = @var(Result$[&u8, Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) });
     if (zeroed) {
         set res = Allocator::alloc_raw_zeroed(*(h.backing_alloc), len, align);
     } else {
         set res = Allocator::alloc_raw(*(h.backing_alloc), len, align);
     }
-    if (*res is Result$[&u8, Error]::Err) {
+    if (*res is ::Error) {
         heap_free_large_node(h, node);
         return @null(&u8);
     }
 
-    let raw = *res as Result$[&u8, Error]::Ok;
+    let raw = *res as ::Value;
     set node.ptr = raw;
     set node.len = len;
     set node.align = align;
@@ -540,11 +538,11 @@ func heap_large_free(h: &Heap, old_ref: &u8, old_len: usize, align: usize) {
     let slots = heap_large_table_ptr(h);
     let cap = *(h.large_table_cap);
     let idx_opt = heap_large_table_find_index(slots, cap, old_ref);
-    if (idx_opt is Option$[usize]::None) {
+    if (idx_opt is ::None) {
         return;
     }
-    let idx = idx_opt as Option$[usize]::Some;
-    let node = *@offset(slots, @itoi(isize, idx));
+    let idx = idx_opt as ::Some;
+    let node = *@offset(slots, idx);
     let stored_len = *(node.len);
     let stored_align = *(node.align);
 
@@ -568,10 +566,10 @@ func heap_large_resize(
     let slots = heap_large_table_ptr(h);
     let cap = *(h.large_table_cap);
     let idx_opt = heap_large_table_find_index(slots, cap, old_ref);
-    if (idx_opt is Option$[usize]::None) {
+    if (idx_opt is ::None) {
         return @null(&u8);
     }
-    let node = *@offset(slots, @itoi(isize, idx_opt as Option$[usize]::Some));
+    let node = *@offset(slots, idx_opt as ::Some);
     let ok = Allocator::resize_raw(
         *(h.backing_alloc),
         old_ref,
@@ -598,11 +596,11 @@ func heap_large_remap(
     let slots = heap_large_table_ptr(h);
     let cap = *(h.large_table_cap);
     let idx_opt = heap_large_table_find_index(slots, cap, old_ref);
-    if (idx_opt is Option$[usize]::None) {
+    if (idx_opt is ::None) {
         return @null(&u8);
     }
-    let idx = idx_opt as Option$[usize]::Some;
-    let node = *@offset(slots, @itoi(isize, idx));
+    let idx = idx_opt as ::Some;
+    let node = *@offset(slots, idx);
     let stored_len = *(node.len);
     let stored_align = *(node.align);
 
@@ -621,10 +619,10 @@ func heap_large_remap(
         new_len,
         stored_align
     );
-    if (moved_res is Result$[&u8, Error]::Err) {
+    if (moved_res is ::Error) {
         return @null(&u8);
     }
-    let moved_ptr = moved_res as Result$[&u8, Error]::Ok;
+    let moved_ptr = moved_res as ::Value;
     if (moved_ptr != old_ref) {
         heap_large_table_remove_at(slots, cap, idx);
         set node.ptr = moved_ptr;
@@ -641,17 +639,19 @@ func heap_large_remap(
 
 @internal
 func heap_alloc_impl(h: &Heap, align: usize, len: usize, zeroed: bool): &u8 {
-    let cls_opt = heap_class_for(h, len, align);
-    if (cls_opt is Option$[usize]::None) {
+    match (heap_class_for(h, len, align))
+    ::None {
         return heap_large_alloc(h, align, len, zeroed);
     }
-    let out = heap_slab_alloc_slot(h, cls_opt as Option$[usize]::Some, len, zeroed);
-    if (out == @null(&u8)) {
-        return @null(&u8);
+    ::Some as cls {
+        let out = heap_slab_alloc_slot(h, cls, len, zeroed);
+        if (out == @null(&u8)) {
+            return @null(&u8);
+        }
+        set h.alloc_count_val = *(h.alloc_count_val) + 1u;
+        set h.byte_count_val = *(h.byte_count_val) + len;
+        return out;
     }
-    set h.alloc_count_val = *(h.alloc_count_val) + 1u;
-    set h.byte_count_val = *(h.byte_count_val) + len;
-    return out;
 }
 
 @internal
@@ -664,14 +664,14 @@ func heap_resize_impl(
 ): &u8 {
     let old_cls = heap_class_for(h, old_len, align);
     let new_cls = heap_class_for(h, new_len, align);
-    if (old_cls is Option$[usize]::Some && new_cls is Option$[usize]::Some) {
-        if ((old_cls as Option$[usize]::Some) == (new_cls as Option$[usize]::Some)) {
+    if (old_cls is ::Some && new_cls is ::Some) {
+        if ((old_cls as ::Some) == (new_cls as ::Some)) {
             set h.byte_count_val = *(h.byte_count_val) - old_len + new_len;
             return old_ref;
         }
         return @null(&u8);
     }
-    if (old_cls is Option$[usize]::None && new_cls is Option$[usize]::None) {
+    if (old_cls is ::None && new_cls is ::None) {
         return heap_large_resize(h, old_ref, old_len, align, new_len);
     }
     return @null(&u8);
@@ -687,14 +687,14 @@ func heap_remap_impl(
 ): &u8 {
     let old_cls = heap_class_for(h, old_len, align);
     let new_cls = heap_class_for(h, new_len, align);
-    if (old_cls is Option$[usize]::Some && new_cls is Option$[usize]::Some) {
-        if ((old_cls as Option$[usize]::Some) == (new_cls as Option$[usize]::Some)) {
+    if (old_cls is ::Some && new_cls is ::Some) {
+        if ((old_cls as ::Some) == (new_cls as ::Some)) {
             set h.byte_count_val = *(h.byte_count_val) - old_len + new_len;
             return old_ref;
         }
         return @null(&u8);
     }
-    if (old_cls is Option$[usize]::None && new_cls is Option$[usize]::None) {
+    if (old_cls is ::None && new_cls is ::None) {
         return heap_large_remap(h, old_ref, old_len, align, new_len);
     }
     return @null(&u8);
@@ -702,14 +702,15 @@ func heap_remap_impl(
 
 @internal
 func heap_free_impl(h: &Heap, old_ref: &u8, old_len: usize, align: usize) {
-    let cls_opt = heap_class_for(h, old_len, align);
-    if (cls_opt is Option$[usize]::None) {
+    match (heap_class_for(h, old_len, align))
+    ::None {
         heap_large_free(h, old_ref, old_len, align);
-        return;
     }
-    set h.alloc_count_val = *(h.alloc_count_val) - 1u;
-    set h.byte_count_val = *(h.byte_count_val) - old_len;
-    heap_slab_free_slot(h, old_ref, cls_opt as Option$[usize]::Some);
+    ::Some as cls {
+        set h.alloc_count_val = *(h.alloc_count_val) - 1u;
+        set h.byte_count_val = *(h.byte_count_val) - old_len;
+        heap_slab_free_slot(h, old_ref, cls);
+    }
 }
 
 @internal
@@ -770,10 +771,10 @@ func heap_init(alloc: Allocator, slab_size: usize, max_cached_empty: usize): Hea
         let slot = heap_slot_size(*cls);
         let sa = heap_slot_align(*cls);
         let off_res = Memory::align_up(@sizeof(HeapPage), sa);
-        if (off_res is Result$[usize, Error]::Err) {
+        if (off_res is ::Error) {
             break;
         }
-        let off = off_res as Result$[usize, Error]::Ok;
+        let off = off_res as ::Value;
         if (off >= slab_size || (slab_size - off) / slot < 2u) {
             break;
         }
@@ -821,9 +822,9 @@ func Heap::new(): Heap {
 @public
 func Heap::new_with_backing(alloc: Allocator, slab_size: usize): Result$[Heap, Error] {
     if (!usize::is_power_of_two(slab_size) || slab_size < HEAP_MIN_SLAB_BYTES) {
-        return Result$[Heap, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Heap, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Result$[Heap, Error]::Ok{
+    return Result$[Heap, Error]::Value{
         heap_init(alloc, slab_size, HEAP_DEFAULT_MAX_CACHED_EMPTY_SLABS),
     };
 }
@@ -834,15 +835,19 @@ func Heap::new_with_backing(alloc: Allocator, slab_size: usize): Result$[Heap, E
 @public
 func Heap::new_with_options(options: HeapOptions): Result$[Heap, Error] {
     if (!usize::is_power_of_two(options.slab_size) || options.slab_size < HEAP_MIN_SLAB_BYTES) {
-        return Result$[Heap, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Heap, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    let backing = @var(Page::allocator());
-    if (options.backing is Option$[Allocator]::Some) {
-        set backing = options.backing as Option$[Allocator]::Some;
+    match (options.backing)
+    ::Some as backing {
+        return Result$[Heap, Error]::Value{
+            heap_init(backing, options.slab_size, options.max_cached_empty_slabs),
+        };
     }
-    return Result$[Heap, Error]::Ok{
-        heap_init(*backing, options.slab_size, options.max_cached_empty_slabs),
-    };
+    ::None {
+        return Result$[Heap, Error]::Value{
+            heap_init(Page::allocator(), options.slab_size, options.max_cached_empty_slabs),
+        };
+    }
 }
 
 /// 销毁 `Heap` 并同步归还全部底层分配内存（包括未显式释放的小块 slab、大块缓冲区与内部索引表）。

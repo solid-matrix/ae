@@ -117,7 +117,7 @@ let R_OK: i32 = 4_i32;
 func open(path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
 
 @public @import(libSystem, "__openat")
-func openat(dirfd: i32, path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
+func openat(dir_fd: i32, path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
 
 @public @import(libSystem, "read")
 func read(fd: i32, buf: &u8, count: usize) cdecl: isize;
