@@ -153,7 +153,7 @@ func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
 }
 
 @internal
-func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status$[Error] {
+func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status {
     let secs = @var(Duration::seconds(timeout));
     let nanos = @var(Duration::subsecond_nanoseconds(timeout));
     let max_s = @itoi(u64, i64::MAX);
@@ -167,12 +167,12 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
     });
     let rc = macos::pthread_cond_timedwait_relative_np(cv.raw, m.raw, rel);
     if (rc == 0_i32 || rc == macos::EINTR) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     if (rc == macos::ETIMEDOUT) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::TimedOut) };
+        return Status::Error{ Error::from_kind(ErrorKind::TimedOut) };
     }
-    return Status$[Error]::Error{ macos::error_from_code(rc) };
+    return Status::Error{ macos::error_from_code(rc) };
 }
 
 @internal

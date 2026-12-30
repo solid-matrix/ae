@@ -12,32 +12,32 @@ struct Dir {
 }
 
 @public
-func Dir::open(path: String): Result$[Dir, Error] {
+func Dir::open(path: String): Result$[Dir] {
     let pv = fs_validate_path(path);
     if (pv is ::Error) {
-        return Result$[Dir, Error]::Error{ pv as ::Error };
+        return Result$[Dir]::Error{ pv as ::Error };
     }
     let res = os_dir_open(path);
     if (res is ::Error) {
-        return Result$[Dir, Error]::Error{ res as ::Error };
+        return Result$[Dir]::Error{ res as ::Error };
     }
-    return Result$[Dir, Error]::Value{
+    return Result$[Dir]::Value{
         Dir{ inner = res as ::Value },
     };
 }
 
 @public
-func Dir::next(dir: &Dir, dst: &Buffer): Result$[DirEntry, Error] {
+func Dir::next(dir: &Dir, dst: &Buffer): Result$[DirEntry] {
     if (!Dir::is_valid(dir)) {
-        return Result$[DirEntry, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[DirEntry]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let start_len = Buffer::len(dst);
     let kind_res = os_dir_next(dir.inner, dst);
     if (kind_res is ::Error) {
         Buffer::truncate(dst, start_len);
-        return Result$[DirEntry, Error]::Error{ kind_res as ::Error };
+        return Result$[DirEntry]::Error{ kind_res as ::Error };
     }
-    return Result$[DirEntry, Error]::Value{
+    return Result$[DirEntry]::Value{
         DirEntry{
             name = fs_buffer_tail_string(dst, start_len),
             kind = kind_res as ::Value,
@@ -46,9 +46,9 @@ func Dir::next(dir: &Dir, dst: &Buffer): Result$[DirEntry, Error] {
 }
 
 @public
-func Dir::close(dir: &Dir): Status$[Error] {
+func Dir::close(dir: &Dir): Status {
     if (!Dir::is_valid(dir)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return os_dir_close(dir.inner);
 }

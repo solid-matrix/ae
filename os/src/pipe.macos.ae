@@ -25,10 +25,10 @@ func os_pipe_is_writable(inner: &readonly OsPipe): bool {
 }
 
 @internal
-func os_pipe_open(): Result$[OsPipe, Error] {
+func os_pipe_open(): Result$[OsPipe] {
     let fds = @var([2u]i32{ -1_i32, -1_i32 });
     if (macos::pipe(fds) != 0_i32) {
-        return Result$[OsPipe, Error]::Error{ macos::last_error() };
+        return Result$[OsPipe]::Error{ macos::last_error() };
     }
     let rfd = *fds[0u];
     let wfd = *fds[1u];
@@ -36,53 +36,53 @@ func os_pipe_open(): Result$[OsPipe, Error] {
         let err = macos::last_error();
         let _c1 = macos::close(rfd);
         let _c2 = macos::close(wfd);
-        return Result$[OsPipe, Error]::Error{ err };
+        return Result$[OsPipe]::Error{ err };
     }
     if (macos::fcntl(wfd, macos::F_SETFD, @itoi(isize, macos::FD_CLOEXEC)) != 0_i32) {
         let err = macos::last_error();
         let _c1 = macos::close(rfd);
         let _c2 = macos::close(wfd);
-        return Result$[OsPipe, Error]::Error{ err };
+        return Result$[OsPipe]::Error{ err };
     }
     if (macos::fcntl(wfd, macos::F_SETNOSIGPIPE, 1i) != 0_i32) {
         let err = macos::last_error();
         let _c1 = macos::close(rfd);
         let _c2 = macos::close(wfd);
-        return Result$[OsPipe, Error]::Error{ err };
+        return Result$[OsPipe]::Error{ err };
     }
-    return Result$[OsPipe, Error]::Value{
+    return Result$[OsPipe]::Value{
         OsPipe{ read_fd = rfd, write_fd = wfd },
     };
 }
 
 @internal
-func os_pipe_shutdown_read(inner: &OsPipe): Status$[Error] {
+func os_pipe_shutdown_read(inner: &OsPipe): Status {
     let fd = *(inner.read_fd);
     set inner.read_fd = -1_i32;
     if (fd < 0_i32) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     if (macos::close(fd) != 0_i32) {
-        return Status$[Error]::Error{ macos::last_error() };
+        return Status::Error{ macos::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_pipe_shutdown_write(inner: &OsPipe): Status$[Error] {
+func os_pipe_shutdown_write(inner: &OsPipe): Status {
     let fd = *(inner.write_fd);
     set inner.write_fd = -1_i32;
     if (fd < 0_i32) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     if (macos::close(fd) != 0_i32) {
-        return Status$[Error]::Error{ macos::last_error() };
+        return Status::Error{ macos::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize, Error] {
+func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize] {
     let chunk = @var(dst.len);
     if (*chunk > MACOS_MAX_IO_CHUNK) {
         set chunk = MACOS_MAX_IO_CHUNK;
@@ -91,19 +91,19 @@ func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize, Error] {
     while (true) {
         let n = macos::read(fd, dst.data, *chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Value{ @itoi(usize, n) };
+            return Result$[usize]::Value{ @itoi(usize, n) };
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Error{ macos::error_from_code(err) };
+        return Result$[usize]::Error{ macos::error_from_code(err) };
     }
-    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }
 
 @internal
-func os_pipe_write(inner: &OsPipe, src: View$[u8]): Result$[usize, Error] {
+func os_pipe_write(inner: &OsPipe, src: View$[u8]): Result$[usize] {
     let chunk = @var(src.len);
     if (*chunk > MACOS_MAX_IO_CHUNK) {
         set chunk = MACOS_MAX_IO_CHUNK;
@@ -112,13 +112,13 @@ func os_pipe_write(inner: &OsPipe, src: View$[u8]): Result$[usize, Error] {
     while (true) {
         let n = macos::write(fd, src.data, *chunk);
         if (n >= 0i) {
-            return Result$[usize, Error]::Value{ @itoi(usize, n) };
+            return Result$[usize]::Value{ @itoi(usize, n) };
         }
         let err = macos::get_errno();
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[usize, Error]::Error{ macos::error_from_code(err) };
+        return Result$[usize]::Error{ macos::error_from_code(err) };
     }
-    return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
+    return Result$[usize]::Error{ Error::from_kind(ErrorKind::Unknown) };
 }

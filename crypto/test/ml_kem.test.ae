@@ -23,17 +23,17 @@ func test_mlkem_512_768_1024_fips203_vectors() {
     assert_hex_eq(View$[u8]::from_array$[32u](h_ek512), "3ae268dccc5456ac0d0f9b39257dc48fe081383b97c400512d712b739762daee", "mlkem512 ek sha256");
     assert_hex_eq(View$[u8]::from_array$[32u](h_dk512), "17fb29b8c4baf74fb81eea15ffd583b3e37f5a5b8dcf6db96c72c3b3751d6f17", "mlkem512 dk sha256");
 
-    let enc512 = @var((MlKem512::encapsulate_deterministic(kp512.ek, ikme) as Result$[MlKem512Encaps, Error]::Ok));
+    let enc512 = @var((MlKem512::encapsulate_deterministic(kp512.ek, ikme) as ::Value));
     let h_ct512 = @var(Sha256::hash(View$[u8]::from_array$[768u](enc512.ciphertext)));
     assert_hex_eq(View$[u8]::from_array$[32u](h_ct512), "81efe667826848514dcae46fc10cfd34f7b95ed6900e094f727c9e7cccc34df2", "mlkem512 ct sha256");
     assert_hex_eq(View$[u8]::from_array$[32u](enc512.shared_secret), "14cace3e48771b316676afad2cfcfe8488daaa4fad954e57236caa3f24a42cf7", "mlkem512 ss");
 
-    let dec512 = @var((MlKem512::decapsulate(kp512.dk, enc512.ciphertext) as Result$[[32u]u8, Error]::Ok));
+    let dec512 = @var((MlKem512::decapsulate(kp512.dk, enc512.ciphertext) as ::Value));
     testing::assert(ct_equal(View$[u8]::from_array$[32u](dec512), View$[u8]::from_array$[32u](enc512.shared_secret)), "mlkem512 decaps match");
 
     let bad_ct512 = @var(*(enc512.ciphertext));
     set bad_ct512[0u] = *(bad_ct512[0u]) ^ 1_u8;
-    let rej512 = @var((MlKem512::decapsulate(kp512.dk, bad_ct512) as Result$[[32u]u8, Error]::Ok));
+    let rej512 = @var((MlKem512::decapsulate(kp512.dk, bad_ct512) as ::Value));
     assert_hex_eq(View$[u8]::from_array$[32u](rej512), "32ee1fb3f7bd2915218e9c1b2d0d2da88f0edce6804278bab3a6123c5bb64fc4", "mlkem512 implicit rejection");
 
     // === ML-KEM-768 ===
@@ -43,17 +43,17 @@ func test_mlkem_512_768_1024_fips203_vectors() {
     assert_hex_eq(View$[u8]::from_array$[32u](h_ek768), "0b7934c83125c788995e2ba6bd761e33046b3e40571be53e023309a29f398cc9", "mlkem768 ek sha256");
     assert_hex_eq(View$[u8]::from_array$[32u](h_dk768), "dac268bde6a8dd238e9887117d6b664e7a7a9350ad6b7c08a948e504809572a5", "mlkem768 dk sha256");
 
-    let enc768 = @var((MlKem768::encapsulate_deterministic(kp768.ek, ikme) as Result$[MlKem768Encaps, Error]::Ok));
+    let enc768 = @var((MlKem768::encapsulate_deterministic(kp768.ek, ikme) as ::Value));
     let h_ct768 = @var(Sha256::hash(View$[u8]::from_array$[1088u](enc768.ciphertext)));
     assert_hex_eq(View$[u8]::from_array$[32u](h_ct768), "dbf4e9aa48b078ad46ec1c9c47bda8c2d2fec9d0e7a21bd48d2238a2abedb856", "mlkem768 ct sha256");
     assert_hex_eq(View$[u8]::from_array$[32u](enc768.shared_secret), "9cddd089ffe70e3996e76f7c8d06746df34d07e8657bc0fcf2bb0e1c3084aea1", "mlkem768 ss");
 
-    let dec768 = @var((MlKem768::decapsulate(kp768.dk, enc768.ciphertext) as Result$[[32u]u8, Error]::Ok));
+    let dec768 = @var((MlKem768::decapsulate(kp768.dk, enc768.ciphertext) as ::Value));
     testing::assert(ct_equal(View$[u8]::from_array$[32u](dec768), View$[u8]::from_array$[32u](enc768.shared_secret)), "mlkem768 decaps match");
 
     let bad_ct768 = @var(*(enc768.ciphertext));
     set bad_ct768[0u] = *(bad_ct768[0u]) ^ 1_u8;
-    let rej768 = @var((MlKem768::decapsulate(kp768.dk, bad_ct768) as Result$[[32u]u8, Error]::Ok));
+    let rej768 = @var((MlKem768::decapsulate(kp768.dk, bad_ct768) as ::Value));
     assert_hex_eq(View$[u8]::from_array$[32u](rej768), "dcfc80c6db46ff7028e3a4398651c063ae7a42c107a6dc8cb07141861698ab92", "mlkem768 implicit rejection");
 
     // === ML-KEM-1024 ===
@@ -63,35 +63,35 @@ func test_mlkem_512_768_1024_fips203_vectors() {
     assert_hex_eq(View$[u8]::from_array$[32u](h_ek1024), "c7b8fa0aa471d5ae18922d6ccad5b31e1d84f92ae723abfd13747018740a8530", "mlkem1024 ek sha256");
     assert_hex_eq(View$[u8]::from_array$[32u](h_dk1024), "3a2a676c5a242ee683cb6097c8f3e64fbef4d90267f9250ec2beab8f99621fad", "mlkem1024 dk sha256");
 
-    let enc1024 = @var((MlKem1024::encapsulate_deterministic(kp1024.ek, ikme) as Result$[MlKem1024Encaps, Error]::Ok));
+    let enc1024 = @var((MlKem1024::encapsulate_deterministic(kp1024.ek, ikme) as ::Value));
     let h_ct1024 = @var(Sha256::hash(View$[u8]::from_array$[1568u](enc1024.ciphertext)));
     assert_hex_eq(View$[u8]::from_array$[32u](h_ct1024), "7c89743960f7c3d17bb69572e49de14fe0990c9113a0706963a8f4c7b39afcdf", "mlkem1024 ct sha256");
     assert_hex_eq(View$[u8]::from_array$[32u](enc1024.shared_secret), "0ad8d1ea1b8dd788979b4379581218df9321bdce5567eca42ae6be7d395f1a54", "mlkem1024 ss");
 
-    let dec1024 = @var((MlKem1024::decapsulate(kp1024.dk, enc1024.ciphertext) as Result$[[32u]u8, Error]::Ok));
+    let dec1024 = @var((MlKem1024::decapsulate(kp1024.dk, enc1024.ciphertext) as ::Value));
     testing::assert(ct_equal(View$[u8]::from_array$[32u](dec1024), View$[u8]::from_array$[32u](enc1024.shared_secret)), "mlkem1024 decaps match");
 
     let bad_ct1024 = @var(*(enc1024.ciphertext));
     set bad_ct1024[0u] = *(bad_ct1024[0u]) ^ 1_u8;
-    let rej1024 = @var((MlKem1024::decapsulate(kp1024.dk, bad_ct1024) as Result$[[32u]u8, Error]::Ok));
+    let rej1024 = @var((MlKem1024::decapsulate(kp1024.dk, bad_ct1024) as ::Value));
     assert_hex_eq(View$[u8]::from_array$[32u](rej1024), "8f2c880890996c587aa500cf8b6da03372de706a9f96075744bb0956ea6fbaac", "mlkem1024 implicit rejection");
 
     // Validation checks: malformed ek (coeff >= 3329) & corrupted dk hash
     let bad_ek = @var(*(kp768.ek));
     set bad_ek[0u] = 0xFF_u8;
     set bad_ek[1u] = 0xFF_u8;
-    testing::assert((MlKem768::encapsulate_deterministic(bad_ek, ikme) is Result$[MlKem768Encaps, Error]::Err), "mlkem768 rejects non-canonical ek");
+    testing::assert((MlKem768::encapsulate_deterministic(bad_ek, ikme) is ::Error), "mlkem768 rejects non-canonical ek");
 
     let bad_dk = @var(*(kp768.dk));
     set bad_dk[2350u] = *(bad_dk[2350u]) ^ 1_u8;
-    testing::assert((MlKem768::decapsulate(bad_dk, enc768.ciphertext) is Result$[[32u]u8, Error]::Err), "mlkem768 rejects corrupted dk hash");
+    testing::assert((MlKem768::decapsulate(bad_dk, enc768.ciphertext) is ::Error), "mlkem768 rejects corrupted dk hash");
 
     // Randomized keygen + encaps + decaps roundtrip
     let rseed = @var([32u]u8{ 0xA5_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0x5A_u8 });
     let csprng = @var(ChaCha20Rng::make(rseed));
     let rng = @var(ChaCha20Rng::as_random(csprng));
     let rkp = @var(MlKem768::generate_keypair(rng));
-    let renc = @var((MlKem768::encapsulate(rkp.ek, rng) as Result$[MlKem768Encaps, Error]::Ok));
-    let rdec = @var((MlKem768::decapsulate(rkp.dk, renc.ciphertext) as Result$[[32u]u8, Error]::Ok));
+    let renc = @var((MlKem768::encapsulate(rkp.ek, rng) as ::Value));
+    let rdec = @var((MlKem768::decapsulate(rkp.dk, renc.ciphertext) as ::Value));
     testing::assert(ct_equal(View$[u8]::from_array$[32u](rdec), View$[u8]::from_array$[32u](renc.shared_secret)), "mlkem768 random roundtrip");
 }

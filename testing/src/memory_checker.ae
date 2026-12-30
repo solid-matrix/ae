@@ -63,9 +63,9 @@ func ViolationMode::equal(left: ViolationMode, right: ViolationMode): bool {
 
 /// 格式化 `ViolationMode`；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
-func ViolationMode::format(w: &Writer, mode: ViolationMode, spec: String): Status$[Error] {
+func ViolationMode::format(w: &Writer, mode: ViolationMode, spec: String): Status {
     if (spec.len != 0u) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }
     if (mode == ViolationMode::Abort) {
         return Writer::write_string(w, "Abort");
@@ -642,7 +642,7 @@ func mc_handle_alloc(
     }
 
     let backing = *(mc.backing);
-    let res = @var(Result$[&u8, Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) });
+    let res = @var(Result$[&u8]::Error{ Error::from_kind(ErrorKind::OutOfMemory) });
     if (zeroed) {
         set res = Allocator::alloc_raw_zeroed(backing, *raw_len, *raw_align);
     } else {

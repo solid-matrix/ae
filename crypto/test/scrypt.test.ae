@@ -17,7 +17,7 @@ func test_scrypt_rfc7914_vectors() {
         ScryptParams{ log_n = 4_u8, r = 1_u32, p = 1_u32 },
         Slice$[u8]::from_array$[64u](o64)
     );
-    testing::assert_status_ok$[Error](st1, "scrypt v1");
+    testing::assert_status_ok(st1, "scrypt v1");
     assert_hex_eq(
         View$[u8]::from_array$[64u](o64),
         "77d6576238657b203b19ca42c18a0497f16b4844e3074ae8dfdffa3fede21442fcd0069ded0948f8326a753a0fc81f17e8d3e0fb2e0d3628cf35e20c38d18906",
@@ -34,7 +34,7 @@ func test_scrypt_rfc7914_vectors() {
         ScryptParams{ log_n = 7_u8, r = 8_u32, p = 2_u32 },
         Slice$[u8]::from_array$[32u](o32)
     );
-    testing::assert_status_ok$[Error](st3, "scrypt v3");
+    testing::assert_status_ok(st3, "scrypt v3");
     assert_hex_eq(
         View$[u8]::from_array$[32u](o32),
         "f69b39a59506eca514c455246f641dc40bf98e21dc3dd25c616315c73d7bf95f",
@@ -50,7 +50,7 @@ func test_scrypt_rfc7914_vectors() {
         ScryptParams{ log_n = 10_u8, r = 8_u32, p = 16_u32 },
         Slice$[u8]::from_array$[64u](o64)
     );
-    testing::assert_status_ok$[Error](st2, "scrypt v2");
+    testing::assert_status_ok(st2, "scrypt v2");
     assert_hex_eq(
         View$[u8]::from_array$[64u](o64),
         "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b3731622eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640",
@@ -59,7 +59,7 @@ func test_scrypt_rfc7914_vectors() {
     testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "scrypt v2 arena freed");
 
     // OOM handling with Allocator::failing()
-    let oom = testing::assert_status_err$[Error](
+    let oom = testing::assert_status_err(
         Scrypt::derive(
             Allocator::failing(),
             String::as_view("pw"),

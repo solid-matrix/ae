@@ -8,26 +8,26 @@ func test_linux_error_code_formatting_and_fallback() {
     let err_noent = linux::error_from_code(linux::ENOENT);
     testing::assert_error_kind(err_noent, ErrorKind::NotFound, @location());
     let w = @var(Writer::from_slice(slice));
-    testing::assert_status_ok$[Error](Error::format(w, err_noent, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_noent, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "linux: not found: ENOENT", @location());
 
     // Previously missing message table entry (ENXIO).
     let err_nxio = linux::error_from_code(linux::ENXIO);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Error::format(w, err_nxio, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_nxio, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "linux: unknown: ENXIO", @location());
 
     // Unmapped non-zero errno deterministically formats with numeric code.
     let err_unmapped = linux::error_from_code(999_i32);
     testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, @location());
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Error::format(w, err_unmapped, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_unmapped, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "linux: unknown: errno 999", @location());
 
     // Code 0 omits numeric suffix.
     let err_zero = linux::error_from_code(0_i32);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Error::format(w, err_zero, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_zero, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "linux: unknown", @location());
 }
 
@@ -52,26 +52,26 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
     defer {
         Buffer::destroy(path_buf);
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, root), @location());
-    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, "/probe.txt"), @location());
+    testing::assert_status_ok(Buffer::push_string(path_buf, root), @location());
+    testing::assert_status_ok(Buffer::push_string(path_buf, "/probe.txt"), @location());
     let file_path = Buffer::as_string(path_buf);
 
     let payload = "fstatat-fallback-check";
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         FileSystem::write_all(file_path, String::as_view(payload)),
         @location()
     );
 
     // 1. Compare direct statx against linux_fstatat_to_statx fallback (path mode).
     let cp = @var_uninit(LinuxCPath);
-    testing::assert_status_ok$[Error](linux_cpath_init(cp, file_path), @location());
+    testing::assert_status_ok(linux_cpath_init(cp, file_path), @location());
     defer {
         linux_cpath_destroy(cp);
     }
 
     let stx_direct = @var(@zeroed(linux::Statx));
     let stx_fb = @var(@zeroed(linux::Statx));
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         linux_statx_at(
             linux::AT_FDCWD,
             linux_cpath_ptr(cp),
@@ -81,7 +81,7 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
         ),
         @location()
     );
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         linux_fstatat_to_statx(linux::AT_FDCWD, linux_cpath_ptr(cp), 0_i32, stx_fb),
         @location()
     );
@@ -107,7 +107,7 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
     testing::assert(fb_meta.created is ::None, @location());
 
     // 2. Compare AT_EMPTY_PATH fd-based fstatat fallback against os_file_statx.
-    let f = @var(testing::assert_ok$[File, Error](
+    let f = @var(testing::assert_ok$[File](
         File::open(file_path, FileAccess::Read, FileCreate::OpenExisting),
         @location()
     ));
@@ -115,7 +115,7 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
         let _c = File::close(f);
     }
     let stx_fd = @var(@zeroed(linux::Statx));
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         linux_fstatat_to_statx(*(f.inner.fd), LINUX_EMPTY_CSTR[0u], linux::AT_EMPTY_PATH, stx_fd),
         @location()
     );
@@ -124,7 +124,7 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
     testing::assert_eq_fmt$[u16](*(stx_fd.stx_mode), *(stx_direct.stx_mode), @location());
 
     // 3. Verify Dir::open sets FD_CLOEXEC atomically via open(O_DIRECTORY | O_CLOEXEC) + fdopendir.
-    let dir = @var(testing::assert_ok$[Dir, Error](Dir::open(root), @location()));
+    let dir = @var(testing::assert_ok$[Dir](Dir::open(root), @location()));
     defer {
         let _cd = Dir::close(dir);
     }

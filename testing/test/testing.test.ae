@@ -9,7 +9,7 @@ func Point::equal(a: Point, b: Point): bool {
     return a.x == b.x && a.y == b.y;
 }
 
-func demo_err_format(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
+func demo_err_format(w: &Writer, kind: ErrorKind, code: u32): Status {
     if (code == 7_u32) {
         return Error::format_parts(w, "demo", kind, "sample detail");
     }
@@ -58,24 +58,33 @@ func numeric_and_float_near() {
 
 @test
 func unwrap_variants_and_errors() {
-    let ok_res: Result$[i32, Error] = Result$[i32, Error]::Value{ 99_i32 };
-    let v: i32 = assert_ok$[i32, Error](ok_res, @location());
+    let ok_res: Result$[i32] = Result$[i32]::Value{ 99_i32 };
+    let v: i32 = assert_ok$[i32](ok_res, @location());
     expect_i64_eq(@itoi(i64, v), 99_i64, @location());
 
-    let err_res: Result$[i32, Error] = Result$[i32, Error]::Error{ Error::from_kind(ErrorKind::NotFound) };
-    let e: Error = assert_err$[i32, Error](err_res, @location());
+    let err_res: Result$[i32] = Result$[i32]::Error{ Error::from_kind(ErrorKind::NotFound) };
+    let e: Error = assert_err$[i32](err_res, @location());
     assert_error_kind(e, ErrorKind::NotFound, @location());
     expect_error_kind(e, ErrorKind::NotFound, @location());
 
     let dom_err = Error::make(demo_err_format, ErrorKind::InvalidData, 7_u32);
-    let e2 = assert_err_kind$[i32](Result$[i32, Error]::Error{ dom_err }, ErrorKind::InvalidData, @location());
+    let e2 = assert_err_kind$[i32](Result$[i32]::Error{ dom_err }, ErrorKind::InvalidData, @location());
     assert_eq_fmt$[Error](e2, dom_err, @location());
 
-    assert_status_ok$[Error](Status$[Error]::Success, @location());
-    let se: Error = assert_status_err$[Error](Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) }, @location());
+    assert_status_ok(Status::Success, @location());
+    let se: Error = assert_status_err(Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) }, @location());
     expect_error_kind(se, ErrorKind::InvalidArgument, @location());
-    let se2: Error = assert_status_err_kind(Status$[Error]::Error{ dom_err }, ErrorKind::InvalidData, @location());
+    let se2: Error = assert_status_err_kind(Status::Error{ dom_err }, ErrorKind::InvalidData, @location());
     assert_eq_fmt$[u32](se2.code, 7_u32, @location());
+
+    // Custom error type variants (ResultWith / StatusWith)
+    let rw_v: i32 = assert_ok_with$[i32, u32](ResultWith$[i32, u32]::Value{ 11_i32 }, @location());
+    expect_eq_fmt$[i32](rw_v, 11_i32, @location());
+    let rw_e: u32 = assert_err_with$[i32, u32](ResultWith$[i32, u32]::Error{ 5_u32 }, @location());
+    expect_eq_fmt$[u32](rw_e, 5_u32, @location());
+    assert_status_ok_with$[u32](StatusWith$[u32]::Success, @location());
+    let sw_e: u32 = assert_status_err_with$[u32](StatusWith$[u32]::Error{ 8_u32 }, @location());
+    expect_eq_fmt$[u32](sw_e, 8_u32, @location());
 
     let some_v: i32 = assert_some$[i32](Option$[i32]::Some{ 7_i32 }, @location());
     expect_eq_fmt$[i32](some_v, 7_i32, @location());

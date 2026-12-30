@@ -51,12 +51,12 @@ func test_thread_spawn_join_typed_raw_and_stack_options() {
 
     // 1. Typed Thread::spawn$[T]
     let payload = @var(TestThreadPayload{ input = 14_u64, output = 0_u64, worker_id = 0_u64 });
-    let t1 = @var(testing::assert_ok$[Thread, Error](
+    let t1 = @var(testing::assert_ok$[Thread](
         Thread::spawn$[TestThreadPayload](test_thread_typed_worker, payload),
         @location()
     ));
     testing::assert(Thread::is_valid(t1), @location());
-    testing::assert_status_ok$[Error](Thread::join(t1), @location());
+    testing::assert_status_ok(Thread::join(t1), @location());
     testing::assert(!Thread::is_valid(t1), @location());
     testing::assert_eq_fmt$[u64](*(payload.output), 49_u64, @location());
     testing::assert(*(payload.worker_id) != 0_u64, @location());
@@ -67,20 +67,20 @@ func test_thread_spawn_join_typed_raw_and_stack_options() {
 
     // 2. Raw Thread::spawn_raw
     let flag = @var(0_u32);
-    let t2 = @var(testing::assert_ok$[Thread, Error](
+    let t2 = @var(testing::assert_ok$[Thread](
         Thread::spawn_raw(test_thread_raw_worker, @bitcast(&Opaque, flag)),
         @location()
     ));
-    testing::assert_status_ok$[Error](Thread::join(t2), @location());
+    testing::assert_status_ok(Thread::join(t2), @location());
     testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](flag), 99_u32, @location());
 
     // 3. Custom stack size via ThreadOptions::with_stack_size (256 KiB)
     let payload2 = @var(TestThreadPayload{ input = 100_u64, output = 0_u64, worker_id = 0_u64 });
     let opts = ThreadOptions::with_stack_size(262_144u);
-    let t3 = @var(testing::assert_ok$[Thread, Error](
+    let t3 = @var(testing::assert_ok$[Thread](
         Thread::spawn_with_options$[TestThreadPayload](opts, test_thread_typed_worker, payload2),
         @location()
     ));
-    testing::assert_status_ok$[Error](Thread::join(t3), @location());
+    testing::assert_status_ok(Thread::join(t3), @location());
     testing::assert_eq_fmt$[u64](*(payload2.output), 307_u64, @location());
 }

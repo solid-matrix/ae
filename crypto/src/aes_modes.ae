@@ -67,9 +67,9 @@ func aes_ctr_apply(c: &AesCtrCore, data: Slice$[u8]) {
 }
 
 @internal
-func aes_cbc_encrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: Slice$[u8]): Status$[Error] {
+func aes_cbc_encrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: Slice$[u8]): Status {
     if ((data.len & 15u) != 0u) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let prev = @var(iv);
     let blk = @var_uninit([16u]u8);
@@ -86,13 +86,13 @@ func aes_cbc_encrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: 
         set offset = *offset + 16u;
     }
     secure_zero$[[16u]u8](blk);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 @internal
-func aes_cbc_decrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: Slice$[u8]): Status$[Error] {
+func aes_cbc_decrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: Slice$[u8]): Status {
     if ((data.len & 15u) != 0u) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let prev = @var(iv);
     let ct_blk = @var_uninit([16u]u8);
@@ -110,7 +110,7 @@ func aes_cbc_decrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: 
         secure_zero$[[16u]u8](dec);
         set offset = *offset + 16u;
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -254,30 +254,30 @@ func Aes256Ctr::xor_bytes(c: &Aes256Ctr, src: View$[u8], dst: Slice$[u8]) {
 
 /// 对输入切片执行 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），写入 `dst` 并返回填充后总长度。
 @public
-func pkcs7_pad(src: View$[u8], block_size: usize, dst: Slice$[u8]): Result$[usize, Error] {
+func pkcs7_pad(src: View$[u8], block_size: usize, dst: Slice$[u8]): Result$[usize] {
     if (block_size == 0u || block_size > 255u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pad_len = block_size - (src.len % block_size);
     let out_len = src.len + pad_len;
     if (dst.len < out_len) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (src.len > 0u) {
         Memory::copy_bytes(dst.data, src.data, src.len);
     }
     Memory::fill_bytes(@offset(dst.data, @itoi(isize, src.len)), @itoi(u8, pad_len), pad_len);
-    return Result$[usize, Error]::Ok{ out_len };
+    return Result$[usize]::Value{ out_len };
 }
 
 /// 以常量时间校验并移除 PKCS#7 填充（`block_size` 须满足 `1 <= block_size <= 255`），返回去除填充后的有效前缀切片。
 @public
-func pkcs7_unpad(data: View$[u8], block_size: usize): Result$[View$[u8], Error] {
+func pkcs7_unpad(data: View$[u8], block_size: usize): Result$[View$[u8]] {
     if (block_size == 0u || block_size > 255u) {
-        return Result$[View$[u8], Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[View$[u8]]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (data.len == 0u || (data.len % block_size) != 0u) {
-        return Result$[View$[u8], Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[View$[u8]]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
     let pad_val = *@offset(data.data, @itoi(isize, data.len - 1u));
     let pad_usize = @itoi(usize, pad_val);
@@ -299,9 +299,9 @@ func pkcs7_unpad(data: View$[u8], block_size: usize): Result$[View$[u8], Error] 
         set i = *i + 1u;
     }
     if (ct_eq_u8_bit(*bad, 0_u8) == 0_u8) {
-        return Result$[View$[u8], Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[View$[u8]]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
-    return Result$[View$[u8], Error]::Ok{ View$[u8]::sub(data, 0u, data.len - pad_usize) };
+    return Result$[View$[u8]]::Value{ View$[u8]::sub(data, 0u, data.len - pad_usize) };
 }
 
 /// AES-128-CBC 分组加密模式（NIST SP 800-38A）。
@@ -328,13 +328,13 @@ func Aes128Cbc::make(key: [16u]u8): Aes128Cbc {
 
 /// 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes128Cbc::encrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error] {
+func Aes128Cbc::encrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
     return aes_cbc_encrypt_core(c.cipher.rk, 10u, iv, data);
 }
 
 /// 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error] {
+func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
     return aes_cbc_decrypt_core(c.cipher.rk, 10u, iv, data);
 }
 
@@ -360,13 +360,13 @@ func Aes256Cbc::make(key: &readonly [32u]u8): Aes256Cbc {
 
 /// 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes256Cbc::encrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error] {
+func Aes256Cbc::encrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
     return aes_cbc_encrypt_core(c.cipher.rk, 14u, iv, data);
 }
 
 /// 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status$[Error] {
+func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
     return aes_cbc_decrypt_core(c.cipher.rk, 14u, iv, data);
 }
 
@@ -627,15 +627,15 @@ func Aes256Cmac::verify(key: &readonly [32u]u8, data: View$[u8], expected_tag: [
 // =========================================================================
 
 @internal
-func aes_kw_wrap_core(rk: &readonly [60u]u32, nr: usize, plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func aes_kw_wrap_core(rk: &readonly [60u]u32, nr: usize, plaintext: View$[u8], dst: Slice$[u8]): Status {
     if (plaintext.len < 16u || (plaintext.len & 7u) != 0u) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     if (dst.len < 8u || dst.len - 8u < plaintext.len) {
-        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Status::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (dst.len - 8u > plaintext.len) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let n = plaintext.len >> 3u;
     let a = @var(0xA6A6_A6A6_A6A6_A6A6_u64);
@@ -661,20 +661,20 @@ func aes_kw_wrap_core(rk: &readonly [60u]u32, nr: usize, plaintext: View$[u8], d
     store_be_u64(dst.data, *a);
     secure_zero$[[16u]u8](blk);
     secure_zero$[[16u]u8](b);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 @internal
-func aes_kw_unwrap_core(rk: &readonly [60u]u32, nr: usize, ciphertext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func aes_kw_unwrap_core(rk: &readonly [60u]u32, nr: usize, ciphertext: View$[u8], dst: Slice$[u8]): Status {
     if (ciphertext.len < 24u || (ciphertext.len & 7u) != 0u) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let pt_len = ciphertext.len - 8u;
     if (dst.len < pt_len) {
-        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Status::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (dst.len > pt_len) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let n = pt_len >> 3u;
     let a = @var(load_be_u64(ciphertext.data));
@@ -706,9 +706,9 @@ func aes_kw_unwrap_core(rk: &readonly [60u]u32, nr: usize, ciphertext: View$[u8]
     store_be_u64(exp_iv[0u], 0xA6A6_A6A6_A6A6_A6A6_u64);
     if (!ct_equal(View$[u8]::from_array$[8u](got_iv), View$[u8]::from_array$[8u](exp_iv))) {
         secure_zero_bytes(dst);
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// AES-128 密钥包装算法（RFC 3394）。
@@ -717,7 +717,7 @@ struct Aes128KeyWrap;
 
 /// 使用 16 字节 KEK 包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
 @public
-func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status {
     let c = @var(Aes128::make(kek));
     let st = aes_kw_wrap_core(c.rk, 10u, plaintext, dst);
     secure_zero$[Aes128](c);
@@ -726,7 +726,7 @@ func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: View$[u8], dst: Slice$[u8]): S
 
 /// 使用 16 字节 KEK 解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
 @public
-func Aes128KeyWrap::unwrap(kek: [16u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes128KeyWrap::unwrap(kek: [16u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status {
     let c = @var(Aes128::make(kek));
     let st = aes_kw_unwrap_core(c.rk, 10u, ciphertext, dst);
     secure_zero$[Aes128](c);
@@ -739,7 +739,7 @@ struct Aes256KeyWrap;
 
 /// 使用 32 字节 KEK 引用包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
 @public
-func Aes256KeyWrap::wrap(kek: &readonly [32u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes256KeyWrap::wrap(kek: &readonly [32u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status {
     let c = @var(Aes256::make(kek));
     let st = aes_kw_wrap_core(c.rk, 14u, plaintext, dst);
     secure_zero$[Aes256](c);
@@ -748,7 +748,7 @@ func Aes256KeyWrap::wrap(kek: &readonly [32u]u8, plaintext: View$[u8], dst: Slic
 
 /// 使用 32 字节 KEK 引用解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
 @public
-func Aes256KeyWrap::unwrap(kek: &readonly [32u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes256KeyWrap::unwrap(kek: &readonly [32u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status {
     let c = @var(Aes256::make(kek));
     let st = aes_kw_unwrap_core(c.rk, 14u, ciphertext, dst);
     secure_zero$[Aes256](c);

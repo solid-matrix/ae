@@ -44,12 +44,12 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 }
 
 @internal
-func os_dir_open(path: String): Result$[OsDir, Error] {
+func os_dir_open(path: String): Result$[OsDir] {
     // Verify path exists and is a directory so regular files reliably return NotDirectory.
     let wp_check = @var_uninit(WinWidePath);
     let st_chk = win_wide_fs_path_init(wp_check, path, "");
     if (st_chk is ::Error) {
-        return Result$[OsDir, Error]::Error{ st_chk as ::Error };
+        return Result$[OsDir]::Error{ st_chk as ::Error };
     }
     let attrs = windows::GetFileAttributesW(win_wide_path_ptr(wp_check));
     let chk_err = @var(0_u32);
@@ -58,10 +58,10 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
     }
     win_wide_path_destroy(wp_check);
     if (attrs == windows::INVALID_FILE_ATTRIBUTES) {
-        return Result$[OsDir, Error]::Error{ windows::error_from_code(*chk_err) };
+        return Result$[OsDir]::Error{ windows::error_from_code(*chk_err) };
     }
     if ((attrs & windows::FILE_ATTRIBUTE_DIRECTORY) == 0_u32) {
-        return Result$[OsDir, Error]::Error{ Error::from_kind(ErrorKind::NotDirectory) };
+        return Result$[OsDir]::Error{ Error::from_kind(ErrorKind::NotDirectory) };
     }
 
     let suffix = @var("\\*");
@@ -71,7 +71,7 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
     let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, *suffix);
     if (st is ::Error) {
-        return Result$[OsDir, Error]::Error{ st as ::Error };
+        return Result$[OsDir]::Error{ st as ::Error };
     }
     defer {
         win_wide_path_destroy(wp);
@@ -82,7 +82,7 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
     if (h == windows::INVALID_HANDLE_VALUE) {
         let code = windows::GetLastError();
         if (code == windows::ERROR_FILE_NOT_FOUND || code == windows::ERROR_NO_MORE_FILES) {
-            return Result$[OsDir, Error]::Value{
+            return Result$[OsDir]::Value{
                 OsDir{
                     handle = windows::INVALID_HANDLE_VALUE,
                     pending = *data,
@@ -91,9 +91,9 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
                 },
             };
         }
-        return Result$[OsDir, Error]::Error{ windows::error_from_code(code) };
+        return Result$[OsDir]::Error{ windows::error_from_code(code) };
     }
-    return Result$[OsDir, Error]::Value{
+    return Result$[OsDir]::Value{
         OsDir{
             handle = h,
             pending = *data,
@@ -104,22 +104,22 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
 }
 
 @internal
-func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
+func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind] {
     while (true) {
         if (*(inner.has_pending)) {
             set inner.has_pending = false;
         } else {
             let h = *(inner.handle);
             if (h == windows::INVALID_HANDLE_VALUE || h == @null(&Opaque)) {
-                return Result$[FileKind, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+                return Result$[FileKind]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
             }
             let ok = windows::FindNextFileW(h, inner.pending);
             if (ok == 0_i32) {
                 let code = windows::GetLastError();
                 if (code == windows::ERROR_NO_MORE_FILES) {
-                    return Result$[FileKind, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+                    return Result$[FileKind]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
                 }
-                return Result$[FileKind, Error]::Error{ windows::error_from_code(code) };
+                return Result$[FileKind]::Error{ windows::error_from_code(code) };
             }
         }
         if (win_find_name_is_dots(inner.pending.file_name)) {
@@ -128,27 +128,27 @@ func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
         let unit_len = win_find_name_len(inner.pending.file_name);
         let st = win_utf16_append_to_buffer(inner.pending.file_name[0u], unit_len, dst);
         if (st is ::Error) {
-            return Result$[FileKind, Error]::Error{ st as ::Error };
+            return Result$[FileKind]::Error{ st as ::Error };
         }
-        return Result$[FileKind, Error]::Value{
+        return Result$[FileKind]::Value{
             win_file_kind_from_attrs_and_tag(*(inner.pending.file_attributes), *(inner.pending.reserved0)),
         };
     }
-    return Result$[FileKind, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+    return Result$[FileKind]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
 }
 
 @internal
-func os_dir_close(inner: &OsDir): Status$[Error] {
+func os_dir_close(inner: &OsDir): Status {
     let h = *(inner.handle);
     set inner.handle = windows::INVALID_HANDLE_VALUE;
     set inner.has_pending = false;
     set inner.open = false;
     if (h == windows::INVALID_HANDLE_VALUE || h == @null(&Opaque)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let ok = windows::FindClose(h);
     if (ok == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }

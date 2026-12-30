@@ -14,9 +14,9 @@ func PageProtect::equal(left: PageProtect, right: PageProtect): bool {
 }
 
 @public
-func PageProtect::format(w: &Writer, protect: PageProtect, spec: String): Status$[Error] {
+func PageProtect::format(w: &Writer, protect: PageProtect, spec: String): Status {
     if (spec.len != 0u) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }
     if (protect == PageProtect::Read) {
         return Writer::write_string(w, "read");
@@ -92,39 +92,39 @@ func virtual_region_validate_range(
     r: &readonly VirtualRegion,
     offset: usize,
     len: usize
-): Status$[Error] {
+): Status {
     if (!VirtualRegion::is_valid(r)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidState) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidState) };
     }
     let ps = Page::size();
     if (!Memory::is_aligned(offset, ps) || !Memory::is_aligned(len, ps)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let end_res = usize::checked_add(offset, len);
     if (end_res is ::Error) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
+        return Status::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
     if ((end_res as ::Value) > *(r.byte_len)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
+        return Status::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @public
-func VirtualRegion::reserve(len: usize): Result$[VirtualRegion, Error] {
+func VirtualRegion::reserve(len: usize): Result$[VirtualRegion] {
     if (len == 0u) {
-        return Result$[VirtualRegion, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[VirtualRegion]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let aligned_res = Memory::align_up(len, Page::granularity());
     if (aligned_res is ::Error) {
-        return Result$[VirtualRegion, Error]::Error{ aligned_res as ::Error };
+        return Result$[VirtualRegion]::Error{ aligned_res as ::Error };
     }
     let aligned = aligned_res as ::Value;
     let base_res = os_region_reserve(aligned);
     if (base_res is ::Error) {
-        return Result$[VirtualRegion, Error]::Error{ base_res as ::Error };
+        return Result$[VirtualRegion]::Error{ base_res as ::Error };
     }
-    return Result$[VirtualRegion, Error]::Value{
+    return Result$[VirtualRegion]::Value{
         VirtualRegion{
             base = base_res as ::Value,
             byte_len = aligned,
@@ -133,9 +133,9 @@ func VirtualRegion::reserve(len: usize): Result$[VirtualRegion, Error] {
 }
 
 @public
-func VirtualRegion::unreserve(r: &VirtualRegion): Status$[Error] {
+func VirtualRegion::unreserve(r: &VirtualRegion): Status {
     if (!VirtualRegion::is_valid(r)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let st = os_region_unreserve(*(r.base), *(r.byte_len));
     if (st is ::Error) {
@@ -143,7 +143,7 @@ func VirtualRegion::unreserve(r: &VirtualRegion): Status$[Error] {
     }
     set r.base = @null(&u8);
     set r.byte_len = 0u;
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @public
@@ -152,16 +152,16 @@ func VirtualRegion::commit(
     offset: usize,
     len: usize,
     protect: PageProtect
-): Status$[Error] {
+): Status {
     if (protect == PageProtect::None) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let valid = virtual_region_validate_range(r, offset, len);
     if (valid is ::Error) {
         return valid;
     }
     if (len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return os_region_commit(@offset(*(r.base), offset), len, protect);
 }
@@ -171,13 +171,13 @@ func VirtualRegion::decommit(
     r: &VirtualRegion,
     offset: usize,
     len: usize
-): Status$[Error] {
+): Status {
     let valid = virtual_region_validate_range(r, offset, len);
     if (valid is ::Error) {
         return valid;
     }
     if (len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return os_region_decommit(@offset(*(r.base), offset), len);
 }
@@ -188,13 +188,13 @@ func VirtualRegion::protect(
     offset: usize,
     len: usize,
     protect: PageProtect
-): Status$[Error] {
+): Status {
     let valid = virtual_region_validate_range(r, offset, len);
     if (valid is ::Error) {
         return valid;
     }
     if (len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return os_region_protect(@offset(*(r.base), offset), len, protect);
 }

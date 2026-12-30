@@ -2,34 +2,34 @@
 
 /// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 @public
-func checked_pow_i64(base: i64, exp: u32): Result$[i64, Error] {
+func checked_pow_i64(base: i64, exp: u32): Result$[i64] {
     let acc = @var(1_i64);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = i64::checked_mul(*acc, *b);
-            if (next is Result$[i64, Error]::Err) {
+            if (next is ::Error) {
                 if (base < 0_i64 && (exp & 1_u32) != 0_u32) {
-                    return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                    return Result$[i64]::Error{ Error::from_kind(ErrorKind::Underflow) };
                 }
-                return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+                return Result$[i64]::Error{ Error::from_kind(ErrorKind::Overflow) };
             }
-            set acc = next as Result$[i64, Error]::Ok;
+            set acc = next as ::Value;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = i64::checked_mul(*b, *b);
-            if (sq is Result$[i64, Error]::Err) {
+            if (sq is ::Error) {
                 if (base < 0_i64 && (exp & 1_u32) != 0_u32) {
-                    return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Underflow) };
+                    return Result$[i64]::Error{ Error::from_kind(ErrorKind::Underflow) };
                 }
-                return Result$[i64, Error]::Err{ Error::from_kind(ErrorKind::Overflow) };
+                return Result$[i64]::Error{ Error::from_kind(ErrorKind::Overflow) };
             }
-            set b = sq as Result$[i64, Error]::Ok;
+            set b = sq as ::Value;
         }
     }
-    return Result$[i64, Error]::Ok{ *acc };
+    return Result$[i64]::Value{ *acc };
 }
 
 /// 计算有符号整数的向下取整除法 `⌊lhs / rhs⌋`（向负无穷取整）。

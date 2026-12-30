@@ -20,11 +20,11 @@ func os_dylib_is_valid(inner: &readonly OsDynamicLibrary): bool {
 }
 
 @internal
-func os_dylib_open(path: String): Result$[OsDynamicLibrary, Error] {
+func os_dylib_open(path: String): Result$[OsDynamicLibrary] {
     let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
-        return Result$[OsDynamicLibrary, Error]::Error{ st as ::Error };
+        return Result$[OsDynamicLibrary]::Error{ st as ::Error };
     }
     defer {
         win_wide_path_destroy(wp);
@@ -44,29 +44,29 @@ func os_dylib_open(path: String): Result$[OsDynamicLibrary, Error] {
 
     let h = windows::LoadLibraryW(win_wide_path_ptr(wp));
     if (h == @null(&Opaque)) {
-        return Result$[OsDynamicLibrary, Error]::Error{ windows::last_error() };
+        return Result$[OsDynamicLibrary]::Error{ windows::last_error() };
     }
-    return Result$[OsDynamicLibrary, Error]::Value{ OsDynamicLibrary{ handle = h } };
+    return Result$[OsDynamicLibrary]::Value{ OsDynamicLibrary{ handle = h } };
 }
 
 @internal
-func os_dylib_close(inner: &OsDynamicLibrary): Status$[Error] {
+func os_dylib_close(inner: &OsDynamicLibrary): Status {
     let h = *(inner.handle);
     set inner.handle = @null(&Opaque);
     if (h == @null(&Opaque)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     if (windows::FreeLibrary(h) == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
 func os_dylib_get_symbol_raw(
     inner: &readonly OsDynamicLibrary,
     name: String
-): Result$[&Opaque, Error] {
+): Result$[&Opaque] {
     let total = name.len + 1u;
     if (total <= WIN_SYM_STACK_CAP) {
         let stack = @var_uninit([256u]u8);
@@ -74,14 +74,14 @@ func os_dylib_get_symbol_raw(
         set @offset(stack[0u], name.len) = b'\0';
         let ptr = windows::GetProcAddress(*(inner.handle), stack[0u]);
         if (ptr == @null(&Opaque)) {
-            return Result$[&Opaque, Error]::Error{ windows::last_error() };
+            return Result$[&Opaque]::Error{ windows::last_error() };
         }
-        return Result$[&Opaque, Error]::Value{ ptr };
+        return Result$[&Opaque]::Value{ ptr };
     }
 
     let alloc_res = Allocator::alloc_raw(Page::allocator(), total, 1u);
     if (alloc_res is ::Error) {
-        return Result$[&Opaque, Error]::Error{ alloc_res as ::Error };
+        return Result$[&Opaque]::Error{ alloc_res as ::Error };
     }
     let heap_buf = alloc_res as ::Value;
     defer {
@@ -92,7 +92,7 @@ func os_dylib_get_symbol_raw(
 
     let ptr = windows::GetProcAddress(*(inner.handle), heap_buf);
     if (ptr == @null(&Opaque)) {
-        return Result$[&Opaque, Error]::Error{ windows::last_error() };
+        return Result$[&Opaque]::Error{ windows::last_error() };
     }
-    return Result$[&Opaque, Error]::Value{ ptr };
+    return Result$[&Opaque]::Value{ ptr };
 }

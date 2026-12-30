@@ -17,7 +17,7 @@ func test_hkdf_rfc5869_vectors() {
     assert_hex_eq(View$[u8]::from_array$[32u](prk256), "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5", "hkdf256 prk");
 
     let okm256 = @var_uninit([42u]u8);
-    testing::assert_status_ok$[Error](HkdfSha256::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[42u](okm256)), "hkdf256 derive");
+    testing::assert_status_ok(HkdfSha256::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[42u](okm256)), "hkdf256 derive");
     assert_hex_eq(
         View$[u8]::from_array$[42u](okm256),
         "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
@@ -25,7 +25,7 @@ func test_hkdf_rfc5869_vectors() {
     );
 
     let okm256_empty = @var_uninit([42u]u8);
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         HkdfSha256::derive(View$[u8]::empty(), ikm_s, View$[u8]::empty(), Slice$[u8]::from_array$[42u](okm256_empty)),
         "hkdf256 empty salt/info"
     );
@@ -36,7 +36,7 @@ func test_hkdf_rfc5869_vectors() {
     );
 
     let okm384 = @var_uninit([64u]u8);
-    testing::assert_status_ok$[Error](HkdfSha384::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[64u](okm384)), "hkdf384 derive");
+    testing::assert_status_ok(HkdfSha384::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[64u](okm384)), "hkdf384 derive");
     assert_hex_eq(
         View$[u8]::from_array$[64u](okm384),
         "9b5097a86038b805309076a44b3a9f38063e25b516dcbf369f394cfab43685f748b6457763e4f0204fc5d95d1da3e62587b22eb8943d0fab6bb631a2fe9df1a6",
@@ -44,7 +44,7 @@ func test_hkdf_rfc5869_vectors() {
     );
 
     let okm512 = @var_uninit([80u]u8);
-    testing::assert_status_ok$[Error](HkdfSha512::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[80u](okm512)), "hkdf512 derive");
+    testing::assert_status_ok(HkdfSha512::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[80u](okm512)), "hkdf512 derive");
     assert_hex_eq(
         View$[u8]::from_array$[80u](okm512),
         "832390086cda71fb47625bb5ceb168e4c8e26a1a16ed34d9fc7fe92c1481579338da362cb8d9f925d7cbcce0dff7098769cf15959867d571c1715450cb530137be3fb62f3cf32b84feba8f1eb1b563e2",
@@ -54,6 +54,6 @@ func test_hkdf_rfc5869_vectors() {
     // Reject output length > 255 * 32
     let dummy = @var(0_u8);
     let too_big = Slice$[u8]{ data = dummy, len = 8161u };
-    let err = testing::assert_status_err$[Error](HkdfSha256::expand(prk256, info_s, too_big), "hkdf256 output too long");
+    let err = testing::assert_status_err(HkdfSha256::expand(prk256, info_s, too_big), "hkdf256 output too long");
     testing::assert_u64_eq(@itoi(u64, err.code), @itoi(u64, ERR_OUTPUT_TOO_LONG), "hkdf256 err code");
 }

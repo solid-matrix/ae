@@ -121,7 +121,7 @@ func test_heap_new_and_validation() {
     testing::assert_eq_fmt$[usize](*(opts.max_cached_empty_slabs), 4u, @location());
     set opts.max_cached_empty_slabs = 0u;
     let h_opt = @var(
-        testing::assert_ok$[Heap, Error](Heap::new_with_options(*opts), @location())
+        testing::assert_ok$[Heap](Heap::new_with_options(*opts), @location())
     );
     defer {
         Heap::destroy(h_opt);
@@ -130,7 +130,7 @@ func test_heap_new_and_validation() {
 
     // Valid minimum 4096-byte slab size + Heap::backing inspection.
     let h_min = @var(
-        testing::assert_ok$[Heap, Error](
+        testing::assert_ok$[Heap](
             Heap::new_with_backing(Page::allocator(), 4096u),
             @location()
         )
@@ -139,7 +139,7 @@ func test_heap_new_and_validation() {
         Heap::destroy(h_min);
     }
     testing::assert_eq_fmt$[usize](Heap::slab_size(h_min), 4096u, @location());
-    let back_p = testing::assert_ok$[&u8, Error](
+    let back_p = testing::assert_ok$[&u8](
         Allocator::alloc_raw(Heap::backing(h_min), 64u, 8u),
         @location()
     );
@@ -185,7 +185,7 @@ func test_heap_all_size_classes_and_alignment() {
     let i = @var(0u);
     while (*i < 23u) {
         let sz = sizes[*i];
-        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, sz, 8u), @location());
+        let p = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, sz, 8u), @location());
         testing::assert(Memory::is_aligned(@bitcast(usize, p), 8u), @location());
         Memory::fill_bytes(p, @itoi(u8, *i + 1u), sz);
         set ptrs[*i] = p;
@@ -223,22 +223,22 @@ func test_heap_all_size_classes_and_alignment() {
     testing::assert_eq_fmt$[usize](Heap::cached_empty_slab_count(h), 0u, @location());
 
     // Odd size class bumped for alignment (e.g. len = 20, align = 64 -> must be 64-byte aligned).
-    let oa = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 20u, 64u), @location());
+    let oa = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 20u, 64u), @location());
     testing::assert(Memory::is_aligned(@bitcast(usize, oa), 64u), @location());
     Allocator::free_raw(alloc, oa, 20u, 64u);
 
-    let oa2 = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 5000u, 4096u), @location());
+    let oa2 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 5000u, 4096u), @location());
     testing::assert(Memory::is_aligned(@bitcast(usize, oa2), 4096u), @location());
     Allocator::free_raw(alloc, oa2, 5000u, 4096u);
 
     // Odd 12 KiB class bumped to 16 KiB class for 8 KiB alignment (still slab, not large).
-    let oa3 = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 10000u, 8192u), @location());
+    let oa3 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 10000u, 8192u), @location());
     testing::assert(Memory::is_aligned(@bitcast(usize, oa3), 8192u), @location());
     testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
     Allocator::free_raw(alloc, oa3, 10000u, 8192u);
 
     // 16 KiB size with 16 KiB alignment fits in class 20 slab.
-    let oa4 = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16384u, 16384u), @location());
+    let oa4 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 16384u, 16384u), @location());
     testing::assert(Memory::is_aligned(@bitcast(usize, oa4), 16384u), @location());
     testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
     Allocator::free_raw(alloc, oa4, 16384u, 16384u);
@@ -259,7 +259,7 @@ func test_heap_slab_full_recycle_and_zeroed() {
         }
     );
     let h = @var(
-        testing::assert_ok$[Heap, Error](
+        testing::assert_ok$[Heap](
             Heap::new_with_backing(counting_backing_as_allocator(cb), 4096u),
             @location()
         )
@@ -273,7 +273,7 @@ func test_heap_slab_full_recycle_and_zeroed() {
     let ptrs = @var_uninit([40u]&u8);
     let i = @var(0u);
     while (*i < 40u) {
-        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 256u, 16u), @location());
+        let p = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 256u, 16u), @location());
         Memory::fill_bytes(p, 0xEE_u8, 256u);
         set ptrs[*i] = p;
         set i = *i + 1u;
@@ -294,7 +294,7 @@ func test_heap_slab_full_recycle_and_zeroed() {
     testing::assert_eq_fmt$[usize](Heap::cached_empty_slab_count(h), 3u, @location());
 
     // Allocate zeroed from recycled dirty slab -> must be completely zeroed.
-    let z = testing::assert_ok$[&u8, Error](
+    let z = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
         @location()
     );
@@ -323,7 +323,7 @@ func test_heap_large_objects_and_cross_class_realloc() {
         }
     );
     let h = @var(
-        testing::assert_ok$[Heap, Error](
+        testing::assert_ok$[Heap](
             Heap::new_with_backing(counting_backing_as_allocator(cb), 65536u),
             @location()
         )
@@ -334,9 +334,9 @@ func test_heap_large_objects_and_cross_class_realloc() {
     let alloc = Heap::as_allocator(h);
 
     // Small -> same small class realloc is O(1) in place (address unchanged).
-    let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 100u, 8u), @location());
+    let p = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 100u, 8u), @location());
     Memory::fill_bytes(p, 0x42_u8, 100u);
-    let p_same = testing::assert_ok$[&u8, Error](
+    let p_same = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p, 100u, 120u, 8u),
         @location()
     );
@@ -345,7 +345,7 @@ func test_heap_large_objects_and_cross_class_realloc() {
     testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 120u, @location());
 
     // Small -> larger small class.
-    let p_med = testing::assert_ok$[&u8, Error](
+    let p_med = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p_same, 120u, 500u, 8u),
         @location()
     );
@@ -356,7 +356,7 @@ func test_heap_large_objects_and_cross_class_realloc() {
     testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
 
     // Small -> large (> 8192 B).
-    let p_large = testing::assert_ok$[&u8, Error](
+    let p_large = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p_med, 500u, 20000u, 8u),
         @location()
     );
@@ -367,7 +367,7 @@ func test_heap_large_objects_and_cross_class_realloc() {
     testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 1u, @location());
 
     // Add a second large object so linked-list relinking on remap is exercised with >1 nodes.
-    let p_large2 = testing::assert_ok$[&u8, Error](
+    let p_large2 = testing::assert_ok$[&u8](
         Allocator::alloc_raw(alloc, 32768u, 128u),
         @location()
     );
@@ -377,7 +377,7 @@ func test_heap_large_objects_and_cross_class_realloc() {
     testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 52768u, @location());
 
     // Large -> larger large (exercises backing OP_REMAP / mremap and relinking).
-    let p_huge = testing::assert_ok$[&u8, Error](
+    let p_huge = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p_large, 20000u, 150000u, 8u),
         @location()
     );
@@ -387,7 +387,7 @@ func test_heap_large_objects_and_cross_class_realloc() {
     testing::assert_eq_fmt$[usize](Heap::live_bytes(h), 182768u, @location());
 
     // Large -> small.
-    let p_back = testing::assert_ok$[&u8, Error](
+    let p_back = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p_huge, 150000u, 64u, 8u),
         @location()
     );
@@ -425,7 +425,7 @@ func test_heap_destroy_reclaims_all_unfreed_allocations() {
         }
     );
     let h = @var(
-        testing::assert_ok$[Heap, Error](
+        testing::assert_ok$[Heap](
             Heap::new_with_backing(counting_backing_as_allocator(cb), 65536u),
             @location()
         )
@@ -433,16 +433,16 @@ func test_heap_destroy_reclaims_all_unfreed_allocations() {
     let alloc = Heap::as_allocator(h);
 
     // Intentionally leak mixed small, medium, and large allocations + an unfreed Buffer.
-    let _a = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 8u), @location());
-    let _b = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 1024u, 16u), @location());
-    let _c = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 8192u, 64u), @location());
-    let _d = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 40000u, 32u), @location());
-    let _e = testing::assert_ok$[&u8, Error](
+    let _a = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 32u, 8u), @location());
+    let _b = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 1024u, 16u), @location());
+    let _c = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 8192u, 64u), @location());
+    let _d = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 40000u, 32u), @location());
+    let _e = testing::assert_ok$[&u8](
         Allocator::alloc_raw(alloc, 120000u, 4096u),
         @location()
     );
     let buf = @var(Buffer::new(alloc));
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         Buffer::push_string(buf, "heap deterministic cleanup"),
         @location()
     );
@@ -484,7 +484,7 @@ func mc_stress_worker(ctx: &McStressWorkerCtx) {
         // Mix small slab, medium slab, and cross-class realloc sizes (including > 8 KiB large).
         let sz1 = 24u + ((*i + wid * 7u) % 16u) * 32u;
         let sz2 = 64u + ((*i * 3u + wid * 11u) % 24u) * 128u;
-        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, sz1, 16u), @location());
+        let p = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, sz1, 16u), @location());
         Memory::fill_bytes(p, tag, sz1);
 
         // Concurrent atomic stat queries from worker threads (verifies zero data race).
@@ -492,7 +492,7 @@ func mc_stress_worker(ctx: &McStressWorkerCtx) {
         let _la = testing::MemoryChecker::live_alloc_count(mc);
         let _vc = testing::MemoryChecker::violation_count(mc);
 
-        let p2 = testing::assert_ok$[&u8, Error](
+        let p2 = testing::assert_ok$[&u8](
             Allocator::realloc_raw(alloc, p, sz1, sz2, 16u),
             @location()
         );
@@ -502,7 +502,7 @@ func mc_stress_worker(ctx: &McStressWorkerCtx) {
 
         // Exercise shrink realloc as well.
         let sz3 = 32u + (wid * 8u);
-        let p3 = testing::assert_ok$[&u8, Error](
+        let p3 = testing::assert_ok$[&u8](
             Allocator::realloc_raw(alloc, p2, sz2, sz3, 16u),
             @location()
         );
@@ -527,10 +527,10 @@ func test_memory_checker_cross_class_quota_and_8_thread_concurrency() {
         let alloc = testing::MemoryChecker::as_allocator(mc);
 
         testing::MemoryChecker::set_max_bytes(mc, 20000u);
-        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 4096u, 16u), @location());
+        let p = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 4096u, 16u), @location());
         Memory::fill_bytes(p, 0x5A_u8, 4096u);
         // Cross from 4096B slab class to 16384B slab class: net 16384 <= 20000 (4096 + 16384 would exceed 20000!).
-        let p_big = testing::assert_ok$[&u8, Error](
+        let p_big = testing::assert_ok$[&u8](
             Allocator::realloc_raw(alloc, p, 4096u, 16384u, 16u),
             @location("cross-class Heap realloc under tight max_bytes")
         );
@@ -538,7 +538,7 @@ func test_memory_checker_cross_class_quota_and_8_thread_concurrency() {
         testing::assert_eq_fmt$[u8](*@offset(p_big, 4095i), 0x5A_u8, @location());
         testing::assert_eq_fmt$[usize](testing::MemoryChecker::live_bytes(mc), 16384u, @location());
         // Cross from 16384B slab class to 19000B large class under the same 20000B tight quota.
-        let p_large = testing::assert_ok$[&u8, Error](
+        let p_large = testing::assert_ok$[&u8](
             Allocator::realloc_raw(alloc, p_big, 16384u, 19000u, 16u),
             @location("slab-to-large Heap realloc under tight max_bytes")
         );
@@ -571,7 +571,7 @@ func test_memory_checker_cross_class_quota_and_8_thread_concurrency() {
                 worker_id = *w,
                 iters = 128u,
             };
-            set threads[*w] = testing::assert_ok$[Thread, Error](
+            set threads[*w] = testing::assert_ok$[Thread](
                 Thread::spawn$[McStressWorkerCtx](mc_stress_worker, ctxs[*w]),
                 @location()
             );
@@ -592,7 +592,7 @@ func test_memory_checker_cross_class_quota_and_8_thread_concurrency() {
 
         set w = 0u;
         while (*w < 8u) {
-            testing::assert_status_ok$[Error](Thread::join(threads[*w]), @location());
+            testing::assert_status_ok(Thread::join(threads[*w]), @location());
             set w = *w + 1u;
         }
 
@@ -692,7 +692,7 @@ func test_heap_bounded_empty_slab_cache() {
         set opts.slab_size = 4096u;
         set opts.max_cached_empty_slabs = 0u;
         let h = @var(
-            testing::assert_ok$[Heap, Error](Heap::new_with_options(*opts), @location())
+            testing::assert_ok$[Heap](Heap::new_with_options(*opts), @location())
         );
         defer {
             Heap::destroy(h);
@@ -702,7 +702,7 @@ func test_heap_bounded_empty_slab_cache() {
         let ptrs = @var_uninit([45u]&u8);
         let i = @var(0u);
         while (*i < 45u) {
-            set ptrs[*i] = testing::assert_ok$[&u8, Error](
+            set ptrs[*i] = testing::assert_ok$[&u8](
                 Allocator::alloc_raw(alloc, 256u, 16u),
                 @location()
             );
@@ -736,7 +736,7 @@ func test_heap_bounded_empty_slab_cache() {
         set opts.slab_size = 4096u;
         set opts.max_cached_empty_slabs = 2u;
         let h = @var(
-            testing::assert_ok$[Heap, Error](Heap::new_with_options(*opts), @location())
+            testing::assert_ok$[Heap](Heap::new_with_options(*opts), @location())
         );
         defer {
             Heap::destroy(h);
@@ -747,7 +747,7 @@ func test_heap_bounded_empty_slab_cache() {
         let ptrs = @var_uninit([90u]&u8);
         let i = @var(0u);
         while (*i < 90u) {
-            set ptrs[*i] = testing::assert_ok$[&u8, Error](
+            set ptrs[*i] = testing::assert_ok$[&u8](
                 Allocator::alloc_raw(alloc, 256u, 16u),
                 @location()
             );
@@ -770,7 +770,7 @@ func test_heap_bounded_empty_slab_cache() {
         let p2 = @var_uninit([120u]&u8);
         set i = 0u;
         while (*i < 120u) {
-            set p2[*i] = testing::assert_ok$[&u8, Error](
+            set p2[*i] = testing::assert_ok$[&u8](
                 Allocator::alloc_raw(alloc, 64u, 8u),
                 @location()
             );
@@ -804,7 +804,7 @@ func test_heap_bounded_empty_slab_cache() {
             }
         );
         let h = @var(
-            testing::assert_ok$[Heap, Error](
+            testing::assert_ok$[Heap](
                 Heap::new_with_backing(counting_backing_as_allocator(cb), 4096u),
                 @location()
             )
@@ -816,7 +816,7 @@ func test_heap_bounded_empty_slab_cache() {
         let ptrs = @var_uninit([90u]&u8);
         let i = @var(0u);
         while (*i < 90u) {
-            set ptrs[*i] = testing::assert_ok$[&u8, Error](
+            set ptrs[*i] = testing::assert_ok$[&u8](
                 Allocator::alloc_raw(alloc, 256u, 16u),
                 @location()
             );
@@ -851,7 +851,7 @@ func test_heap_high_align_no_amplification() {
         }
     );
     let h = @var(
-        testing::assert_ok$[Heap, Error](
+        testing::assert_ok$[Heap](
             Heap::new_with_backing(
                 Allocator::make(@bitcast(&Opaque, tr), last_alloc_tracker_proc),
                 65536u
@@ -872,7 +872,7 @@ func test_heap_high_align_no_amplification() {
     while (*i < 4u) {
         let req_len = lens[*i];
         let req_align = aligns[*i];
-        let p = testing::assert_ok$[&u8, Error](
+        let p = testing::assert_ok$[&u8](
             Allocator::alloc_raw(alloc, req_len, req_align),
             @location()
         );
@@ -918,12 +918,12 @@ func test_heap_12k_16k_classes_and_realloc_bridge() {
     }
     let alloc = Heap::as_allocator(h);
 
-    let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 8192u, 16u), @location());
+    let p = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 8192u, 16u), @location());
     Memory::fill_bytes(p, 0xA5_u8, 8192u);
     testing::assert_eq_fmt$[usize](Heap::live_large_count(h), 0u, @location());
 
     // 8192 -> 12288 stays in slab (class 19).
-    let p12 = testing::assert_ok$[&u8, Error](
+    let p12 = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p, 8192u, 12288u, 16u),
         @location()
     );
@@ -933,7 +933,7 @@ func test_heap_12k_16k_classes_and_realloc_bridge() {
     Memory::fill_bytes(@offset(p12, 8192i), 0x5A_u8, 4096u);
 
     // 12288 -> 16384 stays in slab (class 20).
-    let p16 = testing::assert_ok$[&u8, Error](
+    let p16 = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p12, 12288u, 16384u, 16u),
         @location()
     );
@@ -942,7 +942,7 @@ func test_heap_12k_16k_classes_and_realloc_bridge() {
     testing::assert_eq_fmt$[u8](*@offset(p16, 12287i), 0x5A_u8, @location());
 
     // 16384 -> 20000 transitions cleanly to large.
-    let p20 = testing::assert_ok$[&u8, Error](
+    let p20 = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p16, 16384u, 20000u, 16u),
         @location()
     );
@@ -951,7 +951,7 @@ func test_heap_12k_16k_classes_and_realloc_bridge() {
     testing::assert_eq_fmt$[u8](*@offset(p20, 12287i), 0x5A_u8, @location());
 
     // 20000 -> 12288 transitions back to slab.
-    let p_back = testing::assert_ok$[&u8, Error](
+    let p_back = testing::assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p20, 20000u, 12288u, 16u),
         @location()
     );
@@ -979,7 +979,7 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
     let i = @var(0u);
     while (*i < 6u) {
         let sz = sizes[*i];
-        let z = testing::assert_ok$[&u8, Error](
+        let z = testing::assert_ok$[&u8](
             Allocator::alloc_raw_zeroed(alloc, sz, 16u),
             @location()
         );
@@ -995,11 +995,11 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
 
     // 2. Mix dirty freelist slot and untouched fresh bump slot on the same OS slab.
     Heap::reclaim(h);
-    let a = testing::assert_ok$[&u8, Error](
+    let a = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
         @location()
     );
-    let b = testing::assert_ok$[&u8, Error](
+    let b = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
         @location()
     );
@@ -1009,12 +1009,12 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
     Allocator::free_raw(alloc, a, 256u, 16u);
 
     // Next alloc_zeroed pops dirty `a` from `free_head` -> MUST be zeroed!
-    let a_reused = testing::assert_ok$[&u8, Error](
+    let a_reused = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
         @location()
     );
     // Subsequent alloc_zeroed carves untouched bump slot 2 -> MUST be zeroed!
-    let c_fresh = testing::assert_ok$[&u8, Error](
+    let c_fresh = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
         @location()
     );
@@ -1034,11 +1034,11 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
     testing::assert_eq_fmt$[usize](Heap::cached_empty_slab_count(h), 1u, @location());
 
     // 3. Recycled dirty slab from `cached_empty` MUST clear `bump_clean` and zero all bump slots.
-    let d1 = testing::assert_ok$[&u8, Error](
+    let d1 = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
         @location()
     );
-    let d2 = testing::assert_ok$[&u8, Error](
+    let d2 = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, 256u, 16u),
         @location()
     );
@@ -1069,7 +1069,7 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
             testing::MemoryChecker::destroy(mc);
         }
         let h = @var(
-            testing::assert_ok$[Heap, Error](
+            testing::assert_ok$[Heap](
                 Heap::new_with_backing(testing::MemoryChecker::as_allocator(mc), 65536u),
                 @location()
             )
@@ -1084,7 +1084,7 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
         let i = @var(0u);
         while (*i < 32u) {
             let sz = 20000u + *i * 128u;
-            let p = testing::assert_ok$[&u8, Error](
+            let p = testing::assert_ok$[&u8](
                 Allocator::alloc_raw(alloc, sz, 64u),
                 @location()
             );
@@ -1111,7 +1111,7 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
             if ((*i & 2u) != 0u) {
                 set new_sz = 18000u;
             }
-            let moved = testing::assert_ok$[&u8, Error](
+            let moved = testing::assert_ok$[&u8](
                 Allocator::realloc_raw(alloc, *(ptrs[*i]), old_sz, *new_sz, 64u),
                 @location()
             );
@@ -1172,7 +1172,7 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
             testing::MemoryChecker::destroy(mc);
         }
         let h = @var(
-            testing::assert_ok$[Heap, Error](
+            testing::assert_ok$[Heap](
                 Heap::new_with_backing(testing::MemoryChecker::as_allocator(mc), 65536u),
                 @location()
             )
@@ -1182,7 +1182,7 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
         let i = @var(0u);
         while (*i < 50u) {
             let sz = 32u + (*i % 8u) * 256u;
-            let p = testing::assert_ok$[&u8, Error](
+            let p = testing::assert_ok$[&u8](
                 Allocator::alloc_raw(alloc, sz, 16u),
                 @location()
             );
@@ -1192,7 +1192,7 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
         set i = 0u;
         while (*i < 24u) {
             let sz = 20000u + *i * 512u;
-            let p = testing::assert_ok$[&u8, Error](
+            let p = testing::assert_ok$[&u8](
                 Allocator::alloc_raw(alloc, sz, 128u),
                 @location()
             );

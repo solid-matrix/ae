@@ -99,22 +99,22 @@ func Thread::spawn_with_options_raw(
     options: ThreadOptions,
     entry: &func(&Opaque),
     ctx: &Opaque
-): Result$[Thread, Error] {
+): Result$[Thread] {
     if (entry == @null(&func(&Opaque))) {
-        return Result$[Thread, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Thread]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let res = os_thread_spawn(options.stack_size, entry, ctx);
     if (res is ::Error) {
-        return Result$[Thread, Error]::Error{ res as ::Error };
+        return Result$[Thread]::Error{ res as ::Error };
     }
-    return Result$[Thread, Error]::Value{
+    return Result$[Thread]::Value{
         Thread{ inner = res as ::Value },
     };
 }
 
 /// 以默认配置派生新线程（无类型裸原语）。
 @public
-func Thread::spawn_raw(entry: &func(&Opaque), ctx: &Opaque): Result$[Thread, Error] {
+func Thread::spawn_raw(entry: &func(&Opaque), ctx: &Opaque): Result$[Thread] {
     return Thread::spawn_with_options_raw(ThreadOptions{ stack_size = 0u }, entry, ctx);
 }
 
@@ -124,9 +124,9 @@ func Thread::spawn_with_options$[T](
     options: ThreadOptions,
     entry: &func(&T),
     ctx: &T
-): Result$[Thread, Error] {
+): Result$[Thread] {
     if (entry == @null(&func(&T))) {
-        return Result$[Thread, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Thread]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     return Thread::spawn_with_options_raw(
         options,
@@ -137,15 +137,15 @@ func Thread::spawn_with_options$[T](
 
 /// 以默认配置派生类型安全的新线程（工作函数直接接收 `&T`，无需 `@bitcast`）。
 @public
-func Thread::spawn$[T](entry: &func(&T), ctx: &T): Result$[Thread, Error] {
+func Thread::spawn$[T](entry: &func(&T), ctx: &T): Result$[Thread] {
     return Thread::spawn_with_options$[T](ThreadOptions{ stack_size = 0u }, entry, ctx);
 }
 
 /// 阻塞等待目标线程执行结束并释放底层 OS 线程句柄（`-1` 湮灭）。
 @public
-func Thread::join(thread: &Thread): Status$[Error] {
+func Thread::join(thread: &Thread): Status {
     if (!Thread::is_valid(thread)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Status::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     return os_thread_join(thread.inner);
 }

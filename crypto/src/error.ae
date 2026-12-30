@@ -98,7 +98,7 @@ func crypto_error_message(code: u32): String {
 
 /// `ae/crypto` 专属错误格式化函数（输出 `crypto: <error_kind>: <error_message>`）。
 @public
-func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
+func format_error(w: &Writer, kind: ErrorKind, code: u32): Status {
     return Error::format_parts(w, "crypto", kind, crypto_error_message(code));
 }
 
@@ -112,7 +112,7 @@ func crypto_err(code: u32, kind: ErrorKind): Error {
 // =========================================================================
 
 @internal
-func crypto_writer_drain$[T](ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error]
+func crypto_writer_drain$[T](ctx: &Opaque, w: &Writer, data: View$[u8]): Status
     require T::update(&T, View$[u8])
 {
     let h = @bitcast(&T, ctx);
@@ -124,7 +124,7 @@ func crypto_writer_drain$[T](ctx: &Opaque, w: &Writer, data: View$[u8]): Status$
     if (data.len > 0u) {
         T::update(h, data);
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 @internal

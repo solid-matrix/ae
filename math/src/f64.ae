@@ -255,17 +255,17 @@ func modf_f64(x: f64): ModfF64 {
 /// 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
 /// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilogb_f64(x: f64): Result$[i32, Error] {
+func ilogb_f64(x: f64): Result$[i32] {
     let u = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
     if (u == 0_u64 || u >= 0x7FF0_0000_0000_0000_u64) {
-        return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[i32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let e = @itoi(i32, u >> 52u);
     if (e == 0_i32) {
         let lz = @itoi(i32, u64::leading_zeros(u));
-        return Result$[i32, Error]::Ok{ -1022_i32 - (lz - 11_i32) };
+        return Result$[i32]::Value{ -1022_i32 - (lz - 11_i32) };
     }
-    return Result$[i32, Error]::Ok{ e - 1023_i32 };
+    return Result$[i32]::Value{ e - 1023_i32 };
 }
 
 // =========================================================================

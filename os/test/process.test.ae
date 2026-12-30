@@ -16,8 +16,8 @@ func test_process_id_and_exe_path() {
         Buffer::destroy(buf);
     }
 
-    testing::assert_status_ok$[Error](Buffer::push_string(buf, "prefix:"), @location());
-    let exe = testing::assert_ok$[String, Error](Process::exe_path(buf), @location());
+    testing::assert_status_ok(Buffer::push_string(buf, "prefix:"), @location());
+    let exe = testing::assert_ok$[String](Process::exe_path(buf), @location());
     testing::assert(exe.len > 0u, @location());
     testing::assert(String::start_with(Buffer::as_string(buf), "prefix:"), @location());
     testing::assert_eq_fmt$[usize](Buffer::len(buf), 7u + exe.len, @location());

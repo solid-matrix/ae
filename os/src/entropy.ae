@@ -12,9 +12,9 @@ func entropy_random_fill(ctx: &Opaque, dst: Slice$[u8]) {
 }
 
 @public
-func Entropy::fill(dst: Slice$[u8]): Status$[Error] {
+func Entropy::fill(dst: Slice$[u8]): Status {
     if (dst.len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return os_entropy_fill(dst);
 }

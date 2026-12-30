@@ -18,11 +18,11 @@ func os_file_open(
     path: String,
     access: FileAccess,
     create: FileCreate
-): Result$[OsFile, Error] {
+): Result$[OsFile] {
     let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
-        return Result$[OsFile, Error]::Error{ st as ::Error };
+        return Result$[OsFile]::Error{ st as ::Error };
     }
     defer {
         win_wide_path_destroy(wp);
@@ -59,27 +59,27 @@ func os_file_open(
         @null(&Opaque)
     );
     if (h == windows::INVALID_HANDLE_VALUE) {
-        return Result$[OsFile, Error]::Error{ windows::last_error() };
+        return Result$[OsFile]::Error{ windows::last_error() };
     }
-    return Result$[OsFile, Error]::Value{ OsFile{ handle = h } };
+    return Result$[OsFile]::Value{ OsFile{ handle = h } };
 }
 
 @internal
-func os_file_close(inner: &OsFile): Status$[Error] {
+func os_file_close(inner: &OsFile): Status {
     let h = *(inner.handle);
     set inner.handle = windows::INVALID_HANDLE_VALUE;
     if (h == windows::INVALID_HANDLE_VALUE || h == @null(&Opaque)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let ok = windows::CloseHandle(h);
     if (ok == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_file_read(inner: OsFile, dst: Slice$[u8]): Result$[usize, Error] {
+func os_file_read(inner: OsFile, dst: Slice$[u8]): Result$[usize] {
     let chunk = usize::min(dst.len, WIN_MAX_IO_CHUNK);
     let got = @var(0_u32);
     let ok = windows::ReadFile(
@@ -92,15 +92,15 @@ func os_file_read(inner: OsFile, dst: Slice$[u8]): Result$[usize, Error] {
     if (ok == 0_i32) {
         let code = windows::GetLastError();
         if (code == windows::ERROR_BROKEN_PIPE) {
-            return Result$[usize, Error]::Value{ 0u };
+            return Result$[usize]::Value{ 0u };
         }
-        return Result$[usize, Error]::Error{ windows::error_from_code(code) };
+        return Result$[usize]::Error{ windows::error_from_code(code) };
     }
-    return Result$[usize, Error]::Value{ @itoi(usize, *got) };
+    return Result$[usize]::Value{ @itoi(usize, *got) };
 }
 
 @internal
-func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize, Error] {
+func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize] {
     let chunk = usize::min(data.len, WIN_MAX_IO_CHUNK);
     let written = @var(0_u32);
     let ok = windows::WriteFile(
@@ -111,13 +111,13 @@ func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize, Error] {
         @null(&windows::Overlapped)
     );
     if (ok == 0_i32) {
-        return Result$[usize, Error]::Error{ windows::last_error() };
+        return Result$[usize]::Error{ windows::last_error() };
     }
-    return Result$[usize, Error]::Value{ @itoi(usize, *written) };
+    return Result$[usize]::Value{ @itoi(usize, *written) };
 }
 
 @internal
-func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64, Error] {
+func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64] {
     let dist = @var(0_i64);
     let method = @var(windows::FILE_BEGIN);
     match (pos)
@@ -136,29 +136,29 @@ func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64, Error] {
     let out = @var(0_i64);
     let ok = windows::SetFilePointerEx(inner.handle, *dist, out, *method);
     if (ok == 0_i32) {
-        return Result$[u64, Error]::Error{ windows::last_error() };
+        return Result$[u64]::Error{ windows::last_error() };
     }
     if (*out < 0_i64) {
-        return Result$[u64, Error]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
+        return Result$[u64]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    return Result$[u64, Error]::Value{ @itoi(u64, *out) };
+    return Result$[u64]::Value{ @itoi(u64, *out) };
 }
 
 @internal
-func os_file_size(inner: OsFile): Result$[u64, Error] {
+func os_file_size(inner: OsFile): Result$[u64] {
     let sz = @var(0_i64);
     let ok = windows::GetFileSizeEx(inner.handle, sz);
     if (ok == 0_i32) {
-        return Result$[u64, Error]::Error{ windows::last_error() };
+        return Result$[u64]::Error{ windows::last_error() };
     }
     if (*sz < 0_i64) {
-        return Result$[u64, Error]::Error{ Error::from_kind(ErrorKind::IoFailed) };
+        return Result$[u64]::Error{ Error::from_kind(ErrorKind::IoFailed) };
     }
-    return Result$[u64, Error]::Value{ @itoi(u64, *sz) };
+    return Result$[u64]::Value{ @itoi(u64, *sz) };
 }
 
 @internal
-func os_file_set_size(inner: OsFile, size: u64): Status$[Error] {
+func os_file_set_size(inner: OsFile, size: u64): Status {
     // Atomic EOF update without moving or racing on the file pointer (matches POSIX ftruncate).
     let info = @var(windows::FileEndOfFileInfo{ end_of_file = @itoi(i64, size) });
     let ok = windows::SetFileInformationByHandle(
@@ -168,26 +168,26 @@ func os_file_set_size(inner: OsFile, size: u64): Status$[Error] {
         @itoi(u32, @sizeof(windows::FileEndOfFileInfo))
     );
     if (ok == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_file_sync(inner: OsFile): Status$[Error] {
+func os_file_sync(inner: OsFile): Status {
     let ok = windows::FlushFileBuffers(inner.handle);
     if (ok == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_file_sync_data(inner: OsFile): Status$[Error] {
+func os_file_sync_data(inner: OsFile): Status {
     return os_file_sync(inner);
 }
 
 @internal
-func os_file_meta(inner: OsFile): Result$[FileMeta, Error] {
+func os_file_meta(inner: OsFile): Result$[FileMeta] {
     return win_meta_from_handle(inner.handle);
 }

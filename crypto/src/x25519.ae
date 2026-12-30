@@ -96,10 +96,10 @@ func X25519::keypair_from_secret(secret: &readonly [32u]u8): X25519Keypair {
 
 /// 执行 X25519 Diffie-Hellman 密钥交换（按只读引用接收私钥）；若结果为全零低阶点则返回 `ERR_LOW_ORDER_POINT`。
 @public
-func X25519::diffie_hellman(secret: &readonly [32u]u8, peer_public: [32u]u8): Result$[[32u]u8, Error] {
+func X25519::diffie_hellman(secret: &readonly [32u]u8, peer_public: [32u]u8): Result$[[32u]u8] {
     let shared = @var(X25519::scalarmult(secret, peer_public));
     if (ct_is_zero(View$[u8]::from_array$[32u](shared))) {
-        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
+        return Result$[[32u]u8]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
-    return Result$[[32u]u8, Error]::Ok{ *shared };
+    return Result$[[32u]u8]::Value{ *shared };
 }

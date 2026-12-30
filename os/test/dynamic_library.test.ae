@@ -65,7 +65,7 @@ func test_dynamic_library_open_symbol_call_and_close() {
         set sym_name = "getpid";
     }
 
-    let lib = @var(testing::assert_ok$[DynamicLibrary, Error](
+    let lib = @var(testing::assert_ok$[DynamicLibrary](
         DynamicLibrary::open(*lib_name),
         @location()
     ));
@@ -79,7 +79,7 @@ func test_dynamic_library_open_symbol_call_and_close() {
     testing::assert(!DynamicLibrary::has_symbol(lib, ""), @location());
 
     // Raw symbol lookup + validation + NotFound.
-    let raw = testing::assert_ok$[&Opaque, Error](
+    let raw = testing::assert_ok$[&Opaque](
         DynamicLibrary::get_symbol_raw(lib, *sym_name),
         @location()
     );
@@ -98,13 +98,13 @@ func test_dynamic_library_open_symbol_call_and_close() {
 
     // Typed function-reference lookup and real cross-FFI invocation.
     if (@target_os("windows")) {
-        let fn_pid = testing::assert_ok$[&func() system: u32, Error](
+        let fn_pid = testing::assert_ok$[&func() system: u32](
             DynamicLibrary::get_symbol$[&func() system: u32](lib, "GetCurrentProcessId"),
             @location()
         );
         testing::assert_eq_fmt$[u32](fn_pid(), Process::id(), @location());
     } else {
-        let fn_pid = testing::assert_ok$[&func() cdecl: i32, Error](
+        let fn_pid = testing::assert_ok$[&func() cdecl: i32](
             DynamicLibrary::get_symbol$[&func() cdecl: i32](lib, "getpid"),
             @location()
         );
@@ -112,7 +112,7 @@ func test_dynamic_library_open_symbol_call_and_close() {
     }
 
     // Close is idempotent and invalidates subsequent queries.
-    testing::assert_status_ok$[Error](DynamicLibrary::close(lib), @location());
+    testing::assert_status_ok(DynamicLibrary::close(lib), @location());
     testing::assert(!DynamicLibrary::is_valid(lib), @location());
     testing::assert(!DynamicLibrary::has_symbol(lib, *sym_name), @location());
     let _closed = testing::assert_err_kind$[&Opaque](
@@ -120,5 +120,5 @@ func test_dynamic_library_open_symbol_call_and_close() {
         ErrorKind::Closed,
         @location()
     );
-    testing::assert_status_ok$[Error](DynamicLibrary::close(lib), @location());
+    testing::assert_status_ok(DynamicLibrary::close(lib), @location());
 }

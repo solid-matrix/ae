@@ -48,7 +48,7 @@ func w_str(w: &Writer, s: String) {
 
 @internal
 func w_fmt$[T](w: &Writer, v: T)
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     T::format(w, v, "");
 }

@@ -216,9 +216,9 @@ func Aes128GcmSiv::open_in_place(
     ad: View$[u8],
     buffer: Slice$[u8],
     tag: [16u]u8
-): Status$[Error] {
+): Status {
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
@@ -232,22 +232,22 @@ func Aes128GcmSiv::open_in_place(
     secure_zero$[[60u]u32](enc_rk);
     if (!ok) {
         secure_zero_bytes(buffer);
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
 @public
-func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status {
     if (@itoi(u64, plaintext.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     if (dst.len < 16u || dst.len - 16u < plaintext.len) {
-        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Status::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (dst.len - 16u > plaintext.len) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
     if (plaintext.len > 0u) {
@@ -255,21 +255,21 @@ func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[
     }
     let tag = @var(Aes128GcmSiv::seal_in_place(aead, nonce, ad, ct_slice));
     Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 校验并解密 `ciphertext_and_tag` 到 `dst`。
 @public
-func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status {
     if (ciphertext_and_tag.len < 16u) {
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     let ct_len = ciphertext_and_tag.len - 16u;
     if (dst.len < ct_len) {
-        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Status::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (dst.len > ct_len) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     if (ct_len > 0u) {
         Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));
@@ -329,9 +329,9 @@ func Aes256GcmSiv::open_in_place(
     ad: View$[u8],
     buffer: Slice$[u8],
     tag: [16u]u8
-): Status$[Error] {
+): Status {
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let auth_key = @var_uninit([16u]u8);
     let enc_rk = @var_uninit([60u]u32);
@@ -345,22 +345,22 @@ func Aes256GcmSiv::open_in_place(
     secure_zero$[[60u]u32](enc_rk);
     if (!ok) {
         secure_zero_bytes(buffer);
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 加密 `plaintext` 并将 `密文 || 16字节标签` 写入 `dst`。
 @public
-func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], plaintext: View$[u8], dst: Slice$[u8]): Status {
     if (@itoi(u64, plaintext.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     if (dst.len < 16u || dst.len - 16u < plaintext.len) {
-        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Status::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (dst.len - 16u > plaintext.len) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ct_slice = Slice$[u8]::sub(dst, 0u, plaintext.len);
     if (plaintext.len > 0u) {
@@ -368,21 +368,21 @@ func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[
     }
     let tag = @var(Aes256GcmSiv::seal_in_place(aead, nonce, ad, ct_slice));
     Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 校验并解密 `ciphertext_and_tag` 到 `dst`。
 @public
-func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status$[Error] {
+func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[u8], ciphertext_and_tag: View$[u8], dst: Slice$[u8]): Status {
     if (ciphertext_and_tag.len < 16u) {
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
     let ct_len = ciphertext_and_tag.len - 16u;
     if (dst.len < ct_len) {
-        return Status$[Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Status::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (dst.len > ct_len) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     if (ct_len > 0u) {
         Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));

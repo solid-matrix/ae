@@ -1,7 +1,7 @@
 // Linux getrandom(2) backend for Entropy::fill (handles EINTR and partial reads).
 
 @internal
-func os_entropy_fill(dst: Slice$[u8]): Status$[Error] {
+func os_entropy_fill(dst: Slice$[u8]): Status {
     let offset = @var(0u);
     while (*offset < dst.len) {
         let n = linux::getrandom(
@@ -14,12 +14,12 @@ func os_entropy_fill(dst: Slice$[u8]): Status$[Error] {
             if (err == linux::EINTR) {
                 continue;
             }
-            return Status$[Error]::Error{ linux::error_from_code(err) };
+            return Status::Error{ linux::error_from_code(err) };
         }
         if (n == 0i) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::IoFailed) };
+            return Status::Error{ Error::from_kind(ErrorKind::IoFailed) };
         }
         set offset = *offset + @itoi(usize, n);
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }

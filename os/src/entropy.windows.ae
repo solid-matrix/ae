@@ -27,7 +27,7 @@ func ntstatus_message(code: u32): String {
 }
 
 @internal
-func format_ntstatus_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
+func format_ntstatus_error(w: &Writer, kind: ErrorKind, code: u32): Status {
     return Error::format_parts(w, "windows", kind, ntstatus_message(code));
 }
 
@@ -46,7 +46,7 @@ func error_from_ntstatus(status: i32): Error {
 }
 
 @internal
-func os_entropy_fill(dst: Slice$[u8]): Status$[Error] {
+func os_entropy_fill(dst: Slice$[u8]): Status {
     let offset = @var(0u);
     while (*offset < dst.len) {
         let rem = dst.len - *offset;
@@ -58,9 +58,9 @@ func os_entropy_fill(dst: Slice$[u8]): Status$[Error] {
             windows::BCRYPT_USE_SYSTEM_PREFERRED_RNG
         );
         if (st != windows::STATUS_SUCCESS) {
-            return Status$[Error]::Error{ error_from_ntstatus(st) };
+            return Status::Error{ error_from_ntstatus(st) };
         }
         set offset = *offset + chunk;
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }

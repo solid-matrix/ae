@@ -41,7 +41,7 @@ func os_page_granularity(): usize {
 }
 
 @internal
-func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
+func os_region_reserve(aligned_len: usize): Result$[&u8] {
     let raw = macos::mmap(
         @null(&Opaque),
         aligned_len,
@@ -51,31 +51,31 @@ func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
         0_i64
     );
     if (raw == macos::MAP_FAILED) {
-        return Result$[&u8, Error]::Error{ macos::last_error() };
+        return Result$[&u8]::Error{ macos::last_error() };
     }
-    return Result$[&u8, Error]::Value{ @bitcast(&u8, raw) };
+    return Result$[&u8]::Value{ @bitcast(&u8, raw) };
 }
 
 @internal
-func os_region_unreserve(base: &u8, len: usize): Status$[Error] {
+func os_region_unreserve(base: &u8, len: usize): Status {
     let rc = macos::munmap(@bitcast(&Opaque, base), len);
     if (rc != 0_i32) {
-        return Status$[Error]::Error{ macos::last_error() };
+        return Status::Error{ macos::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status {
     let rc = macos::mprotect(@bitcast(&Opaque, addr), len, macos_page_protect(protect));
     if (rc != 0_i32) {
-        return Status$[Error]::Error{ macos::last_error() };
+        return Status::Error{ macos::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
+func os_region_decommit(addr: &u8, len: usize): Status {
     // Re-map fresh anonymous PROT_NONE pages via MAP_FIXED instead of MADV_FREE so
     // macOS guarantees immediate RSS release, fault on access, and zero-fill on re-commit.
     let raw = macos::mmap(
@@ -87,18 +87,18 @@ func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
         0_i64
     );
     if (raw == macos::MAP_FAILED) {
-        return Status$[Error]::Error{ macos::last_error() };
+        return Status::Error{ macos::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status {
     let rc = macos::mprotect(@bitcast(&Opaque, addr), len, macos_page_protect(protect));
     if (rc != 0_i32) {
-        return Status$[Error]::Error{ macos::last_error() };
+        return Status::Error{ macos::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal

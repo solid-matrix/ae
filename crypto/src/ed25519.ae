@@ -482,13 +482,13 @@ func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
 /// 严格按 RFC 8032 校验 Ed25519 签名（拒绝非规范 `S >= L`、非规范公钥与非法点编码）。
 /// 校验通过返回 `Ok`，签名无效返回 `ERR_INVALID_SIGNATURE`，公钥非法返回 `ERR_INVALID_PUBLIC_KEY`。
 @public
-func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8): Status$[Error] {
+func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8): Status {
     let pub_buf = @var(public_key);
     let a_opt = ed_point_from_bytes(pub_buf);
-    if (a_opt is Option$[EdPoint]::None) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+    if (a_opt is ::None) {
+        return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
-    let a_pt = a_opt as Option$[EdPoint]::Some;
+    let a_pt = a_opt as ::Some;
 
     let sig_buf = @var(signature);
     let r_bytes = @var_uninit([32u]u8);
@@ -497,13 +497,13 @@ func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8
     Memory::copy_bytes(s_bytes[0u], sig_buf[32u], 32u);
 
     if (!ed_scalar_is_canonical(s_bytes)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let r_opt = ed_point_from_bytes(r_bytes);
-    if (r_opt is Option$[EdPoint]::None) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+    if (r_opt is ::None) {
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    let r_pt = r_opt as Option$[EdPoint]::Some;
+    let r_pt = r_opt as ::Some;
 
     let kh = @var(Sha512::make());
     Sha512::update(kh, View$[u8]::from_array$[32u](r_bytes));
@@ -520,7 +520,7 @@ func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8
     let lhs_bytes = @var(ed_point_to_bytes(lhs));
     let rhs_bytes = @var(ed_point_to_bytes(rhs));
     if (!ct_equal(View$[u8]::from_array$[32u](lhs_bytes), View$[u8]::from_array$[32u](rhs_bytes))) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }

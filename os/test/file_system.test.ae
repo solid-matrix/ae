@@ -2,33 +2,33 @@
 
 @internal
 func make_test_root(dst: &Buffer, label: String): String {
-    let tmp = testing::assert_ok$[String, Error](Env::temp_dir(dst), @location());
+    let tmp = testing::assert_ok$[String](Env::temp_dir(dst), @location());
     if (tmp.len > 0u) {
         let last = *String::at(tmp, tmp.len - 1u);
         if (last != 47_u8 && last != 92_u8) {
-            testing::assert_status_ok$[Error](Buffer::push_byte(dst, 47_u8), @location());
+            testing::assert_status_ok(Buffer::push_byte(dst, 47_u8), @location());
         }
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(dst, "ae_os_fs_test_"), @location());
-    testing::assert_status_ok$[Error](Buffer::push_string(dst, label), @location());
-    testing::assert_status_ok$[Error](Buffer::push_byte(dst, 95_u8), @location());
+    testing::assert_status_ok(Buffer::push_string(dst, "ae_os_fs_test_"), @location());
+    testing::assert_status_ok(Buffer::push_string(dst, label), @location());
+    testing::assert_status_ok(Buffer::push_byte(dst, 95_u8), @location());
 
     let rng = @var(Entropy::random());
     let nonce = u64::random(rng);
     let w = @var(Buffer::as_writer(dst));
-    testing::assert_status_ok$[Error](u64::format(w, nonce, ""), @location());
+    testing::assert_status_ok(u64::format(w, nonce, ""), @location());
 
     let root = Buffer::as_string(dst);
-    testing::assert_status_ok$[Error](FileSystem::create_dir_all(root), @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(root), @location());
     return root;
 }
 
 @internal
 func join_path(dst: &Buffer, base: String, rel: String): String {
     Buffer::clear(dst);
-    testing::assert_status_ok$[Error](Buffer::push_string(dst, base), @location());
-    testing::assert_status_ok$[Error](Buffer::push_byte(dst, 47_u8), @location());
-    testing::assert_status_ok$[Error](Buffer::push_string(dst, rel), @location());
+    testing::assert_status_ok(Buffer::push_string(dst, base), @location());
+    testing::assert_status_ok(Buffer::push_byte(dst, 47_u8), @location());
+    testing::assert_status_ok(Buffer::push_string(dst, rel), @location());
     return Buffer::as_string(dst);
 }
 
@@ -46,19 +46,19 @@ func test_file_kind_equal_and_format() {
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = @var(Writer::from_slice(slice));
 
-    testing::assert_status_ok$[Error](FileKind::format(w, FileKind::File, ""), @location());
+    testing::assert_status_ok(FileKind::format(w, FileKind::File, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "file", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](FileKind::format(w, FileKind::Directory, ""), @location());
+    testing::assert_status_ok(FileKind::format(w, FileKind::Directory, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "directory", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](FileKind::format(w, FileKind::Symlink, ""), @location());
+    testing::assert_status_ok(FileKind::format(w, FileKind::Symlink, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "symlink", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](FileKind::format(w, FileKind::Other, ""), @location());
+    testing::assert_status_ok(FileKind::format(w, FileKind::Other, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "other", @location());
 
     let _e = testing::assert_status_err_kind(
@@ -136,7 +136,7 @@ func test_file_open_validation_and_closed_errors() {
 
     // CreateNew succeeds once, then AlreadyExists.
     let f = @var(
-        testing::assert_ok$[File, Error](
+        testing::assert_ok$[File](
             File::open(sample, FileAccess::ReadWrite, FileCreate::CreateNew),
             @location()
         )
@@ -149,9 +149,9 @@ func test_file_open_validation_and_closed_errors() {
     );
 
     // Close invalidates handle and is idempotent; subsequent ops return Closed.
-    testing::assert_status_ok$[Error](File::close(f), @location());
+    testing::assert_status_ok(File::close(f), @location());
     testing::assert(!File::is_valid(f), @location());
-    testing::assert_status_ok$[Error](File::close(f), @location());
+    testing::assert_status_ok(File::close(f), @location());
 
     let tmp = @var_uninit([8u]u8);
     let ts = Slice$[u8]::from_array$[8u](tmp);
@@ -221,7 +221,7 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
     let path = join_path(pbuf, root, "data.bin");
 
     let f = @var(
-        testing::assert_ok$[File, Error](
+        testing::assert_ok$[File](
             File::open(path, FileAccess::ReadWrite, FileCreate::CreateTruncate),
             @location()
         )
@@ -230,31 +230,31 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
         let _c = File::close(f);
     }
 
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         File::write_all(f, String::as_view("0123456789")),
         @location()
     );
-    testing::assert_status_ok$[Error](File::sync_data(f), @location());
-    testing::assert_status_ok$[Error](File::sync(f), @location());
+    testing::assert_status_ok(File::sync_data(f), @location());
+    testing::assert_status_ok(File::sync(f), @location());
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::size(f), @location()),
+        testing::assert_ok$[u64](File::size(f), @location()),
         10_u64,
         @location()
     );
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::pos(f), @location()),
+        testing::assert_ok$[u64](File::pos(f), @location()),
         10_u64,
         @location()
     );
 
     // Seek Start / Current / End and OutOfRange check.
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Start{ 3_u64 }), @location()),
+        testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 3_u64 }), @location()),
         3_u64,
         @location()
     );
     let rbuf = @var_uninit([4u]u8);
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         File::read_exact(f, Slice$[u8]::from_array$[4u](rbuf)),
         @location()
     );
@@ -264,12 +264,12 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
         @location()
     );
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Current{ -2_i64 }), @location()),
+        testing::assert_ok$[u64](File::seek(f, SeekPos::Current{ -2_i64 }), @location()),
         5_u64,
         @location()
     );
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::seek(f, SeekPos::End{ -1_i64 }), @location()),
+        testing::assert_ok$[u64](File::seek(f, SeekPos::End{ -1_i64 }), @location()),
         9_u64,
         @location()
     );
@@ -286,29 +286,29 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
 
     // set_size MUST preserve current file pointer on Windows and POSIX alike.
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Start{ 4_u64 }), @location()),
+        testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 4_u64 }), @location()),
         4_u64,
         @location()
     );
-    testing::assert_status_ok$[Error](File::set_size(f, 20_u64), @location());
+    testing::assert_status_ok(File::set_size(f, 20_u64), @location());
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::size(f), @location()),
+        testing::assert_ok$[u64](File::size(f), @location()),
         20_u64,
         @location()
     );
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::pos(f), @location()),
+        testing::assert_ok$[u64](File::pos(f), @location()),
         4_u64,
         @location()
     );
-    testing::assert_status_ok$[Error](File::set_size(f, 6_u64), @location());
+    testing::assert_status_ok(File::set_size(f, 6_u64), @location());
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::size(f), @location()),
+        testing::assert_ok$[u64](File::size(f), @location()),
         6_u64,
         @location()
     );
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64, Error](File::pos(f), @location()),
+        testing::assert_ok$[u64](File::pos(f), @location()),
         4_u64,
         @location()
     );
@@ -321,17 +321,17 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
     );
 
     // Handle metadata check.
-    let meta = testing::assert_ok$[FileMeta, Error](File::meta(f), @location());
+    let meta = testing::assert_ok$[FileMeta](File::meta(f), @location());
     testing::assert_eq_fmt$[FileKind](meta.kind, FileKind::File, @location());
     testing::assert_eq_fmt$[u64](meta.size, 6_u64, @location());
     testing::assert(!meta.is_readonly, @location());
     testing::assert(Time::unix_seconds(meta.modified) >= 1_577_836_800_i64, @location());
 
-    testing::assert_status_ok$[Error](File::close(f), @location());
+    testing::assert_status_ok(File::close(f), @location());
 
     // ReadAppend: seeking to 0 before write still appends at EOF.
     let fa = @var(
-        testing::assert_ok$[File, Error](
+        testing::assert_ok$[File](
             File::open(path, FileAccess::ReadAppend, FileCreate::OpenExisting),
             @location()
         )
@@ -339,11 +339,11 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
     defer {
         let _ca = File::close(fa);
     }
-    let _s0 = testing::assert_ok$[u64, Error](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
-    testing::assert_status_ok$[Error](File::write_all(fa, String::as_view("ABCD")), @location());
-    let _s1 = testing::assert_ok$[u64, Error](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
+    let _s0 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
+    testing::assert_status_ok(File::write_all(fa, String::as_view("ABCD")), @location());
+    let _s1 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
     let all10 = @var_uninit([10u]u8);
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         File::read_exact(fa, Slice$[u8]::from_array$[10u](all10)),
         @location()
     );
@@ -354,13 +354,13 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
     );
 
     // File::read_all reads remaining bytes from current seek offset and appends onto Buffer.
-    let _s2 = testing::assert_ok$[u64, Error](File::seek(fa, SeekPos::Start{ 4_u64 }), @location());
+    let _s2 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 4_u64 }), @location());
     let tail_buf = @var(Buffer::new(alloc));
     defer {
         Buffer::destroy(tail_buf);
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(tail_buf, "TAIL:"), @location());
-    let n_tail = testing::assert_ok$[usize, Error](File::read_all(fa, tail_buf), @location());
+    testing::assert_status_ok(Buffer::push_string(tail_buf, "TAIL:"), @location());
+    let n_tail = testing::assert_ok$[usize](File::read_all(fa, tail_buf), @location());
     testing::assert_eq_fmt$[usize](n_tail, 6u, @location());
     testing::assert_str_eq(Buffer::as_string(tail_buf), "TAIL:45ABCD", @location());
 }
@@ -390,25 +390,25 @@ func test_file_as_reader_and_as_writer() {
 
     // Buffered Writer (small 16-byte buffer exercises both buffered and bypass writes).
     let wf = @var(
-        testing::assert_ok$[File, Error](
+        testing::assert_ok$[File](
             File::open(path, FileAccess::Write, FileCreate::CreateTruncate),
             @location()
         )
     );
     let wraw = @var_uninit([16u]u8);
     let w = @var(File::as_writer(wf, Slice$[u8]::from_array$[16u](wraw)));
-    testing::assert_status_ok$[Error](Writer::write_line(w, "line-one"), @location());
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(Writer::write_line(w, "line-one"), @location());
+    testing::assert_status_ok(
         Writer::write_line(w, "a-much-longer-second-line-exceeding-16-bytes"),
         @location()
     );
-    testing::assert_status_ok$[Error](Writer::write_string(w, "tail"), @location());
-    testing::assert_status_ok$[Error](Writer::flush(w), @location());
-    testing::assert_status_ok$[Error](File::close(wf), @location());
+    testing::assert_status_ok(Writer::write_string(w, "tail"), @location());
+    testing::assert_status_ok(Writer::flush(w), @location());
+    testing::assert_status_ok(File::close(wf), @location());
 
     // Buffered Reader reading lines and remainder.
     let rf = @var(
-        testing::assert_ok$[File, Error](
+        testing::assert_ok$[File](
             File::open(path, FileAccess::Read, FileCreate::OpenExisting),
             @location()
         )
@@ -418,11 +418,11 @@ func test_file_as_reader_and_as_writer() {
     }
     let rraw = @var_uninit([64u]u8);
     let r = @var(File::as_reader(rf, Slice$[u8]::from_array$[64u](rraw)));
-    let l1 = testing::assert_ok$[String, Error](Reader::take_line(r), @location());
+    let l1 = testing::assert_ok$[String](Reader::take_line(r), @location());
     testing::assert_str_eq(l1, "line-one", @location());
-    let l2 = testing::assert_ok$[String, Error](Reader::take_line(r), @location());
+    let l2 = testing::assert_ok$[String](Reader::take_line(r), @location());
     testing::assert_str_eq(l2, "a-much-longer-second-line-exceeding-16-bytes", @location());
-    let l3 = testing::assert_ok$[String, Error](Reader::take_line(r), @location());
+    let l3 = testing::assert_ok$[String](Reader::take_line(r), @location());
     testing::assert_str_eq(l3, "tail", @location());
     let _eof = testing::assert_err_kind$[String](
         Reader::take_line(r),
@@ -431,13 +431,13 @@ func test_file_as_reader_and_as_writer() {
     );
 
     // Unbuffered Reader (empty buffer) read_all into Buffer.
-    let _s0 = testing::assert_ok$[u64, Error](File::seek(rf, SeekPos::Start{ 0_u64 }), @location());
+    let _s0 = testing::assert_ok$[u64](File::seek(rf, SeekPos::Start{ 0_u64 }), @location());
     let r_unbuf = @var(File::as_reader(rf, Slice$[u8]::empty()));
     let content = @var(Buffer::new(alloc));
     defer {
         Buffer::destroy(content);
     }
-    let nread = testing::assert_ok$[usize, Error](Reader::read_all(r_unbuf, content), @location());
+    let nread = testing::assert_ok$[usize](Reader::read_all(r_unbuf, content), @location());
     testing::assert_eq_fmt$[usize](nread, Buffer::len(content), @location());
     testing::assert_str_eq(
         Buffer::as_string(content),
@@ -478,14 +478,14 @@ func test_file_system_whole_file_copy_rename_and_unicode() {
     let p3 = join_path(p3_buf, root, "renamed_文件.txt");
 
     testing::assert(!FileSystem::exist(p1), @location());
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         FileSystem::write_all(p1, String::as_view("hello 世界")),
         @location()
     );
     testing::assert(FileSystem::exist(p1), @location());
 
-    let m1 = testing::assert_ok$[FileMeta, Error](FileSystem::meta(p1), @location());
-    let sm1 = testing::assert_ok$[FileMeta, Error](FileSystem::symlink_meta(p1), @location());
+    let m1 = testing::assert_ok$[FileMeta](FileSystem::meta(p1), @location());
+    let sm1 = testing::assert_ok$[FileMeta](FileSystem::symlink_meta(p1), @location());
     testing::assert_eq_fmt$[FileKind](m1.kind, FileKind::File, @location());
     testing::assert_eq_fmt$[FileKind](sm1.kind, FileKind::File, @location());
     testing::assert_eq_fmt$[u64](m1.size, 12_u64, @location());
@@ -495,8 +495,8 @@ func test_file_system_whole_file_copy_rename_and_unicode() {
     defer {
         Buffer::destroy(out);
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(out, "PRE:"), @location());
-    let n = testing::assert_ok$[usize, Error](FileSystem::read_all(p1, out), @location());
+    testing::assert_status_ok(Buffer::push_string(out, "PRE:"), @location());
+    let n = testing::assert_ok$[usize](FileSystem::read_all(p1, out), @location());
     testing::assert_eq_fmt$[usize](n, 12u, @location());
     testing::assert_str_eq(Buffer::as_string(out), "PRE:hello 世界", @location());
 
@@ -508,23 +508,23 @@ func test_file_system_whole_file_copy_rename_and_unicode() {
     testing::assert_str_eq(Buffer::as_string(out), "PRE:hello 世界", @location());
 
     // Self-copy must NOT truncate/corrupt the file!
-    testing::assert_status_ok$[Error](FileSystem::copy(p1, p1), @location());
+    testing::assert_status_ok(FileSystem::copy(p1, p1), @location());
     Buffer::clear(out);
-    let _n2 = testing::assert_ok$[usize, Error](FileSystem::read_all(p1, out), @location());
+    let _n2 = testing::assert_ok$[usize](FileSystem::read_all(p1, out), @location());
     testing::assert_str_eq(Buffer::as_string(out), "hello 世界", @location());
 
     // Copy to p2, then rename p2 -> p3 (overwriting existing p3).
-    testing::assert_status_ok$[Error](FileSystem::copy(p1, p2), @location());
-    testing::assert_status_ok$[Error](FileSystem::write_all(p3, String::as_view("old")), @location());
-    testing::assert_status_ok$[Error](FileSystem::rename(p2, p3), @location());
+    testing::assert_status_ok(FileSystem::copy(p1, p2), @location());
+    testing::assert_status_ok(FileSystem::write_all(p3, String::as_view("old")), @location());
+    testing::assert_status_ok(FileSystem::rename(p2, p3), @location());
     testing::assert(!FileSystem::exist(p2), @location());
     testing::assert(FileSystem::exist(p3), @location());
 
     Buffer::clear(out);
-    let _n3 = testing::assert_ok$[usize, Error](FileSystem::read_all(p3, out), @location());
+    let _n3 = testing::assert_ok$[usize](FileSystem::read_all(p3, out), @location());
     testing::assert_str_eq(Buffer::as_string(out), "hello 世界", @location());
 
-    testing::assert_status_ok$[Error](FileSystem::remove_file(p3), @location());
+    testing::assert_status_ok(FileSystem::remove_file(p3), @location());
     testing::assert(!FileSystem::exist(p3), @location());
 }
 
@@ -552,16 +552,16 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
 
     // create_dir_all creates nested tree and is idempotent.
     let nested = join_path(pbuf, root, "a/b/c");
-    testing::assert_status_ok$[Error](FileSystem::create_dir_all(nested), @location());
-    testing::assert_status_ok$[Error](FileSystem::create_dir_all(nested), @location());
-    let dm = testing::assert_ok$[FileMeta, Error](FileSystem::meta(nested), @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(nested), @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(nested), @location());
+    let dm = testing::assert_ok$[FileMeta](FileSystem::meta(nested), @location());
     testing::assert_eq_fmt$[FileKind](dm.kind, FileKind::Directory, @location());
 
     // Create files inside root and nested dir.
     let f1 = join_path(pbuf, root, "alpha.txt");
-    testing::assert_status_ok$[Error](FileSystem::write_all(f1, String::as_view("1")), @location());
+    testing::assert_status_ok(FileSystem::write_all(f1, String::as_view("1")), @location());
     let f2 = join_path(pbuf, root, "a/b/c/deep.txt");
-    testing::assert_status_ok$[Error](FileSystem::write_all(f2, String::as_view("2")), @location());
+    testing::assert_status_ok(FileSystem::write_all(f2, String::as_view("2")), @location());
 
     // create_dir_all under a regular file must fail with NotDirectory.
     let under_file = join_path(pbuf, root, "alpha.txt/sub");
@@ -578,7 +578,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     let _nf = testing::assert_err_kind$[Dir](Dir::open(missing), ErrorKind::NotFound, @location());
 
     // Dir::next appends into Buffer, skips "." and "..", reports exact FileKinds, ends with EndOfStream.
-    let dir = @var(testing::assert_ok$[Dir, Error](Dir::open(root), @location()));
+    let dir = @var(testing::assert_ok$[Dir](Dir::open(root), @location()));
     testing::assert(Dir::is_valid(dir), @location());
 
     let name_buf = @var(Buffer::new(alloc));
@@ -590,7 +590,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     let count = @var(0u);
     while (true) {
         Buffer::clear(name_buf);
-        testing::assert_status_ok$[Error](Buffer::push_string(name_buf, "pfx:"), @location());
+        testing::assert_status_ok(Buffer::push_string(name_buf, "pfx:"), @location());
         let res = Dir::next(dir, name_buf);
         if (res is ::Error) {
             let err = res as ::Error;
@@ -615,9 +615,9 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     testing::assert(*saw_alpha, @location());
     testing::assert(*saw_dir_a, @location());
 
-    testing::assert_status_ok$[Error](Dir::close(dir), @location());
+    testing::assert_status_ok(Dir::close(dir), @location());
     testing::assert(!Dir::is_valid(dir), @location());
-    testing::assert_status_ok$[Error](Dir::close(dir), @location());
+    testing::assert_status_ok(Dir::close(dir), @location());
     let _dc = testing::assert_err_kind$[DirEntry](
         Dir::next(dir, name_buf),
         ErrorKind::Closed,
@@ -640,7 +640,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
 
     // remove_dir_all recursively cleans nested directory tree.
     let dir_a2 = join_path(pbuf, root, "a");
-    testing::assert_status_ok$[Error](FileSystem::remove_dir_all(dir_a2), @location());
+    testing::assert_status_ok(FileSystem::remove_dir_all(dir_a2), @location());
     testing::assert(!FileSystem::exist(dir_a2), @location());
 
     // current_dir & set_current_dir round-trip (always restore original CWD).
@@ -648,7 +648,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     defer {
         Buffer::destroy(orig_cwd_buf);
     }
-    let orig_cwd = testing::assert_ok$[String, Error](
+    let orig_cwd = testing::assert_ok$[String](
         Env::current_dir(orig_cwd_buf),
         @location()
     );
@@ -658,15 +658,15 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     }
 
     let sub_dir = join_path(pbuf, root, "cwd_sub");
-    testing::assert_status_ok$[Error](FileSystem::create_dir(sub_dir), @location());
-    testing::assert_status_ok$[Error](Env::set_current_dir(sub_dir), @location());
+    testing::assert_status_ok(FileSystem::create_dir(sub_dir), @location());
+    testing::assert_status_ok(Env::set_current_dir(sub_dir), @location());
 
     let new_cwd_buf = @var(Buffer::new(alloc));
     defer {
         Buffer::destroy(new_cwd_buf);
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(new_cwd_buf, "CWD="), @location());
-    let new_cwd = testing::assert_ok$[String, Error](
+    testing::assert_status_ok(Buffer::push_string(new_cwd_buf, "CWD="), @location());
+    let new_cwd = testing::assert_ok$[String](
         Env::current_dir(new_cwd_buf),
         @location()
     );
@@ -674,11 +674,11 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     testing::assert(String::start_with(Buffer::as_string(new_cwd_buf), "CWD="), @location());
 
     // Regression: create_dir_all on existing dirs / root paths and long ASCII + Unicode paths.
-    testing::assert_status_ok$[Error](FileSystem::create_dir_all(sub_dir), @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(sub_dir), @location());
     if (@target_os("windows")) {
-        testing::assert_status_ok$[Error](FileSystem::create_dir_all("C:\\"), @location());
+        testing::assert_status_ok(FileSystem::create_dir_all("C:\\"), @location());
     } else {
-        testing::assert_status_ok$[Error](FileSystem::create_dir_all("/"), @location());
+        testing::assert_status_ok(FileSystem::create_dir_all("/"), @location());
     }
 
     let long_dir = join_path(
@@ -686,13 +686,13 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
         root,
         "simd_ascii_0123456789abcdef_0123456789abcdef_dir"
     );
-    testing::assert_status_ok$[Error](FileSystem::create_dir_all(long_dir), @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(long_dir), @location());
     let long_file = join_path(
         pbuf,
         long_dir,
         "simd_ascii_file_0123456789abcdef_0123456789abcdef.txt"
     );
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         FileSystem::write_all(long_file, String::as_view("ok")),
         @location()
     );
@@ -700,7 +700,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     defer {
         Buffer::destroy(rbuf);
     }
-    let read_len = testing::assert_ok$[usize, Error](
+    let read_len = testing::assert_ok$[usize](
         FileSystem::read_all(long_file, rbuf),
         @location()
     );
@@ -730,10 +730,10 @@ func test_long_path_create_io_dir_and_remove() {
     defer {
         Buffer::destroy(deep_buf);
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(deep_buf, root), @location());
+    testing::assert_status_ok(Buffer::push_string(deep_buf, root), @location());
     let seg_i = @var(0u);
     while (*seg_i < 6u) {
-        testing::assert_status_ok$[Error](
+        testing::assert_status_ok(
             Buffer::push_string(deep_buf, "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             @location()
         );
@@ -742,8 +742,8 @@ func test_long_path_create_io_dir_and_remove() {
     let deep_dir = Buffer::as_string(deep_buf);
     testing::assert(deep_dir.len > 300u, @location());
 
-    testing::assert_status_ok$[Error](FileSystem::create_dir_all(deep_dir), @location());
-    let dm = testing::assert_ok$[FileMeta, Error](FileSystem::meta(deep_dir), @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(deep_dir), @location());
+    let dm = testing::assert_ok$[FileMeta](FileSystem::meta(deep_dir), @location());
     testing::assert_eq_fmt$[FileKind](dm.kind, FileKind::Directory, @location());
 
     let f1_buf = @var(Buffer::new(alloc));
@@ -758,7 +758,7 @@ func test_long_path_create_io_dir_and_remove() {
     let f2 = join_path(f2_buf, deep_dir, "copied.txt");
     let f3 = join_path(f3_buf, deep_dir, "renamed.txt");
 
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         FileSystem::write_all(f1, String::as_view("long-path-payload-ok")),
         @location()
     );
@@ -766,19 +766,19 @@ func test_long_path_create_io_dir_and_remove() {
     defer {
         Buffer::destroy(rbuf);
     }
-    let nread = testing::assert_ok$[usize, Error](FileSystem::read_all(f1, rbuf), @location());
+    let nread = testing::assert_ok$[usize](FileSystem::read_all(f1, rbuf), @location());
     testing::assert_eq_fmt$[usize](nread, 20u, @location());
     testing::assert_str_eq(Buffer::as_string(rbuf), "long-path-payload-ok", @location());
 
-    let fm = testing::assert_ok$[FileMeta, Error](FileSystem::symlink_meta(f1), @location());
+    let fm = testing::assert_ok$[FileMeta](FileSystem::symlink_meta(f1), @location());
     testing::assert_eq_fmt$[FileKind](fm.kind, FileKind::File, @location());
     testing::assert_eq_fmt$[u64](fm.size, 20_u64, @location());
 
     // Copy, rename, Dir::open / Dir::next, and remove_file all work at >320 chars.
-    testing::assert_status_ok$[Error](FileSystem::copy(f1, f2), @location());
-    testing::assert_status_ok$[Error](FileSystem::rename(f2, f3), @location());
+    testing::assert_status_ok(FileSystem::copy(f1, f2), @location());
+    testing::assert_status_ok(FileSystem::rename(f2, f3), @location());
 
-    let dir = @var(testing::assert_ok$[Dir, Error](Dir::open(deep_dir), @location()));
+    let dir = @var(testing::assert_ok$[Dir](Dir::open(deep_dir), @location()));
     defer {
         let _dc = Dir::close(dir);
     }
@@ -810,12 +810,12 @@ func test_long_path_create_io_dir_and_remove() {
     }
     testing::assert(*saw_f1, @location());
     testing::assert(*saw_f3, @location());
-    testing::assert_status_ok$[Error](Dir::close(dir), @location());
+    testing::assert_status_ok(Dir::close(dir), @location());
 
-    testing::assert_status_ok$[Error](FileSystem::remove_file(f3), @location());
+    testing::assert_status_ok(FileSystem::remove_file(f3), @location());
     testing::assert(!FileSystem::exist(f3), @location());
 
     // Recursive removal over >320-char tree must succeed cleanly.
-    testing::assert_status_ok$[Error](FileSystem::remove_dir_all(root), @location());
+    testing::assert_status_ok(FileSystem::remove_dir_all(root), @location());
     testing::assert(!FileSystem::exist(root), @location());
 }

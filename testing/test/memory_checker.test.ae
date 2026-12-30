@@ -13,7 +13,7 @@ func memory_checker_options_and_violation_mode_contracts() {
 
     let buf = @var_uninit([32u]u8);
     let w = @var(Writer::from_array$[32u](buf));
-    assert_status_ok$[Error](ViolationMode::format(w, ViolationMode::Abort, ""), @location());
+    assert_status_ok(ViolationMode::format(w, ViolationMode::Abort, ""), @location());
     assert_str_eq(Writer::buffered_string(w), "Abort", @location());
     assert_status_err_kind(
         ViolationMode::format(w, ViolationMode::Fail, "bad"),
@@ -39,21 +39,21 @@ func memory_checker_basic_lifecycle_stats_and_poison() {
     let alloc = MemoryChecker::as_allocator(mc);
 
     // Zero-size alloc/free does not record a block
-    let p0 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 0u, 8u), @location());
+    let p0 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 0u, 8u), @location());
     assert(p0 == @null(&u8), @location());
     Allocator::free_raw(alloc, p0, 0u, 8u);
     assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location());
     assert_eq_fmt$[usize](MemoryChecker::total_alloc_count(mc), 0u, @location());
 
     // Default alloc poisons bytes with 0xAA
-    let p1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 16u), @location());
+    let p1 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 32u, 16u), @location());
     assert(Memory::is_aligned(@bitcast(usize, p1), 16u), @location());
     assert_eq_fmt$[u8](*p1, 0xAA_u8, @location("alloc poison start"));
     assert_eq_fmt$[u8](*@offset(p1, 31i), 0xAA_u8, @location("alloc poison end"));
     Memory::fill_bytes(p1, 0x55_u8, 32u);
 
     // alloc_raw_zeroed stays completely zeroed even when poison=true
-    let p2 = assert_ok$[&u8, Error](Allocator::alloc_raw_zeroed(alloc, 24u, 8u), @location());
+    let p2 = assert_ok$[&u8](Allocator::alloc_raw_zeroed(alloc, 24u, 8u), @location());
     assert_eq_fmt$[u8](*p2, 0_u8, @location("zeroed start"));
     assert_eq_fmt$[u8](*@offset(p2, 23i), 0_u8, @location("zeroed end"));
 
@@ -78,7 +78,7 @@ func memory_checker_basic_lifecycle_stats_and_poison() {
     assert_eq_fmt$[usize](MemoryChecker::peak_bytes(mc), 80u, @location());
 
     // Relocating realloc on non-last block p1 (cannot grow in place on FixedArena)
-    let p1_moved = assert_ok$[&u8, Error](
+    let p1_moved = assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p1, 32u, 64u, 16u),
         @location("realloc move p1")
     );
@@ -254,7 +254,7 @@ func memory_checker_poison_disabled() {
     }
     let alloc = MemoryChecker::as_allocator(mc);
 
-    let p = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let p = assert_ok$[&u8](Allocator::alloc_raw(alloc, 16u, 8u), @location());
     assert_eq_fmt$[u8](*p, 0x11_u8, @location("no alloc poison"));
     set p = 0x77_u8;
     Allocator::free_raw(alloc, p, 16u, 8u);
@@ -275,7 +275,7 @@ func memory_checker_inline_compaction_and_spilled_table() {
 
     let round = @var(0u);
     while (*round < 200u) {
-        let p = assert_ok$[&u8, Error](Allocator::alloc_raw(tiny_alloc, 32u, 8u), @location());
+        let p = assert_ok$[&u8](Allocator::alloc_raw(tiny_alloc, 32u, 8u), @location());
         Allocator::free_raw(tiny_alloc, p, 32u, 8u);
         set round = *round + 1u;
     }
@@ -307,7 +307,7 @@ func memory_checker_inline_compaction_and_spilled_table() {
     let i = @var(0u);
     while (*i < 160u) {
         let len = 16u + (*i % 7u) * 8u;
-        let p = assert_ok$[&u8, Error](Allocator::alloc_raw(inner_alloc, len, 8u), @location());
+        let p = assert_ok$[&u8](Allocator::alloc_raw(inner_alloc, len, 8u), @location());
         set ptrs[*i] = p;
         set i = *i + 1u;
     }
@@ -348,7 +348,7 @@ func memory_checker_violations_recorded() {
     let alloc = MemoryChecker::as_allocator(mc);
 
     // 1. Double free (detected safely via freed_ring; backing not touched twice)
-    let p1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 8u), @location());
+    let p1 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 32u, 8u), @location());
     Allocator::free_raw(alloc, p1, 32u, 8u);
     Allocator::free_raw(alloc, p1, 32u, 8u);
     assert_eq_fmt$[usize](MemoryChecker::double_free_count(mc), 1u, @location("double free"));
@@ -382,7 +382,7 @@ func memory_checker_violations_recorded() {
     assert_eq_fmt$[usize](MemoryChecker::invalid_free_count(mc), 2u, @location("invalid ptrs"));
 
     // 4. Size mismatch & alignment mismatch on resize (refused; block stays live)
-    let p2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 64u, 16u), @location());
+    let p2 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 64u, 16u), @location());
     assert(!Allocator::resize_raw(alloc, p2, 32u, 96u, 16u), @location("resize size mismatch"));
     assert(!Allocator::resize_raw(alloc, p2, 64u, 96u, 8u), @location("resize align mismatch"));
     assert_eq_fmt$[usize](MemoryChecker::mismatch_count(mc), 2u, @location("resize mismatches"));
@@ -394,14 +394,14 @@ func memory_checker_violations_recorded() {
     assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location("p2 safely freed"));
 
     // 6. Free alignment mismatch (recorded, still safely freed with true align 16)
-    let p3 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 48u, 16u), @location());
+    let p3 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 48u, 16u), @location());
     Allocator::free_raw(alloc, p3, 48u, 8u);
     assert_eq_fmt$[usize](MemoryChecker::mismatch_count(mc), 4u, @location("free align mismatch"));
     assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 0u, @location("p3 safely freed"));
 
     // 7. Leak tracking (leave 2 blocks live)
-    let _leak1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
-    let _leak2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 8u), @location());
+    let _leak1 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let _leak2 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 24u, 8u), @location());
     assert(MemoryChecker::has_leaks(mc), @location("has leaks"));
     assert_eq_fmt$[usize](MemoryChecker::live_alloc_count(mc), 2u, @location());
     assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 40u, @location());
@@ -423,7 +423,7 @@ func memory_checker_guard_redzones_and_overruns() {
     let alloc = MemoryChecker::as_allocator(mc);
 
     // Valid guarded operations: alloc_zeroed, high alignment (64B), resize grow & shrink, realloc
-    let z = assert_ok$[&u8, Error](Allocator::alloc_raw_zeroed(alloc, 32u, 64u), @location());
+    let z = assert_ok$[&u8](Allocator::alloc_raw_zeroed(alloc, 32u, 64u), @location());
     assert(Memory::is_aligned(@bitcast(usize, z), 64u), @location("guarded 64B aligned"));
     assert_eq_fmt$[u8](*z, 0_u8, @location("guarded zeroed start"));
     assert_eq_fmt$[u8](*@offset(z, 31i), 0_u8, @location("guarded zeroed end"));
@@ -441,14 +441,14 @@ func memory_checker_guard_redzones_and_overruns() {
     let after_free_used = FixedArena::used(arena);
     assert(after_free_used < 64u, @location("guarded free rewinds arena to align padding"));
     // Re-allocating with align=64 reuses the exact same address, confirming exact rewind
-    let z2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 64u), @location());
+    let z2 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 16u, 64u), @location());
     assert_eq_fmt$[usize](@bitcast(usize, z2), @bitcast(usize, z), @location("exact guarded rewind"));
     Allocator::free_raw(alloc, z2, 16u, 64u);
     assert_eq_fmt$[usize](FixedArena::used(arena), after_free_used, @location());
     MemoryChecker::assert_clean(mc, @location());
 
     // Buffer underflow detection (write 1 byte before ptr)
-    let pu = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 8u), @location());
+    let pu = assert_ok$[&u8](Allocator::alloc_raw(alloc, 24u, 8u), @location());
     set @offset(pu, -1i) = 0x00_u8;
     assert(!MemoryChecker::check_guards(mc), @location("underflow detected by check_guards"));
     assert_eq_fmt$[usize](MemoryChecker::guard_violation_count(mc), 1u, @location());
@@ -456,7 +456,7 @@ func memory_checker_guard_redzones_and_overruns() {
     assert_eq_fmt$[usize](MemoryChecker::guard_violation_count(mc), 2u, @location("underflow on free"));
 
     // Buffer overflow detection (write 1 byte past ptr + len)
-    let po = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 16u), @location());
+    let po = assert_ok$[&u8](Allocator::alloc_raw(alloc, 24u, 16u), @location());
     set @offset(po, 24i) = 0x00_u8;
     assert(!MemoryChecker::check_guards(mc), @location("overflow detected by check_guards"));
     assert(!Allocator::resize_raw(alloc, po, 24u, 48u, 16u), @location("overflow blocks resize"));
@@ -482,8 +482,8 @@ func memory_checker_oom_fault_injection() {
 
     // 2. set_fail_after(2): alloc #1 succeeds, in-place grow #2 succeeds, grow/alloc #3 fails!
     MemoryChecker::set_fail_after(mc, 2u);
-    let p = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
-    let p2 = assert_ok$[&u8, Error](Allocator::realloc_raw(alloc, p, 16u, 32u, 8u), @location());
+    let p = assert_ok$[&u8](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let p2 = assert_ok$[&u8](Allocator::realloc_raw(alloc, p, 16u, 32u, 8u), @location());
     // Shrinking does NOT consume fail_after budget and still succeeds!
     assert(Allocator::resize_raw(alloc, p2, 32u, 24u, 8u), @location("shrink allowed at OOM"));
     // Next growth via realloc fails with OutOfMemory (and counts failed_alloc_count ONCE)
@@ -498,12 +498,12 @@ func memory_checker_oom_fault_injection() {
 
     // 3. set_max_bytes(64): enforces live byte cap across alloc & resize
     MemoryChecker::set_max_bytes(mc, 64u);
-    let a = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 40u, 8u), @location());
+    let a = assert_ok$[&u8](Allocator::alloc_raw(alloc, 40u, 8u), @location());
     let _e2 = assert_err_kind$[&u8](Allocator::alloc_raw(alloc, 32u, 8u), ErrorKind::OutOfMemory, @location());
-    let b = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 24u, 8u), @location());
+    let b = assert_ok$[&u8](Allocator::alloc_raw(alloc, 24u, 8u), @location());
     assert(!Allocator::resize_raw(alloc, b, 24u, 25u, 8u), @location("grow exceeds max_bytes"));
     Allocator::free_raw(alloc, a, 40u, 8u);
-    let c = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 32u, 8u), @location());
+    let c = assert_ok$[&u8](Allocator::alloc_raw(alloc, 32u, 8u), @location());
     Allocator::free_raw(alloc, c, 32u, 8u);
     Allocator::free_raw(alloc, b, 24u, 8u);
     MemoryChecker::clear_max_bytes(mc);
@@ -555,13 +555,13 @@ func memory_checker_relocating_realloc_quota_and_fail_after() {
     let alloc = MemoryChecker::as_allocator(mc);
 
     // Pin a second block after p1 so p1 CANNOT resize in place on FixedArena (forces relocation).
-    let p1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 64u, 16u), @location());
+    let p1 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 64u, 16u), @location());
     Memory::fill_bytes(p1, 0x3C_u8, 64u);
-    let pin = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let pin = assert_ok$[&u8](Allocator::alloc_raw(alloc, 16u, 8u), @location());
     // Live bytes = 80. Tight quota = 112: growing p1 64 -> 96 leaves live = 112 <= 112,
     // whereas transient double-accounting would compute 80 + 96 = 176 > 112 and falsely OOM!
     MemoryChecker::set_max_bytes(mc, 112u);
-    let p1_grow = assert_ok$[&u8, Error](
+    let p1_grow = assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p1, 64u, 96u, 16u),
         @location("relocating realloc must fit net max_bytes quota")
     );
@@ -586,9 +586,9 @@ func memory_checker_relocating_realloc_quota_and_fail_after() {
 
     // Pin again so p1_grow also forces relocation, and verify fail_after == 1 allows exactly 1
     // relocating grow, while fail_after == 0 still allows a relocating SHRINK!
-    let pin2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let pin2 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 16u, 8u), @location());
     MemoryChecker::set_fail_after(mc, 1u);
-    let p1_grow2 = assert_ok$[&u8, Error](
+    let p1_grow2 = assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p1_grow, 96u, 128u, 16u),
         @location("single relocating grow consumes exactly 1 fail_after budget")
     );
@@ -602,9 +602,9 @@ func memory_checker_relocating_realloc_quota_and_fail_after() {
 
     // Pin again so shrinking p1_grow2 forces relocation even at fail_remaining == 0!
     MemoryChecker::clear_fail_after(mc);
-    let pin3 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    let pin3 = assert_ok$[&u8](Allocator::alloc_raw(alloc, 16u, 8u), @location());
     MemoryChecker::set_fail_after(mc, 0u);
-    let p1_shrunk = assert_ok$[&u8, Error](
+    let p1_shrunk = assert_ok$[&u8](
         Allocator::realloc_raw(alloc, p1_grow2, 128u, 32u, 16u),
         @location("relocating shrink allowed at fail_after == 0")
     );

@@ -38,9 +38,9 @@ func Console::equal(left: Console, right: Console): bool {
 
 /// 格式化 `Console` 为 `"stdin"` / `"stdout"` / `"stderr"`；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
-func Console::format(w: &Writer, stream: Console, spec: String): Status$[Error] {
+func Console::format(w: &Writer, stream: Console, spec: String): Status {
     if (spec.len != 0u) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }
     match (stream)
     ::Stdin {
@@ -66,15 +66,15 @@ func Console::is_terminal(stream: Console): bool {
 
 /// 尝试在指定标准流上启用 ANSI/VT 转义序列处理（Windows 控制台启用 `ENABLE_VIRTUAL_TERMINAL_*`，Unix 终端为幂等无操作）。
 @public
-func Console::enable_vt(stream: Console): Status$[Error] {
+func Console::enable_vt(stream: Console): Status {
     return os_console_enable_vt(stream);
 }
 
 /// 查询终端窗口尺寸；对 `Console::Stdin` 或非终端输出流返回错误（`Unsupported` / 平台错误）。
 @public
-func Console::size(stream: Console): Result$[ConsoleSize, Error] {
+func Console::size(stream: Console): Result$[ConsoleSize] {
     if (stream is ::Stdin) {
-        return Result$[ConsoleSize, Error]::Error{ Error::from_kind(ErrorKind::Unsupported) };
+        return Result$[ConsoleSize]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
     return os_console_size(stream);
 }
@@ -85,13 +85,13 @@ func Console::size(stream: Console): Result$[ConsoleSize, Error] {
 
 /// 向标准输出无缓冲写入全部 UTF-8 字节（自动处理短写与 `EINTR`）。
 @public
-func Console::print(s: String): Status$[Error] {
+func Console::print(s: String): Status {
     return os_console_write_all(Console::Stdout, String::as_view(s));
 }
 
 /// 向标准输出写入字符串并追加 `'\n'`。
 @public
-func Console::println(s: String): Status$[Error] {
+func Console::println(s: String): Status {
     if (s.len > 0u) {
         let st = os_console_write_all(Console::Stdout, String::as_view(s));
         if (st is ::Error) {
@@ -103,13 +103,13 @@ func Console::println(s: String): Status$[Error] {
 
 /// 向标准错误无缓冲写入全部 UTF-8 字节。
 @public
-func Console::eprint(s: String): Status$[Error] {
+func Console::eprint(s: String): Status {
     return os_console_write_all(Console::Stderr, String::as_view(s));
 }
 
 /// 向标准错误写入字符串并追加 `'\n'`。
 @public
-func Console::eprintln(s: String): Status$[Error] {
+func Console::eprintln(s: String): Status {
     if (s.len > 0u) {
         let st = os_console_write_all(Console::Stderr, String::as_view(s));
         if (st is ::Error) {
@@ -121,9 +121,9 @@ func Console::eprintln(s: String): Status$[Error] {
 
 /// 从标准输入执行单次无缓冲读取至 `dst`；返回实际读取字节数，`0` 表示 EOF。
 @public
-func Console::read(dst: Slice$[u8]): Result$[usize, Error] {
+func Console::read(dst: Slice$[u8]): Result$[usize] {
     if (dst.len == 0u) {
-        return Result$[usize, Error]::Value{ 0u };
+        return Result$[usize]::Value{ 0u };
     }
     return os_console_read(dst);
 }
@@ -138,7 +138,7 @@ func Console::read(dst: Slice$[u8]): Result$[usize, Error] {
 ///
 /// 遇 EOF 且当前行尚未读到任何字节时返回 `ErrorKind::EndOfStream`；中途出错或 OOM 时回滚 `dst` 至调用前长度。
 @public
-func Console::read_line(dst: &Buffer): Result$[String, Error] {
+func Console::read_line(dst: &Buffer): Result$[String] {
     let start_len = Buffer::len(dst);
     let one = @var_uninit([1u]u8);
     let one_slice = Slice$[u8]::from_array$[1u](one);
@@ -147,12 +147,12 @@ func Console::read_line(dst: &Buffer): Result$[String, Error] {
         match (os_console_read(one_slice))
         ::Error as err {
             Buffer::truncate(dst, start_len);
-            return Result$[String, Error]::Error{ err };
+            return Result$[String]::Error{ err };
         }
         ::Value as n {
             if (n == 0u) {
                 if (Buffer::len(dst) == start_len) {
-                    return Result$[String, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+                    return Result$[String]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
                 }
                 break;
             }
@@ -168,10 +168,10 @@ func Console::read_line(dst: &Buffer): Result$[String, Error] {
         let pst = Buffer::push_byte(dst, b);
         if (pst is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[String, Error]::Error{ pst as ::Error };
+            return Result$[String]::Error{ pst as ::Error };
         }
     }
-    return Result$[String, Error]::Value{ fs_buffer_tail_string(dst, start_len) };
+    return Result$[String]::Value{ fs_buffer_tail_string(dst, start_len) };
 }
 
 // =========================================================================
@@ -179,7 +179,7 @@ func Console::read_line(dst: &Buffer): Result$[String, Error] {
 // =========================================================================
 
 @internal
-func console_reader_fill(ctx: &Opaque, dst: Slice$[u8]): Result$[usize, Error] {
+func console_reader_fill(ctx: &Opaque, dst: Slice$[u8]): Result$[usize] {
     return Console::read(dst);
 }
 
