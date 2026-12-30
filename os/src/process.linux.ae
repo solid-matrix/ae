@@ -36,11 +36,11 @@ func os_process_id(): u32 {
 }
 
 @internal
-func os_process_exe_path(dst: &Buffer): Status$[Error] {
+func os_process_exe_path(dst: &Buffer): Status {
     let stack = @var_uninit([1024u]u8);
     let n = linux::readlink(LINUX_PROC_SELF_EXE[0u], stack[0u], LINUX_EXE_STACK_CAP);
     if (n < 0i) {
-        return Status$[Error]::Error{ linux::last_error() };
+        return Status::Error{ linux::last_error() };
     }
     let n_u = @itoi(usize, n);
     if (n_u < LINUX_EXE_STACK_CAP) {
@@ -52,14 +52,14 @@ func os_process_exe_path(dst: &Buffer): Status$[Error] {
         let cur_cap = *cap;
         let alloc_res = Allocator::alloc_raw(Page::allocator(), cur_cap, 1u);
         if (alloc_res is ::Error) {
-            return Status$[Error]::Error{ alloc_res as ::Error };
+            return Status::Error{ alloc_res as ::Error };
         }
         let ptr = alloc_res as ::Value;
         let n2 = linux::readlink(LINUX_PROC_SELF_EXE[0u], ptr, cur_cap);
         if (n2 < 0i) {
             let err = linux::last_error();
             Allocator::free_raw(Page::allocator(), ptr, cur_cap, 1u);
-            return Status$[Error]::Error{ err };
+            return Status::Error{ err };
         }
         let n2_u = @itoi(usize, n2);
         if (n2_u < cur_cap) {
@@ -71,5 +71,5 @@ func os_process_exe_path(dst: &Buffer): Status$[Error] {
         set cap = cur_cap * 2u;
     }
 
-    return Status$[Error]::Error{ Error::from_kind(ErrorKind::NameTooLong) };
+    return Status::Error{ Error::from_kind(ErrorKind::NameTooLong) };
 }

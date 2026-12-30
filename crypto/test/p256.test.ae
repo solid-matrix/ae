@@ -7,15 +7,15 @@ func test_p256_rfc6979_ecdsa_and_ecdh() {
     hex_decode_into("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721", Slice$[u8]::from_array$[32u](d1));
 
     let kp1_res = P256::keypair_from_secret(d1);
-    testing::assert((kp1_res is Result$[P256Keypair, Error]::Ok), "p256 keypair_of_secret ok");
-    let kp1 = @var((kp1_res as Result$[P256Keypair, Error]::Ok));
+    testing::assert((kp1_res is ::Value), "p256 keypair_of_secret ok");
+    let kp1 = @var((kp1_res as ::Value));
     assert_hex_eq(
         View$[u8]::from_array$[65u](kp1.public),
         "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
         "p256 uncompressed public key"
     );
 
-    let comp1 = @var((P256::public_compressed_from_secret(d1) as Result$[[33u]u8, Error]::Ok));
+    let comp1 = @var((P256::public_compressed_from_secret(d1) as ::Value));
     assert_hex_eq(
         View$[u8]::from_array$[33u](comp1),
         "0360fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6",
@@ -23,35 +23,35 @@ func test_p256_rfc6979_ecdsa_and_ecdh() {
     );
 
     // Compress / decompress roundtrip
-    let decomp1 = @var((P256::decompress_public(View$[u8]::from_array$[33u](comp1)) as Result$[[65u]u8, Error]::Ok));
+    let decomp1 = @var((P256::decompress_public(View$[u8]::from_array$[33u](comp1)) as ::Value));
     testing::assert(ct_equal(View$[u8]::from_array$[65u](decomp1), View$[u8]::from_array$[65u](kp1.public)), "p256 decompress matches");
-    let recomp1 = @var((P256::compress_public(View$[u8]::from_array$[65u](kp1.public)) as Result$[[33u]u8, Error]::Ok));
+    let recomp1 = @var((P256::compress_public(View$[u8]::from_array$[65u](kp1.public)) as ::Value));
     testing::assert(ct_equal(View$[u8]::from_array$[33u](recomp1), View$[u8]::from_array$[33u](comp1)), "p256 compress matches");
 
     // RFC 6979 A.2.5 deterministic signature on "sample"
-    let sig_sample = @var((P256::sign(d1, String::as_view("sample")) as Result$[[64u]u8, Error]::Ok));
+    let sig_sample = @var((P256::sign(d1, String::as_view("sample")) as ::Value));
     assert_hex_eq(
         View$[u8]::from_array$[64u](sig_sample),
         "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8",
         "p256 rfc6979 sample sig"
     );
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         P256::verify(View$[u8]::from_array$[65u](kp1.public), String::as_view("sample"), *sig_sample),
         "p256 verify sample uncompressed"
     );
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         P256::verify(View$[u8]::from_array$[33u](comp1), String::as_view("sample"), *sig_sample),
         "p256 verify sample compressed"
     );
 
     // RFC 6979 A.2.5 deterministic signature on "test"
-    let sig_test = @var((P256::sign(d1, String::as_view("test")) as Result$[[64u]u8, Error]::Ok));
+    let sig_test = @var((P256::sign(d1, String::as_view("test")) as ::Value));
     assert_hex_eq(
         View$[u8]::from_array$[64u](sig_test),
         "f1abb023518351cd71d881567b1ea663ed3efcf6c5132b354f28d3b0b7d38367019f4113742a2b14bd25926b49c649155f267e60d3814b4c0cc84250e46f0083",
         "p256 rfc6979 test sig"
     );
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         P256::verify(View$[u8]::from_array$[33u](comp1), String::as_view("test"), *sig_test),
         "p256 verify test"
     );
@@ -60,25 +60,25 @@ func test_p256_rfc6979_ecdsa_and_ecdh() {
     let bad_sig = @var(*sig_sample);
     set bad_sig[0u] = *(bad_sig[0u]) ^ 0x01_u8;
     testing::assert(
-        (P256::verify(View$[u8]::from_array$[65u](kp1.public), String::as_view("sample"), *bad_sig) is Status$[Error]::Err),
+        (P256::verify(View$[u8]::from_array$[65u](kp1.public), String::as_view("sample"), *bad_sig) is ::Error),
         "p256 tampered sig fails"
     );
     testing::assert(
-        (P256::verify(View$[u8]::from_array$[65u](kp1.public), String::as_view("sample!"), *sig_sample) is Status$[Error]::Err),
+        (P256::verify(View$[u8]::from_array$[65u](kp1.public), String::as_view("sample!"), *sig_sample) is ::Error),
         "p256 wrong message fails"
     );
 
     // ECDH vector cross-checked against OpenSSL / cryptography
     let d2 = @var_uninit([32u]u8);
     hex_decode_into("112233445566778899aabbccddeeff00112233445566778899aabbccddeeff01", Slice$[u8]::from_array$[32u](d2));
-    let comp2 = @var((P256::public_compressed_from_secret(d2) as Result$[[33u]u8, Error]::Ok));
+    let comp2 = @var((P256::public_compressed_from_secret(d2) as ::Value));
     assert_hex_eq(
         View$[u8]::from_array$[33u](comp2),
         "020fab8dc5b2d2acd516978f7ad9917903e515c37a7b82cc05c4d06a625df0e02a",
         "p256 d2 compressed pub"
     );
-    let sh1 = @var((P256::diffie_hellman(d1, View$[u8]::from_array$[33u](comp2)) as Result$[[32u]u8, Error]::Ok));
-    let sh2 = @var((P256::diffie_hellman(d2, View$[u8]::from_array$[65u](kp1.public)) as Result$[[32u]u8, Error]::Ok));
+    let sh1 = @var((P256::diffie_hellman(d1, View$[u8]::from_array$[33u](comp2)) as ::Value));
+    let sh2 = @var((P256::diffie_hellman(d2, View$[u8]::from_array$[65u](kp1.public)) as ::Value));
     assert_hex_eq(
         View$[u8]::from_array$[32u](sh1),
         "a45901397b761af0bbe3fa37a9fb4d8e0a5f9302eb8f8a886b7fbf5711283fdf",
@@ -91,19 +91,19 @@ func test_p256_rfc6979_ecdsa_and_ecdh() {
     let csprng = @var(ChaCha20Rng::make(seed));
     let rng = @var(ChaCha20Rng::as_random(csprng));
     let gen_kp = @var(P256::generate_keypair(rng));
-    let hsig = @var((P256::sign_with_random(gen_kp.secret, String::as_view("hedged"), rng) as Result$[[64u]u8, Error]::Ok));
-    testing::assert_status_ok$[Error](
+    let hsig = @var((P256::sign_with_random(gen_kp.secret, String::as_view("hedged"), rng) as ::Value));
+    testing::assert_status_ok(
         P256::verify(View$[u8]::from_array$[65u](gen_kp.public), String::as_view("hedged"), *hsig),
         "p256 keygen + hedged sign verify"
     );
 
     // Zero secret & off-curve point rejected
     let zero_sk = @var(@zeroed([32u]u8));
-    testing::assert((P256::public_from_secret(zero_sk) is Result$[[65u]u8, Error]::Err), "p256 zero secret rejected");
+    testing::assert((P256::public_from_secret(zero_sk) is ::Error), "p256 zero secret rejected");
     let off_curve = @var(*(kp1.public));
     set off_curve[64u] = *(off_curve[64u]) ^ 1_u8;
     testing::assert(
-        (P256::diffie_hellman(d1, View$[u8]::from_array$[65u](off_curve)) is Result$[[32u]u8, Error]::Err),
+        (P256::diffie_hellman(d1, View$[u8]::from_array$[65u](off_curve)) is ::Error),
         "p256 off-curve point rejected"
     );
 }

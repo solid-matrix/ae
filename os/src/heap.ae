@@ -510,7 +510,7 @@ func heap_large_alloc(h: &Heap, align: usize, len: usize, zeroed: bool): &u8 {
         return @null(&u8);
     }
 
-    let res = @var(Result$[&u8, Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) });
+    let res = @var(Result$[&u8]::Error{ Error::from_kind(ErrorKind::OutOfMemory) });
     if (zeroed) {
         set res = Allocator::alloc_raw_zeroed(*(h.backing_alloc), len, align);
     } else {
@@ -820,11 +820,11 @@ func Heap::new(): Heap {
 ///
 /// 若 `slab_size` 非 2 的幂或小于 `4096`，返回 `ErrorKind::InvalidArgument`。
 @public
-func Heap::new_with_backing(alloc: Allocator, slab_size: usize): Result$[Heap, Error] {
+func Heap::new_with_backing(alloc: Allocator, slab_size: usize): Result$[Heap] {
     if (!usize::is_power_of_two(slab_size) || slab_size < HEAP_MIN_SLAB_BYTES) {
-        return Result$[Heap, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Heap]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Result$[Heap, Error]::Value{
+    return Result$[Heap]::Value{
         heap_init(alloc, slab_size, HEAP_DEFAULT_MAX_CACHED_EMPTY_SLABS),
     };
 }
@@ -833,18 +833,18 @@ func Heap::new_with_backing(alloc: Allocator, slab_size: usize): Result$[Heap, E
 ///
 /// 若 `options.slab_size` 非 2 的幂或小于 `4096`，返回 `ErrorKind::InvalidArgument`。
 @public
-func Heap::new_with_options(options: HeapOptions): Result$[Heap, Error] {
+func Heap::new_with_options(options: HeapOptions): Result$[Heap] {
     if (!usize::is_power_of_two(options.slab_size) || options.slab_size < HEAP_MIN_SLAB_BYTES) {
-        return Result$[Heap, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Heap]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     match (options.backing)
     ::Some as backing {
-        return Result$[Heap, Error]::Value{
+        return Result$[Heap]::Value{
             heap_init(backing, options.slab_size, options.max_cached_empty_slabs),
         };
     }
     ::None {
-        return Result$[Heap, Error]::Value{
+        return Result$[Heap]::Value{
             heap_init(Page::allocator(), options.slab_size, options.max_cached_empty_slabs),
         };
     }

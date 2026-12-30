@@ -3,7 +3,7 @@
 @test
 func test_entropy_fill_empty_uniqueness_and_large() {
     // Empty slice succeeds with zero syscall.
-    testing::assert_status_ok$[Error](Entropy::fill(Slice$[u8]::empty()), @location());
+    testing::assert_status_ok(Entropy::fill(Slice$[u8]::empty()), @location());
 
     // Two independent 32-byte fills must not be all-zero and must differ.
     let a = @var([32u]u8{
@@ -44,8 +44,8 @@ func test_entropy_fill_empty_uniqueness_and_large() {
     let sa = Slice$[u8]::from_array$[32u](a);
     let sb = Slice$[u8]::from_array$[32u](b);
 
-    testing::assert_status_ok$[Error](Entropy::fill(sa), @location());
-    testing::assert_status_ok$[Error](Entropy::fill(sb), @location());
+    testing::assert_status_ok(Entropy::fill(sa), @location());
+    testing::assert_status_ok(Entropy::fill(sb), @location());
 
     let nonzero = @var(false);
     let i = @var(0u);
@@ -65,7 +65,7 @@ func test_entropy_fill_empty_uniqueness_and_large() {
     // Large fill (4096 B, well beyond 256 B kernel fast threshold) has high byte diversity.
     let big = @var_uninit([4096u]u8);
     let sbig = Slice$[u8]::from_array$[4096u](big);
-    testing::assert_status_ok$[Error](Entropy::fill(sbig), @location());
+    testing::assert_status_ok(Entropy::fill(sbig), @location());
 
     let seen = @var(@zeroed([256u]u8));
     let j = @var(0u);

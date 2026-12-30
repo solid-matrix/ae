@@ -60,7 +60,7 @@ func os_page_granularity(): usize {
 }
 
 @internal
-func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
+func os_region_reserve(aligned_len: usize): Result$[&u8] {
     let raw = windows::VirtualAlloc(
         @null(&Opaque),
         aligned_len,
@@ -68,22 +68,22 @@ func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
         windows::PAGE_NOACCESS
     );
     if (raw == @null(&Opaque)) {
-        return Result$[&u8, Error]::Error{ windows::last_error() };
+        return Result$[&u8]::Error{ windows::last_error() };
     }
-    return Result$[&u8, Error]::Value{ @bitcast(&u8, raw) };
+    return Result$[&u8]::Value{ @bitcast(&u8, raw) };
 }
 
 @internal
-func os_region_unreserve(base: &u8, len: usize): Status$[Error] {
+func os_region_unreserve(base: &u8, len: usize): Status {
     let ok = windows::VirtualFree(@bitcast(&Opaque, base), 0u, windows::MEM_RELEASE);
     if (ok == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status {
     let raw = windows::VirtualAlloc(
         @bitcast(&Opaque, addr),
         len,
@@ -91,22 +91,22 @@ func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Erro
         win32_page_protect(protect)
     );
     if (raw == @null(&Opaque)) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
+func os_region_decommit(addr: &u8, len: usize): Status {
     let ok = windows::VirtualFree(@bitcast(&Opaque, addr), len, windows::MEM_DECOMMIT);
     if (ok == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status {
     let old_prot = @var(0_u32);
     let ok = windows::VirtualProtect(
         @bitcast(&Opaque, addr),
@@ -115,9 +115,9 @@ func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Err
         old_prot
     );
     if (ok == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal

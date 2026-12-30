@@ -8,26 +8,26 @@ func test_macos_error_code_formatting_and_fallback() {
     let err_noent = macos::error_from_code(macos::ENOENT);
     testing::assert_error_kind(err_noent, ErrorKind::NotFound, @location());
     let w = @var(Writer::from_slice(slice));
-    testing::assert_status_ok$[Error](Error::format(w, err_noent, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_noent, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: not found: ENOENT", @location());
 
     // Previously missing message table entry (ENXIO).
     let err_nxio = macos::error_from_code(macos::ENXIO);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Error::format(w, err_nxio, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_nxio, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: ENXIO", @location());
 
     // Unmapped non-zero errno deterministically formats with numeric code.
     let err_unmapped = macos::error_from_code(999_i32);
     testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, @location());
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Error::format(w, err_unmapped, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_unmapped, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: errno 999", @location());
 
     // Code 0 omits numeric suffix.
     let err_zero = macos::error_from_code(0_i32);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Error::format(w, err_zero, ""), @location());
+    testing::assert_status_ok(Error::format(w, err_zero, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown", @location());
 }
 
@@ -49,7 +49,7 @@ func test_macos_dir_cloexec_and_file_sync() {
     }
 
     // 1. Verify Dir::open sets FD_CLOEXEC atomically via open(O_DIRECTORY | O_CLOEXEC) + fdopendir.
-    let dir = @var(testing::assert_ok$[Dir, Error](Dir::open(root), @location()));
+    let dir = @var(testing::assert_ok$[Dir](Dir::open(root), @location()));
     defer {
         let _cd = Dir::close(dir);
     }
@@ -64,19 +64,19 @@ func test_macos_dir_cloexec_and_file_sync() {
     defer {
         Buffer::destroy(path_buf);
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, root), @location());
-    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, "/sync.bin"), @location());
-    let f = @var(testing::assert_ok$[File, Error](
+    testing::assert_status_ok(Buffer::push_string(path_buf, root), @location());
+    testing::assert_status_ok(Buffer::push_string(path_buf, "/sync.bin"), @location());
+    let f = @var(testing::assert_ok$[File](
         File::open(Buffer::as_string(path_buf), FileAccess::ReadWrite, FileCreate::CreateTruncate),
         @location()
     ));
     defer {
         let _cf = File::close(f);
     }
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         File::write_all(f, String::as_view("darwin-fullfsync")),
         @location()
     );
-    testing::assert_status_ok$[Error](File::sync(f), @location());
-    testing::assert_status_ok$[Error](File::sync_data(f), @location());
+    testing::assert_status_ok(File::sync(f), @location());
+    testing::assert_status_ok(File::sync_data(f), @location());
 }

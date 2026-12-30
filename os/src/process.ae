@@ -18,12 +18,12 @@ func Process::id(): u32 {
 
 /// 获取当前可执行文件的路径，追加写入 `dst` 并返回新增切片；出错时回滚 `dst`。
 @public
-func Process::exe_path(dst: &Buffer): Result$[String, Error] {
+func Process::exe_path(dst: &Buffer): Result$[String] {
     let start_len = Buffer::len(dst);
     let st = os_process_exe_path(dst);
     if (st is ::Error) {
         Buffer::truncate(dst, start_len);
-        return Result$[String, Error]::Error{ st as ::Error };
+        return Result$[String]::Error{ st as ::Error };
     }
-    return Result$[String, Error]::Value{ fs_buffer_tail_string(dst, start_len) };
+    return Result$[String]::Value{ fs_buffer_tail_string(dst, start_len) };
 }

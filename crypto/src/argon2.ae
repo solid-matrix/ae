@@ -177,7 +177,7 @@ func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
 
     if (dst.len <= 64u) {
         let res = Blake2b::with_len(dst.len, View$[u8]::empty());
-        let h = @var(res as Result$[Blake2b, Error]::Ok);
+        let h = @var(res as ::Value);
         Blake2b::update(h, View$[u8]::from_array$[4u](le_len));
         Blake2b::update(h, input);
         let _ = Blake2b::finish_to(h, dst);
@@ -294,7 +294,7 @@ func Argon2::derive(
     salt: View$[u8],
     params: Argon2Params,
     dst: Slice$[u8]
-): Status$[Error] {
+): Status {
     if (params.iterations == 0_u32
         || params.lanes == 0_u32
         || params.lanes > 0x00FF_FFFF_u32
@@ -305,11 +305,11 @@ func Argon2::derive(
         || @itoi(u64, salt.len) > 0xFFFF_FFFF_u64
         || @itoi(u64, params.secret.len) > 0xFFFF_FFFF_u64
         || @itoi(u64, params.ad.len) > 0xFFFF_FFFF_u64) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let min_mem = @itoi(u64, params.lanes) * 8_u64;
     if (@itoi(u64, params.memory_kib) < min_mem) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let p = params.lanes;
@@ -318,16 +318,16 @@ func Argon2::derive(
     let total_blocks = lane_len * p;
 
     let mem_bytes_res = usize::checked_mul(@itoi(usize, total_blocks), 1024u);
-    if (mem_bytes_res is Result$[usize, Error]::Err) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    if (mem_bytes_res is ::Error) {
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let mem_bytes = mem_bytes_res as Result$[usize, Error]::Ok;
+    let mem_bytes = mem_bytes_res as ::Value;
 
     let mem_res = Allocator::alloc_raw(alloc, mem_bytes, 8u);
-    if (mem_res is Result$[&u8, Error]::Err) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    if (mem_res is ::Error) {
+        return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let mem_ptr = mem_res as Result$[&u8, Error]::Ok;
+    let mem_ptr = mem_res as ::Value;
     defer {
         Memory::volatile_zero_bytes(mem_ptr, mem_bytes);
         Allocator::free_raw(alloc, mem_ptr, mem_bytes, 8u);
@@ -466,7 +466,7 @@ func Argon2::derive(
     argon2_h_prime(View$[u8]::from_array$[1024u](blk_bytes), dst);
     secure_zero$[[128u]u64](final_blk);
     secure_zero$[[1024u]u8](blk_bytes);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 便捷调用 Argon2id（RFC 9106 默认推荐模式，无额外密钥与关联数据）。
@@ -479,7 +479,7 @@ func Argon2id::derive(
     iterations: u32,
     lanes: u32,
     dst: Slice$[u8]
-): Status$[Error] {
+): Status {
     let params = Argon2Params{
         mode = Argon2Mode::Argon2id,
         memory_kib = memory_kib,

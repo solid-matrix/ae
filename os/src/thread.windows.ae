@@ -32,7 +32,7 @@ func os_thread_spawn(
     stack_size: usize,
     entry: &func(&Opaque),
     ctx: &Opaque
-): Result$[OsThread, Error] {
+): Result$[OsThread] {
     let start = @var(ThreadStart{
         entry = entry,
         ctx = ctx,
@@ -52,26 +52,26 @@ func os_thread_spawn(
         tid
     );
     if (h == @null(&Opaque)) {
-        return Result$[OsThread, Error]::Error{ windows::last_error() };
+        return Result$[OsThread]::Error{ windows::last_error() };
     }
     thread_wait_handshake(start);
-    return Result$[OsThread, Error]::Value{ OsThread{ handle = h } };
+    return Result$[OsThread]::Value{ OsThread{ handle = h } };
 }
 
 @internal
-func os_thread_join(inner: &OsThread): Status$[Error] {
+func os_thread_join(inner: &OsThread): Status {
     let h = *(inner.handle);
     set inner.handle = @null(&Opaque);
     let rc = windows::WaitForSingleObject(h, windows::INFINITE);
     if (rc != windows::WAIT_OBJECT_0) {
         let err = windows::last_error();
         let _ch = windows::CloseHandle(h);
-        return Status$[Error]::Error{ err };
+        return Status::Error{ err };
     }
     if (windows::CloseHandle(h) == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal

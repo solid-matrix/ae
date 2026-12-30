@@ -17,7 +17,7 @@ func os_process_id(): u32 {
 }
 
 @internal
-func os_process_exe_path(dst: &Buffer): Status$[Error] {
+func os_process_exe_path(dst: &Buffer): Status {
     let stack_w = @var_uninit([512u]u16);
     let n = windows::GetModuleFileNameW(
         @null(&Opaque),
@@ -25,7 +25,7 @@ func os_process_exe_path(dst: &Buffer): Status$[Error] {
         @itoi(u32, WIN_EXE_STACK_CAP)
     );
     if (n == 0_u32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
     if (@itoi(usize, n) < WIN_EXE_STACK_CAP) {
         return win_utf16_append_to_buffer(stack_w[0u], @itoi(usize, n), dst);
@@ -36,14 +36,14 @@ func os_process_exe_path(dst: &Buffer): Status$[Error] {
         let cur_cap = *cap;
         let alloc_res = Allocator::alloc$[u16](Page::allocator(), cur_cap);
         if (alloc_res is ::Error) {
-            return Status$[Error]::Error{ alloc_res as ::Error };
+            return Status::Error{ alloc_res as ::Error };
         }
         let ptr = alloc_res as ::Value;
         let n2 = windows::GetModuleFileNameW(@null(&Opaque), ptr, @itoi(u32, cur_cap));
         if (n2 == 0_u32) {
             let err = windows::last_error();
             Allocator::free$[u16](Page::allocator(), ptr, cur_cap);
-            return Status$[Error]::Error{ err };
+            return Status::Error{ err };
         }
         if (@itoi(usize, n2) < cur_cap) {
             let st = win_utf16_append_to_buffer(ptr, @itoi(usize, n2), dst);
@@ -54,5 +54,5 @@ func os_process_exe_path(dst: &Buffer): Status$[Error] {
         set cap = cur_cap * 2u;
     }
 
-    return Status$[Error]::Error{ Error::from_kind(ErrorKind::NameTooLong) };
+    return Status::Error{ Error::from_kind(ErrorKind::NameTooLong) };
 }

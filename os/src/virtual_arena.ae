@@ -178,7 +178,7 @@ func virtual_arena_proc(
 // =========================================================================
 
 @public
-func VirtualArena::new(reserve_len: usize): Result$[VirtualArena, Error] {
+func VirtualArena::new(reserve_len: usize): Result$[VirtualArena] {
     let default_step = usize::max(VIRTUAL_ARENA_MIN_DEFAULT_STEP, Page::granularity());
     return VirtualArena::new_with_step(reserve_len, default_step);
 }
@@ -187,22 +187,22 @@ func VirtualArena::new(reserve_len: usize): Result$[VirtualArena, Error] {
 func VirtualArena::new_with_step(
     reserve_len: usize,
     commit_step: usize
-): Result$[VirtualArena, Error] {
+): Result$[VirtualArena] {
     if (reserve_len == 0u || commit_step == 0u) {
-        return Result$[VirtualArena, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[VirtualArena]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let step_res = Memory::align_up(commit_step, Page::size());
     if (step_res is ::Error) {
-        return Result$[VirtualArena, Error]::Error{ step_res as ::Error };
+        return Result$[VirtualArena]::Error{ step_res as ::Error };
     }
     let reg_res = VirtualRegion::reserve(reserve_len);
     if (reg_res is ::Error) {
-        return Result$[VirtualArena, Error]::Error{ reg_res as ::Error };
+        return Result$[VirtualArena]::Error{ reg_res as ::Error };
     }
     let reg = @var(reg_res as ::Value);
     let reserved = VirtualRegion::len(reg);
     let eff_step = usize::min(step_res as ::Value, reserved);
-    return Result$[VirtualArena, Error]::Value{
+    return Result$[VirtualArena]::Value{
         VirtualArena{
             region = *reg,
             committed_bytes = 0u,
@@ -245,18 +245,18 @@ func VirtualArena::rewind(a: &VirtualArena, pos: usize) {
 }
 
 @public
-func VirtualArena::reclaim(a: &VirtualArena): Status$[Error] {
+func VirtualArena::reclaim(a: &VirtualArena): Status {
     let cur_comm = *(a.committed_bytes);
     if (!VirtualRegion::is_valid(a.region) || cur_comm == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let keep_res = Memory::align_up(*(a.pos), Page::size());
     if (keep_res is ::Error) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let keep = keep_res as ::Value;
     if (keep >= cur_comm) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let st = VirtualRegion::decommit(a.region, keep, cur_comm - keep);
     if (st is ::Error) {
@@ -266,7 +266,7 @@ func VirtualArena::reclaim(a: &VirtualArena): Status$[Error] {
     if (*(a.dirty_end) > keep) {
         set a.dirty_end = keep;
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 // =========================================================================

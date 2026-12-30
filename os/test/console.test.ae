@@ -19,15 +19,15 @@ func test_console_variant_and_size_contracts() {
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = @var(Writer::from_slice(slice));
 
-    testing::assert_status_ok$[Error](Console::format(w, Console::Stdin, ""), @location());
+    testing::assert_status_ok(Console::format(w, Console::Stdin, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "stdin", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Console::format(w, Console::Stdout, ""), @location());
+    testing::assert_status_ok(Console::format(w, Console::Stdout, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "stdout", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok$[Error](Console::format(w, Console::Stderr, ""), @location());
+    testing::assert_status_ok(Console::format(w, Console::Stderr, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "stderr", @location());
 
     let _fmt_err = testing::assert_status_err_kind(
@@ -47,7 +47,7 @@ func test_console_terminal_capabilities() {
     );
 
     if (Console::is_terminal(Console::Stdin)) {
-        testing::assert_status_ok$[Error](Console::enable_vt(Console::Stdin), @location());
+        testing::assert_status_ok(Console::enable_vt(Console::Stdin), @location());
     } else {
         let _e = testing::assert_status_err_kind(
             Console::enable_vt(Console::Stdin),
@@ -57,8 +57,8 @@ func test_console_terminal_capabilities() {
     }
 
     if (Console::is_terminal(Console::Stdout)) {
-        testing::assert_status_ok$[Error](Console::enable_vt(Console::Stdout), @location());
-        let sz = testing::assert_ok$[ConsoleSize, Error](
+        testing::assert_status_ok(Console::enable_vt(Console::Stdout), @location());
+        let sz = testing::assert_ok$[ConsoleSize](
             Console::size(Console::Stdout),
             @location()
         );
@@ -77,8 +77,8 @@ func test_console_terminal_capabilities() {
     }
 
     if (Console::is_terminal(Console::Stderr)) {
-        testing::assert_status_ok$[Error](Console::enable_vt(Console::Stderr), @location());
-        let sz = testing::assert_ok$[ConsoleSize, Error](
+        testing::assert_status_ok(Console::enable_vt(Console::Stderr), @location());
+        let sz = testing::assert_ok$[ConsoleSize](
             Console::size(Console::Stderr),
             @location()
         );
@@ -100,10 +100,10 @@ func test_console_terminal_capabilities() {
 @test
 func test_console_io_and_adapters() {
     // Empty writes and reads are silent no-ops.
-    testing::assert_status_ok$[Error](Console::print(""), @location());
-    testing::assert_status_ok$[Error](Console::eprint(""), @location());
+    testing::assert_status_ok(Console::print(""), @location());
+    testing::assert_status_ok(Console::eprint(""), @location());
     testing::assert_eq_fmt$[usize](
-        testing::assert_ok$[usize, Error](Console::read(Slice$[u8]::empty()), @location()),
+        testing::assert_ok$[usize](Console::read(Slice$[u8]::empty()), @location()),
         0u,
         @location()
     );
@@ -112,24 +112,24 @@ func test_console_io_and_adapters() {
     let obuf = @var_uninit([64u]u8);
     let ow = @var(Console::as_stdout_writer(Slice$[u8]::from_array$[64u](obuf)));
     testing::assert_eq_fmt$[usize](Writer::cap(ow), 64u, @location());
-    testing::assert_status_ok$[Error](Writer::write_string(ow, "local-buf"), @location());
+    testing::assert_status_ok(Writer::write_string(ow, "local-buf"), @location());
     testing::assert_str_eq(Writer::buffered_string(ow), "local-buf", @location());
     Writer::clear(ow);
-    testing::assert_status_ok$[Error](Writer::flush(ow), @location());
+    testing::assert_status_ok(Writer::flush(ow), @location());
 
     let ebuf = @var_uninit([64u]u8);
     let ew = @var(Console::as_stderr_writer(Slice$[u8]::from_array$[64u](ebuf)));
     testing::assert_eq_fmt$[usize](Writer::cap(ew), 64u, @location());
-    testing::assert_status_ok$[Error](Writer::write_string(ew, "err-buf"), @location());
+    testing::assert_status_ok(Writer::write_string(ew, "err-buf"), @location());
     testing::assert_str_eq(Writer::buffered_string(ew), "err-buf", @location());
     Writer::clear(ew);
-    testing::assert_status_ok$[Error](Writer::flush(ew), @location());
+    testing::assert_status_ok(Writer::flush(ew), @location());
 
     // Unbuffered writers accept empty writes cleanly.
     let uw_out = @var(Console::as_stdout_writer(Slice$[u8]::empty()));
-    testing::assert_status_ok$[Error](Writer::write_string(uw_out, ""), @location());
+    testing::assert_status_ok(Writer::write_string(uw_out, ""), @location());
     let uw_err = @var(Console::as_stderr_writer(Slice$[u8]::empty()));
-    testing::assert_status_ok$[Error](Writer::write_string(uw_err, ""), @location());
+    testing::assert_status_ok(Writer::write_string(uw_err, ""), @location());
 
     // Stdin reader projection preserves buffer capacity.
     let ibuf = @var_uninit([64u]u8);

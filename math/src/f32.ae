@@ -277,17 +277,17 @@ func modf_f32(x: f32): ModfF32 {
 /// 返回有限非零 `x` 的无偏二进制指数 `⌊log₂(|x|)⌋`（含次正规数）；
 /// 当 `x` 为 `±0.0`、`±Inf` 或 `NaN` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilogb_f32(x: f32): Result$[i32, Error] {
+func ilogb_f32(x: f32): Result$[i32] {
     let u = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
     if (u == 0_u32 || u >= 0x7F80_0000_u32) {
-        return Result$[i32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[i32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let e = @itoi(i32, u >> 23u);
     if (e == 0_i32) {
         let lz = @itoi(i32, u32::leading_zeros(u));
-        return Result$[i32, Error]::Ok{ -126_i32 - (lz - 8_i32) };
+        return Result$[i32]::Value{ -126_i32 - (lz - 8_i32) };
     }
-    return Result$[i32, Error]::Ok{ e - 127_i32 };
+    return Result$[i32]::Value{ e - 127_i32 };
 }
 
 // =========================================================================

@@ -12,15 +12,15 @@ func Pbkdf2Sha1::derive(
     salt: View$[u8],
     iterations: u32,
     dst: Slice$[u8]
-): Status$[Error] {
+): Status {
     if (iterations == 0_u32) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (@itoi(u64, dst.len) > 0xFFFF_FFFF_u64 * 20_u64) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
+        return Status::Error{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
     }
     if (dst.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status::Success;
     }
     let base = @var(HmacSha1::make(password));
     let u = @var_uninit([20u]u8);
@@ -59,7 +59,7 @@ func Pbkdf2Sha1::derive(
     secure_zero$[HmacSha1](base);
     secure_zero$[[20u]u8](u);
     secure_zero$[[20u]u8](t);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// PBKDF2-HMAC-SHA256 密钥派生算法（RFC 8018）。
@@ -73,15 +73,15 @@ func Pbkdf2Sha256::derive(
     salt: View$[u8],
     iterations: u32,
     dst: Slice$[u8]
-): Status$[Error] {
+): Status {
     if (iterations == 0_u32) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (@itoi(u64, dst.len) > 0xFFFF_FFFF_u64 * 32_u64) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
+        return Status::Error{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
     }
     if (dst.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status::Success;
     }
     let base = @var(HmacSha256::make(password));
     let u = @var_uninit([32u]u8);
@@ -121,7 +121,7 @@ func Pbkdf2Sha256::derive(
     secure_zero$[HmacSha256](base);
     secure_zero$[[32u]u8](u);
     secure_zero$[[32u]u8](t);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// PBKDF2-HMAC-SHA512 密钥派生算法（RFC 8018）。
@@ -135,15 +135,15 @@ func Pbkdf2Sha512::derive(
     salt: View$[u8],
     iterations: u32,
     dst: Slice$[u8]
-): Status$[Error] {
+): Status {
     if (iterations == 0_u32) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (@itoi(u64, dst.len) > 0xFFFF_FFFF_u64 * 64_u64) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
+        return Status::Error{ crypto_err(ERR_OUTPUT_TOO_LONG, ErrorKind::LimitExceeded) };
     }
     if (dst.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status::Success;
     }
     let base = @var(HmacSha512::make(password));
     let u = @var_uninit([64u]u8);
@@ -185,5 +185,5 @@ func Pbkdf2Sha512::derive(
     secure_zero$[HmacSha512](base);
     secure_zero$[[64u]u8](u);
     secure_zero$[[64u]u8](t);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }

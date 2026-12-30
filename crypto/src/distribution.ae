@@ -20,14 +20,14 @@ func sample_standard_normal_f64(rng: &Random): f64 {
 ///
 /// 当 `mean` 或 `stddev` 非有限数，或 `stddev < 0.0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_normal_f64(rng: &Random, mean: f64, stddev: f64): Result$[f64, Error] {
+func sample_normal_f64(rng: &Random, mean: f64, stddev: f64): Result$[f64] {
     if (!f64::is_finite(mean) || !f64::is_finite(stddev) || stddev < 0.0_f64) {
-        return Result$[f64, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[f64]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (stddev == 0.0_f64) {
-        return Result$[f64, Error]::Ok{ mean };
+        return Result$[f64]::Value{ mean };
     }
-    return Result$[f64, Error]::Ok{ mean + stddev * sample_standard_normal_f64(rng) };
+    return Result$[f64]::Value{ mean + stddev * sample_standard_normal_f64(rng) };
 }
 
 /// 按标准正态分布 `N(0, 1)` 采样一个 `f32`。
@@ -40,15 +40,15 @@ func sample_standard_normal_f32(rng: &Random): f32 {
 ///
 /// 当 `mean` 或 `stddev` 非有限数，或 `stddev < 0.0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_normal_f32(rng: &Random, mean: f32, stddev: f32): Result$[f32, Error] {
+func sample_normal_f32(rng: &Random, mean: f32, stddev: f32): Result$[f32] {
     if (!f32::is_finite(mean) || !f32::is_finite(stddev) || stddev < 0.0_f32) {
-        return Result$[f32, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[f32]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (stddev == 0.0_f32) {
-        return Result$[f32, Error]::Ok{ mean };
+        return Result$[f32]::Value{ mean };
     }
     let val = @ftof(f64, mean) + @ftof(f64, stddev) * sample_standard_normal_f64(rng);
-    return Result$[f32, Error]::Ok{ @ftof(f32, val) };
+    return Result$[f32]::Value{ @ftof(f32, val) };
 }
 
 /// 按标准指数分布 `Exp(1)` 采样一个 `f64`（逆变换法 `-ln(1 - U)`）。
@@ -62,11 +62,11 @@ func sample_standard_exp_f64(rng: &Random): f64 {
 ///
 /// 当 `lambda` 非有限数或 `lambda <= 0.0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_exp_f64(rng: &Random, lambda: f64): Result$[f64, Error] {
+func sample_exp_f64(rng: &Random, lambda: f64): Result$[f64] {
     if (!f64::is_finite(lambda) || lambda <= 0.0_f64) {
-        return Result$[f64, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[f64]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    return Result$[f64, Error]::Ok{ sample_standard_exp_f64(rng) / lambda };
+    return Result$[f64]::Value{ sample_standard_exp_f64(rng) / lambda };
 }
 
 /// 按标准指数分布 `Exp(1)` 采样一个 `f32`。
@@ -79,52 +79,52 @@ func sample_standard_exp_f32(rng: &Random): f32 {
 ///
 /// 当 `lambda` 非有限数或 `lambda <= 0.0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_exp_f32(rng: &Random, lambda: f32): Result$[f32, Error] {
+func sample_exp_f32(rng: &Random, lambda: f32): Result$[f32] {
     if (!f32::is_finite(lambda) || lambda <= 0.0_f32) {
-        return Result$[f32, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[f32]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let val = sample_standard_exp_f64(rng) / @ftof(f64, lambda);
-    return Result$[f32, Error]::Ok{ @ftof(f32, val) };
+    return Result$[f32]::Value{ @ftof(f32, val) };
 }
 
 /// 按伯努利分布 `Bernoulli(p)` 采样：以概率 `p` 返回 `true`。
 ///
 /// 当 `p` 为 `NaN` 或不在 `[0.0, 1.0]` 区间内时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_bernoulli(rng: &Random, p: f64): Result$[bool, Error] {
+func sample_bernoulli(rng: &Random, p: f64): Result$[bool] {
     if (f64::is_nan(p) || p < 0.0_f64 || p > 1.0_f64) {
-        return Result$[bool, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[bool]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (p == 0.0_f64) {
-        return Result$[bool, Error]::Ok{ false };
+        return Result$[bool]::Value{ false };
     }
     if (p == 1.0_f64) {
-        return Result$[bool, Error]::Ok{ true };
+        return Result$[bool]::Value{ true };
     }
-    return Result$[bool, Error]::Ok{ f64::random(rng) < p };
+    return Result$[bool]::Value{ f64::random(rng) < p };
 }
 
 /// 按非负整数权重视图 `weights` 执行无偏离散加权采样，返回命中下标（零堆分配，`O(n)`）。
 ///
 /// 当 `weights` 为空、权重之和溢出 `u64` 或总和为 `0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize, Error] {
+func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize] {
     if (weights.len == 0u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let total = @var(0_u64);
     let i = @var(0u);
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         let sum_res = u64::checked_add(*total, w);
-        if (sum_res is Result$[u64, Error]::Err) {
-            return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        if (sum_res is ::Error) {
+            return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
         }
-        set total = sum_res as Result$[u64, Error]::Ok;
+        set total = sum_res as ::Value;
         set i = *i + 1u;
     }
     if (*total == 0_u64) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pick = u64::random_range(rng, 0_u64, *total);
     let acc = @var(0_u64);
@@ -134,21 +134,21 @@ func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize, Erro
         if (w > 0_u64) {
             set acc = *acc + w;
             if (pick < *acc) {
-                return Result$[usize, Error]::Ok{ *i };
+                return Result$[usize]::Value{ *i };
             }
         }
         set i = *i + 1u;
     }
-    return Result$[usize, Error]::Ok{ weights.len - 1u };
+    return Result$[usize]::Value{ weights.len - 1u };
 }
 
 /// 按非负浮点权重视图 `weights` 执行离散加权采样，返回命中下标（零堆分配，`O(n)`）。
 ///
 /// 当 `weights` 为空、任一权重非有限或为负，或总权重非有限/`<= 0.0` 时返回 `ERR_INVALID_PARAM`。
 @public
-func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize, Error] {
+func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize] {
     if (weights.len == 0u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let total = @var(0.0_f64);
     let last_pos = @var(0u);
@@ -156,7 +156,7 @@ func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize, Erro
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         if (!f64::is_finite(w) || w < 0.0_f64) {
-            return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+            return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
         }
         if (w > 0.0_f64) {
             set last_pos = *i;
@@ -165,7 +165,7 @@ func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize, Erro
         set i = *i + 1u;
     }
     if (!f64::is_finite(*total) || *total <= 0.0_f64) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let target = f64::random(rng) * (*total);
     let acc = @var(0.0_f64);
@@ -175,12 +175,12 @@ func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize, Erro
         if (w > 0.0_f64) {
             set acc = *acc + w;
             if (target < *acc) {
-                return Result$[usize, Error]::Ok{ *i };
+                return Result$[usize]::Value{ *i };
             }
         }
         set i = *i + 1u;
     }
-    return Result$[usize, Error]::Ok{ *last_pos };
+    return Result$[usize]::Value{ *last_pos };
 }
 
 /// 基于 Vose Alias Method 的 `O(1)` 离散加权采样表（显式 `core::Allocator`）。
@@ -199,9 +199,9 @@ struct WeightedAliasTable {
 ///
 /// 当 `weights` 为空、任一权重非有限/为负或总权重非有限/`<= 0.0` 时返回 `ERR_INVALID_PARAM`；内存不足时返回 `ERR_OUT_OF_MEMORY`。
 @public
-func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[WeightedAliasTable, Error] {
+func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[WeightedAliasTable] {
     if (weights.len == 0u) {
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let n = weights.len;
     let total = @var(0.0_f64);
@@ -209,54 +209,54 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
     while (*i < n) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         if (!f64::is_finite(w) || w < 0.0_f64) {
-            return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+            return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
         }
         set total = *total + w;
         set i = *i + 1u;
     }
     if (!f64::is_finite(*total) || *total <= 0.0_f64) {
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let prob_res = Allocator::alloc$[f64](alloc, n);
-    if (prob_res is Result$[&f64, Error]::Err) {
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    if (prob_res is ::Error) {
+        return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let prob = prob_res as Result$[&f64, Error]::Ok;
+    let prob = prob_res as ::Value;
 
     let alias_res = Allocator::alloc$[usize](alloc, n);
-    if (alias_res is Result$[&usize, Error]::Err) {
+    if (alias_res is ::Error) {
         Allocator::free$[f64](alloc, prob, n);
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+        return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let alias = alias_res as Result$[&usize, Error]::Ok;
+    let alias = alias_res as ::Value;
 
     let scaled_res = Allocator::alloc$[f64](alloc, n);
-    if (scaled_res is Result$[&f64, Error]::Err) {
+    if (scaled_res is ::Error) {
         Allocator::free$[usize](alloc, alias, n);
         Allocator::free$[f64](alloc, prob, n);
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+        return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let scaled = scaled_res as Result$[&f64, Error]::Ok;
+    let scaled = scaled_res as ::Value;
 
     let small_res = Allocator::alloc$[usize](alloc, n);
-    if (small_res is Result$[&usize, Error]::Err) {
+    if (small_res is ::Error) {
         Allocator::free$[f64](alloc, scaled, n);
         Allocator::free$[usize](alloc, alias, n);
         Allocator::free$[f64](alloc, prob, n);
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+        return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let small = small_res as Result$[&usize, Error]::Ok;
+    let small = small_res as ::Value;
 
     let large_res = Allocator::alloc$[usize](alloc, n);
-    if (large_res is Result$[&usize, Error]::Err) {
+    if (large_res is ::Error) {
         Allocator::free$[usize](alloc, small, n);
         Allocator::free$[f64](alloc, scaled, n);
         Allocator::free$[usize](alloc, alias, n);
         Allocator::free$[f64](alloc, prob, n);
-        return Result$[WeightedAliasTable, Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+        return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let large = large_res as Result$[&usize, Error]::Ok;
+    let large = large_res as ::Value;
 
     let n_f = @itof(f64, n);
     let small_len = @var(0u);
@@ -314,7 +314,7 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
     Allocator::free$[usize](alloc, small, n);
     Allocator::free$[f64](alloc, scaled, n);
 
-    return Result$[WeightedAliasTable, Error]::Ok{
+    return Result$[WeightedAliasTable]::Value{
         WeightedAliasTable{
             alloc = alloc,
             prob = prob,

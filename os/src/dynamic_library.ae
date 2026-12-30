@@ -20,14 +20,14 @@ let DynamicLibrary::FILE_PREFIX: String = OS_DYLIB_FILE_PREFIX;
 let DynamicLibrary::FILE_EXTENSION: String = OS_DYLIB_FILE_EXTENSION;
 
 @internal
-func dylib_validate_symbol_name(name: String): Status$[Error] {
+func dylib_validate_symbol_name(name: String): Status {
     if (name.len == 0u) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     if (Memory::find_byte(name.data, name.len, b'\0') is ::Some) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -36,25 +36,25 @@ func dylib_validate_symbol_name(name: String): Status$[Error] {
 
 /// 按路径或系统库名加载动态链接库（POSIX 默认 `RTLD_NOW | RTLD_LOCAL`；Windows 自动规范化 `/`）。
 @public
-func DynamicLibrary::open(path: String): Result$[DynamicLibrary, Error] {
+func DynamicLibrary::open(path: String): Result$[DynamicLibrary] {
     let pv = fs_validate_path(path);
     if (pv is ::Error) {
-        return Result$[DynamicLibrary, Error]::Error{ pv as ::Error };
+        return Result$[DynamicLibrary]::Error{ pv as ::Error };
     }
     let res = os_dylib_open(path);
     if (res is ::Error) {
-        return Result$[DynamicLibrary, Error]::Error{ res as ::Error };
+        return Result$[DynamicLibrary]::Error{ res as ::Error };
     }
-    return Result$[DynamicLibrary, Error]::Value{
+    return Result$[DynamicLibrary]::Value{
         DynamicLibrary{ inner = res as ::Value },
     };
 }
 
 /// 卸载动态链接库并置空句柄（幂等）。
 @public
-func DynamicLibrary::close(lib: &DynamicLibrary): Status$[Error] {
+func DynamicLibrary::close(lib: &DynamicLibrary): Status {
     if (!DynamicLibrary::is_valid(lib)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return os_dylib_close(lib.inner);
 }
@@ -81,13 +81,13 @@ func DynamicLibrary::has_symbol(lib: &readonly DynamicLibrary, name: String): bo
 func DynamicLibrary::get_symbol_raw(
     lib: &readonly DynamicLibrary,
     name: String
-): Result$[&Opaque, Error] {
+): Result$[&Opaque] {
     if (!DynamicLibrary::is_valid(lib)) {
-        return Result$[&Opaque, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[&Opaque]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let nv = dylib_validate_symbol_name(name);
     if (nv is ::Error) {
-        return Result$[&Opaque, Error]::Error{ nv as ::Error };
+        return Result$[&Opaque]::Error{ nv as ::Error };
     }
     return os_dylib_get_symbol_raw(lib.inner, name);
 }
@@ -97,12 +97,12 @@ func DynamicLibrary::get_symbol_raw(
 func DynamicLibrary::get_symbol$[T](
     lib: &readonly DynamicLibrary,
     name: String
-): Result$[T, Error]
+): Result$[T]
     require (@is_ref(T))
 {
     let res = DynamicLibrary::get_symbol_raw(lib, name);
     if (res is ::Error) {
-        return Result$[T, Error]::Error{ res as ::Error };
+        return Result$[T]::Error{ res as ::Error };
     }
-    return Result$[T, Error]::Value{ @bitcast(T, res as ::Value) };
+    return Result$[T]::Value{ @bitcast(T, res as ::Value) };
 }

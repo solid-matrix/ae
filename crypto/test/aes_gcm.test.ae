@@ -24,7 +24,7 @@ func test_aes_gcm_nist_vectors() {
     hex_decode_into("feffe9928665731c6d6a8f9467308308", Slice$[u8]::from_array$[16u](k128));
     let g128 = @var(Aes128Gcm::make(*k128));
     let sealed = @var_uninit([76u]u8);
-    testing::assert_status_ok$[Error](Aes128Gcm::seal(g128, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[76u](sealed)), "gcm128 seal");
+    testing::assert_status_ok(Aes128Gcm::seal(g128, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[76u](sealed)), "gcm128 seal");
     assert_hex_eq(
         View$[u8]::sub(View$[u8]::from_array$[76u](sealed), 0u, 60u),
         "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091",
@@ -33,13 +33,13 @@ func test_aes_gcm_nist_vectors() {
     assert_hex_eq(View$[u8]::sub(View$[u8]::from_array$[76u](sealed), 60u, 16u), "5bc94fbc3221a5db94fae95ae7121a47", "gcm128 tag");
 
     let opened = @var_uninit([60u]u8);
-    testing::assert_status_ok$[Error](Aes128Gcm::open(g128, *nonce, ad_s, View$[u8]::from_array$[76u](sealed), Slice$[u8]::from_array$[60u](opened)), "gcm128 open");
+    testing::assert_status_ok(Aes128Gcm::open(g128, *nonce, ad_s, View$[u8]::from_array$[76u](sealed), Slice$[u8]::from_array$[60u](opened)), "gcm128 open");
     testing::assert(ct_equal(View$[u8]::from_array$[60u](opened), pt_s), "gcm128 roundtrip");
 
     // Tampered AD rejected
     let bad_ad = @var(*ad);
     set bad_ad[0u] = *(bad_ad[0u]) ^ 1_u8;
-    let err = testing::assert_status_err$[Error](
+    let err = testing::assert_status_err(
         Aes128Gcm::open(g128, *nonce, View$[u8]::from_array$[20u](bad_ad), View$[u8]::from_array$[76u](sealed), Slice$[u8]::from_array$[60u](opened)),
         "gcm128 bad ad"
     );
@@ -49,7 +49,7 @@ func test_aes_gcm_nist_vectors() {
     let k192 = @var_uninit([24u]u8);
     hex_decode_into("feffe9928665731c6d6a8f9467308308feffe9928665731c", Slice$[u8]::from_array$[24u](k192));
     let g192 = @var(Aes192Gcm::make(k192));
-    testing::assert_status_ok$[Error](Aes192Gcm::seal(g192, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[76u](sealed)), "gcm192 seal");
+    testing::assert_status_ok(Aes192Gcm::seal(g192, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[76u](sealed)), "gcm192 seal");
     assert_hex_eq(
         View$[u8]::sub(View$[u8]::from_array$[76u](sealed), 0u, 60u),
         "3980ca0b3c00e841eb06fac4872a2757859e1ceaa6efd984628593b40ca1e19c7d773d00c144c525ac619d18c84a3f4718e2448b2fe324d9ccda2710",
@@ -61,7 +61,7 @@ func test_aes_gcm_nist_vectors() {
     let k256 = @var_uninit([32u]u8);
     hex_decode_into("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308", Slice$[u8]::from_array$[32u](k256));
     let g256 = @var(Aes256Gcm::make(k256));
-    testing::assert_status_ok$[Error](Aes256Gcm::seal(g256, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[76u](sealed)), "gcm256 seal");
+    testing::assert_status_ok(Aes256Gcm::seal(g256, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[76u](sealed)), "gcm256 seal");
     assert_hex_eq(
         View$[u8]::sub(View$[u8]::from_array$[76u](sealed), 0u, 60u),
         "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662",
@@ -71,28 +71,28 @@ func test_aes_gcm_nist_vectors() {
 
     // STD-06 regressions: dst shorter -> BufferTooSmall, dst longer -> InvalidLength
     let small_seal = @var_uninit([75u]u8);
-    let e_ss = testing::assert_status_err$[Error](
+    let e_ss = testing::assert_status_err(
         Aes256Gcm::seal(g256, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[75u](small_seal)),
         "gcm seal dst too small"
     );
     testing::assert(e_ss.kind == ErrorKind::BufferTooSmall, "gcm seal too small kind");
 
     let big_seal = @var_uninit([77u]u8);
-    let e_sb = testing::assert_status_err$[Error](
+    let e_sb = testing::assert_status_err(
         Aes256Gcm::seal(g256, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[77u](big_seal)),
         "gcm seal dst too large"
     );
     testing::assert(e_sb.kind == ErrorKind::InvalidLength, "gcm seal too large kind");
 
     let small_open = @var_uninit([59u]u8);
-    let e_os = testing::assert_status_err$[Error](
+    let e_os = testing::assert_status_err(
         Aes256Gcm::open(g256, *nonce, ad_s, View$[u8]::from_array$[76u](sealed), Slice$[u8]::from_array$[59u](small_open)),
         "gcm open dst too small"
     );
     testing::assert(e_os.kind == ErrorKind::BufferTooSmall, "gcm open too small kind");
 
     let big_open = @var_uninit([61u]u8);
-    let e_ob = testing::assert_status_err$[Error](
+    let e_ob = testing::assert_status_err(
         Aes256Gcm::open(g256, *nonce, ad_s, View$[u8]::from_array$[76u](sealed), Slice$[u8]::from_array$[61u](big_open)),
         "gcm open dst too large"
     );

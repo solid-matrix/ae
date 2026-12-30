@@ -1015,7 +1015,7 @@ func mlkem_encaps_core(
     m: &readonly [32u]u8,
     ct_out: &u8,
     ss_out: &[32u]u8
-): Status$[Error] {
+): Status {
     let k = params.k;
     let ek_len = 384u * k + 32u;
     let h_ek = @var(Sha3_256::hash(View$[u8]{ data = ek, len = ek_len }));
@@ -1031,12 +1031,12 @@ func mlkem_encaps_core(
     if (!mlkem_kpke_encrypt(params, ek, m, r, ct_out)) {
         secure_zero$[[64u]u8](g_out);
         secure_zero$[[32u]u8](r);
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+        return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     Memory::copy_bytes(ss_out[0u], g_out[0u], 32u);
     secure_zero$[[64u]u8](g_out);
     secure_zero$[[32u]u8](r);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 @internal
@@ -1045,7 +1045,7 @@ func mlkem_decaps_core(
     dk: &readonly u8,
     ct: &readonly u8,
     ss_out: &[32u]u8
-): Status$[Error] {
+): Status {
     let k = params.k;
     let dk_pke_len = 384u * k;
     let ek_len = 384u * k + 32u;
@@ -1058,7 +1058,7 @@ func mlkem_decaps_core(
     // FIPS 203 §7.3 decapsulation key hash check: H(ek_pke) == h
     let h_calc = @var(Sha3_256::hash(View$[u8]{ data = ek_pke, len = ek_len }));
     if (!ct_equal(View$[u8]::from_array$[32u](h_calc), View$[u8]{ data = h_stored, len = 32u })) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let m_prime = @var_uninit([32u]u8);
@@ -1091,7 +1091,7 @@ func mlkem_decaps_core(
         secure_zero$[[32u]u8](k_prime);
         secure_zero$[[32u]u8](r_prime);
         secure_zero$[[32u]u8](k_bar);
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let eq = ct_equal(View$[u8]{ data = ct, len = ct_len }, View$[u8]{ data = ct_prime[0u], len = ct_len });
     Memory::copy_bytes(ss_out[0u], k_bar[0u], 32u);
@@ -1102,7 +1102,7 @@ func mlkem_decaps_core(
     secure_zero$[[32u]u8](r_prime);
     secure_zero$[[32u]u8](k_bar);
     secure_zero$[[1568u]u8](ct_prime);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -1180,18 +1180,18 @@ func MlKem512::generate_keypair(rng: &Random): MlKem512Keypair {
 func MlKem512::encapsulate_deterministic(
     ek: &readonly [800u]u8,
     randomness: &readonly [32u]u8
-): Result$[MlKem512Encaps, Error] {
+): Result$[MlKem512Encaps] {
     let out = @var_uninit(MlKem512Encaps);
     let st = mlkem_encaps_core(MLKEM_512_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[MlKem512Encaps, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[MlKem512Encaps]::Error{ (st as ::Error) };
     }
-    return Result$[MlKem512Encaps, Error]::Ok{ *out };
+    return Result$[MlKem512Encaps]::Value{ *out };
 }
 
 /// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
 @public
-func MlKem512::encapsulate(ek: &readonly [800u]u8, rng: &Random): Result$[MlKem512Encaps, Error] {
+func MlKem512::encapsulate(ek: &readonly [800u]u8, rng: &Random): Result$[MlKem512Encaps] {
     let m = @var_uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](m));
     let res = MlKem512::encapsulate_deterministic(ek, m);
@@ -1206,13 +1206,13 @@ func MlKem512::encapsulate(ek: &readonly [800u]u8, rng: &Random): Result$[MlKem5
 func MlKem512::decapsulate(
     dk: &readonly [1632u]u8,
     ciphertext: &readonly [768u]u8
-): Result$[[32u]u8, Error] {
+): Result$[[32u]u8] {
     let ss = @var_uninit([32u]u8);
     let st = mlkem_decaps_core(MLKEM_512_PARAMS, dk[0u], ciphertext[0u], ss);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[[32u]u8, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[[32u]u8]::Error{ (st as ::Error) };
     }
-    return Result$[[32u]u8, Error]::Ok{ *ss };
+    return Result$[[32u]u8]::Value{ *ss };
 }
 
 // =========================================================================
@@ -1288,18 +1288,18 @@ func MlKem768::generate_keypair(rng: &Random): MlKem768Keypair {
 func MlKem768::encapsulate_deterministic(
     ek: &readonly [1184u]u8,
     randomness: &readonly [32u]u8
-): Result$[MlKem768Encaps, Error] {
+): Result$[MlKem768Encaps] {
     let out = @var_uninit(MlKem768Encaps);
     let st = mlkem_encaps_core(MLKEM_768_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[MlKem768Encaps, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[MlKem768Encaps]::Error{ (st as ::Error) };
     }
-    return Result$[MlKem768Encaps, Error]::Ok{ *out };
+    return Result$[MlKem768Encaps]::Value{ *out };
 }
 
 /// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
 @public
-func MlKem768::encapsulate(ek: &readonly [1184u]u8, rng: &Random): Result$[MlKem768Encaps, Error] {
+func MlKem768::encapsulate(ek: &readonly [1184u]u8, rng: &Random): Result$[MlKem768Encaps] {
     let m = @var_uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](m));
     let res = MlKem768::encapsulate_deterministic(ek, m);
@@ -1312,13 +1312,13 @@ func MlKem768::encapsulate(ek: &readonly [1184u]u8, rng: &Random): Result$[MlKem
 func MlKem768::decapsulate(
     dk: &readonly [2400u]u8,
     ciphertext: &readonly [1088u]u8
-): Result$[[32u]u8, Error] {
+): Result$[[32u]u8] {
     let ss = @var_uninit([32u]u8);
     let st = mlkem_decaps_core(MLKEM_768_PARAMS, dk[0u], ciphertext[0u], ss);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[[32u]u8, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[[32u]u8]::Error{ (st as ::Error) };
     }
-    return Result$[[32u]u8, Error]::Ok{ *ss };
+    return Result$[[32u]u8]::Value{ *ss };
 }
 
 // =========================================================================
@@ -1394,18 +1394,18 @@ func MlKem1024::generate_keypair(rng: &Random): MlKem1024Keypair {
 func MlKem1024::encapsulate_deterministic(
     ek: &readonly [1568u]u8,
     randomness: &readonly [32u]u8
-): Result$[MlKem1024Encaps, Error] {
+): Result$[MlKem1024Encaps] {
     let out = @var_uninit(MlKem1024Encaps);
     let st = mlkem_encaps_core(MLKEM_1024_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[MlKem1024Encaps, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[MlKem1024Encaps]::Error{ (st as ::Error) };
     }
-    return Result$[MlKem1024Encaps, Error]::Ok{ *out };
+    return Result$[MlKem1024Encaps]::Value{ *out };
 }
 
 /// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
 @public
-func MlKem1024::encapsulate(ek: &readonly [1568u]u8, rng: &Random): Result$[MlKem1024Encaps, Error] {
+func MlKem1024::encapsulate(ek: &readonly [1568u]u8, rng: &Random): Result$[MlKem1024Encaps] {
     let m = @var_uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](m));
     let res = MlKem1024::encapsulate_deterministic(ek, m);
@@ -1418,11 +1418,11 @@ func MlKem1024::encapsulate(ek: &readonly [1568u]u8, rng: &Random): Result$[MlKe
 func MlKem1024::decapsulate(
     dk: &readonly [3168u]u8,
     ciphertext: &readonly [1568u]u8
-): Result$[[32u]u8, Error] {
+): Result$[[32u]u8] {
     let ss = @var_uninit([32u]u8);
     let st = mlkem_decaps_core(MLKEM_1024_PARAMS, dk[0u], ciphertext[0u], ss);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[[32u]u8, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[[32u]u8]::Error{ (st as ::Error) };
     }
-    return Result$[[32u]u8, Error]::Ok{ *ss };
+    return Result$[[32u]u8]::Value{ *ss };
 }

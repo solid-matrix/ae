@@ -193,20 +193,20 @@ func rsa_mgf1_xor(h: RsaHash, seed: View$[u8], dst: Slice$[u8]) {
 
 // RSAEP / RSAVP1: y = x^e mod n, rejecting x >= n.
 @internal
-func rsa_public_op(pub_key: &readonly RsaPublicKey, input: View$[u8], out: Slice$[u8]): Status$[Error] {
+func rsa_public_op(pub_key: &readonly RsaPublicKey, input: View$[u8], out: Slice$[u8]): Status {
     let k = *(pub_key.mod_bytes);
     if (input.len != k || out.len < k) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let n_limbs = *(pub_key.n_ctx.m.n);
     let x = @var(bn_zero(n_limbs));
     if (!bn_from_be_bytes(input, n_limbs, x) || bn_gte(x, pub_key.n_ctx.m)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let y = @var(bn_zero(n_limbs));
     bn_mod_pow_u64(x, *(pub_key.e), pub_key.n_ctx, y);
     bn_to_be_bytes(y, Slice$[u8]{ data = out.data, len = k });
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 // Derive a deterministic key-dependent blinding PRNG when the caller does not pass an external RNG.
@@ -279,15 +279,15 @@ func rsa_private_op_with_rng(
     input: View$[u8],
     rng: &Random,
     out: Slice$[u8]
-): Status$[Error] {
+): Status {
     let k = *(priv.pub_key.mod_bytes);
     if (input.len != k || out.len < k) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let n_limbs = *(priv.pub_key.n_ctx.m.n);
     let x = @var(bn_zero(n_limbs));
     if (!bn_from_be_bytes(input, n_limbs, x) || bn_gte(x, priv.pub_key.n_ctx.m)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
 
     // Apply Kocher base blinding before secret exponentiation.
@@ -383,17 +383,17 @@ func rsa_private_op_with_rng(
 
     if (*faulted) {
         secure_zero$[BigUint](y);
-        return Status$[Error]::Err{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
 
     bn_to_be_bytes(y, Slice$[u8]{ data = out.data, len = k });
     secure_zero$[BigUint](y);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 // RSADP / RSASP1 with deterministic key-dependent base blinding (used when caller provides no external RNG).
 @internal
-func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$[u8]): Status$[Error] {
+func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$[u8]): Status {
     let det_rng = @var(rsa_derive_blinding_rng(priv, input));
     let rng = @var(ChaCha20Rng::as_random(det_rng));
     let st = rsa_private_op_with_rng(priv, input, rng, out);
@@ -409,9 +409,9 @@ func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$
 ///
 /// > 安全提示：生产环境建议使用至少 2048 位模数与 `e = 65537`。
 @public
-func RsaPublicKey::make(n_be: View$[u8], e: u64): Result$[RsaPublicKey, Error] {
+func RsaPublicKey::make(n_be: View$[u8], e: u64): Result$[RsaPublicKey] {
     if (e < 3_u64 || (e & 1_u64) == 0_u64) {
-        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let start = @var(0u);
     while (*start < n_be.len && *@offset(n_be.data, @itoi(isize, *start)) == 0_u8) {
@@ -419,20 +419,20 @@ func RsaPublicKey::make(n_be: View$[u8], e: u64): Result$[RsaPublicKey, Error] {
     }
     let eff_len = n_be.len - *start;
     if (eff_len < 64u || eff_len > RSA_MAX_LIMBS * 8u) {
-        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
+        return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let limbs = (eff_len + 7u) >> 3u;
     let m = @var(bn_zero(limbs));
     if (!bn_from_be_bytes(n_be, limbs, m)) {
-        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
+        return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let bits = bn_bit_len(m);
     if (bits < 512u || bits > 4096u || (*(m.l[0u]) & 1_u64) == 0_u64) {
-        return Result$[RsaPublicKey, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+        return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     let ctx = @var_uninit(MontCtx);
     bn_mont_ctx_init(m, ctx);
-    return Result$[RsaPublicKey, Error]::Ok{
+    return Result$[RsaPublicKey]::Value{
         RsaPublicKey{
             n_ctx = *ctx,
             e = e,
@@ -462,22 +462,22 @@ func RsaPublicKey::exponent(pub_key: &readonly RsaPublicKey): u64 {
 
 /// 将 RSA 公钥模数按大端编码写入 `dst`（要求 `dst.len >= modulus_len`），返回写入字节数。
 @public
-func RsaPublicKey::to_modulus_bytes(pub_key: &readonly RsaPublicKey, dst: Slice$[u8]): Result$[usize, Error] {
+func RsaPublicKey::to_modulus_bytes(pub_key: &readonly RsaPublicKey, dst: Slice$[u8]): Result$[usize] {
     let k = *(pub_key.mod_bytes);
     if (dst.len < k) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     bn_to_be_bytes(pub_key.n_ctx.m, Slice$[u8]{ data = dst.data, len = k });
-    return Result$[usize, Error]::Ok{ k };
+    return Result$[usize]::Value{ k };
 }
 
 @internal
-func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint, e: u64): Result$[RsaPrivateKey, Error] {
+func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint, e: u64): Result$[RsaPrivateKey] {
     if (e < 3_u64 || (e & 1_u64) == 0_u64) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (bn_equal(p_in, q_in) || (*(p_in.l[0u]) & 1_u64) == 0_u64 || (*(q_in.l[0u]) & 1_u64) == 0_u64) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     // Enforce p > q internally so m2 < q < p always holds in CRT recombination.
     let p = @var(*p_in);
@@ -488,14 +488,14 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
     }
     let half = *(p.n);
     if (half * 2u > RSA_MAX_LIMBS) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
 
     let n_bn = @var(bn_zero(half * 2u));
     bn_mul_full(p, q, n_bn);
     let bits = bn_bit_len(n_bn);
     if (bits < 512u || bits > 4096u) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let n_limbs = (bits + 63u) >> 6u;
     set n_bn.n = n_limbs;
@@ -508,7 +508,7 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
     let dp = @var(bn_zero(half));
     let dq = @var(bn_zero(half));
     if (!bn_inv_u64_mod(e, pm1, dp) || !bn_inv_u64_mod(e, qm1, dq)) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let phi = @var(bn_zero(half * 2u));
@@ -516,7 +516,7 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
     set phi.n = n_limbs;
     let d = @var(bn_zero(n_limbs));
     if (!bn_inv_u64_mod(e, phi, d)) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let n_ctx = @var_uninit(MontCtx);
@@ -560,12 +560,12 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
     secure_zero$[BigUint](dp);
     secure_zero$[BigUint](dq);
     secure_zero$[BigUint](qinv);
-    return Result$[RsaPrivateKey, Error]::Ok{ priv };
+    return Result$[RsaPrivateKey]::Value{ priv };
 }
 
 /// 从一对大素数 `p_be`、`q_be`（大端编码）与公钥指数 `e` 构造带 CRT 加速的 RSA 私钥。
 @public
-func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Result$[RsaPrivateKey, Error] {
+func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Result$[RsaPrivateKey] {
     let p_start = @var(0u);
     while (*p_start < p_be.len && *@offset(p_be.data, @itoi(isize, *p_start)) == 0_u8) {
         set p_start = *p_start + 1u;
@@ -577,7 +577,7 @@ func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Resul
     let max_bytes = usize::max(p_be.len - *p_start, q_be.len - *q_start);
     let half = (max_bytes + 7u) >> 3u;
     if (half < 4u || half > 32u) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let p = @var(bn_zero(half));
     let q = @var(bn_zero(half));
@@ -585,7 +585,7 @@ func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Resul
         || !bn_from_be_bytes_exact(View$[u8]::sub(q_be, *q_start, q_be.len - *q_start), half, q)) {
         secure_zero$[BigUint](p);
         secure_zero$[BigUint](q);
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let res = rsa_private_from_bn_primes(p, q, e);
     secure_zero$[BigUint](p);
@@ -595,17 +595,17 @@ func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Resul
 
 /// 从原始分量 `(n_be, e, d_be)` 构造 RSA 私钥（无 CRT 加速，直接执行常量时间模幂）。
 @public
-func RsaPrivateKey::from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): Result$[RsaPrivateKey, Error] {
+func RsaPrivateKey::from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): Result$[RsaPrivateKey] {
     let pub_res = RsaPublicKey::make(n_be, e);
-    if ((pub_res is Result$[RsaPublicKey, Error]::Err)) {
-        return Result$[RsaPrivateKey, Error]::Err{ (pub_res as Result$[RsaPublicKey, Error]::Err) };
+    if ((pub_res is ::Error)) {
+        return Result$[RsaPrivateKey]::Error{ (pub_res as ::Error) };
     }
-    let pub_key = @var((pub_res as Result$[RsaPublicKey, Error]::Ok));
+    let pub_key = @var((pub_res as ::Value));
     let n_limbs = *(pub_key.n_ctx.m.n);
     let d = @var(bn_zero(n_limbs));
     if (!bn_from_be_bytes_exact(d_be, n_limbs, d) || bn_is_zero(d) || bn_gte(d, pub_key.n_ctx.m)) {
         secure_zero$[BigUint](d);
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let priv = RsaPrivateKey{
         pub_key = *pub_key,
@@ -618,16 +618,16 @@ func RsaPrivateKey::from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): R
         qinv = bn_zero(1u),
     };
     secure_zero$[BigUint](d);
-    return Result$[RsaPrivateKey, Error]::Ok{ priv };
+    return Result$[RsaPrivateKey]::Value{ priv };
 }
 
 /// 使用 `rng` 生成指定位宽的 RSA 密钥对（`bits` 支持 `1024`、`2048`、`3072`、`4096`，固定 `e = 65537`）。
 ///
 /// > 生产环境建议使用 `bits = 2048` 或以上，并传入密码学安全随机源。
 @public
-func RsaPrivateKey::generate(rng: &Random, bits: usize): Result$[RsaPrivateKey, Error] {
+func RsaPrivateKey::generate(rng: &Random, bits: usize): Result$[RsaPrivateKey] {
     if (bits != 1024u && bits != 2048u && bits != 3072u && bits != 4096u) {
-        return Result$[RsaPrivateKey, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let prime_bits = bits >> 1u;
     let half = prime_bits >> 6u;
@@ -672,12 +672,12 @@ func RsaPrivateKey::modulus_bits(priv: &readonly RsaPrivateKey): usize {
 // =========================================================================
 
 @internal
-func rsa_emsa_pkcs1v15_encode(h: RsaHash, message: View$[u8], em: Slice$[u8]): Status$[Error] {
+func rsa_emsa_pkcs1v15_encode(h: RsaHash, message: View$[u8], em: Slice$[u8]): Status {
     let digest = @var_uninit([64u]u8);
     let h_len = rsa_hash_bytes(h, message, digest);
     let t_len = 19u + h_len;
     if (em.len < t_len + 11u) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
+        return Status::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let ps_len = em.len - t_len - 3u;
     set @offset(em.data, 0i) = 0x00_u8;
@@ -697,7 +697,7 @@ func rsa_emsa_pkcs1v15_encode(h: RsaHash, message: View$[u8], em: Slice$[u8]): S
         Memory::copy_bytes(prefix_dst, p[0u], 19u);
     }
     Memory::copy_bytes(@offset(prefix_dst, 19i), digest[0u], h_len);
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 生成 RSASSA-PKCS1-v1_5 签名（RFC 8017 §8.2.1）写入 `sig_out`（需 `>= modulus_len`），返回签名长度。
@@ -709,23 +709,23 @@ func Rsa::sign_pkcs1v15(
     hash: RsaHash,
     message: View$[u8],
     sig_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let k = *(priv.pub_key.mod_bytes);
     if (sig_out.len < k) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     let em = @var_uninit([512u]u8);
     let em_slice = Slice$[u8]{ data = em[0u], len = k };
     let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
-    if ((st_enc is Status$[Error]::Err)) {
-        return Result$[usize, Error]::Err{ (st_enc as Status$[Error]::Err) };
+    if ((st_enc is ::Error)) {
+        return Result$[usize]::Error{ (st_enc as ::Error) };
     }
     let st_op = rsa_private_op(priv, View$[u8]{ data = em[0u], len = k }, sig_out);
     secure_zero$[[512u]u8](em);
-    if ((st_op is Status$[Error]::Err)) {
-        return Result$[usize, Error]::Err{ (st_op as Status$[Error]::Err) };
+    if ((st_op is ::Error)) {
+        return Result$[usize]::Error{ (st_op as ::Error) };
     }
-    return Result$[usize, Error]::Ok{ k };
+    return Result$[usize]::Value{ k };
 }
 
 /// 使用外部随机源 `rng` 执行随机基盲化的 RSASSA-PKCS1-v1_5 签名（RFC 8017 §8.2.1）。
@@ -736,23 +736,23 @@ func Rsa::sign_pkcs1v15_with_random(
     message: View$[u8],
     rng: &Random,
     sig_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let k = *(priv.pub_key.mod_bytes);
     if (sig_out.len < k) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     let em = @var_uninit([512u]u8);
     let em_slice = Slice$[u8]{ data = em[0u], len = k };
     let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
-    if ((st_enc is Status$[Error]::Err)) {
-        return Result$[usize, Error]::Err{ (st_enc as Status$[Error]::Err) };
+    if ((st_enc is ::Error)) {
+        return Result$[usize]::Error{ (st_enc as ::Error) };
     }
     let st_op = rsa_private_op_with_rng(priv, View$[u8]{ data = em[0u], len = k }, rng, sig_out);
     secure_zero$[[512u]u8](em);
-    if ((st_op is Status$[Error]::Err)) {
-        return Result$[usize, Error]::Err{ (st_op as Status$[Error]::Err) };
+    if ((st_op is ::Error)) {
+        return Result$[usize]::Error{ (st_op as ::Error) };
     }
-    return Result$[usize, Error]::Ok{ k };
+    return Result$[usize]::Value{ k };
 }
 
 /// 校验 RSASSA-PKCS1-v1_5 签名（RFC 8017 §8.2.2）。
@@ -762,25 +762,25 @@ func Rsa::verify_pkcs1v15(
     hash: RsaHash,
     message: View$[u8],
     signature: View$[u8]
-): Status$[Error] {
+): Status {
     let k = *(pub_key.mod_bytes);
     if (signature.len != k) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let actual_em = @var_uninit([512u]u8);
     let expected_em = @var_uninit([512u]u8);
     let st_op = rsa_public_op(pub_key, signature, Slice$[u8]{ data = actual_em[0u], len = k });
-    if ((st_op is Status$[Error]::Err)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+    if ((st_op is ::Error)) {
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, Slice$[u8]{ data = expected_em[0u], len = k });
-    if ((st_enc is Status$[Error]::Err)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+    if ((st_enc is ::Error)) {
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     if (!ct_equal(View$[u8]{ data = actual_em[0u], len = k }, View$[u8]{ data = expected_em[0u], len = k })) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -825,16 +825,16 @@ func rsa_sign_pss_core(
     salt: View$[u8],
     rng_opt: Option$[&Random],
     sig_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let k = *(priv.pub_key.mod_bytes);
     if (sig_out.len < k) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     let em_bits = *(priv.pub_key.mod_bits) - 1u;
     let em_len = (em_bits + 7u) >> 3u;
     let h_len = rsa_hash_len(hash);
     if (em_len < h_len + salt.len + 2u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let m_hash = @var_uninit([64u]u8);
@@ -866,12 +866,12 @@ func rsa_sign_pss_core(
     // Right-align em_len bytes into k bytes if em_len < k
     let in_buf = @var(@zeroed([512u]u8));
     Memory::copy_bytes(in_buf[k - em_len], em[0u], em_len);
-    let st_op = @var(Status$[Error]::Ok);
-    if (rng_opt is Option$[&Random]::Some) {
+    let st_op = @var(Status::Success);
+    if (rng_opt is ::Some) {
         set st_op = rsa_private_op_with_rng(
             priv,
             View$[u8]{ data = in_buf[0u], len = k },
-            rng_opt as Option$[&Random]::Some,
+            rng_opt as ::Some,
             sig_out
         );
     } else {
@@ -879,10 +879,10 @@ func rsa_sign_pss_core(
     }
     secure_zero$[[512u]u8](em);
     secure_zero$[[512u]u8](in_buf);
-    if (*st_op is Status$[Error]::Err) {
-        return Result$[usize, Error]::Err{ *st_op as Status$[Error]::Err };
+    if (*st_op is ::Error) {
+        return Result$[usize]::Error{ *st_op as ::Error };
     }
-    return Result$[usize, Error]::Ok{ k };
+    return Result$[usize]::Value{ k };
 }
 
 /// 使用显式盐值 `salt` 生成确定性 RSASSA-PSS 签名（RFC 8017 §8.1.1，适用于确定性向量测试或自定义盐长）。
@@ -893,7 +893,7 @@ func Rsa::sign_pss_with_salt(
     message: View$[u8],
     salt: View$[u8],
     sig_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     return rsa_sign_pss_core(priv, hash, message, salt, Option$[&Random]::None, sig_out);
 }
 
@@ -905,7 +905,7 @@ func Rsa::sign_pss(
     message: View$[u8],
     rng: &Random,
     sig_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let h_len = rsa_hash_len(hash);
     let salt = @var_uninit([64u]u8);
     Random::fill(rng, Slice$[u8]{ data = salt[0u], len = h_len });
@@ -929,29 +929,29 @@ func Rsa::verify_pss(
     message: View$[u8],
     signature: View$[u8],
     salt_len: usize
-): Status$[Error] {
+): Status {
     let k = *(pub_key.mod_bytes);
     if (signature.len != k) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let em_bits = *(pub_key.mod_bits) - 1u;
     let em_len = (em_bits + 7u) >> 3u;
     let h_len = rsa_hash_len(hash);
     if (em_len < h_len + salt_len + 2u) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
     let raw_em = @var_uninit([512u]u8);
     let st_op = rsa_public_op(pub_key, signature, Slice$[u8]{ data = raw_em[0u], len = k });
-    if ((st_op is Status$[Error]::Err)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+    if ((st_op is ::Error)) {
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     // If em_len < k, leading byte(s) must be zero.
     let pad_lead = k - em_len;
     let i = @var(0u);
     while (*i < pad_lead) {
         if (*(raw_em[*i]) != 0_u8) {
-            return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+            return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
         }
         set i = *i + 1u;
     }
@@ -959,12 +959,12 @@ func Rsa::verify_pss(
     let em = @var_uninit([512u]u8);
     Memory::copy_bytes(em[0u], raw_em[pad_lead], em_len);
     if (*(em[em_len - 1u]) != 0xBC_u8) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let top_unused = 8u * em_len - em_bits;
     let top_mask = @itoi(u8, 0xFF_u32 << (8u - top_unused));
     if (top_unused > 0u && (*(em[0u]) & top_mask) != 0_u8) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
     let db_len = em_len - h_len - 1u;
@@ -982,12 +982,12 @@ func Rsa::verify_pss(
     set i = 0u;
     while (*i < ps_len) {
         if (*(db[*i]) != 0_u8) {
-            return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+            return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
         }
         set i = *i + 1u;
     }
     if (*(db[ps_len]) != 0x01_u8) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
     let m_hash = @var_uninit([64u]u8);
@@ -1000,9 +1000,9 @@ func Rsa::verify_pss(
         h_prime
     );
     if (!ct_equal(View$[u8]{ data = h_ptr, len = h_len }, View$[u8]{ data = h_prime[0u], len = h_len })) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -1018,17 +1018,17 @@ func Rsa::encrypt_oaep_with_seed(
     plaintext: View$[u8],
     seed: View$[u8],
     ct_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let k = *(pub_key.mod_bytes);
     let h_len = rsa_hash_len(hash);
     if (ct_out.len < k) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (seed.len != h_len) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (k < 2u * h_len + 2u || plaintext.len > k - 2u * h_len - 2u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
 
     let l_hash = @var_uninit([64u]u8);
@@ -1056,10 +1056,10 @@ func Rsa::encrypt_oaep_with_seed(
 
     let st = rsa_public_op(pub_key, View$[u8]{ data = em[0u], len = k }, ct_out);
     secure_zero$[[512u]u8](em);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[usize, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[usize]::Error{ (st as ::Error) };
     }
-    return Result$[usize, Error]::Ok{ k };
+    return Result$[usize]::Value{ k };
 }
 
 /// 使用 `rng` 执行 RSAES-OAEP 公钥加密（RFC 8017 §7.1.1，推荐默认加密方案），返回密文字节数。
@@ -1071,7 +1071,7 @@ func Rsa::encrypt_oaep(
     plaintext: View$[u8],
     rng: &Random,
     ct_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let h_len = rsa_hash_len(hash);
     let seed = @var_uninit([64u]u8);
     Random::fill(rng, Slice$[u8]{ data = seed[0u], len = h_len });
@@ -1095,28 +1095,28 @@ func rsa_decrypt_oaep_core(
     ciphertext: View$[u8],
     rng_opt: Option$[&Random],
     pt_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let k = *(priv.pub_key.mod_bytes);
     let h_len = rsa_hash_len(hash);
     if (ciphertext.len != k || k < 2u * h_len + 2u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
 
     let em = @var_uninit([512u]u8);
-    let st_op = @var(Status$[Error]::Ok);
-    if (rng_opt is Option$[&Random]::Some) {
+    let st_op = @var(Status::Success);
+    if (rng_opt is ::Some) {
         set st_op = rsa_private_op_with_rng(
             priv,
             ciphertext,
-            rng_opt as Option$[&Random]::Some,
+            rng_opt as ::Some,
             Slice$[u8]{ data = em[0u], len = k }
         );
     } else {
         set st_op = rsa_private_op(priv, ciphertext, Slice$[u8]{ data = em[0u], len = k });
     }
-    if (*st_op is Status$[Error]::Err) {
+    if (*st_op is ::Error) {
         secure_zero$[[512u]u8](em);
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
 
     let db_len = k - h_len - 1u;
@@ -1168,7 +1168,7 @@ func rsa_decrypt_oaep_core(
         secure_zero$[[512u]u8](em);
         secure_zero$[[64u]u8](seed);
         secure_zero$[[512u]u8](db);
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
 
     let msg_start = @itoi(usize, *one_idx) + 1u;
@@ -1177,7 +1177,7 @@ func rsa_decrypt_oaep_core(
         secure_zero$[[512u]u8](em);
         secure_zero$[[64u]u8](seed);
         secure_zero$[[512u]u8](db);
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (msg_len > 0u) {
         Memory::copy_bytes(pt_out.data, db[msg_start], msg_len);
@@ -1185,7 +1185,7 @@ func rsa_decrypt_oaep_core(
     secure_zero$[[512u]u8](em);
     secure_zero$[[64u]u8](seed);
     secure_zero$[[512u]u8](db);
-    return Result$[usize, Error]::Ok{ msg_len };
+    return Result$[usize]::Value{ msg_len };
 }
 
 /// 执行 RSAES-OAEP 私钥解密（RFC 8017 §7.1.2，常量时间解填充校验 + 确定性基盲化防侧信道），返回明文字节数。
@@ -1198,7 +1198,7 @@ func Rsa::decrypt_oaep(
     label: View$[u8],
     ciphertext: View$[u8],
     pt_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     return rsa_decrypt_oaep_core(priv, hash, label, ciphertext, Option$[&Random]::None, pt_out);
 }
 
@@ -1211,7 +1211,7 @@ func Rsa::decrypt_oaep_with_random(
     ciphertext: View$[u8],
     rng: &Random,
     pt_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     return rsa_decrypt_oaep_core(
         priv,
         hash,
@@ -1235,13 +1235,13 @@ func Rsa::encrypt_pkcs1v15(
     plaintext: View$[u8],
     rng: &Random,
     ct_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let k = *(pub_key.mod_bytes);
     if (ct_out.len < k) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (k < 11u || plaintext.len > k - 11u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ps_len = k - plaintext.len - 3u;
     let em = @var_uninit([512u]u8);
@@ -1264,10 +1264,10 @@ func Rsa::encrypt_pkcs1v15(
 
     let st = rsa_public_op(pub_key, View$[u8]{ data = em[0u], len = k }, ct_out);
     secure_zero$[[512u]u8](em);
-    if ((st is Status$[Error]::Err)) {
-        return Result$[usize, Error]::Err{ (st as Status$[Error]::Err) };
+    if ((st is ::Error)) {
+        return Result$[usize]::Error{ (st as ::Error) };
     }
-    return Result$[usize, Error]::Ok{ k };
+    return Result$[usize]::Value{ k };
 }
 
 @internal
@@ -1276,26 +1276,26 @@ func rsa_decrypt_pkcs1v15_core(
     ciphertext: View$[u8],
     rng_opt: Option$[&Random],
     pt_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     let k = *(priv.pub_key.mod_bytes);
     if (ciphertext.len != k || k < 11u) {
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
     let em = @var_uninit([512u]u8);
-    let st_op = @var(Status$[Error]::Ok);
-    if (rng_opt is Option$[&Random]::Some) {
+    let st_op = @var(Status::Success);
+    if (rng_opt is ::Some) {
         set st_op = rsa_private_op_with_rng(
             priv,
             ciphertext,
-            rng_opt as Option$[&Random]::Some,
+            rng_opt as ::Some,
             Slice$[u8]{ data = em[0u], len = k }
         );
     } else {
         set st_op = rsa_private_op(priv, ciphertext, Slice$[u8]{ data = em[0u], len = k });
     }
-    if (*st_op is Status$[Error]::Err) {
+    if (*st_op is ::Error) {
         secure_zero$[[512u]u8](em);
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
 
     let hdr_ok = ct_eq_u8_bit(*(em[0u]), 0x00_u8) & ct_eq_u8_bit(*(em[1u]), 0x02_u8);
@@ -1316,20 +1316,20 @@ func rsa_decrypt_pkcs1v15_core(
     let valid_bit = ct_barrier_u8(hdr_ok & *seen_zero & ps_ok);
     if (valid_bit == 0_u8) {
         secure_zero$[[512u]u8](em);
-        return Result$[usize, Error]::Err{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
+        return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
 
     let msg_start = @itoi(usize, *zero_idx) + 1u;
     let msg_len = k - msg_start;
     if (pt_out.len < msg_len) {
         secure_zero$[[512u]u8](em);
-        return Result$[usize, Error]::Err{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
+        return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
     if (msg_len > 0u) {
         Memory::copy_bytes(pt_out.data, em[msg_start], msg_len);
     }
     secure_zero$[[512u]u8](em);
-    return Result$[usize, Error]::Ok{ msg_len };
+    return Result$[usize]::Value{ msg_len };
 }
 
 /// 执行 RSAES-PKCS1-v1_5 私钥解密（RFC 8017 §7.2.2，常量时间填充校验 + 确定性基盲化），返回明文字节数。
@@ -1340,7 +1340,7 @@ func Rsa::decrypt_pkcs1v15(
     priv: &readonly RsaPrivateKey,
     ciphertext: View$[u8],
     pt_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     return rsa_decrypt_pkcs1v15_core(priv, ciphertext, Option$[&Random]::None, pt_out);
 }
 
@@ -1351,6 +1351,6 @@ func Rsa::decrypt_pkcs1v15_with_random(
     ciphertext: View$[u8],
     rng: &Random,
     pt_out: Slice$[u8]
-): Result$[usize, Error] {
+): Result$[usize] {
     return rsa_decrypt_pkcs1v15_core(priv, ciphertext, Option$[&Random]::Some{ rng }, pt_out);
 }

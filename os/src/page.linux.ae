@@ -41,7 +41,7 @@ func os_page_granularity(): usize {
 }
 
 @internal
-func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
+func os_region_reserve(aligned_len: usize): Result$[&u8] {
     let raw = linux::mmap(
         @null(&Opaque),
         aligned_len,
@@ -51,52 +51,52 @@ func os_region_reserve(aligned_len: usize): Result$[&u8, Error] {
         0_i64
     );
     if (raw == linux::MAP_FAILED) {
-        return Result$[&u8, Error]::Error{ linux::last_error() };
+        return Result$[&u8]::Error{ linux::last_error() };
     }
-    return Result$[&u8, Error]::Value{ @bitcast(&u8, raw) };
+    return Result$[&u8]::Value{ @bitcast(&u8, raw) };
 }
 
 @internal
-func os_region_unreserve(base: &u8, len: usize): Status$[Error] {
+func os_region_unreserve(base: &u8, len: usize): Status {
     let rc = linux::munmap(@bitcast(&Opaque, base), len);
     if (rc != 0_i32) {
-        return Status$[Error]::Error{ linux::last_error() };
+        return Status::Error{ linux::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+func os_region_commit(addr: &u8, len: usize, protect: PageProtect): Status {
     let rc = linux::mprotect(@bitcast(&Opaque, addr), len, linux_page_protect(protect));
     if (rc != 0_i32) {
-        return Status$[Error]::Error{ linux::last_error() };
+        return Status::Error{ linux::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_decommit(addr: &u8, len: usize): Status$[Error] {
+func os_region_decommit(addr: &u8, len: usize): Status {
     let ptr = @bitcast(&Opaque, addr);
     // MADV_DONTNEED immediately drops private anonymous physical pages and guarantees
     // zero-fill on next access; PROT_NONE enforces fault semantics identical to Windows.
     let rc1 = linux::madvise(ptr, len, linux::MADV_DONTNEED);
     if (rc1 != 0_i32) {
-        return Status$[Error]::Error{ linux::last_error() };
+        return Status::Error{ linux::last_error() };
     }
     let rc2 = linux::mprotect(ptr, len, linux::PROT_NONE);
     if (rc2 != 0_i32) {
-        return Status$[Error]::Error{ linux::last_error() };
+        return Status::Error{ linux::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status$[Error] {
+func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status {
     let rc = linux::mprotect(@bitcast(&Opaque, addr), len, linux_page_protect(protect));
     if (rc != 0_i32) {
-        return Status$[Error]::Error{ linux::last_error() };
+        return Status::Error{ linux::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal

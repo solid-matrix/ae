@@ -7,15 +7,15 @@ func test_normal_and_exp_distributions() {
     let rng = @var(Xoshiro256PlusPlus::as_random(prng));
 
     // Parameter validation
-    testing::assert((sample_normal_f64(rng, 0.0_f64, -1.0_f64) is Result$[f64, Error]::Err), "normal negative stddev");
-    testing::assert((sample_normal_f64(rng, f64::NAN, 1.0_f64) is Result$[f64, Error]::Err), "normal NaN mean");
-    testing::assert((sample_normal_f32(rng, 0.0_f32, -0.5_f32) is Result$[f32, Error]::Err), "normal f32 negative stddev");
-    let z0 = (sample_normal_f64(rng, 42.5_f64, 0.0_f64) as Result$[f64, Error]::Ok);
+    testing::assert((sample_normal_f64(rng, 0.0_f64, -1.0_f64) is ::Error), "normal negative stddev");
+    testing::assert((sample_normal_f64(rng, f64::NAN, 1.0_f64) is ::Error), "normal NaN mean");
+    testing::assert((sample_normal_f32(rng, 0.0_f32, -0.5_f32) is ::Error), "normal f32 negative stddev");
+    let z0 = (sample_normal_f64(rng, 42.5_f64, 0.0_f64) as ::Value);
     testing::assert(z0 == 42.5_f64, "normal zero stddev returns mean");
 
-    testing::assert((sample_exp_f64(rng, 0.0_f64) is Result$[f64, Error]::Err), "exp zero lambda");
-    testing::assert((sample_exp_f64(rng, -2.0_f64) is Result$[f64, Error]::Err), "exp negative lambda");
-    testing::assert((sample_exp_f32(rng, f32::INF) is Result$[f32, Error]::Err), "exp inf lambda");
+    testing::assert((sample_exp_f64(rng, 0.0_f64) is ::Error), "exp zero lambda");
+    testing::assert((sample_exp_f64(rng, -2.0_f64) is ::Error), "exp negative lambda");
+    testing::assert((sample_exp_f32(rng, f32::INF) is ::Error), "exp inf lambda");
 
     // Empirical mean & variance for N(mean=5.0, stddev=2.0) over 20000 samples
     let n = 20000u;
@@ -23,7 +23,7 @@ func test_normal_and_exp_distributions() {
     let sum_sq = @var(0.0_f64);
     let i = @var(0u);
     while (*i < n) {
-        let x = (sample_normal_f64(rng, 5.0_f64, 2.0_f64) as Result$[f64, Error]::Ok);
+        let x = (sample_normal_f64(rng, 5.0_f64, 2.0_f64) as ::Value);
         testing::assert(f64::is_finite(x), "normal sample finite");
         set sum = *sum + x;
         set sum_sq = *sum_sq + x * x;
@@ -40,7 +40,7 @@ func test_normal_and_exp_distributions() {
     let esum_sq = @var(0.0_f64);
     set i = 0u;
     while (*i < n) {
-        let x = (sample_exp_f64(rng, 2.5_f64) as Result$[f64, Error]::Ok);
+        let x = (sample_exp_f64(rng, 2.5_f64) as ::Value);
         testing::assert(f64::is_finite(x) && x >= 0.0_f64, "exp sample non-negative finite");
         set esum = *esum + x;
         set esum_sq = *esum_sq + x * x;
@@ -52,8 +52,8 @@ func test_normal_and_exp_distributions() {
     testing::assert(evar > 0.14_f64 && evar < 0.18_f64, "exp empirical variance close to 0.16");
 
     // Smoke test f32 variants
-    let nf32 = (sample_normal_f32(rng, -1.0_f32, 0.5_f32) as Result$[f32, Error]::Ok);
-    let ef32 = (sample_exp_f32(rng, 1.5_f32) as Result$[f32, Error]::Ok);
+    let nf32 = (sample_normal_f32(rng, -1.0_f32, 0.5_f32) as ::Value);
+    let ef32 = (sample_exp_f32(rng, 1.5_f32) as ::Value);
     testing::assert(f32::is_finite(nf32), "normal f32 finite");
     testing::assert(f32::is_finite(ef32) && ef32 >= 0.0_f32, "exp f32 non-negative");
 }
@@ -64,16 +64,16 @@ func test_bernoulli_and_weighted_sampling() {
     let rng = @var(Pcg64::as_random(prng));
 
     // Bernoulli boundaries & errors
-    testing::assert((sample_bernoulli(rng, -0.01_f64) is Result$[bool, Error]::Err), "bernoulli p < 0");
-    testing::assert((sample_bernoulli(rng, 1.01_f64) is Result$[bool, Error]::Err), "bernoulli p > 1");
-    testing::assert((sample_bernoulli(rng, f64::NAN) is Result$[bool, Error]::Err), "bernoulli NaN");
-    testing::assert(!(sample_bernoulli(rng, 0.0_f64) as Result$[bool, Error]::Ok), "bernoulli p == 0");
-    testing::assert((sample_bernoulli(rng, 1.0_f64) as Result$[bool, Error]::Ok), "bernoulli p == 1");
+    testing::assert((sample_bernoulli(rng, -0.01_f64) is ::Error), "bernoulli p < 0");
+    testing::assert((sample_bernoulli(rng, 1.01_f64) is ::Error), "bernoulli p > 1");
+    testing::assert((sample_bernoulli(rng, f64::NAN) is ::Error), "bernoulli NaN");
+    testing::assert(!(sample_bernoulli(rng, 0.0_f64) as ::Value), "bernoulli p == 0");
+    testing::assert((sample_bernoulli(rng, 1.0_f64) as ::Value), "bernoulli p == 1");
 
     let trues = @var(0u);
     let i = @var(0u);
     while (*i < 10000u) {
-        if ((sample_bernoulli(rng, 0.25_f64) as Result$[bool, Error]::Ok)) {
+        if ((sample_bernoulli(rng, 0.25_f64) as ::Value)) {
             set trues = *trues + 1u;
         }
         set i = *i + 1u;
@@ -85,7 +85,7 @@ func test_bernoulli_and_weighted_sampling() {
     let counts_u = @var(@zeroed([4u]usize));
     set i = 0u;
     while (*i < 10000u) {
-        let idx = (sample_weighted_u64(rng, View$[u64]::from_array$[4u](wu)) as Result$[usize, Error]::Ok);
+        let idx = (sample_weighted_u64(rng, View$[u64]::from_array$[4u](wu)) as ::Value);
         set counts_u[idx] = *(counts_u[idx]) + 1u;
         set i = *i + 1u;
     }
@@ -96,17 +96,17 @@ func test_bernoulli_and_weighted_sampling() {
 
     // Zero-alloc weighted f64 validation
     let empty_f = View$[f64]::empty();
-    testing::assert((sample_weighted_f64(rng, empty_f) is Result$[usize, Error]::Err), "weighted_f64 empty");
+    testing::assert((sample_weighted_f64(rng, empty_f) is ::Error), "weighted_f64 empty");
     let bad_f = @var([2u]f64{ 1.0_f64, -0.5_f64 });
-    testing::assert((sample_weighted_f64(rng, View$[f64]::from_array$[2u](bad_f)) is Result$[usize, Error]::Err), "weighted_f64 negative");
+    testing::assert((sample_weighted_f64(rng, View$[f64]::from_array$[2u](bad_f)) is ::Error), "weighted_f64 negative");
 
     // O(1) Vose Alias Table backed by FixedArena
     let arena_buf = @var(@zeroed([4096u]u8));
     let arena = @var(FixedArena::from_array$[4096u](arena_buf));
     let wf = @var([5u]f64{ 0.0_f64, 1.0_f64, 2.0_f64, 7.0_f64, 0.0_f64 });
     let table_res = WeightedAliasTable::new(FixedArena::as_allocator(arena), View$[f64]::from_array$[5u](wf));
-    testing::assert((table_res is Result$[WeightedAliasTable, Error]::Ok), "alias table build ok");
-    let table = @var((table_res as Result$[WeightedAliasTable, Error]::Ok));
+    testing::assert((table_res is ::Value), "alias table build ok");
+    let table = @var((table_res as ::Value));
     testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::len(table)), 5_u64, "alias table len");
 
     let counts_a = @var(@zeroed([5u]usize));
@@ -115,7 +115,7 @@ func test_bernoulli_and_weighted_sampling() {
     while (*i < 20000u) {
         let ia = WeightedAliasTable::sample(table, rng);
         set counts_a[ia] = *(counts_a[ia]) + 1u;
-        let if_ = (sample_weighted_f64(rng, View$[f64]::from_array$[5u](wf)) as Result$[usize, Error]::Ok);
+        let if_ = (sample_weighted_f64(rng, View$[f64]::from_array$[5u](wf)) as ::Value);
         set counts_f[if_] = *(counts_f[if_]) + 1u;
         set i = *i + 1u;
     }
@@ -139,8 +139,8 @@ func test_bernoulli_and_weighted_sampling() {
     let tiny_arena = @var(FixedArena::from_array$[4096u](tiny_buf));
     let w_tiny = @var([3u]f64{ 0.0_f64, 1.0e-308_f64, 0.0_f64 });
     let t_tiny_res = WeightedAliasTable::new(FixedArena::as_allocator(tiny_arena), View$[f64]::from_array$[3u](w_tiny));
-    testing::assert((t_tiny_res is Result$[WeightedAliasTable, Error]::Ok), "tiny weight alias table ok");
-    let t_tiny = @var((t_tiny_res as Result$[WeightedAliasTable, Error]::Ok));
+    testing::assert((t_tiny_res is ::Value), "tiny weight alias table ok");
+    let t_tiny = @var((t_tiny_res as ::Value));
     let ti = @var(0u);
     while (*ti < 64u) {
         testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::sample(t_tiny, rng)), 1_u64, "tiny weight always picks idx 1");

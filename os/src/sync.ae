@@ -157,9 +157,9 @@ func Condition::wait(cv: &Condition, mutex: &Mutex) {
 ///
 /// 被唤醒（含虚假唤醒）返回 `Status::Success`，超时返回 `ErrorKind::TimedOut`。
 @public
-func Condition::wait_for(cv: &Condition, mutex: &Mutex, timeout: Duration): Status$[Error] {
+func Condition::wait_for(cv: &Condition, mutex: &Mutex, timeout: Duration): Status {
     if (Duration::is_zero(timeout)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::TimedOut) };
+        return Status::Error{ Error::from_kind(ErrorKind::TimedOut) };
     }
     return os_condition_wait_for(cv.inner, mutex.inner, timeout);
 }

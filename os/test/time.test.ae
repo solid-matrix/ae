@@ -25,18 +25,18 @@ func test_instant_monotonic_and_contracts() {
 
     // Add and sub round-trip across second carry and borrow boundaries.
     let delta = Duration::make(2_u64, 750_000_000_u32);
-    let t_plus = testing::assert_ok$[Instant, Error](Instant::checked_add(t0, delta), @location());
+    let t_plus = testing::assert_ok$[Instant](Instant::checked_add(t0, delta), @location());
     testing::assert(Instant::compare(t_plus, t0) is ::Greater, @location());
     testing::assert(Instant::compare(t0, t_plus) is ::Less, @location());
     testing::assert(!Instant::equal(t_plus, t0), @location());
 
-    let diff = testing::assert_ok$[Duration, Error](
+    let diff = testing::assert_ok$[Duration](
         Instant::duration_since(t_plus, t0),
         @location()
     );
     testing::assert(Duration::equal(diff, delta), @location());
 
-    let back = testing::assert_ok$[Instant, Error](Instant::checked_sub(t_plus, delta), @location());
+    let back = testing::assert_ok$[Instant](Instant::checked_sub(t_plus, delta), @location());
     testing::assert(Instant::equal(back, t0), @location());
 
     // Underflow on reversed duration_since and saturating_duration_since.
@@ -88,7 +88,7 @@ func test_thread_sleep_and_sleep_until() {
 
     // sleep_until with a future deadline strictly guarantees Instant::now() >= deadline.
     let start = Instant::now();
-    let deadline = testing::assert_ok$[Instant, Error](
+    let deadline = testing::assert_ok$[Instant](
         Instant::checked_add(start, Duration::from_milliseconds(15_u64)),
         @location()
     );

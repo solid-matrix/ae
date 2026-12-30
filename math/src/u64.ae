@@ -26,9 +26,9 @@ func gcd_u64(a: u64, b: u64): u64 {
 
 /// 计算 `a` 与 `b` 的最小公倍数；任一参数为 `0` 时返回 `Ok{ 0 }`，结果溢出时返回 `ErrorKind::Overflow`。
 @public
-func lcm_u64(a: u64, b: u64): Result$[u64, Error] {
+func lcm_u64(a: u64, b: u64): Result$[u64] {
     if (a == 0_u64 || b == 0_u64) {
-        return Result$[u64, Error]::Ok{ 0_u64 };
+        return Result$[u64]::Value{ 0_u64 };
     }
     return u64::checked_mul(a / gcd_u64(a, b), b);
 }
@@ -53,18 +53,18 @@ func isqrt_u64(n: u64): u64 {
 
 /// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog2_u64(n: u64): Result$[u32, Error] {
+func ilog2_u64(n: u64): Result$[u32] {
     if (n == 0_u64) {
-        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[u32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Result$[u32, Error]::Ok{ 63_u32 - u64::leading_zeros(n) };
+    return Result$[u32]::Value{ 63_u32 - u64::leading_zeros(n) };
 }
 
 /// 返回 `⌊log₁₀(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog10_u64(n: u64): Result$[u32, Error] {
+func ilog10_u64(n: u64): Result$[u32] {
     if (n == 0_u64) {
-        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[u32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let p = @var(0_u32);
     let v = @var(n);
@@ -87,14 +87,14 @@ func ilog10_u64(n: u64): Result$[u32, Error] {
     if (*v >= 10_u64) {
         set p = *p + 1_u32;
     }
-    return Result$[u32, Error]::Ok{ *p };
+    return Result$[u32]::Value{ *p };
 }
 
 /// 返回 `⌊log_base(n)⌋`；当 `n == 0` 或 `base < 2` 时返回 `ErrorKind::InvalidArgument`。
 @public
-func ilog_u64(n: u64, base: u64): Result$[u32, Error] {
+func ilog_u64(n: u64, base: u64): Result$[u32] {
     if (n == 0_u64 || base < 2_u64) {
-        return Result$[u32, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[u32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let acc = @var(0_u32);
     let v = @var(n);
@@ -102,33 +102,33 @@ func ilog_u64(n: u64, base: u64): Result$[u32, Error] {
         set v = *v / base;
         set acc = *acc + 1_u32;
     }
-    return Result$[u32, Error]::Ok{ *acc };
+    return Result$[u32]::Value{ *acc };
 }
 
 /// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 @public
-func checked_pow_u64(base: u64, exp: u32): Result$[u64, Error] {
+func checked_pow_u64(base: u64, exp: u32): Result$[u64] {
     let acc = @var(1_u64);
     let b = @var(base);
     let e = @var(exp);
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = u64::checked_mul(*acc, *b);
-            if (next is Result$[u64, Error]::Err) {
+            if (next is ::Error) {
                 return next;
             }
-            set acc = next as Result$[u64, Error]::Ok;
+            set acc = next as ::Value;
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
             let sq = u64::checked_mul(*b, *b);
-            if (sq is Result$[u64, Error]::Err) {
+            if (sq is ::Error) {
                 return sq;
             }
-            set b = sq as Result$[u64, Error]::Ok;
+            set b = sq as ::Value;
         }
     }
-    return Result$[u64, Error]::Ok{ *acc };
+    return Result$[u64]::Value{ *acc };
 }
 
 /// 计算 `⌈lhs / rhs⌉`（全值域无加法溢出）。

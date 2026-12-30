@@ -377,30 +377,30 @@ func k1_point_to_compressed(p: K1Point): [33u]u8 {
 }
 
 @internal
-func k1_lift_x(xb: &readonly [32u]u8, want_odd: bool): Result$[K1Point, Error] {
+func k1_lift_x(xb: &readonly [32u]u8, want_odd: bool): Result$[K1Point] {
     let x = u256_from_be_bytes(xb);
     if (u256_gte(x, SECP256K1_P)) {
-        return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+        return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     let xm = k1_fe_to_mont(x);
     let x3 = k1_fe_mul(k1_fe_sq(xm), xm);
     let rhs = k1_fe_add(x3, SECP256K1_B_MONT);
     let ym_cand = u256_mont_pow(rhs, SECP256K1_P_PLUS_1_DIV_4, SECP256K1_P_R1, SECP256K1_P, SECP256K1_P0_INV);
     if (!u256_equal(k1_fe_sq(ym_cand), rhs)) {
-        return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+        return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     let y_std = k1_fe_from_mont(ym_cand);
     let is_odd = (y_std.l[0u] & 1_u64) != 0_u64;
     let ym = u256_ct_select(want_odd != is_odd, u256_neg_mod(ym_cand, SECP256K1_P), ym_cand);
-    return Result$[K1Point, Error]::Ok{ K1Point{ x = xm, y = ym, z = SECP256K1_P_R1 } };
+    return Result$[K1Point]::Value{ K1Point{ x = xm, y = ym, z = SECP256K1_P_R1 } };
 }
 
 @internal
-func k1_parse_public_point(pub_bytes: View$[u8]): Result$[K1Point, Error] {
+func k1_parse_public_point(pub_bytes: View$[u8]): Result$[K1Point] {
     if (pub_bytes.len == 65u) {
         let prefix = *@offset(pub_bytes.data, 0i);
         if (prefix != 0x04_u8) {
-            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let xb = @var_uninit([32u]u8);
         let yb = @var_uninit([32u]u8);
@@ -409,34 +409,34 @@ func k1_parse_public_point(pub_bytes: View$[u8]): Result$[K1Point, Error] {
         let x = u256_from_be_bytes(xb);
         let y = u256_from_be_bytes(yb);
         if (u256_gte(x, SECP256K1_P) || u256_gte(y, SECP256K1_P)) {
-            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let xm = k1_fe_to_mont(x);
         let ym = k1_fe_to_mont(y);
         let lhs = k1_fe_sq(ym);
         let rhs = k1_fe_add(k1_fe_mul(k1_fe_sq(xm), xm), SECP256K1_B_MONT);
         if (!u256_equal(lhs, rhs)) {
-            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        return Result$[K1Point, Error]::Ok{ K1Point{ x = xm, y = ym, z = SECP256K1_P_R1 } };
+        return Result$[K1Point]::Value{ K1Point{ x = xm, y = ym, z = SECP256K1_P_R1 } };
     }
     if (pub_bytes.len == 33u) {
         let prefix = *@offset(pub_bytes.data, 0i);
         if (prefix != 0x02_u8 && prefix != 0x03_u8) {
-            return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let xb = @var_uninit([32u]u8);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
         return k1_lift_x(xb, (prefix & 1_u8) != 0_u8);
     }
-    return Result$[K1Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+    return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
 }
 
 @internal
-func k1_sign_ecdsa_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]): Result$[[64u]u8, Error] {
+func k1_sign_ecdsa_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]): Result$[[64u]u8] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, SECP256K1_N)) {
-        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let db = @var(digest);
     let z = u256_reduce_once(u256_from_be_bytes(db), SECP256K1_N);
@@ -476,9 +476,9 @@ func k1_sign_ecdsa_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$
         Memory::copy_bytes(sig[0u], rb[0u], 32u);
         Memory::copy_bytes(sig[32u], sb_out[0u], 32u);
         secure_zero$[Rfc6979Sha256](drbg);
-        return Result$[[64u]u8, Error]::Ok{ *sig };
+        return Result$[[64u]u8]::Value{ *sig };
     }
-    return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
 }
 
 @internal
@@ -549,38 +549,38 @@ func Secp256k1::generate_keypair(rng: &Random): Secp256k1Keypair {
 
 /// 从 32 字节私钥引用派生 65 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func Secp256k1::public_from_secret(secret: &readonly [32u]u8): Result$[[65u]u8, Error] {
+func Secp256k1::public_from_secret(secret: &readonly [32u]u8): Result$[[65u]u8] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, SECP256K1_N)) {
-        return Result$[[65u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[65u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = k1_point_mul(k1_point_generator(), d);
-    return Result$[[65u]u8, Error]::Ok{ k1_point_to_uncompressed(pt) };
+    return Result$[[65u]u8]::Value{ k1_point_to_uncompressed(pt) };
 }
 
 /// 从 32 字节私钥引用派生 33 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func Secp256k1::public_compressed_from_secret(secret: &readonly [32u]u8): Result$[[33u]u8, Error] {
+func Secp256k1::public_compressed_from_secret(secret: &readonly [32u]u8): Result$[[33u]u8] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, SECP256K1_N)) {
-        return Result$[[33u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[33u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = k1_point_mul(k1_point_generator(), d);
-    return Result$[[33u]u8, Error]::Ok{ k1_point_to_compressed(pt) };
+    return Result$[[33u]u8]::Value{ k1_point_to_compressed(pt) };
 }
 
 /// 从 32 字节私钥引用派生 32 字节 BIP-340 x-only 公钥（仅含 `x` 坐标）；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func Secp256k1::xonly_public_from_secret(secret: &readonly [32u]u8): Result$[[32u]u8, Error] {
+func Secp256k1::xonly_public_from_secret(secret: &readonly [32u]u8): Result$[[32u]u8] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, SECP256K1_N)) {
-        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[32u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = k1_point_mul(k1_point_generator(), d);
     let xb = @var_uninit([32u]u8);
     let yb = @var_uninit([32u]u8);
     let _ok = k1_point_to_affine_bytes(pt, xb, yb);
-    return Result$[[32u]u8, Error]::Ok{ *xb };
+    return Result$[[32u]u8]::Value{ *xb };
 }
 
 /// 从预计算的 `Secp256k1Keypair` 零开销提取 32 字节 BIP-340 x-only 公钥（无需标量乘法）。
@@ -593,78 +593,78 @@ func Secp256k1::xonly_public_from_keypair(kp: &readonly Secp256k1Keypair): [32u]
 
 /// 从 32 字节私钥引用构造 `secp256k1` 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func Secp256k1::keypair_from_secret(secret: &readonly [32u]u8): Result$[Secp256k1Keypair, Error] {
+func Secp256k1::keypair_from_secret(secret: &readonly [32u]u8): Result$[Secp256k1Keypair] {
     let pub_res = Secp256k1::public_from_secret(secret);
-    if ((pub_res is Result$[[65u]u8, Error]::Err)) {
-        return Result$[Secp256k1Keypair, Error]::Err{ (pub_res as Result$[[65u]u8, Error]::Err) };
+    if ((pub_res is ::Error)) {
+        return Result$[Secp256k1Keypair]::Error{ (pub_res as ::Error) };
     }
-    return Result$[Secp256k1Keypair, Error]::Ok{
+    return Result$[Secp256k1Keypair]::Value{
         Secp256k1Keypair{
             secret = *secret,
-            public = (pub_res as Result$[[65u]u8, Error]::Ok),
+            public = (pub_res as ::Value),
         },
     };
 }
 
 /// 校验并转换 `secp256k1` 公钥（兼容 33/65 字节 SEC 1 格式）为 33 字节压缩编码。
 @public
-func Secp256k1::compress_public(public_key: View$[u8]): Result$[[33u]u8, Error] {
+func Secp256k1::compress_public(public_key: View$[u8]): Result$[[33u]u8] {
     let pt_res = k1_parse_public_point(public_key);
-    if ((pt_res is Result$[K1Point, Error]::Err)) {
-        return Result$[[33u]u8, Error]::Err{ (pt_res as Result$[K1Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Result$[[33u]u8]::Error{ (pt_res as ::Error) };
     }
-    return Result$[[33u]u8, Error]::Ok{ k1_point_to_compressed((pt_res as Result$[K1Point, Error]::Ok)) };
+    return Result$[[33u]u8]::Value{ k1_point_to_compressed((pt_res as ::Value)) };
 }
 
 /// 校验并转换 `secp256k1` 公钥（兼容 33/65 字节 SEC 1 格式）为 65 字节未压缩编码。
 @public
-func Secp256k1::decompress_public(public_key: View$[u8]): Result$[[65u]u8, Error] {
+func Secp256k1::decompress_public(public_key: View$[u8]): Result$[[65u]u8] {
     let pt_res = k1_parse_public_point(public_key);
-    if ((pt_res is Result$[K1Point, Error]::Err)) {
-        return Result$[[65u]u8, Error]::Err{ (pt_res as Result$[K1Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Result$[[65u]u8]::Error{ (pt_res as ::Error) };
     }
-    return Result$[[65u]u8, Error]::Ok{ k1_point_to_uncompressed((pt_res as Result$[K1Point, Error]::Ok)) };
+    return Result$[[65u]u8]::Value{ k1_point_to_uncompressed((pt_res as ::Value)) };
 }
 
 /// 执行 `secp256k1` ECDH 密钥交换（按只读引用接收私钥），返回 32 字节共享点 `x` 坐标。
 @public
-func Secp256k1::diffie_hellman(secret: &readonly [32u]u8, peer_public: View$[u8]): Result$[[32u]u8, Error] {
+func Secp256k1::diffie_hellman(secret: &readonly [32u]u8, peer_public: View$[u8]): Result$[[32u]u8] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, SECP256K1_N)) {
-        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[32u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt_res = k1_parse_public_point(peer_public);
-    if ((pt_res is Result$[K1Point, Error]::Err)) {
-        return Result$[[32u]u8, Error]::Err{ (pt_res as Result$[K1Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Result$[[32u]u8]::Error{ (pt_res as ::Error) };
     }
-    let shared_pt = k1_point_mul((pt_res as Result$[K1Point, Error]::Ok), d);
+    let shared_pt = k1_point_mul((pt_res as ::Value), d);
     let x_out = @var_uninit([32u]u8);
     let y_out = @var_uninit([32u]u8);
     if (!k1_point_to_affine_bytes(shared_pt, x_out, y_out)) {
-        return Result$[[32u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
+        return Result$[[32u]u8]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
     let out = *x_out;
     secure_zero$[[32u]u8](x_out);
     secure_zero$[[32u]u8](y_out);
-    return Result$[[32u]u8, Error]::Ok{ out };
+    return Result$[[32u]u8]::Value{ out };
 }
 
 /// 使用 SHA-256 与 RFC 6979 确定性 Nonce 对 `message` 生成 64 字节低 S 规范化 ECDSA 签名（`r || s`）。
 @public
-func Secp256k1::sign(secret: &readonly [32u]u8, message: View$[u8]): Result$[[64u]u8, Error] {
+func Secp256k1::sign(secret: &readonly [32u]u8, message: View$[u8]): Result$[[64u]u8] {
     let digest = Sha256::hash(message);
     return k1_sign_ecdsa_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 RFC 6979 确定性 Nonce 对预哈希 32 字节摘要生成 64 字节低 S 规范化 ECDSA 签名（`r || s`）。
 @public
-func Secp256k1::sign_prehashed(secret: &readonly [32u]u8, digest: [32u]u8): Result$[[64u]u8, Error] {
+func Secp256k1::sign_prehashed(secret: &readonly [32u]u8, digest: [32u]u8): Result$[[64u]u8] {
     return k1_sign_ecdsa_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 SHA-256 与 RFC 6979 §3.6 混合随机熵对 `message` 生成低 S 规范化 ECDSA 签名。
 @public
-func Secp256k1::sign_with_random(secret: &readonly [32u]u8, message: View$[u8], rng: &Random): Result$[[64u]u8, Error] {
+func Secp256k1::sign_with_random(secret: &readonly [32u]u8, message: View$[u8], rng: &Random): Result$[[64u]u8] {
     let extra = @var_uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](extra));
     let digest = Sha256::hash(message);
@@ -675,12 +675,12 @@ func Secp256k1::sign_with_random(secret: &readonly [32u]u8, message: View$[u8], 
 
 /// 校验预哈希 32 字节摘要的 `secp256k1` ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
 @public
-func Secp256k1::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [64u]u8): Status$[Error] {
+func Secp256k1::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [64u]u8): Status {
     let pt_res = k1_parse_public_point(public_key);
-    if ((pt_res is Result$[K1Point, Error]::Err)) {
-        return Status$[Error]::Err{ (pt_res as Result$[K1Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Status::Error{ (pt_res as ::Error) };
     }
-    let q_pt = (pt_res as Result$[K1Point, Error]::Ok);
+    let q_pt = (pt_res as ::Value);
 
     let sig_buf = @var(signature);
     let rb = @var_uninit([32u]u8);
@@ -690,7 +690,7 @@ func Secp256k1::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signatu
     let r = u256_from_be_bytes(rb);
     let s = u256_from_be_bytes(sb);
     if (!u256_is_valid_scalar(r, SECP256K1_N) || !u256_is_valid_scalar(s, SECP256K1_N)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
     let db = @var(digest);
@@ -703,18 +703,18 @@ func Secp256k1::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signatu
     let x_out = @var_uninit([32u]u8);
     let y_out = @var_uninit([32u]u8);
     if (!k1_point_to_affine_bytes(sum_pt, x_out, y_out)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let v = u256_reduce_once(u256_from_be_bytes(x_out), SECP256K1_N);
     if (!u256_equal(v, r)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 使用 SHA-256 校验 `message` 的 `secp256k1` ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
 @public
-func Secp256k1::verify(public_key: View$[u8], message: View$[u8], signature: [64u]u8): Status$[Error] {
+func Secp256k1::verify(public_key: View$[u8], message: View$[u8], signature: [64u]u8): Status {
     let digest = Sha256::hash(message);
     return Secp256k1::verify_prehashed(public_key, digest, signature);
 }
@@ -730,7 +730,7 @@ func k1_schnorr_sign_core(
     d_odd: bool,
     message: View$[u8],
     aux_rand: &readonly [32u]u8
-): Result$[[64u]u8, Error] {
+): Result$[[64u]u8] {
     let d = u256_ct_select(d_odd, u256_neg_mod(d0, SECP256K1_N), d0);
 
     let d_bytes = @var_uninit([32u]u8);
@@ -761,7 +761,7 @@ func k1_schnorr_sign_core(
     let k0 = u256_reduce_once(u256_from_be_bytes(rand_bytes), SECP256K1_N);
     secure_zero$[[32u]u8](rand_bytes);
     if (u256_is_zero(k0)) {
-        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let r_pt = k1_point_mul(k1_point_generator(), k0);
@@ -786,7 +786,7 @@ func k1_schnorr_sign_core(
     let sig = @var_uninit([64u]u8);
     Memory::copy_bytes(sig[0u], rx[0u], 32u);
     Memory::copy_bytes(sig[32u], s_bytes[0u], 32u);
-    return Result$[[64u]u8, Error]::Ok{ *sig };
+    return Result$[[64u]u8]::Value{ *sig };
 }
 
 /// 使用预计算 `Secp256k1Keypair` 与显式 32 字节辅助随机熵 `aux_rand` 生成 64 字节 BIP-340 Schnorr 签名。
@@ -797,13 +797,13 @@ func Secp256k1::schnorr_sign_keypair_with_aux(
     kp: &readonly Secp256k1Keypair,
     message: View$[u8],
     aux_rand: &readonly [32u]u8
-): Result$[[64u]u8, Error] {
+): Result$[[64u]u8] {
     let d0 = u256_from_be_bytes(kp.secret);
     if (!u256_is_valid_scalar(d0, SECP256K1_N)) {
-        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (*(kp.public[0u]) != 0x04_u8) {
-        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+        return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     let px = @var_uninit([32u]u8);
     Memory::copy_bytes(px[0u], kp.public[1u], 32u);
@@ -816,7 +816,7 @@ func Secp256k1::schnorr_sign_keypair_with_aux(
 func Secp256k1::schnorr_sign_keypair(
     kp: &readonly Secp256k1Keypair,
     message: View$[u8]
-): Result$[[64u]u8, Error] {
+): Result$[[64u]u8] {
     let zeros = @var(@zeroed([32u]u8));
     return Secp256k1::schnorr_sign_keypair_with_aux(kp, message, zeros);
 }
@@ -827,7 +827,7 @@ func Secp256k1::schnorr_sign_keypair_with_random(
     kp: &readonly Secp256k1Keypair,
     message: View$[u8],
     rng: &Random
-): Result$[[64u]u8, Error] {
+): Result$[[64u]u8] {
     let aux = @var_uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](aux));
     let res = Secp256k1::schnorr_sign_keypair_with_aux(kp, message, aux);
@@ -843,10 +843,10 @@ func Secp256k1::schnorr_sign_with_aux(
     secret: &readonly [32u]u8,
     message: View$[u8],
     aux_rand: &readonly [32u]u8
-): Result$[[64u]u8, Error] {
+): Result$[[64u]u8] {
     let d0 = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d0, SECP256K1_N)) {
-        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
     let p_pt = k1_point_mul(k1_point_generator(), d0);
@@ -859,7 +859,7 @@ func Secp256k1::schnorr_sign_with_aux(
 
 /// 生成确定性 BIP-340 Schnorr 签名（`aux_rand` 固定为全零 32 字节）。
 @public
-func Secp256k1::schnorr_sign(secret: &readonly [32u]u8, message: View$[u8]): Result$[[64u]u8, Error] {
+func Secp256k1::schnorr_sign(secret: &readonly [32u]u8, message: View$[u8]): Result$[[64u]u8] {
     let zeros = @var(@zeroed([32u]u8));
     return Secp256k1::schnorr_sign_with_aux(secret, message, zeros);
 }
@@ -870,7 +870,7 @@ func Secp256k1::schnorr_sign_with_random(
     secret: &readonly [32u]u8,
     message: View$[u8],
     rng: &Random
-): Result$[[64u]u8, Error] {
+): Result$[[64u]u8] {
     let aux = @var_uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](aux));
     let res = Secp256k1::schnorr_sign_with_aux(secret, message, aux);
@@ -884,13 +884,13 @@ func Secp256k1::schnorr_verify(
     xonly_public: [32u]u8,
     message: View$[u8],
     signature: [64u]u8
-): Status$[Error] {
+): Status {
     let pk_buf = @var(xonly_public);
     let p_res = k1_lift_x(pk_buf, false);
-    if ((p_res is Result$[K1Point, Error]::Err)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+    if ((p_res is ::Error)) {
+        return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
-    let p_pt = (p_res as Result$[K1Point, Error]::Ok);
+    let p_pt = (p_res as ::Value);
 
     let sig_buf = @var(signature);
     let rb = @var_uninit([32u]u8);
@@ -900,7 +900,7 @@ func Secp256k1::schnorr_verify(
     let r = u256_from_be_bytes(rb);
     let s = u256_from_be_bytes(sb);
     if (u256_gte(r, SECP256K1_P) || u256_gte(s, SECP256K1_N)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
     let h_chal = @var(bip340_tagged_hash_init("BIP0340/challenge"));
@@ -915,14 +915,14 @@ func Secp256k1::schnorr_verify(
     let rx = @var_uninit([32u]u8);
     let ry = @var_uninit([32u]u8);
     if (!k1_point_to_affine_bytes(r_pt, rx, ry)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     // BIP-340 requires R.y to be even and R.x == r
     if ((*(ry[31u]) & 1_u8) != 0_u8) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     if (!ct_equal(View$[u8]::from_array$[32u](rx), View$[u8]::from_array$[32u](rb))) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }

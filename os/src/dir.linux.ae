@@ -11,11 +11,11 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 }
 
 @internal
-func os_dir_open(path: String): Result$[OsDir, Error] {
+func os_dir_open(path: String): Result$[OsDir] {
     let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
-        return Result$[OsDir, Error]::Error{ st as ::Error };
+        return Result$[OsDir]::Error{ st as ::Error };
     }
     defer {
         linux_cpath_destroy(cp);
@@ -38,16 +38,16 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
         if (err == linux::EINTR) {
             continue;
         }
-        return Result$[OsDir, Error]::Error{ linux::error_from_code(err) };
+        return Result$[OsDir]::Error{ linux::error_from_code(err) };
     }
 
     let dirp = linux::fdopendir(*fd);
     if (dirp == @null(&Opaque)) {
         let err = linux::get_errno();
         let _c = linux::close(*fd);
-        return Result$[OsDir, Error]::Error{ linux::error_from_code(err) };
+        return Result$[OsDir]::Error{ linux::error_from_code(err) };
     }
-    return Result$[OsDir, Error]::Value{ OsDir{ dirp = dirp } };
+    return Result$[OsDir]::Value{ OsDir{ dirp = dirp } };
 }
 
 @internal
@@ -84,7 +84,7 @@ func linux_dirent_kind(dirp: &Opaque, ent: &readonly linux::Dirent): FileKind {
 }
 
 @internal
-func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
+func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind] {
     let dirp = *(inner.dirp);
     while (true) {
         linux::set_errno(0_i32);
@@ -92,9 +92,9 @@ func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
         if (ent == @null(&linux::Dirent)) {
             let err = linux::get_errno();
             if (err == 0_i32) {
-                return Result$[FileKind, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+                return Result$[FileKind]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
             }
-            return Result$[FileKind, Error]::Error{ linux::error_from_code(err) };
+            return Result$[FileKind]::Error{ linux::error_from_code(err) };
         }
         let name_ptr = ent.d_name[0u];
         let name_len = linux_cstr_len(name_ptr);
@@ -106,22 +106,22 @@ func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
         }
         let st = Buffer::push_view(dst, View$[u8]{ data = name_ptr, len = name_len });
         if (st is ::Error) {
-            return Result$[FileKind, Error]::Error{ st as ::Error };
+            return Result$[FileKind]::Error{ st as ::Error };
         }
-        return Result$[FileKind, Error]::Value{ linux_dirent_kind(dirp, ent) };
+        return Result$[FileKind]::Value{ linux_dirent_kind(dirp, ent) };
     }
-    return Result$[FileKind, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+    return Result$[FileKind]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
 }
 
 @internal
-func os_dir_close(inner: &OsDir): Status$[Error] {
+func os_dir_close(inner: &OsDir): Status {
     let dirp = *(inner.dirp);
     set inner.dirp = @null(&Opaque);
     if (dirp == @null(&Opaque)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     if (linux::closedir(dirp) != 0_i32) {
-        return Status$[Error]::Error{ linux::last_error() };
+        return Status::Error{ linux::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }

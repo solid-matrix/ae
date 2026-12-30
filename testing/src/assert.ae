@@ -63,7 +63,7 @@ func expect_ne$[T](actual: T, unexpected: T, msg: String)
 @internal
 func check_eq_fmt_impl$[T](fatal: bool, label: String, actual: T, expected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     if (T::equal(actual, expected)) {
         return;
@@ -86,7 +86,7 @@ func check_eq_fmt_impl$[T](fatal: bool, label: String, actual: T, expected: T, m
 @public
 func assert_eq_fmt$[T](actual: T, expected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     check_eq_fmt_impl$[T](true, "assert_eq_fmt", actual, expected, msg);
 }
@@ -94,7 +94,7 @@ func assert_eq_fmt$[T](actual: T, expected: T, msg: String)
 @public
 func expect_eq_fmt$[T](actual: T, expected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     check_eq_fmt_impl$[T](false, "expect_eq_fmt", actual, expected, msg);
 }
@@ -102,7 +102,7 @@ func expect_eq_fmt$[T](actual: T, expected: T, msg: String)
 @internal
 func check_ne_fmt_impl$[T](fatal: bool, label: String, actual: T, unexpected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     if (!T::equal(actual, unexpected)) {
         return;
@@ -123,7 +123,7 @@ func check_ne_fmt_impl$[T](fatal: bool, label: String, actual: T, unexpected: T,
 @public
 func assert_ne_fmt$[T](actual: T, unexpected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     check_ne_fmt_impl$[T](true, "assert_ne_fmt", actual, unexpected, msg);
 }
@@ -131,7 +131,7 @@ func assert_ne_fmt$[T](actual: T, unexpected: T, msg: String)
 @public
 func expect_ne_fmt$[T](actual: T, unexpected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     check_ne_fmt_impl$[T](false, "expect_ne_fmt", actual, unexpected, msg);
 }
@@ -258,7 +258,7 @@ func check_view_eq_fmt_impl$[T](
     msg: String
 )
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     if (actual.len != expected.len) {
         let buf = @var_uninit([512u]u8);
@@ -308,7 +308,7 @@ func check_view_eq_fmt_impl$[T](
 @public
 func assert_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     check_view_eq_fmt_impl$[T](true, "assert_view_eq_fmt", actual, expected, msg);
 }
@@ -316,7 +316,7 @@ func assert_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
 @public
 func expect_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status$[Error]
+    require T::format(&Writer, T, String): Status
 {
     check_view_eq_fmt_impl$[T](false, "expect_view_eq_fmt", actual, expected, msg);
 }
@@ -436,9 +436,7 @@ func expect_near_f32(actual: f32, expected: f32, tol: f32, msg: String) {
 // =========================================================================
 
 @public
-func assert_ok$[T, E](res: Result$[T, E], msg: String): T
-    require E::format(&Writer, E, String): Status$[Error]
-{
+func assert_ok$[T](res: Result$[T], msg: String): T {
     match (res)
     ::Value as val {
         return val;
@@ -447,7 +445,7 @@ func assert_ok$[T, E](res: Result$[T, E], msg: String): T
         let buf = @var_uninit([768u]u8);
         let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
         w_str(w, "assert_ok failed: got Error(");
-        w_fmt$[E](w, err);
+        w_fmt$[Error](w, err);
         w_str(w, ")");
         w_msg_suffix(w, msg);
         abort(Writer::buffered_string(w));
@@ -455,7 +453,7 @@ func assert_ok$[T, E](res: Result$[T, E], msg: String): T
 }
 
 @public
-func assert_err$[T, E](res: Result$[T, E], msg: String): E {
+func assert_err$[T](res: Result$[T], msg: String): Error {
     match (res)
     ::Error as err {
         return err;
@@ -467,7 +465,38 @@ func assert_err$[T, E](res: Result$[T, E], msg: String): E {
 }
 
 @public
-func assert_err_kind$[T](res: Result$[T, Error], expected: ErrorKind, msg: String): Error {
+func assert_ok_with$[T, E](res: ResultWith$[T, E], msg: String): T
+    require E::format(&Writer, E, String): Status
+{
+    match (res)
+    ::Value as val {
+        return val;
+    }
+    ::Error as err {
+        let buf = @var_uninit([768u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        w_str(w, "assert_ok_with failed: got Error(");
+        w_fmt$[E](w, err);
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
+    }
+}
+
+@public
+func assert_err_with$[T, E](res: ResultWith$[T, E], msg: String): E {
+    match (res)
+    ::Error as err {
+        return err;
+    }
+    ::Value {
+        emit_simple_failure(true, "assert_err_with failed: got Value", msg);
+        abort(msg);
+    }
+}
+
+@public
+func assert_err_kind$[T](res: Result$[T], expected: ErrorKind, msg: String): Error {
     match (res)
     ::Value {
         let buf = @var_uninit([512u]u8);
@@ -494,16 +523,14 @@ func assert_err_kind$[T](res: Result$[T, Error], expected: ErrorKind, msg: Strin
 }
 
 @public
-func assert_status_ok$[E](st: Status$[E], msg: String)
-    require E::format(&Writer, E, String): Status$[Error]
-{
+func assert_status_ok(st: Status, msg: String) {
     match (st)
     ::Success {}
     ::Error as err {
         let buf = @var_uninit([768u]u8);
         let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
         w_str(w, "assert_status_ok failed: got Error(");
-        w_fmt$[E](w, err);
+        w_fmt$[Error](w, err);
         w_str(w, ")");
         w_msg_suffix(w, msg);
         abort(Writer::buffered_string(w));
@@ -511,7 +538,7 @@ func assert_status_ok$[E](st: Status$[E], msg: String)
 }
 
 @public
-func assert_status_err$[E](st: Status$[E], msg: String): E {
+func assert_status_err(st: Status, msg: String): Error {
     match (st)
     ::Error as err {
         return err;
@@ -523,7 +550,36 @@ func assert_status_err$[E](st: Status$[E], msg: String): E {
 }
 
 @public
-func assert_status_err_kind(st: Status$[Error], expected: ErrorKind, msg: String): Error {
+func assert_status_ok_with$[E](st: StatusWith$[E], msg: String)
+    require E::format(&Writer, E, String): Status
+{
+    match (st)
+    ::Success {}
+    ::Error as err {
+        let buf = @var_uninit([768u]u8);
+        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        w_str(w, "assert_status_ok_with failed: got Error(");
+        w_fmt$[E](w, err);
+        w_str(w, ")");
+        w_msg_suffix(w, msg);
+        abort(Writer::buffered_string(w));
+    }
+}
+
+@public
+func assert_status_err_with$[E](st: StatusWith$[E], msg: String): E {
+    match (st)
+    ::Error as err {
+        return err;
+    }
+    ::Success {
+        emit_simple_failure(true, "assert_status_err_with failed: got Success", msg);
+        abort(msg);
+    }
+}
+
+@public
+func assert_status_err_kind(st: Status, expected: ErrorKind, msg: String): Error {
     match (st)
     ::Success {
         let buf = @var_uninit([512u]u8);

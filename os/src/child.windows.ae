@@ -104,7 +104,7 @@ func win_arg_needs_quotes(arg: String): bool {
 }
 
 @internal
-func win_push_backslashes(dst: &Buffer, count: usize): Status$[Error] {
+func win_push_backslashes(dst: &Buffer, count: usize): Status {
     let k = @var(0u);
     while (*k < count) {
         let st = Buffer::push_byte(dst, b'\\');
@@ -113,11 +113,11 @@ func win_push_backslashes(dst: &Buffer, count: usize): Status$[Error] {
         }
         set k = *k + 1u;
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func win_append_quoted_arg(dst: &Buffer, arg: String): Status$[Error] {
+func win_append_quoted_arg(dst: &Buffer, arg: String): Status {
     if (!win_arg_needs_quotes(arg)) {
         return Buffer::push_string(dst, arg);
     }
@@ -170,10 +170,10 @@ func win_build_command_line(
     program: String,
     args: View$[String],
     dst_utf8: &Buffer
-): Status$[Error] {
+): Status {
     // Windows filenames cannot contain '"'; reject to prevent argv[0] ambiguity.
     if (Memory::find_byte(program.data, program.len, b'"') is ::Some) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     if (win_str_has_ws(program)) {
         let s1 = Buffer::push_byte(dst_utf8, b'"');
@@ -207,7 +207,7 @@ func win_build_command_line(
         }
         set i = *i + 1u;
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -261,15 +261,15 @@ func win_env_block_destroy(blk: &WinEnvBlock) {
 let g_win_spawn_mutex: &Mutex = @static(Mutex::INIT);
 
 @internal
-func win_utf8_wide_len(s: String): Result$[usize, Error] {
+func win_utf8_wide_len(s: String): Result$[usize] {
     if (s.len == 0u) {
-        return Result$[usize, Error]::Value{ 0u };
+        return Result$[usize]::Value{ 0u };
     }
     if (s.len > @itoi(usize, i32::MAX)) {
-        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
     if (win_is_ascii_u8(s.data, s.len)) {
-        return Result$[usize, Error]::Value{ s.len };
+        return Result$[usize]::Value{ s.len };
     }
     let n = windows::MultiByteToWideChar(
         WIN_CP_UTF8,
@@ -280,19 +280,19 @@ func win_utf8_wide_len(s: String): Result$[usize, Error] {
         0_i32
     );
     if (n <= 0_i32) {
-        return Result$[usize, Error]::Error{ windows::last_error() };
+        return Result$[usize]::Error{ windows::last_error() };
     }
-    return Result$[usize, Error]::Value{ @itoi(usize, n) };
+    return Result$[usize]::Value{ @itoi(usize, n) };
 }
 
 @internal
-func win_utf8_encode_wide(s: String, dst: &u16, dst_cap: usize): Result$[usize, Error] {
+func win_utf8_encode_wide(s: String, dst: &u16, dst_cap: usize): Result$[usize] {
     if (s.len == 0u) {
-        return Result$[usize, Error]::Value{ 0u };
+        return Result$[usize]::Value{ 0u };
     }
     if (dst_cap >= s.len && win_is_ascii_u8(s.data, s.len)) {
         win_ascii_copy_u8_to_u16(s.data, s.len, dst);
-        return Result$[usize, Error]::Value{ s.len };
+        return Result$[usize]::Value{ s.len };
     }
     let n = windows::MultiByteToWideChar(
         WIN_CP_UTF8,
@@ -303,20 +303,20 @@ func win_utf8_encode_wide(s: String, dst: &u16, dst_cap: usize): Result$[usize, 
         @itoi(i32, dst_cap)
     );
     if (n <= 0_i32) {
-        return Result$[usize, Error]::Error{ windows::last_error() };
+        return Result$[usize]::Error{ windows::last_error() };
     }
-    return Result$[usize, Error]::Value{ @itoi(usize, n) };
+    return Result$[usize]::Value{ @itoi(usize, n) };
 }
 
 @internal
-func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[Error] {
+func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
     if (entries.len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let page_alloc = Page::allocator();
     let order_res = Allocator::alloc$[usize](page_alloc, entries.len);
     if (order_res is ::Error) {
-        return Status$[Error]::Error{ order_res as ::Error };
+        return Status::Error{ order_res as ::Error };
     }
     let order = order_res as ::Value;
     defer {
@@ -349,23 +349,23 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[E
         let e = *View$[EnvEntry]::at(entries, *@offset(order, *k));
         let nl = win_utf8_wide_len(e.name);
         if (nl is ::Error) {
-            return Status$[Error]::Error{ nl as ::Error };
+            return Status::Error{ nl as ::Error };
         }
         let vl = win_utf8_wide_len(e.value);
         if (vl is ::Error) {
-            return Status$[Error]::Error{ vl as ::Error };
+            return Status::Error{ vl as ::Error };
         }
         let s1 = usize::checked_add(*total, nl as ::Value);
         if (s1 is ::Error) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+            return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
         }
         let s2 = usize::checked_add(s1 as ::Value, vl as ::Value);
         if (s2 is ::Error) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+            return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
         }
         let s3 = usize::checked_add(s2 as ::Value, 2u);
         if (s3 is ::Error) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+            return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
         }
         set total = s3 as ::Value;
         set k = *k + 1u;
@@ -373,7 +373,7 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[E
 
     let mem_res = Allocator::alloc$[u16](page_alloc, *total);
     if (mem_res is ::Error) {
-        return Status$[Error]::Error{ mem_res as ::Error };
+        return Status::Error{ mem_res as ::Error };
     }
     let mem = mem_res as ::Value;
     set out.ptr = mem;
@@ -387,7 +387,7 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[E
         let nw = win_utf8_encode_wide(e.name, @offset(mem, *pos), *total - *pos);
         if (nw is ::Error) {
             win_env_block_destroy(out);
-            return Status$[Error]::Error{ nw as ::Error };
+            return Status::Error{ nw as ::Error };
         }
         set pos = *pos + (nw as ::Value);
         set @offset(mem, *pos) = 0x003D_u16; // '='
@@ -396,7 +396,7 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[E
             let vw = win_utf8_encode_wide(e.value, @offset(mem, *pos), *total - *pos);
             if (vw is ::Error) {
                 win_env_block_destroy(out);
-                return Status$[Error]::Error{ vw as ::Error };
+                return Status::Error{ vw as ::Error };
             }
             set pos = *pos + (vw as ::Value);
         }
@@ -405,7 +405,7 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[E
         set m = *m + 1u;
     }
     set @offset(mem, *pos) = 0_u16;
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -413,7 +413,7 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status$[E
 // =========================================================================
 
 @internal
-func win_dup_inheritable(src: &Opaque): Result$[&Opaque, Error] {
+func win_dup_inheritable(src: &Opaque): Result$[&Opaque] {
     let cur = windows::GetCurrentProcess();
     let dup = @var(windows::INVALID_HANDLE_VALUE);
     let ok = windows::DuplicateHandle(
@@ -426,13 +426,13 @@ func win_dup_inheritable(src: &Opaque): Result$[&Opaque, Error] {
         windows::DUPLICATE_SAME_ACCESS
     );
     if (ok == 0_i32) {
-        return Result$[&Opaque, Error]::Error{ windows::last_error() };
+        return Result$[&Opaque]::Error{ windows::last_error() };
     }
-    return Result$[&Opaque, Error]::Value{ *dup };
+    return Result$[&Opaque]::Value{ *dup };
 }
 
 @internal
-func win_open_nul_inheritable(for_write: bool): Result$[&Opaque, Error] {
+func win_open_nul_inheritable(for_write: bool): Result$[&Opaque] {
     let sa = @var(windows::SecurityAttributes{
         length = @itoi(u32, @sizeof(windows::SecurityAttributes)),
         security_descriptor = @null(&Opaque),
@@ -452,9 +452,9 @@ func win_open_nul_inheritable(for_write: bool): Result$[&Opaque, Error] {
         @null(&Opaque)
     );
     if (!os_pipe_handle_valid(h)) {
-        return Result$[&Opaque, Error]::Error{ windows::last_error() };
+        return Result$[&Opaque]::Error{ windows::last_error() };
     }
-    return Result$[&Opaque, Error]::Value{ h };
+    return Result$[&Opaque]::Value{ h };
 }
 
 @internal
@@ -469,23 +469,23 @@ func win_prepare_stdio_handle(
     std_id: u32,
     is_stdin: bool,
     owned_pipe: &Pipe
-): Result$[WinStdioHandle, Error] {
+): Result$[WinStdioHandle] {
     match (io)
     ::Inherit {
         let h = windows::GetStdHandle(std_id);
         if (!os_pipe_handle_valid(h)) {
-            return Result$[WinStdioHandle, Error]::Value{
+            return Result$[WinStdioHandle]::Value{
                 WinStdioHandle{ handle = @null(&Opaque), close_after_spawn = false },
             };
         }
         match (win_dup_inheritable(h))
         ::Value as dup_h {
-            return Result$[WinStdioHandle, Error]::Value{
+            return Result$[WinStdioHandle]::Value{
                 WinStdioHandle{ handle = dup_h, close_after_spawn = true },
             };
         }
         ::Error {
-            return Result$[WinStdioHandle, Error]::Value{
+            return Result$[WinStdioHandle]::Value{
                 WinStdioHandle{ handle = h, close_after_spawn = false },
             };
         }
@@ -493,12 +493,12 @@ func win_prepare_stdio_handle(
     ::Null {
         match (win_open_nul_inheritable(!is_stdin))
         ::Value as nh {
-            return Result$[WinStdioHandle, Error]::Value{
+            return Result$[WinStdioHandle]::Value{
                 WinStdioHandle{ handle = nh, close_after_spawn = true },
             };
         }
         ::Error as err {
-            return Result$[WinStdioHandle, Error]::Error{ err };
+            return Result$[WinStdioHandle]::Error{ err };
         }
     }
     ::Piped {
@@ -507,7 +507,7 @@ func win_prepare_stdio_handle(
             set owned_pipe = p;
         }
         ::Error as err {
-            return Result$[WinStdioHandle, Error]::Error{ err };
+            return Result$[WinStdioHandle]::Error{ err };
         }
         let child_end = @var(*(owned_pipe.inner.write_handle));
         if (is_stdin) {
@@ -516,21 +516,21 @@ func win_prepare_stdio_handle(
         if (windows::SetHandleInformation(*child_end, windows::HANDLE_FLAG_INHERIT, windows::HANDLE_FLAG_INHERIT) == 0_i32) {
             let err = windows::last_error();
             let _cp = Pipe::close(owned_pipe);
-            return Result$[WinStdioHandle, Error]::Error{ err };
+            return Result$[WinStdioHandle]::Error{ err };
         }
-        return Result$[WinStdioHandle, Error]::Value{
+        return Result$[WinStdioHandle]::Value{
             WinStdioHandle{ handle = *child_end, close_after_spawn = false },
         };
     }
     ::File as f {
         match (win_dup_inheritable(*(f.inner.handle)))
         ::Value as dup_h {
-            return Result$[WinStdioHandle, Error]::Value{
+            return Result$[WinStdioHandle]::Value{
                 WinStdioHandle{ handle = dup_h, close_after_spawn = true },
             };
         }
         ::Error as err {
-            return Result$[WinStdioHandle, Error]::Error{ err };
+            return Result$[WinStdioHandle]::Error{ err };
         }
     }
     ::Pipe as p {
@@ -540,12 +540,12 @@ func win_prepare_stdio_handle(
         }
         match (win_dup_inheritable(*src))
         ::Value as dup_h {
-            return Result$[WinStdioHandle, Error]::Value{
+            return Result$[WinStdioHandle]::Value{
                 WinStdioHandle{ handle = dup_h, close_after_spawn = true },
             };
         }
         ::Error as err {
-            return Result$[WinStdioHandle, Error]::Error{ err };
+            return Result$[WinStdioHandle]::Error{ err };
         }
     }
 }
@@ -555,7 +555,7 @@ func win_spawn_core(
     options: ChildOptions,
     ext_out_handle: &Opaque,
     ext_err_handle: &Opaque
-): Result$[OsChild, Error] {
+): Result$[OsChild] {
     let page_alloc = Page::allocator();
 
     // 1. Build quoted UTF-8 command line then convert to mutable UTF-16.
@@ -565,12 +565,12 @@ func win_spawn_core(
     }
     let cst = win_build_command_line(options.program, options.args, cmd_utf8);
     if (cst is ::Error) {
-        return Result$[OsChild, Error]::Error{ cst as ::Error };
+        return Result$[OsChild]::Error{ cst as ::Error };
     }
     let cmd_w = @var_uninit(WinWidePath);
     let wst = win_wide_path_init(cmd_w, Buffer::as_string(cmd_utf8), "");
     if (wst is ::Error) {
-        return Result$[OsChild, Error]::Error{ wst as ::Error };
+        return Result$[OsChild]::Error{ wst as ::Error };
     }
     defer {
         win_wide_path_destroy(cmd_w);
@@ -586,7 +586,7 @@ func win_spawn_core(
     if (options.current_dir is ::Some) {
         let st_cwd = win_wide_fs_path_init(cwd_w, options.current_dir as ::Some, "");
         if (st_cwd is ::Error) {
-            return Result$[OsChild, Error]::Error{ st_cwd as ::Error };
+            return Result$[OsChild]::Error{ st_cwd as ::Error };
         }
         set cwd_ptr = win_wide_path_ptr(cwd_w);
     }
@@ -606,7 +606,7 @@ func win_spawn_core(
         } else {
             let est = win_build_env_block(entries, env_blk);
             if (est is ::Error) {
-                return Result$[OsChild, Error]::Error{ est as ::Error };
+                return Result$[OsChild]::Error{ est as ::Error };
             }
             set env_ptr = @bitcast(&readonly Opaque, *(env_blk.ptr));
         }
@@ -627,7 +627,7 @@ func win_spawn_core(
 
     let in_res = win_prepare_stdio_handle(options.stdin, windows::STD_INPUT_HANDLE, true, stdin_pipe);
     if (in_res is ::Error) {
-        return Result$[OsChild, Error]::Error{ in_res as ::Error };
+        return Result$[OsChild]::Error{ in_res as ::Error };
     }
     let in_h = in_res as ::Value;
     defer {
@@ -640,7 +640,7 @@ func win_spawn_core(
     if (!os_pipe_handle_valid(ext_out_handle)) {
         let out_res = win_prepare_stdio_handle(options.stdout, windows::STD_OUTPUT_HANDLE, false, stdout_pipe);
         if (out_res is ::Error) {
-            return Result$[OsChild, Error]::Error{ out_res as ::Error };
+            return Result$[OsChild]::Error{ out_res as ::Error };
         }
         set out_h = out_res as ::Value;
     }
@@ -654,7 +654,7 @@ func win_spawn_core(
     if (!os_pipe_handle_valid(ext_err_handle)) {
         let err_res = win_prepare_stdio_handle(options.stderr, windows::STD_ERROR_HANDLE, false, stderr_pipe);
         if (err_res is ::Error) {
-            return Result$[OsChild, Error]::Error{ err_res as ::Error };
+            return Result$[OsChild]::Error{ err_res as ::Error };
         }
         set err_h = err_res as ::Value;
     }
@@ -685,7 +685,7 @@ func win_spawn_core(
         pi
     );
     if (ok == 0_i32) {
-        return Result$[OsChild, Error]::Error{ windows::last_error() };
+        return Result$[OsChild]::Error{ windows::last_error() };
     }
 
     // Close primary thread handle and child-side pipe ends in parent immediately.
@@ -695,7 +695,7 @@ func win_spawn_core(
     let _s3 = Pipe::shutdown_write(stderr_pipe);
 
     set succeeded = true;
-    return Result$[OsChild, Error]::Value{
+    return Result$[OsChild]::Value{
         OsChild{
             process_handle = *(pi.process),
             pid = *(pi.process_id),
@@ -707,7 +707,7 @@ func win_spawn_core(
 }
 
 @internal
-func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
+func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     Mutex::lock(g_win_spawn_mutex);
     defer {
         Mutex::unlock(g_win_spawn_mutex);
@@ -716,59 +716,59 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
 }
 
 @internal
-func os_child_join(inner: &OsChild): Result$[ExitStatus, Error] {
+func os_child_join(inner: &OsChild): Result$[ExitStatus] {
     let h = *(inner.process_handle);
     let wait_rc = windows::WaitForSingleObject(h, windows::INFINITE);
     if (wait_rc != windows::WAIT_OBJECT_0) {
         let err = windows::last_error();
         win_child_close_all(inner);
-        return Result$[ExitStatus, Error]::Error{ err };
+        return Result$[ExitStatus]::Error{ err };
     }
     let code = @var(0_u32);
     if (windows::GetExitCodeProcess(h, code) == 0_i32) {
         let err = windows::last_error();
         win_child_close_all(inner);
-        return Result$[ExitStatus, Error]::Error{ err };
+        return Result$[ExitStatus]::Error{ err };
     }
     win_child_close_all(inner);
-    return Result$[ExitStatus, Error]::Value{
+    return Result$[ExitStatus]::Value{
         ExitStatus::Exited{ @bitcast(i32, *code) },
     };
 }
 
 @internal
-func os_child_try_join(inner: &OsChild): Result$[Option$[ExitStatus], Error] {
+func os_child_try_join(inner: &OsChild): Result$[Option$[ExitStatus]] {
     let h = *(inner.process_handle);
     let wait_rc = windows::WaitForSingleObject(h, 0_u32);
     if (wait_rc == windows::WAIT_TIMEOUT) {
-        return Result$[Option$[ExitStatus], Error]::Value{ Option$[ExitStatus]::None };
+        return Result$[Option$[ExitStatus]]::Value{ Option$[ExitStatus]::None };
     }
     if (wait_rc != windows::WAIT_OBJECT_0) {
-        return Result$[Option$[ExitStatus], Error]::Error{ windows::last_error() };
+        return Result$[Option$[ExitStatus]]::Error{ windows::last_error() };
     }
     let code = @var(0_u32);
     if (windows::GetExitCodeProcess(h, code) == 0_i32) {
         let err = windows::last_error();
         win_child_close_all(inner);
-        return Result$[Option$[ExitStatus], Error]::Error{ err };
+        return Result$[Option$[ExitStatus]]::Error{ err };
     }
     win_child_close_all(inner);
-    return Result$[Option$[ExitStatus], Error]::Value{
+    return Result$[Option$[ExitStatus]]::Value{
         Option$[ExitStatus]::Some{ ExitStatus::Exited{ @bitcast(i32, *code) } },
     };
 }
 
 @internal
-func os_child_kill(inner: &OsChild): Status$[Error] {
+func os_child_kill(inner: &OsChild): Status {
     let h = *(inner.process_handle);
     if (windows::TerminateProcess(h, 1_u32) == 0_i32) {
         let code = windows::GetLastError();
         if (code == windows::ERROR_ACCESS_DENIED && windows::WaitForSingleObject(h, 0_u32) == windows::WAIT_OBJECT_0) {
-            return Status$[Error]::Success;
+            return Status::Success;
         }
-        return Status$[Error]::Error{ windows::error_from_code(code) };
+        return Status::Error{ windows::error_from_code(code) };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 // =========================================================================
@@ -782,7 +782,7 @@ struct WinCapturePipe {
 }
 
 @internal
-func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe, Error] {
+func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe] {
     let pid = windows::GetCurrentProcessId();
     let attempt = @var(0u);
     while (*attempt < 16u) {
@@ -801,7 +801,7 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe, Error] {
         let name_w = @var_uninit(WinWidePath);
         let nst = win_wide_path_init(name_w, Writer::buffered_string(w), "");
         if (nst is ::Error) {
-            return Result$[WinCapturePipe, Error]::Error{ nst as ::Error };
+            return Result$[WinCapturePipe]::Error{ nst as ::Error };
         }
         defer {
             win_wide_path_destroy(name_w);
@@ -827,7 +827,7 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe, Error] {
             if (code == windows::ERROR_ACCESS_DENIED || code == windows::ERROR_PIPE_BUSY) {
                 continue;
             }
-            return Result$[WinCapturePipe, Error]::Error{ windows::error_from_code(code) };
+            return Result$[WinCapturePipe]::Error{ windows::error_from_code(code) };
         }
 
         let sa = @var(windows::SecurityAttributes{
@@ -847,15 +847,15 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe, Error] {
         if (!os_pipe_handle_valid(client)) {
             let err = windows::last_error();
             let _cs = windows::CloseHandle(server);
-            return Result$[WinCapturePipe, Error]::Error{ err };
+            return Result$[WinCapturePipe]::Error{ err };
         }
 
-        return Result$[WinCapturePipe, Error]::Value{
+        return Result$[WinCapturePipe]::Value{
             WinCapturePipe{ server_read = server, client_write = client },
         };
     }
 
-    return Result$[WinCapturePipe, Error]::Error{ Error::from_kind(ErrorKind::AlreadyExists) };
+    return Result$[WinCapturePipe]::Error{ Error::from_kind(ErrorKind::AlreadyExists) };
 }
 
 @internal
@@ -867,7 +867,7 @@ func win_capture_issue_reads(
     dst: &Buffer,
     pending: &bool,
     done: &bool
-): Status$[Error] {
+): Status {
     while (!(*done) && !(*pending)) {
         set ov = @zeroed(windows::Overlapped);
         set ov.event = event_h;
@@ -878,14 +878,14 @@ func win_capture_issue_reads(
                 let code = windows::GetLastError();
                 if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
                     set done = true;
-                    return Status$[Error]::Success;
+                    return Status::Success;
                 }
-                return Status$[Error]::Error{ windows::error_from_code(code) };
+                return Status::Error{ windows::error_from_code(code) };
             }
             let n = @itoi(usize, *got);
             if (n == 0u) {
                 set done = true;
-                return Status$[Error]::Success;
+                return Status::Success;
             }
             let st = Buffer::push_view(dst, View$[u8]{ data = buf.data, len = n });
             if (st is ::Error) {
@@ -896,15 +896,15 @@ func win_capture_issue_reads(
         let code = windows::GetLastError();
         if (code == windows::ERROR_IO_PENDING) {
             set pending = true;
-            return Status$[Error]::Success;
+            return Status::Success;
         }
         if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
             set done = true;
-            return Status$[Error]::Success;
+            return Status::Success;
         }
-        return Status$[Error]::Error{ windows::error_from_code(code) };
+        return Status::Error{ windows::error_from_code(code) };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
@@ -915,7 +915,7 @@ func win_capture_complete_read(
     dst: &Buffer,
     pending: &bool,
     done: &bool
-): Status$[Error] {
+): Status {
     set pending = false;
     let got = @var(0_u32);
     let ok = windows::GetOverlappedResult(handle, ov, got, windows::TRUE);
@@ -923,14 +923,14 @@ func win_capture_complete_read(
         let code = windows::GetLastError();
         if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
             set done = true;
-            return Status$[Error]::Success;
+            return Status::Success;
         }
-        return Status$[Error]::Error{ windows::error_from_code(code) };
+        return Status::Error{ windows::error_from_code(code) };
     }
     let n = @itoi(usize, *got);
     if (n == 0u) {
         set done = true;
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return Buffer::push_view(dst, View$[u8]{ data = buf.data, len = n });
 }
@@ -950,7 +950,7 @@ func os_child_capture_output(
     options: ChildOptions,
     stdout: &Buffer,
     stderr: &Buffer
-): Result$[ExitStatus, Error] {
+): Result$[ExitStatus] {
     // Serialize inheritable capture pipe creation + CreateProcessW + parent child-handle closure
     // so concurrent spawns on other threads never inherit our pipe write ends (preventing EOF deadlocks).
     let spawn_locked = @var(true);
@@ -963,7 +963,7 @@ func os_child_capture_output(
 
     let out_pair_res = win_create_capture_pipe(0_u32);
     if (out_pair_res is ::Error) {
-        return Result$[ExitStatus, Error]::Error{ out_pair_res as ::Error };
+        return Result$[ExitStatus]::Error{ out_pair_res as ::Error };
     }
     let out_pair = @var(out_pair_res as ::Value);
     defer {
@@ -977,7 +977,7 @@ func os_child_capture_output(
 
     let err_pair_res = win_create_capture_pipe(1_u32);
     if (err_pair_res is ::Error) {
-        return Result$[ExitStatus, Error]::Error{ err_pair_res as ::Error };
+        return Result$[ExitStatus]::Error{ err_pair_res as ::Error };
     }
     let err_pair = @var(err_pair_res as ::Value);
     defer {
@@ -996,7 +996,7 @@ func os_child_capture_output(
         @null(&readonly u16)
     );
     if (!os_pipe_handle_valid(ev_out)) {
-        return Result$[ExitStatus, Error]::Error{ windows::last_error() };
+        return Result$[ExitStatus]::Error{ windows::last_error() };
     }
     defer {
         let _ce = windows::CloseHandle(ev_out);
@@ -1009,7 +1009,7 @@ func os_child_capture_output(
         @null(&readonly u16)
     );
     if (!os_pipe_handle_valid(ev_err)) {
-        return Result$[ExitStatus, Error]::Error{ windows::last_error() };
+        return Result$[ExitStatus]::Error{ windows::last_error() };
     }
     defer {
         let _ce = windows::CloseHandle(ev_err);
@@ -1025,7 +1025,7 @@ func os_child_capture_output(
     Mutex::unlock(g_win_spawn_mutex);
 
     if (spawn_res is ::Error) {
-        return Result$[ExitStatus, Error]::Error{ spawn_res as ::Error };
+        return Result$[ExitStatus]::Error{ spawn_res as ::Error };
     }
     let child = @var(Child{ inner = spawn_res as ::Value });
     defer {
@@ -1063,7 +1063,7 @@ func os_child_capture_output(
         out_done
     );
     if (st0 is ::Error) {
-        return Result$[ExitStatus, Error]::Error{ st0 as ::Error };
+        return Result$[ExitStatus]::Error{ st0 as ::Error };
     }
     let st1 = win_capture_issue_reads(
         *(err_pair.server_read),
@@ -1075,7 +1075,7 @@ func os_child_capture_output(
         err_done
     );
     if (st1 is ::Error) {
-        return Result$[ExitStatus, Error]::Error{ st1 as ::Error };
+        return Result$[ExitStatus]::Error{ st1 as ::Error };
     }
 
     while (!(*out_done) || !(*err_done)) {
@@ -1098,7 +1098,7 @@ func os_child_capture_output(
 
         let rc = windows::WaitForMultipleObjects(*n_wait, handles[0u], windows::FALSE, windows::INFINITE);
         if (rc == windows::WAIT_FAILED || rc >= *n_wait) {
-            return Result$[ExitStatus, Error]::Error{ windows::last_error() };
+            return Result$[ExitStatus]::Error{ windows::last_error() };
         }
         let which = *slots[@itoi(usize, rc)];
         if (which == 0_u8) {
@@ -1111,7 +1111,7 @@ func os_child_capture_output(
                 out_done
             );
             if (cs is ::Error) {
-                return Result$[ExitStatus, Error]::Error{ cs as ::Error };
+                return Result$[ExitStatus]::Error{ cs as ::Error };
             }
             let is_st = win_capture_issue_reads(
                 *(out_pair.server_read),
@@ -1123,7 +1123,7 @@ func os_child_capture_output(
                 out_done
             );
             if (is_st is ::Error) {
-                return Result$[ExitStatus, Error]::Error{ is_st as ::Error };
+                return Result$[ExitStatus]::Error{ is_st as ::Error };
             }
         } else {
             let cs = win_capture_complete_read(
@@ -1135,7 +1135,7 @@ func os_child_capture_output(
                 err_done
             );
             if (cs is ::Error) {
-                return Result$[ExitStatus, Error]::Error{ cs as ::Error };
+                return Result$[ExitStatus]::Error{ cs as ::Error };
             }
             let is_st = win_capture_issue_reads(
                 *(err_pair.server_read),
@@ -1147,7 +1147,7 @@ func os_child_capture_output(
                 err_done
             );
             if (is_st is ::Error) {
-                return Result$[ExitStatus, Error]::Error{ is_st as ::Error };
+                return Result$[ExitStatus]::Error{ is_st as ::Error };
             }
         }
     }

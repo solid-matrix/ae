@@ -51,41 +51,41 @@ func os_console_is_terminal(stream: Console): bool {
 }
 
 @internal
-func os_console_enable_vt(stream: Console): Status$[Error] {
+func os_console_enable_vt(stream: Console): Status {
     let h = win_std_handle(stream);
     if (!win_handle_is_terminal(h)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Unsupported) };
+        return Status::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
     let mode = @var(0_u32);
     if (windows::GetConsoleMode(h, mode) == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
     let flag = @var(windows::ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     if (stream is ::Stdin) {
         set flag = windows::ENABLE_VIRTUAL_TERMINAL_INPUT;
     }
     if (windows::SetConsoleMode(h, *mode | *flag) == 0_i32) {
-        return Status$[Error]::Error{ windows::last_error() };
+        return Status::Error{ windows::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_console_size(stream: Console): Result$[ConsoleSize, Error] {
+func os_console_size(stream: Console): Result$[ConsoleSize] {
     let h = win_std_handle(stream);
     if (!win_handle_is_terminal(h)) {
-        return Result$[ConsoleSize, Error]::Error{ Error::from_kind(ErrorKind::Unsupported) };
+        return Result$[ConsoleSize]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
     let info = @var(@zeroed(windows::ConsoleScreenBufferInfo));
     if (windows::GetConsoleScreenBufferInfo(h, info) == 0_i32) {
-        return Result$[ConsoleSize, Error]::Error{ windows::last_error() };
+        return Result$[ConsoleSize]::Error{ windows::last_error() };
     }
     let cols = *(info.window.right) - *(info.window.left) + 1_i16;
     let rows = *(info.window.bottom) - *(info.window.top) + 1_i16;
     if (cols <= 0_i16 || rows <= 0_i16) {
-        return Result$[ConsoleSize, Error]::Error{ Error::from_kind(ErrorKind::IoFailed) };
+        return Result$[ConsoleSize]::Error{ Error::from_kind(ErrorKind::IoFailed) };
     }
-    return Result$[ConsoleSize, Error]::Value{
+    return Result$[ConsoleSize]::Value{
         ConsoleSize{
             columns = @itoi(u16, cols),
             rows = @itoi(u16, rows),
@@ -126,7 +126,7 @@ func win_utf8_complete_prefix(data: View$[u8]): usize {
 }
 
 @internal
-func win_write_raw_all(h: &Opaque, data: View$[u8]): Status$[Error] {
+func win_write_raw_all(h: &Opaque, data: View$[u8]): Status {
     let off = @var(0u);
     while (*off < data.len) {
         let chunk = usize::min(data.len - *off, WIN_MAX_IO_CHUNK);
@@ -139,18 +139,18 @@ func win_write_raw_all(h: &Opaque, data: View$[u8]): Status$[Error] {
             @null(&windows::Overlapped)
         );
         if (ok == 0_i32) {
-            return Status$[Error]::Error{ windows::last_error() };
+            return Status::Error{ windows::last_error() };
         }
         if (*written == 0_u32) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
+            return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
         set off = *off + @itoi(usize, *written);
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status$[Error] {
+func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status {
     let wide = @var_uninit([512u]u16);
     let off = @var(0u);
     while (*off < data.len) {
@@ -172,7 +172,7 @@ func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status$[Error] {
             512_i32
         );
         if (wlen <= 0_i32) {
-            return Status$[Error]::Error{ windows::last_error() };
+            return Status::Error{ windows::last_error() };
         }
         let wtotal = @itoi(usize, wlen);
         let woff = @var(0u);
@@ -186,26 +186,26 @@ func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status$[Error] {
                 @null(&Opaque)
             );
             if (ok == 0_i32) {
-                return Status$[Error]::Error{ windows::last_error() };
+                return Status::Error{ windows::last_error() };
             }
             if (*written == 0_u32) {
-                return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
+                return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
             }
             set woff = *woff + @itoi(usize, *written);
         }
         set off = *off + *step;
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 @internal
-func os_console_write_all(stream: Console, data: View$[u8]): Status$[Error] {
+func os_console_write_all(stream: Console, data: View$[u8]): Status {
     if (data.len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let h = win_std_handle(stream);
     if (!win_handle_is_valid(h)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidHandle) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidHandle) };
     }
     if (win_handle_is_terminal(h)) {
         return win_write_console_utf8(h, data);
@@ -214,10 +214,10 @@ func os_console_write_all(stream: Console, data: View$[u8]): Status$[Error] {
 }
 
 @internal
-func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Status$[Error] {
+func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Status {
     let h = win_std_handle(stream);
     if (!win_handle_is_valid(h)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidHandle) };
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidHandle) };
     }
     if (!win_handle_is_terminal(h)) {
         let pending = Writer::buffered(w);
@@ -229,7 +229,7 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
             Writer::clear(w);
         }
         if (data.len == 0u) {
-            return Status$[Error]::Success;
+            return Status::Success;
         }
         if (data.len >= Writer::cap(w)) {
             return win_write_raw_all(h, data);
@@ -247,7 +247,7 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
             }
             Writer::clear(w);
         }
-        return Status$[Error]::Success;
+        return Status::Success;
     }
 
     let rem_data = @var(data);
@@ -295,7 +295,7 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
     }
 
     if ((*rem_data).len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     let cap = Writer::cap(w);
     if (cap == 0u) {
@@ -316,18 +316,18 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
             }
             return win_write_console_utf8(h, leftover);
         }
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     return Writer::write(w, *rem_data);
 }
 
 @internal
-func win_stdout_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error] {
+func win_stdout_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status {
     return win_console_drain_impl(Console::Stdout, w, data);
 }
 
 @internal
-func win_stderr_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error] {
+func win_stderr_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status {
     return win_console_drain_impl(Console::Stderr, w, data);
 }
 
@@ -340,7 +340,7 @@ func os_console_writer(stream: Console, buffer: Slice$[u8]): Writer {
 }
 
 @internal
-func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
+func os_console_read(dst: Slice$[u8]): Result$[usize] {
     // Drain any pending UTF-8 tail bytes from a previous small-slice ReadConsoleW call.
     Mutex::lock(g_win_stdin_mutex);
     let plen = @itoi(usize, *g_win_stdin_pending_len);
@@ -357,13 +357,13 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
         }
         set g_win_stdin_pending_len = @itoi(u8, rem);
         Mutex::unlock(g_win_stdin_mutex);
-        return Result$[usize, Error]::Value{ take };
+        return Result$[usize]::Value{ take };
     }
     Mutex::unlock(g_win_stdin_mutex);
 
     let h = win_std_handle(Console::Stdin);
     if (!win_handle_is_valid(h)) {
-        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::InvalidHandle) };
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::InvalidHandle) };
     }
     if (!win_handle_is_terminal(h)) {
         let chunk = usize::min(dst.len, WIN_MAX_IO_CHUNK);
@@ -378,11 +378,11 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
         if (ok == 0_i32) {
             let code = windows::GetLastError();
             if (code == windows::ERROR_BROKEN_PIPE) {
-                return Result$[usize, Error]::Value{ 0u };
+                return Result$[usize]::Value{ 0u };
             }
-            return Result$[usize, Error]::Error{ windows::error_from_code(code) };
+            return Result$[usize]::Error{ windows::error_from_code(code) };
         }
-        return Result$[usize, Error]::Value{ @itoi(usize, *got) };
+        return Result$[usize]::Value{ @itoi(usize, *got) };
     }
 
     // Interactive Windows Console UTF-16 -> UTF-8 read (zero heap, handles surrogate pairs).
@@ -399,10 +399,10 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
             @null(&Opaque)
         );
         if (ok == 0_i32) {
-            return Result$[usize, Error]::Error{ windows::last_error() };
+            return Result$[usize]::Error{ windows::last_error() };
         }
         if (*got_units == 0_u32) {
-            return Result$[usize, Error]::Value{ 0u };
+            return Result$[usize]::Value{ 0u };
         }
         let units = @var(@itoi(usize, *got_units));
         let last_u = *(wide[*units - 1u]);
@@ -423,19 +423,19 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
             @null(&writeonly i32)
         );
         if (written <= 0_i32) {
-            return Result$[usize, Error]::Error{ windows::last_error() };
+            return Result$[usize]::Error{ windows::last_error() };
         }
-        return Result$[usize, Error]::Value{ @itoi(usize, written) };
+        return Result$[usize]::Value{ @itoi(usize, written) };
     }
 
     // Small caller slice (< 6 bytes): read 1 UTF-16 char (or surrogate pair), spill remainder to 6B slot.
     let pair = @var_uninit([2u]u16);
     let got1 = @var(0_u32);
     if (windows::ReadConsoleW(h, pair[0u], 1_u32, got1, @null(&Opaque)) == 0_i32) {
-        return Result$[usize, Error]::Error{ windows::last_error() };
+        return Result$[usize]::Error{ windows::last_error() };
     }
     if (*got1 == 0_u32) {
-        return Result$[usize, Error]::Value{ 0u };
+        return Result$[usize]::Value{ 0u };
     }
     let units = @var(1_i32);
     let first_u = *(pair[0u]);
@@ -457,7 +457,7 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
         @null(&writeonly i32)
     );
     if (n_utf8 <= 0_i32) {
-        return Result$[usize, Error]::Error{ windows::last_error() };
+        return Result$[usize]::Error{ windows::last_error() };
     }
     let total = @itoi(usize, n_utf8);
     let take = usize::min(dst.len, total);
@@ -473,5 +473,5 @@ func os_console_read(dst: Slice$[u8]): Result$[usize, Error] {
         set g_win_stdin_pending_len = @itoi(u8, rem);
         Mutex::unlock(g_win_stdin_mutex);
     }
-    return Result$[usize, Error]::Value{ take };
+    return Result$[usize]::Value{ take };
 }

@@ -28,14 +28,14 @@ func test_chacha20_poly1305_rfc8439_vectors() {
     // Tampered tag rejected without mutating buffer
     let bad_tag = @var(*tag);
     set bad_tag[15u] = *(bad_tag[15u]) ^ 1_u8;
-    let err = testing::assert_status_err$[Error](
+    let err = testing::assert_status_err(
         ChaCha20Poly1305::open_in_place(aead, *nonce, ad_s, Slice$[u8]::from_array$[114u](buf), *bad_tag),
         "bad tag"
     );
     testing::assert_u64_eq(@itoi(u64, err.code), @itoi(u64, ERR_AUTH_FAILED), "bad tag err code");
 
     // Valid open recovers exact plaintext
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         ChaCha20Poly1305::open_in_place(aead, *nonce, ad_s, Slice$[u8]::from_array$[114u](buf), *tag),
         "open_in_place ok"
     );
@@ -57,7 +57,7 @@ func test_xchacha20_poly1305_draft_vectors() {
 
     let aead = @var(XChaCha20Poly1305::make(key));
     let sealed = @var_uninit([130u]u8);
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, Slice$[u8]::from_array$[130u](sealed)),
         "xchacha seal"
     );
@@ -73,7 +73,7 @@ func test_xchacha20_poly1305_draft_vectors() {
     );
 
     let opened = @var_uninit([114u]u8);
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         XChaCha20Poly1305::open(aead, *nonce, ad_s, View$[u8]::from_array$[130u](sealed), Slice$[u8]::from_array$[114u](opened)),
         "xchacha open"
     );
@@ -85,19 +85,19 @@ func test_xchacha20_poly1305_draft_vectors() {
     let small_open = @var_uninit([113u]u8);
     let big_open = @var_uninit([115u]u8);
     testing::assert(
-        testing::assert_status_err$[Error](XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, Slice$[u8]::from_array$[129u](small_seal)), "xchacha small seal").kind == ErrorKind::BufferTooSmall,
+        testing::assert_status_err(XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, Slice$[u8]::from_array$[129u](small_seal)), "xchacha small seal").kind == ErrorKind::BufferTooSmall,
         "xchacha small seal kind"
     );
     testing::assert(
-        testing::assert_status_err$[Error](XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, Slice$[u8]::from_array$[131u](big_seal)), "xchacha big seal").kind == ErrorKind::InvalidLength,
+        testing::assert_status_err(XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, Slice$[u8]::from_array$[131u](big_seal)), "xchacha big seal").kind == ErrorKind::InvalidLength,
         "xchacha big seal kind"
     );
     testing::assert(
-        testing::assert_status_err$[Error](XChaCha20Poly1305::open(aead, *nonce, ad_s, View$[u8]::from_array$[130u](sealed), Slice$[u8]::from_array$[113u](small_open)), "xchacha small open").kind == ErrorKind::BufferTooSmall,
+        testing::assert_status_err(XChaCha20Poly1305::open(aead, *nonce, ad_s, View$[u8]::from_array$[130u](sealed), Slice$[u8]::from_array$[113u](small_open)), "xchacha small open").kind == ErrorKind::BufferTooSmall,
         "xchacha small open kind"
     );
     testing::assert(
-        testing::assert_status_err$[Error](XChaCha20Poly1305::open(aead, *nonce, ad_s, View$[u8]::from_array$[130u](sealed), Slice$[u8]::from_array$[115u](big_open)), "xchacha big open").kind == ErrorKind::InvalidLength,
+        testing::assert_status_err(XChaCha20Poly1305::open(aead, *nonce, ad_s, View$[u8]::from_array$[130u](sealed), Slice$[u8]::from_array$[115u](big_open)), "xchacha big open").kind == ErrorKind::InvalidLength,
         "xchacha big open kind"
     );
 }

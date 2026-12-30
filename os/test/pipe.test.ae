@@ -2,7 +2,7 @@
 
 @test
 func test_pipe_io_shutdown_and_eof() {
-    let pipe = @var(testing::assert_ok$[Pipe, Error](Pipe::open(), @location()));
+    let pipe = @var(testing::assert_ok$[Pipe](Pipe::open(), @location()));
     defer {
         let _st = Pipe::close(pipe);
     }
@@ -13,23 +13,23 @@ func test_pipe_io_shutdown_and_eof() {
 
     // Empty read/write are no-ops.
     testing::assert_eq_fmt$[usize](
-        testing::assert_ok$[usize, Error](Pipe::write(pipe, View$[u8]::empty()), @location()),
+        testing::assert_ok$[usize](Pipe::write(pipe, View$[u8]::empty()), @location()),
         0u,
         @location()
     );
     testing::assert_eq_fmt$[usize](
-        testing::assert_ok$[usize, Error](Pipe::read(pipe, Slice$[u8]::empty()), @location()),
+        testing::assert_ok$[usize](Pipe::read(pipe, Slice$[u8]::empty()), @location()),
         0u,
         @location()
     );
 
     // Basic write_all -> read_exact.
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         Pipe::write_all(pipe, String::as_view("hello-pipe")),
         @location()
     );
     let exact_buf = @var_uninit([10u]u8);
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         Pipe::read_exact(pipe, Slice$[u8]::from_array$[10u](exact_buf)),
         @location()
     );
@@ -40,17 +40,17 @@ func test_pipe_io_shutdown_and_eof() {
     );
 
     // Write more, then shutdown_write to signal EOF, then read_all into Buffer.
-    testing::assert_status_ok$[Error](
+    testing::assert_status_ok(
         Pipe::write_all(pipe, String::as_view("tail-payload-123")),
         @location()
     );
-    testing::assert_status_ok$[Error](Pipe::shutdown_write(pipe), @location());
+    testing::assert_status_ok(Pipe::shutdown_write(pipe), @location());
     testing::assert(!Pipe::is_writable(pipe), @location());
     testing::assert(Pipe::is_readable(pipe), @location());
     testing::assert(Pipe::is_valid(pipe), @location());
 
     // Idempotent second shutdown_write and Closed error on subsequent write.
-    testing::assert_status_ok$[Error](Pipe::shutdown_write(pipe), @location());
+    testing::assert_status_ok(Pipe::shutdown_write(pipe), @location());
     let _we = testing::assert_err_kind$[usize](
         Pipe::write(pipe, String::as_view("x")),
         ErrorKind::Closed,
@@ -65,15 +65,15 @@ func test_pipe_io_shutdown_and_eof() {
     defer {
         Buffer::destroy(dst);
     }
-    testing::assert_status_ok$[Error](Buffer::push_string(dst, "pre:"), @location());
-    let n_read = testing::assert_ok$[usize, Error](Pipe::read_all(pipe, dst), @location());
+    testing::assert_status_ok(Buffer::push_string(dst, "pre:"), @location());
+    let n_read = testing::assert_ok$[usize](Pipe::read_all(pipe, dst), @location());
     testing::assert_eq_fmt$[usize](n_read, 16u, @location());
     testing::assert_str_eq(Buffer::as_string(dst), "pre:tail-payload-123", @location());
 
     // At EOF: read returns 0, read_exact returns UnexpectedEnd.
     let one = @var_uninit([1u]u8);
     testing::assert_eq_fmt$[usize](
-        testing::assert_ok$[usize, Error](
+        testing::assert_ok$[usize](
             Pipe::read(pipe, Slice$[u8]::from_array$[1u](one)),
             @location()
         ),
@@ -87,7 +87,7 @@ func test_pipe_io_shutdown_and_eof() {
     );
 
     // shutdown_read + idempotent close.
-    testing::assert_status_ok$[Error](Pipe::shutdown_read(pipe), @location());
+    testing::assert_status_ok(Pipe::shutdown_read(pipe), @location());
     testing::assert(!Pipe::is_readable(pipe), @location());
     testing::assert(!Pipe::is_valid(pipe), @location());
     let _re = testing::assert_err_kind$[usize](
@@ -95,23 +95,23 @@ func test_pipe_io_shutdown_and_eof() {
         ErrorKind::Closed,
         @location()
     );
-    testing::assert_status_ok$[Error](Pipe::close(pipe), @location());
-    testing::assert_status_ok$[Error](Pipe::close(pipe), @location());
+    testing::assert_status_ok(Pipe::close(pipe), @location());
+    testing::assert_status_ok(Pipe::close(pipe), @location());
 }
 
 @test
 func test_pipe_as_reader_and_as_writer() {
-    let pipe = @var(testing::assert_ok$[Pipe, Error](Pipe::open(), @location()));
+    let pipe = @var(testing::assert_ok$[Pipe](Pipe::open(), @location()));
     defer {
         let _st = Pipe::close(pipe);
     }
 
     let wbuf = @var_uninit([16u]u8);
     let w = @var(Pipe::as_writer(pipe, Slice$[u8]::from_array$[16u](wbuf)));
-    testing::assert_status_ok$[Error](Writer::write_string(w, "line-one\n"), @location());
-    testing::assert_status_ok$[Error](Writer::write_string(w, "line-two\n"), @location());
-    testing::assert_status_ok$[Error](Writer::flush(w), @location());
-    testing::assert_status_ok$[Error](Pipe::shutdown_write(pipe), @location());
+    testing::assert_status_ok(Writer::write_string(w, "line-one\n"), @location());
+    testing::assert_status_ok(Writer::write_string(w, "line-two\n"), @location());
+    testing::assert_status_ok(Writer::flush(w), @location());
+    testing::assert_status_ok(Pipe::shutdown_write(pipe), @location());
 
     let rbuf = @var_uninit([8u]u8);
     let r = @var(Pipe::as_reader(pipe, Slice$[u8]::from_array$[8u](rbuf)));
@@ -128,11 +128,11 @@ func test_pipe_as_reader_and_as_writer() {
     let tmp = @var_uninit([7u]u8);
     let tmp_slice = Slice$[u8]::from_array$[7u](tmp);
     while (true) {
-        let n = testing::assert_ok$[usize, Error](Reader::read(r, tmp_slice), @location());
+        let n = testing::assert_ok$[usize](Reader::read(r, tmp_slice), @location());
         if (n == 0u) {
             break;
         }
-        testing::assert_status_ok$[Error](
+        testing::assert_status_ok(
             Buffer::push_view(out, View$[u8]{ data = tmp[0u], len = n }),
             @location()
         );
@@ -142,14 +142,14 @@ func test_pipe_as_reader_and_as_writer() {
 
 @test
 func test_pipe_broken_pipe_write_returns_error_not_crash() {
-    let pipe = @var(testing::assert_ok$[Pipe, Error](Pipe::open(), @location()));
+    let pipe = @var(testing::assert_ok$[Pipe](Pipe::open(), @location()));
     defer {
         let _st = Pipe::close(pipe);
     }
 
     // Close the read end while keeping the write end open; writing must return BrokenPipe
     // cleanly on all platforms without terminating the process via SIGPIPE on Unix.
-    testing::assert_status_ok$[Error](Pipe::shutdown_read(pipe), @location());
+    testing::assert_status_ok(Pipe::shutdown_read(pipe), @location());
     let _e1 = testing::assert_err_kind$[usize](
         Pipe::write(pipe, String::as_view("broken-pipe-probe")),
         ErrorKind::BrokenPipe,

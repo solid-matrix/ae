@@ -193,16 +193,16 @@ func Scrypt::derive(
     salt: View$[u8],
     params: ScryptParams,
     dst: Slice$[u8]
-): Status$[Error] {
+): Status {
     if (params.log_n == 0_u8 || params.log_n > 30_u8 || params.r == 0_u32 || params.p == 0_u32) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let rp_u64 = @itoi(u64, params.r) * @itoi(u64, params.p);
     if (rp_u64 >= 0x4000_0000_u64) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     if (dst.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status::Success;
     }
 
     let r = @itoi(usize, params.r);
@@ -211,28 +211,28 @@ func Scrypt::derive(
 
     // Check buffer sizes against usize overflow
     let block_bytes_res = usize::checked_mul(128u, r);
-    if (block_bytes_res is Result$[usize, Error]::Err) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    if (block_bytes_res is ::Error) {
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let block_bytes = block_bytes_res as Result$[usize, Error]::Ok;
+    let block_bytes = block_bytes_res as ::Value;
 
     let b_len_res = usize::checked_mul(block_bytes, p);
     let v_bytes_res = usize::checked_mul(block_bytes, n);
     let xy_bytes_res = usize::checked_mul(block_bytes, 2u);
-    if (b_len_res is Result$[usize, Error]::Err
-        || v_bytes_res is Result$[usize, Error]::Err
-        || xy_bytes_res is Result$[usize, Error]::Err) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    if (b_len_res is ::Error
+        || v_bytes_res is ::Error
+        || xy_bytes_res is ::Error) {
+        return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let b_len = b_len_res as Result$[usize, Error]::Ok;
-    let v_bytes = v_bytes_res as Result$[usize, Error]::Ok;
-    let xy_bytes = xy_bytes_res as Result$[usize, Error]::Ok;
+    let b_len = b_len_res as ::Value;
+    let v_bytes = v_bytes_res as ::Value;
+    let xy_bytes = xy_bytes_res as ::Value;
 
     let b_res = Allocator::alloc_raw(alloc, b_len, 4u);
-    if (b_res is Result$[&u8, Error]::Err) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    if (b_res is ::Error) {
+        return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let b_ptr = b_res as Result$[&u8, Error]::Ok;
+    let b_ptr = b_res as ::Value;
     let b_buf = Slice$[u8]{ data = b_ptr, len = b_len };
     defer {
         Memory::volatile_zero_bytes(b_ptr, b_len);
@@ -240,27 +240,27 @@ func Scrypt::derive(
     }
 
     let v_res = Allocator::alloc_raw(alloc, v_bytes, 4u);
-    if (v_res is Result$[&u8, Error]::Err) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    if (v_res is ::Error) {
+        return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let v_raw = v_res as Result$[&u8, Error]::Ok;
+    let v_raw = v_res as ::Value;
     defer {
         Memory::volatile_zero_bytes(v_raw, v_bytes);
         Allocator::free_raw(alloc, v_raw, v_bytes, 4u);
     }
 
     let xy_res = Allocator::alloc_raw(alloc, xy_bytes, 4u);
-    if (xy_res is Result$[&u8, Error]::Err) {
-        return Status$[Error]::Err{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
+    if (xy_res is ::Error) {
+        return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let xy_raw = xy_res as Result$[&u8, Error]::Ok;
+    let xy_raw = xy_res as ::Value;
     defer {
         Memory::volatile_zero_bytes(xy_raw, xy_bytes);
         Allocator::free_raw(alloc, xy_raw, xy_bytes, 4u);
     }
 
     let st1 = Pbkdf2Sha256::derive(password, salt, 1_u32, b_buf);
-    if (st1 is Status$[Error]::Err) {
+    if (st1 is ::Error) {
         return st1;
     }
 

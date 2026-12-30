@@ -46,13 +46,13 @@ func test_x25519_rfc7748_vectors() {
     assert_hex_eq(View$[u8]::from_array$[32u](alice_kp.public), "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a", "x25519 alice pub");
     assert_hex_eq(View$[u8]::from_array$[32u](bob_kp.public), "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f", "x25519 bob pub");
 
-    let sh_a = @var(testing::assert_ok$[[32u]u8, Error](X25519::diffie_hellman(alice_kp.secret, *(bob_kp.public)), "dh alice"));
-    let sh_b = @var(testing::assert_ok$[[32u]u8, Error](X25519::diffie_hellman(bob_kp.secret, *(alice_kp.public)), "dh bob"));
+    let sh_a = @var(testing::assert_ok$[[32u]u8](X25519::diffie_hellman(alice_kp.secret, *(bob_kp.public)), "dh alice"));
+    let sh_b = @var(testing::assert_ok$[[32u]u8](X25519::diffie_hellman(bob_kp.secret, *(alice_kp.public)), "dh bob"));
     assert_hex_eq(View$[u8]::from_array$[32u](sh_a), "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742", "x25519 shared");
     testing::assert(ct_equal(View$[u8]::from_array$[32u](sh_a), View$[u8]::from_array$[32u](sh_b)), "x25519 symmetric");
 
     // Low-order point rejection (all zeros)
-    let low_err = testing::assert_err$[[32u]u8, Error](X25519::diffie_hellman(alice_sk, @zeroed([32u]u8)), "x25519 low order");
+    let low_err = testing::assert_err$[[32u]u8](X25519::diffie_hellman(alice_sk, @zeroed([32u]u8)), "x25519 low order");
     testing::assert_u64_eq(@itoi(u64, low_err.code), @itoi(u64, ERR_LOW_ORDER_POINT), "x25519 low order code");
 
     // X25519::generate_keypair DH roundtrip
@@ -62,7 +62,7 @@ func test_x25519_rfc7748_vectors() {
     let ga = @var(X25519::generate_keypair(rng));
     let gb = @var(X25519::generate_keypair(rng));
     testing::assert(!ct_equal(View$[u8]::from_array$[32u](ga.public), View$[u8]::from_array$[32u](gb.public)), "x25519 generate distinct keys");
-    let gsh_a = @var(testing::assert_ok$[[32u]u8, Error](X25519::diffie_hellman(ga.secret, *(gb.public)), "x25519 gen dh a"));
-    let gsh_b = @var(testing::assert_ok$[[32u]u8, Error](X25519::diffie_hellman(gb.secret, *(ga.public)), "x25519 gen dh b"));
+    let gsh_a = @var(testing::assert_ok$[[32u]u8](X25519::diffie_hellman(ga.secret, *(gb.public)), "x25519 gen dh a"));
+    let gsh_b = @var(testing::assert_ok$[[32u]u8](X25519::diffie_hellman(gb.secret, *(ga.public)), "x25519 gen dh b"));
     testing::assert(ct_equal(View$[u8]::from_array$[32u](gsh_a), View$[u8]::from_array$[32u](gsh_b)), "x25519 gen dh symmetric");
 }

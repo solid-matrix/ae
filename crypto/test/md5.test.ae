@@ -37,8 +37,8 @@ func test_md5_streaming_and_writer() {
 
     Md5::reset(h);
     let w = @var(Md5::as_writer(h));
-    testing::assert_status_ok$[Error](Writer::write_string(w, "abcdefghijklmnopqrstuvwxyz"), "md5 writer write");
-    testing::assert_status_ok$[Error](Writer::flush(w), "md5 writer flush");
+    testing::assert_status_ok(Writer::write_string(w, "abcdefghijklmnopqrstuvwxyz"), "md5 writer write");
+    testing::assert_status_ok(Writer::flush(w), "md5 writer flush");
     let wd = @var(Md5::finish(h));
     assert_hex_eq(View$[u8]::from_array$[16u](wd), "c3fcd3d76192e4007dfb496cca67e13b", "md5 via core::Writer");
 }

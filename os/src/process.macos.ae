@@ -14,7 +14,7 @@ func os_process_id(): u32 {
 }
 
 @internal
-func os_process_exe_path(dst: &Buffer): Status$[Error] {
+func os_process_exe_path(dst: &Buffer): Status {
     let stack = @var_uninit([1024u]u8);
     let sz = @var(MACOS_EXE_STACK_CAP);
     if (macos::_NSGetExecutablePath(stack[0u], sz) == 0_i32) {
@@ -24,11 +24,11 @@ func os_process_exe_path(dst: &Buffer): Status$[Error] {
 
     let needed = @itoi(usize, *sz);
     if (needed == 0u) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Unknown) };
+        return Status::Error{ Error::from_kind(ErrorKind::Unknown) };
     }
     let alloc_res = Allocator::alloc_raw(Page::allocator(), needed, 1u);
     if (alloc_res is ::Error) {
-        return Status$[Error]::Error{ alloc_res as ::Error };
+        return Status::Error{ alloc_res as ::Error };
     }
     let ptr = alloc_res as ::Value;
     defer {
@@ -37,7 +37,7 @@ func os_process_exe_path(dst: &Buffer): Status$[Error] {
 
     let sz2 = @var(*sz);
     if (macos::_NSGetExecutablePath(ptr, sz2) != 0_i32) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::BufferTooSmall) };
+        return Status::Error{ Error::from_kind(ErrorKind::BufferTooSmall) };
     }
     let len2 = macos_cstr_len(ptr);
     return Buffer::push_view(dst, View$[u8]{ data = ptr, len = len2 });

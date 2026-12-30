@@ -138,15 +138,15 @@ func test_property_integer_invariants() {
         let v = @var(1_u64);
         while (*v <= 40_u64) {
             let g = gcd_u64(*u, *v);
-            let l = testing::assert_ok$[u64, Error](lcm_u64(*u, *v), "lcm small");
+            let l = testing::assert_ok$[u64](lcm_u64(*u, *v), "lcm small");
             testing::assert(g * l == *u * *v, "gcd * lcm == u * v");
             set v = *v + 1_u64;
         }
         let base = @var(2_u64);
         while (*base <= 10_u64) {
-            let p = testing::assert_ok$[u32, Error](ilog_u64(*u * 1000_u64, *base), "ilog");
-            let lo = testing::assert_ok$[u64, Error](checked_pow_u64(*base, p), "base^p");
-            let hi = testing::assert_ok$[u64, Error](checked_pow_u64(*base, p + 1_u32), "base^(p+1)");
+            let p = testing::assert_ok$[u32](ilog_u64(*u * 1000_u64, *base), "ilog");
+            let lo = testing::assert_ok$[u64](checked_pow_u64(*base, p), "base^p");
+            let hi = testing::assert_ok$[u64](checked_pow_u64(*base, p + 1_u32), "base^(p+1)");
             testing::assert(lo <= *u * 1000_u64 && *u * 1000_u64 < hi, "base^ilog <= n < base^(ilog+1)");
             set base = *base + 1_u64;
         }

@@ -695,11 +695,11 @@ func p384_point_to_compressed(p: P384Point): [49u]u8 {
 }
 
 @internal
-func p384_parse_public_point(pub_bytes: View$[u8]): Result$[P384Point, Error] {
+func p384_parse_public_point(pub_bytes: View$[u8]): Result$[P384Point] {
     if (pub_bytes.len == 97u) {
         let prefix = *@offset(pub_bytes.data, 0i);
         if (prefix != 0x04_u8) {
-            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[P384Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let xb = @var_uninit([48u]u8);
         let yb = @var_uninit([48u]u8);
@@ -708,7 +708,7 @@ func p384_parse_public_point(pub_bytes: View$[u8]): Result$[P384Point, Error] {
         let x = u384_from_be_bytes(xb);
         let y = u384_from_be_bytes(yb);
         if (u384_gte(x, P384_P) || u384_gte(y, P384_P)) {
-            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[P384Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let xm = p384_fe_to_mont(x);
         let ym = p384_fe_to_mont(y);
@@ -718,20 +718,20 @@ func p384_parse_public_point(pub_bytes: View$[u8]): Result$[P384Point, Error] {
         let three_x = p384_fe_add(p384_fe_add(xm, xm), xm);
         let rhs = p384_fe_add(p384_fe_sub(x3, three_x), P384_B_MONT);
         if (!u384_equal(lhs, rhs)) {
-            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[P384Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        return Result$[P384Point, Error]::Ok{ P384Point{ x = xm, y = ym, z = P384_P_R1 } };
+        return Result$[P384Point]::Value{ P384Point{ x = xm, y = ym, z = P384_P_R1 } };
     }
     if (pub_bytes.len == 49u) {
         let prefix = *@offset(pub_bytes.data, 0i);
         if (prefix != 0x02_u8 && prefix != 0x03_u8) {
-            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[P384Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let xb = @var_uninit([48u]u8);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 48u);
         let x = u384_from_be_bytes(xb);
         if (u384_gte(x, P384_P)) {
-            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[P384Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let xm = p384_fe_to_mont(x);
         let x2 = p384_fe_sq(xm);
@@ -740,15 +740,15 @@ func p384_parse_public_point(pub_bytes: View$[u8]): Result$[P384Point, Error] {
         let rhs = p384_fe_add(p384_fe_sub(x3, three_x), P384_B_MONT);
         let ym_cand = u384_mont_pow(rhs, P384_P_PLUS_1_DIV_4, P384_P_R1, P384_P, P384_P0_INV);
         if (!u384_equal(p384_fe_sq(ym_cand), rhs)) {
-            return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+            return Result$[P384Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
         let y_std = p384_fe_from_mont(ym_cand);
         let want_odd = (prefix & 1_u8) != 0_u8;
         let is_odd = (y_std.l[0u] & 1_u64) != 0_u64;
         let ym = u384_ct_select(want_odd != is_odd, u384_neg_mod(ym_cand, P384_P), ym_cand);
-        return Result$[P384Point, Error]::Ok{ P384Point{ x = xm, y = ym, z = P384_P_R1 } };
+        return Result$[P384Point]::Value{ P384Point{ x = xm, y = ym, z = P384_P_R1 } };
     }
-    return Result$[P384Point, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+    return Result$[P384Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
 }
 
 @internal
@@ -826,10 +826,10 @@ func rfc6979_sha384_next_k(drbg: &Rfc6979Sha384): U384 {
 }
 
 @internal
-func p384_sign_core(secret: &readonly [48u]u8, digest: [48u]u8, extra: View$[u8]): Result$[[96u]u8, Error] {
+func p384_sign_core(secret: &readonly [48u]u8, digest: [48u]u8, extra: View$[u8]): Result$[[96u]u8] {
     let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
-        return Result$[[96u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[96u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let db = @var(digest);
     let z = u384_reduce_once(u384_from_be_bytes(db), P384_N);
@@ -865,9 +865,9 @@ func p384_sign_core(secret: &readonly [48u]u8, digest: [48u]u8, extra: View$[u8]
         Memory::copy_bytes(sig[0u], rb[0u], 48u);
         Memory::copy_bytes(sig[48u], sb_out[0u], 48u);
         secure_zero$[Rfc6979Sha384](drbg);
-        return Result$[[96u]u8, Error]::Ok{ *sig };
+        return Result$[[96u]u8]::Value{ *sig };
     }
-    return Result$[[96u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    return Result$[[96u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
 }
 
 // =========================================================================
@@ -925,100 +925,100 @@ func P384::generate_keypair(rng: &Random): P384Keypair {
 
 /// 从 48 字节大端私钥引用派生 97 字节未压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P384::public_from_secret(secret: &readonly [48u]u8): Result$[[97u]u8, Error] {
+func P384::public_from_secret(secret: &readonly [48u]u8): Result$[[97u]u8] {
     let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
-        return Result$[[97u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[97u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = p384_point_mul(p384_point_generator(), d);
-    return Result$[[97u]u8, Error]::Ok{ p384_point_to_uncompressed(pt) };
+    return Result$[[97u]u8]::Value{ p384_point_to_uncompressed(pt) };
 }
 
 /// 从 48 字节大端私钥引用派生 49 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P384::public_compressed_from_secret(secret: &readonly [48u]u8): Result$[[49u]u8, Error] {
+func P384::public_compressed_from_secret(secret: &readonly [48u]u8): Result$[[49u]u8] {
     let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
-        return Result$[[49u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[49u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = p384_point_mul(p384_point_generator(), d);
-    return Result$[[49u]u8, Error]::Ok{ p384_point_to_compressed(pt) };
+    return Result$[[49u]u8]::Value{ p384_point_to_compressed(pt) };
 }
 
 /// 从 48 字节私钥引用构造 P-384 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P384::keypair_from_secret(secret: &readonly [48u]u8): Result$[P384Keypair, Error] {
+func P384::keypair_from_secret(secret: &readonly [48u]u8): Result$[P384Keypair] {
     let pub_res = P384::public_from_secret(secret);
-    if ((pub_res is Result$[[97u]u8, Error]::Err)) {
-        return Result$[P384Keypair, Error]::Err{ (pub_res as Result$[[97u]u8, Error]::Err) };
+    if ((pub_res is ::Error)) {
+        return Result$[P384Keypair]::Error{ (pub_res as ::Error) };
     }
-    return Result$[P384Keypair, Error]::Ok{
+    return Result$[P384Keypair]::Value{
         P384Keypair{
             secret = *secret,
-            public = (pub_res as Result$[[97u]u8, Error]::Ok),
+            public = (pub_res as ::Value),
         },
     };
 }
 
 /// 校验并转换 P-384 公钥（兼容 49/97 字节 SEC 1 格式）为 49 字节压缩 SEC 1 编码。
 @public
-func P384::compress_public(public_key: View$[u8]): Result$[[49u]u8, Error] {
+func P384::compress_public(public_key: View$[u8]): Result$[[49u]u8] {
     let pt_res = p384_parse_public_point(public_key);
-    if ((pt_res is Result$[P384Point, Error]::Err)) {
-        return Result$[[49u]u8, Error]::Err{ (pt_res as Result$[P384Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Result$[[49u]u8]::Error{ (pt_res as ::Error) };
     }
-    return Result$[[49u]u8, Error]::Ok{ p384_point_to_compressed((pt_res as Result$[P384Point, Error]::Ok)) };
+    return Result$[[49u]u8]::Value{ p384_point_to_compressed((pt_res as ::Value)) };
 }
 
 /// 校验并转换 P-384 公钥（兼容 49/97 字节 SEC 1 格式）为 97 字节未压缩 SEC 1 编码。
 @public
-func P384::decompress_public(public_key: View$[u8]): Result$[[97u]u8, Error] {
+func P384::decompress_public(public_key: View$[u8]): Result$[[97u]u8] {
     let pt_res = p384_parse_public_point(public_key);
-    if ((pt_res is Result$[P384Point, Error]::Err)) {
-        return Result$[[97u]u8, Error]::Err{ (pt_res as Result$[P384Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Result$[[97u]u8]::Error{ (pt_res as ::Error) };
     }
-    return Result$[[97u]u8, Error]::Ok{ p384_point_to_uncompressed((pt_res as Result$[P384Point, Error]::Ok)) };
+    return Result$[[97u]u8]::Value{ p384_point_to_uncompressed((pt_res as ::Value)) };
 }
 
 /// 执行 P-384 ECDH 密钥交换（按只读引用接收私钥，自动校验私钥与对端曲线点，兼容 49/97 字节公钥），返回 48 字节共享 `x` 坐标。
 @public
-func P384::diffie_hellman(secret: &readonly [48u]u8, peer_public: View$[u8]): Result$[[48u]u8, Error] {
+func P384::diffie_hellman(secret: &readonly [48u]u8, peer_public: View$[u8]): Result$[[48u]u8] {
     let d = u384_from_be_bytes(secret);
     if (!u384_is_valid_scalar(d, P384_N)) {
-        return Result$[[48u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[[48u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt_res = p384_parse_public_point(peer_public);
-    if ((pt_res is Result$[P384Point, Error]::Err)) {
-        return Result$[[48u]u8, Error]::Err{ (pt_res as Result$[P384Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Result$[[48u]u8]::Error{ (pt_res as ::Error) };
     }
-    let shared_pt = p384_point_mul((pt_res as Result$[P384Point, Error]::Ok), d);
+    let shared_pt = p384_point_mul((pt_res as ::Value), d);
     let x_out = @var_uninit([48u]u8);
     let y_out = @var_uninit([48u]u8);
     if (!p384_point_to_affine_bytes(shared_pt, x_out, y_out)) {
-        return Result$[[48u]u8, Error]::Err{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
+        return Result$[[48u]u8]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
     let out = *x_out;
     secure_zero$[[48u]u8](x_out);
     secure_zero$[[48u]u8](y_out);
-    return Result$[[48u]u8, Error]::Ok{ out };
+    return Result$[[48u]u8]::Value{ out };
 }
 
 /// 使用 SHA-384 与 RFC 6979 确定性 Nonce 对 `message` 生成 96 字节 P-384 ECDSA 签名（`r || s`）。
 @public
-func P384::sign(secret: &readonly [48u]u8, message: View$[u8]): Result$[[96u]u8, Error] {
+func P384::sign(secret: &readonly [48u]u8, message: View$[u8]): Result$[[96u]u8] {
     let digest = Sha384::hash(message);
     return p384_sign_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 RFC 6979 确定性 Nonce 对预哈希 48 字节摘要 `digest` 生成 96 字节 P-384 ECDSA 签名（`r || s`）。
 @public
-func P384::sign_prehashed(secret: &readonly [48u]u8, digest: [48u]u8): Result$[[96u]u8, Error] {
+func P384::sign_prehashed(secret: &readonly [48u]u8, digest: [48u]u8): Result$[[96u]u8] {
     return p384_sign_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 SHA-384 与 RFC 6979 §3.6 混合随机熵（Hedged Nonce）对 `message` 生成 P-384 ECDSA 签名。
 @public
-func P384::sign_with_random(secret: &readonly [48u]u8, message: View$[u8], rng: &Random): Result$[[96u]u8, Error] {
+func P384::sign_with_random(secret: &readonly [48u]u8, message: View$[u8], rng: &Random): Result$[[96u]u8] {
     let extra = @var_uninit([48u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[48u](extra));
     let digest = Sha384::hash(message);
@@ -1029,12 +1029,12 @@ func P384::sign_with_random(secret: &readonly [48u]u8, message: View$[u8], rng: 
 
 /// 校验预哈希 48 字节摘要 `digest` 的 P-384 ECDSA 签名（公钥兼容 49/97 字节 SEC 1 格式）。
 @public
-func P384::verify_prehashed(public_key: View$[u8], digest: [48u]u8, signature: [96u]u8): Status$[Error] {
+func P384::verify_prehashed(public_key: View$[u8], digest: [48u]u8, signature: [96u]u8): Status {
     let pt_res = p384_parse_public_point(public_key);
-    if ((pt_res is Result$[P384Point, Error]::Err)) {
-        return Status$[Error]::Err{ (pt_res as Result$[P384Point, Error]::Err) };
+    if ((pt_res is ::Error)) {
+        return Status::Error{ (pt_res as ::Error) };
     }
-    let q_pt = (pt_res as Result$[P384Point, Error]::Ok);
+    let q_pt = (pt_res as ::Value);
 
     let sig_buf = @var(signature);
     let rb = @var_uninit([48u]u8);
@@ -1044,7 +1044,7 @@ func P384::verify_prehashed(public_key: View$[u8], digest: [48u]u8, signature: [
     let r = u384_from_be_bytes(rb);
     let s = u384_from_be_bytes(sb);
     if (!u384_is_valid_scalar(r, P384_N) || !u384_is_valid_scalar(s, P384_N)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
     let db = @var(digest);
@@ -1060,18 +1060,18 @@ func P384::verify_prehashed(public_key: View$[u8], digest: [48u]u8, signature: [
     let x_out = @var_uninit([48u]u8);
     let y_out = @var_uninit([48u]u8);
     if (!p384_point_to_affine_bytes(sum_pt, x_out, y_out)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     let v = u384_reduce_once(u384_from_be_bytes(x_out), P384_N);
     if (!u384_equal(v, r)) {
-        return Status$[Error]::Err{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
+        return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    return Status$[Error]::Ok;
+    return Status::Success;
 }
 
 /// 使用 SHA-384 校验 `message` 的 P-384 ECDSA 签名（公钥兼容 49/97 字节 SEC 1 格式）。
 @public
-func P384::verify(public_key: View$[u8], message: View$[u8], signature: [96u]u8): Status$[Error] {
+func P384::verify(public_key: View$[u8], message: View$[u8], signature: [96u]u8): Status {
     let digest = Sha384::hash(message);
     return P384::verify_prehashed(public_key, digest, signature);
 }

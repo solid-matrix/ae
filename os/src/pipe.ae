@@ -16,27 +16,27 @@ func pipe_empty(): Pipe {
 }
 
 @internal
-func pipe_reader_fill(ctx: &Opaque, dst: Slice$[u8]): Result$[usize, Error] {
+func pipe_reader_fill(ctx: &Opaque, dst: Slice$[u8]): Result$[usize] {
     return Pipe::read(@bitcast(&Pipe, ctx), dst);
 }
 
 @internal
-func pipe_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error] {
+func pipe_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status {
     let p = @bitcast(&Pipe, ctx);
     while (Writer::buffered(w).len > 0u) {
         let pending = Writer::buffered(w);
         let res = Pipe::write(p, pending);
         if (res is ::Error) {
-            return Status$[Error]::Error{ res as ::Error };
+            return Status::Error{ res as ::Error };
         }
         let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
+            return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
         Writer::consume(w, n);
     }
     if (data.len == 0u) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     if (data.len >= Writer::cap(w)) {
         return Pipe::write_all(p, data);
@@ -50,19 +50,19 @@ func pipe_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error
 
 /// 打开一条新的匿名管道（默认不向子进程泄漏句柄）。
 @public
-func Pipe::open(): Result$[Pipe, Error] {
+func Pipe::open(): Result$[Pipe] {
     let res = os_pipe_open();
     if (res is ::Error) {
-        return Result$[Pipe, Error]::Error{ res as ::Error };
+        return Result$[Pipe]::Error{ res as ::Error };
     }
-    return Result$[Pipe, Error]::Value{
+    return Result$[Pipe]::Value{
         Pipe{ inner = res as ::Value },
     };
 }
 
 /// 关闭管道全部剩余端点（幂等）。
 @public
-func Pipe::close(pipe: &Pipe): Status$[Error] {
+func Pipe::close(pipe: &Pipe): Status {
     let st_r = os_pipe_shutdown_read(pipe.inner);
     let st_w = os_pipe_shutdown_write(pipe.inner);
     if (st_r is ::Error) {
@@ -73,13 +73,13 @@ func Pipe::close(pipe: &Pipe): Status$[Error] {
 
 /// 原地关闭管道读端（幂等；不改变 `Pipe` 所有权债务）。
 @public
-func Pipe::shutdown_read(pipe: &Pipe): Status$[Error] {
+func Pipe::shutdown_read(pipe: &Pipe): Status {
     return os_pipe_shutdown_read(pipe.inner);
 }
 
 /// 原地关闭管道写端以向对端发送 EOF（幂等；不改变 `Pipe` 所有权债务）。
 @public
-func Pipe::shutdown_write(pipe: &Pipe): Status$[Error] {
+func Pipe::shutdown_write(pipe: &Pipe): Status {
     return os_pipe_shutdown_write(pipe.inner);
 }
 
@@ -107,42 +107,42 @@ func Pipe::is_writable(pipe: &readonly Pipe): bool {
 
 /// 从管道读端读取至多 `dst.len` 字节；对端写端全部关闭时返回 `Value(0u)`。
 @public
-func Pipe::read(pipe: &Pipe, dst: Slice$[u8]): Result$[usize, Error] {
+func Pipe::read(pipe: &Pipe, dst: Slice$[u8]): Result$[usize] {
     if (!Pipe::is_readable(pipe)) {
-        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     if (dst.len == 0u) {
-        return Result$[usize, Error]::Value{ 0u };
+        return Result$[usize]::Value{ 0u };
     }
     return os_pipe_read(pipe.inner, dst);
 }
 
 /// 循环读取直至填满 `dst`；提前遇到 EOF 返回 `ErrorKind::UnexpectedEnd`。
 @public
-func Pipe::read_exact(pipe: &Pipe, dst: Slice$[u8]): Status$[Error] {
+func Pipe::read_exact(pipe: &Pipe, dst: Slice$[u8]): Status {
     if (!Pipe::is_readable(pipe)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Status::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let off = @var(0u);
     while (*off < dst.len) {
         let res = os_pipe_read(pipe.inner, Slice$[u8]::sub(dst, *off, dst.len - *off));
         if (res is ::Error) {
-            return Status$[Error]::Error{ res as ::Error };
+            return Status::Error{ res as ::Error };
         }
         let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::UnexpectedEnd) };
+            return Status::Error{ Error::from_kind(ErrorKind::UnexpectedEnd) };
         }
         set off = *off + n;
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 /// 持续读取管道直至 EOF，追加写入 `dst` 并返回新增字节数；出错时回滚 `dst`。
 @public
-func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize, Error] {
+func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize] {
     if (!Pipe::is_readable(pipe)) {
-        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let start_len = Buffer::len(dst);
     let chunk = @var_uninit([4096u]u8);
@@ -152,7 +152,7 @@ func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize, Error] {
         let res = os_pipe_read(pipe.inner, chunk_slice);
         if (res is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize, Error]::Error{ res as ::Error };
+            return Result$[usize]::Error{ res as ::Error };
         }
         let n = res as ::Value;
         if (n == 0u) {
@@ -161,43 +161,43 @@ func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize, Error] {
         let st = Buffer::push_view(dst, View$[u8]{ data = chunk[0u], len = n });
         if (st is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize, Error]::Error{ st as ::Error };
+            return Result$[usize]::Error{ st as ::Error };
         }
     }
-    return Result$[usize, Error]::Value{ Buffer::len(dst) - start_len };
+    return Result$[usize]::Value{ Buffer::len(dst) - start_len };
 }
 
 /// 向管道写端写入至多 `data.len` 字节并返回实际写入字节数。
 @public
-func Pipe::write(pipe: &Pipe, data: View$[u8]): Result$[usize, Error] {
+func Pipe::write(pipe: &Pipe, data: View$[u8]): Result$[usize] {
     if (!Pipe::is_writable(pipe)) {
-        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     if (data.len == 0u) {
-        return Result$[usize, Error]::Value{ 0u };
+        return Result$[usize]::Value{ 0u };
     }
     return os_pipe_write(pipe.inner, data);
 }
 
 /// 循环写入直至 `data` 全部发送完毕。
 @public
-func Pipe::write_all(pipe: &Pipe, data: View$[u8]): Status$[Error] {
+func Pipe::write_all(pipe: &Pipe, data: View$[u8]): Status {
     if (!Pipe::is_writable(pipe)) {
-        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
+        return Status::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let off = @var(0u);
     while (*off < data.len) {
         let res = os_pipe_write(pipe.inner, View$[u8]::sub(data, *off, data.len - *off));
         if (res is ::Error) {
-            return Status$[Error]::Error{ res as ::Error };
+            return Status::Error{ res as ::Error };
         }
         let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
+            return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
         set off = *off + n;
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
 
 // =========================================================================

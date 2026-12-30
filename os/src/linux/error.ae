@@ -401,7 +401,7 @@ func linux_error_message(code_u: u32): String {
 }
 
 @public
-func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
+func format_error(w: &Writer, kind: ErrorKind, code: u32): Status {
     let msg = linux_error_message(code);
     if (msg.len != 0u || code == 0_u32) {
         return Error::format_parts(w, "linux", kind, msg);

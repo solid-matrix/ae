@@ -11,11 +11,11 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 }
 
 @internal
-func os_dir_open(path: String): Result$[OsDir, Error] {
+func os_dir_open(path: String): Result$[OsDir] {
     let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is ::Error) {
-        return Result$[OsDir, Error]::Error{ st as ::Error };
+        return Result$[OsDir]::Error{ st as ::Error };
     }
     defer {
         macos_cpath_destroy(cp);
@@ -38,16 +38,16 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
         if (err == macos::EINTR) {
             continue;
         }
-        return Result$[OsDir, Error]::Error{ macos::error_from_code(err) };
+        return Result$[OsDir]::Error{ macos::error_from_code(err) };
     }
 
     let dirp = macos::fdopendir(*fd);
     if (dirp == @null(&Opaque)) {
         let err = macos::get_errno();
         let _c = macos::close(*fd);
-        return Result$[OsDir, Error]::Error{ macos::error_from_code(err) };
+        return Result$[OsDir]::Error{ macos::error_from_code(err) };
     }
-    return Result$[OsDir, Error]::Value{ OsDir{ dirp = dirp } };
+    return Result$[OsDir]::Value{ OsDir{ dirp = dirp } };
 }
 
 @internal
@@ -77,7 +77,7 @@ func macos_dirent_kind(dirp: &Opaque, ent: &readonly macos::Dirent): FileKind {
 }
 
 @internal
-func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
+func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind] {
     let dirp = *(inner.dirp);
     while (true) {
         macos::set_errno(0_i32);
@@ -85,9 +85,9 @@ func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
         if (ent == @null(&macos::Dirent)) {
             let err = macos::get_errno();
             if (err == 0_i32) {
-                return Result$[FileKind, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+                return Result$[FileKind]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
             }
-            return Result$[FileKind, Error]::Error{ macos::error_from_code(err) };
+            return Result$[FileKind]::Error{ macos::error_from_code(err) };
         }
         let name_ptr = ent.d_name[0u];
         let name_len = @itoi(usize, *(ent.d_namlen));
@@ -99,22 +99,22 @@ func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind, Error] {
         }
         let st = Buffer::push_view(dst, View$[u8]{ data = name_ptr, len = name_len });
         if (st is ::Error) {
-            return Result$[FileKind, Error]::Error{ st as ::Error };
+            return Result$[FileKind]::Error{ st as ::Error };
         }
-        return Result$[FileKind, Error]::Value{ macos_dirent_kind(dirp, ent) };
+        return Result$[FileKind]::Value{ macos_dirent_kind(dirp, ent) };
     }
-    return Result$[FileKind, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+    return Result$[FileKind]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
 }
 
 @internal
-func os_dir_close(inner: &OsDir): Status$[Error] {
+func os_dir_close(inner: &OsDir): Status {
     let dirp = *(inner.dirp);
     set inner.dirp = @null(&Opaque);
     if (dirp == @null(&Opaque)) {
-        return Status$[Error]::Success;
+        return Status::Success;
     }
     if (macos::closedir(dirp) != 0_i32) {
-        return Status$[Error]::Error{ macos::last_error() };
+        return Status::Error{ macos::last_error() };
     }
-    return Status$[Error]::Success;
+    return Status::Success;
 }
