@@ -15,13 +15,10 @@ struct WinWidePath {
 }
 
 @internal
-func win_wide_path_empty(): WinWidePath {
-    return WinWidePath{
-        stack_buf = @zeroed([512u]u16),
-        heap_ptr = @null(&u16),
-        heap_cap = 0u,
-        len = 0u,
-    };
+func win_wide_path_init_empty(wp: &WinWidePath) {
+    set wp.heap_ptr = @null(&u16);
+    set wp.heap_cap = 0u;
+    set wp.len = 0u;
 }
 
 @internal
@@ -139,6 +136,7 @@ func win_ascii_copy_u16_to_u8(src: &readonly u16, len: usize, dst: &writeonly u8
 
 @internal
 func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): Status$[Error] {
+    win_wide_path_init_empty(wp);
     if (path.len > @itoi(usize, i32::MAX)) {
         return Status$[Error]::Err{ Error::from_kind(ErrorKind::NameTooLong) };
     }
@@ -544,7 +542,7 @@ func win_meta_from_handle(handle: &Opaque): Result$[FileMeta, Error] {
 
 @internal
 func os_fs_symlink_meta(path: String): Result$[FileMeta, Error] {
-    let wp = @var(win_wide_path_empty());
+    let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
@@ -578,7 +576,7 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta, Error] {
 
 @internal
 func os_fs_meta(path: String): Result$[FileMeta, Error] {
-    let wp = @var(win_wide_path_empty());
+    let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
@@ -663,7 +661,7 @@ func win_is_same_file(wfrom: &readonly u16, wto: &readonly u16): bool {
 
 @internal
 func os_fs_copy(from: String, to: String): Status$[Error] {
-    let wfrom = @var(win_wide_path_empty());
+    let wfrom = @var_uninit(WinWidePath);
     let st1 = win_wide_fs_path_init(wfrom, from, "");
     if (st1 is Status$[Error]::Err) {
         return st1;
@@ -671,7 +669,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
     defer {
         win_wide_path_destroy(wfrom);
     }
-    let wto = @var(win_wide_path_empty());
+    let wto = @var_uninit(WinWidePath);
     let st2 = win_wide_fs_path_init(wto, to, "");
     if (st2 is Status$[Error]::Err) {
         return st2;
@@ -694,7 +692,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
 
 @internal
 func os_fs_rename(from: String, to: String): Status$[Error] {
-    let wfrom = @var(win_wide_path_empty());
+    let wfrom = @var_uninit(WinWidePath);
     let st1 = win_wide_fs_path_init(wfrom, from, "");
     if (st1 is Status$[Error]::Err) {
         return st1;
@@ -702,7 +700,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
     defer {
         win_wide_path_destroy(wfrom);
     }
-    let wto = @var(win_wide_path_empty());
+    let wto = @var_uninit(WinWidePath);
     let st2 = win_wide_fs_path_init(wto, to, "");
     if (st2 is Status$[Error]::Err) {
         return st2;
@@ -723,7 +721,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
 
 @internal
 func os_fs_remove_file(path: String): Status$[Error] {
-    let wp = @var(win_wide_path_empty());
+    let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;
@@ -740,7 +738,7 @@ func os_fs_remove_file(path: String): Status$[Error] {
 
 @internal
 func os_fs_remove_symlink(path: String): Status$[Error] {
-    let wp = @var(win_wide_path_empty());
+    let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;
@@ -767,7 +765,7 @@ func os_fs_remove_symlink(path: String): Status$[Error] {
 
 @internal
 func os_fs_create_dir(path: String): Status$[Error] {
-    let wp = @var(win_wide_path_empty());
+    let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;
@@ -787,7 +785,7 @@ func os_fs_create_dir(path: String): Status$[Error] {
 
 @internal
 func os_fs_remove_dir(path: String): Status$[Error] {
-    let wp = @var(win_wide_path_empty());
+    let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return st;

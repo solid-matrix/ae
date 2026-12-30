@@ -12,7 +12,7 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 
 @internal
 func os_dir_open(path: String): Result$[OsDir, Error] {
-    let cp = @var(macos_cpath_empty());
+    let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return Result$[OsDir, Error]::Err{ st as Status$[Error]::Err };
@@ -20,13 +20,32 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
     defer {
         macos_cpath_destroy(cp);
     }
-    let dirp = macos::opendir(macos_cpath_ptr(cp));
-    if (dirp == @null(&Opaque)) {
-        return Result$[OsDir, Error]::Err{ macos::last_error() };
+
+    // Open with atomic O_DIRECTORY | O_CLOEXEC before wrapping with fdopendir to avoid
+    // any FD_CLOEXEC race window under concurrent Child::spawn.
+    let fd = @var(-1_i32);
+    while (true) {
+        let opened = macos::open(
+            macos_cpath_ptr(cp),
+            macos::O_RDONLY | macos::O_DIRECTORY | macos::O_CLOEXEC,
+            0_u32
+        );
+        if (opened >= 0_i32) {
+            set fd = opened;
+            break;
+        }
+        let err = macos::get_errno();
+        if (err == macos::EINTR) {
+            continue;
+        }
+        return Result$[OsDir, Error]::Err{ macos::error_from_code(err) };
     }
-    let dfd = macos::dirfd(dirp);
-    if (dfd >= 0_i32) {
-        let _rc = macos::fcntl(dfd, macos::F_SETFD, @itoi(isize, macos::FD_CLOEXEC));
+
+    let dirp = macos::fdopendir(*fd);
+    if (dirp == @null(&Opaque)) {
+        let err = macos::get_errno();
+        let _c = macos::close(*fd);
+        return Result$[OsDir, Error]::Err{ macos::error_from_code(err) };
     }
     return Result$[OsDir, Error]::Ok{ OsDir{ dirp = dirp } };
 }

@@ -19,7 +19,7 @@ func os_file_open(
     access: FileAccess,
     create: FileCreate
 ): Result$[OsFile, Error] {
-    let cp = @var(macos_cpath_empty());
+    let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return Result$[OsFile, Error]::Err{ st as Status$[Error]::Err };
@@ -160,6 +160,24 @@ func os_file_set_size(inner: OsFile, size: u64): Status$[Error] {
 
 @internal
 func os_file_sync(inner: OsFile): Status$[Error] {
+    // Prefer F_FULLFSYNC to flush drive write caches to permanent media on Darwin;
+    // fall back to fsync only on filesystems/devices where F_FULLFSYNC is unsupported.
+    while (true) {
+        if (macos::fcntl(inner.fd, macos::F_FULLFSYNC, 0i) != -1_i32) {
+            return Status$[Error]::Ok;
+        }
+        let err = macos::get_errno();
+        if (err == macos::EINTR) {
+            continue;
+        }
+        if (err == macos::ENOTSUP
+            || err == macos::EOPNOTSUPP
+            || err == macos::ENOTTY
+            || err == macos::EINVAL) {
+            break;
+        }
+        return Status$[Error]::Err{ macos::error_from_code(err) };
+    }
     while (true) {
         if (macos::fsync(inner.fd) == 0_i32) {
             return Status$[Error]::Ok;

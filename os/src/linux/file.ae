@@ -195,6 +195,9 @@ func access(pathname: &readonly u8, mode: i32) cdecl: i32;
 @public @import(libc, "opendir")
 func opendir(name: &readonly u8) cdecl: &Opaque;
 
+@public @import(libc, "fdopendir")
+func fdopendir(fd: i32) cdecl: &Opaque;
+
 @public @import(libc, "closedir")
 func closedir(dirp: &Opaque) cdecl: i32;
 

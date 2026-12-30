@@ -65,6 +65,11 @@ struct ByHandleFileInformation {
 }
 
 @public
+struct FileEndOfFileInfo {
+    end_of_file: i64,
+}
+
+@public
 struct Win32FileAttributeData {
     file_attributes: u32,
     creation_time: FileTime,

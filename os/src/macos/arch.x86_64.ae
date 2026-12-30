@@ -15,5 +15,8 @@ func fstatat(dirfd: i32, path: &readonly u8, buf: &writeonly Stat, flags: i32) c
 @public @import(libSystem, "opendir$INODE64")
 func opendir(name: &readonly u8) cdecl: &Opaque;
 
+@public @import(libSystem, "fdopendir$INODE64")
+func fdopendir(fd: i32) cdecl: &Opaque;
+
 @public @import(libSystem, "readdir$INODE64")
 func readdir(dirp: &Opaque) cdecl: &Dirent;

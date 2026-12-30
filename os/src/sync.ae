@@ -230,24 +230,16 @@ func Once::is_completed(once: &readonly Once): bool {
     return Atomic::load_acquire$[u32](once.state) == ONCE_STATE_COMPLETE;
 }
 
-/// 无类型裸原语：保证 `init_fn(ctx)` 在全部并发调用者中精确执行一次，其余调用者阻塞至其完成。
-@public
-func Once::call_raw(once: &Once, init_fn: &func(&Opaque), ctx: &Opaque) {
-    if (Atomic::load_acquire$[u32](once.state) == ONCE_STATE_COMPLETE) {
-        return;
-    }
-    if (init_fn == @null(&func(&Opaque))) {
-        trap("Once::call_raw: invalid argument: requires non-null init_fn");
-    }
-
+@internal
+func once_call_slow(once: &Once, init_fn: &func(&Opaque), ctx: &Opaque) {
     Mutex::lock(once.lock);
-    let cur = Atomic::load_acquire$[u32](once.state);
+    let cur = Atomic::load_relaxed$[u32](once.state);
     if (cur == ONCE_STATE_COMPLETE) {
         Mutex::unlock(once.lock);
         return;
     }
     if (cur == ONCE_STATE_RUNNING) {
-        while (Atomic::load_acquire$[u32](once.state) == ONCE_STATE_RUNNING) {
+        while (Atomic::load_relaxed$[u32](once.state) == ONCE_STATE_RUNNING) {
             Condition::wait(once.cond, once.lock);
         }
         Mutex::unlock(once.lock);
@@ -265,6 +257,18 @@ func Once::call_raw(once: &Once, init_fn: &func(&Opaque), ctx: &Opaque) {
     Mutex::unlock(once.lock);
 }
 
+/// 无类型裸原语：保证 `init_fn(ctx)` 在全部并发调用者中精确执行一次，其余调用者阻塞至其完成。
+@public
+func Once::call_raw(once: &Once, init_fn: &func(&Opaque), ctx: &Opaque) {
+    if (Atomic::load_acquire$[u32](once.state) == ONCE_STATE_COMPLETE) {
+        return;
+    }
+    if (init_fn == @null(&func(&Opaque))) {
+        trap("Once::call_raw: invalid argument: requires non-null init_fn");
+    }
+    once_call_slow(once, init_fn, ctx);
+}
+
 /// 类型安全封装：保证 `init_fn(ctx)` 在全部并发调用者中精确执行一次，其余调用者阻塞至其完成。
 @public
 func Once::call$[T](once: &Once, init_fn: &func(&T), ctx: &T) {
@@ -274,5 +278,5 @@ func Once::call$[T](once: &Once, init_fn: &func(&T), ctx: &T) {
     if (init_fn == @null(&func(&T))) {
         trap("Once::call: invalid argument: requires non-null init_fn");
     }
-    Once::call_raw(once, @bitcast(&func(&Opaque), init_fn), @bitcast(&Opaque, ctx));
+    once_call_slow(once, @bitcast(&func(&Opaque), init_fn), @bitcast(&Opaque, ctx));
 }

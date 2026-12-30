@@ -1,0 +1,4 @@
+// Linux x86_64 musl fstatat binding.
+
+@public @import(libc, "fstatat")
+func fstatat(dfd: i32, pathname: &readonly u8, buf: &writeonly Stat, flags: i32) cdecl: i32;

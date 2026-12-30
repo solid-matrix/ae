@@ -569,7 +569,7 @@ func win_spawn_core(
     if (cst is Status$[Error]::Err) {
         return Result$[OsChild, Error]::Err{ cst as Status$[Error]::Err };
     }
-    let cmd_w = @var(win_wide_path_empty());
+    let cmd_w = @var_uninit(WinWidePath);
     let wst = win_wide_path_init(cmd_w, Buffer::as_string(cmd_utf8), "");
     if (wst is Status$[Error]::Err) {
         return Result$[OsChild, Error]::Err{ wst as Status$[Error]::Err };
@@ -579,7 +579,8 @@ func win_spawn_core(
     }
 
     // 2. Optional working directory UTF-16.
-    let cwd_w = @var(win_wide_path_empty());
+    let cwd_w = @var_uninit(WinWidePath);
+    win_wide_path_init_empty(cwd_w);
     let cwd_ptr = @var(@null(&readonly u16));
     defer {
         win_wide_path_destroy(cwd_w);
@@ -799,7 +800,7 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe, Error] {
         let _w4 = Writer::write_string(w, "-");
         let _w5 = u32::format(w, slot, "");
 
-        let name_w = @var(win_wide_path_empty());
+        let name_w = @var_uninit(WinWidePath);
         let nst = win_wide_path_init(name_w, Writer::buffered_string(w), "");
         if (nst is Status$[Error]::Err) {
             return Result$[WinCapturePipe, Error]::Err{ nst as Status$[Error]::Err };

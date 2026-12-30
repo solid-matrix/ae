@@ -137,3 +137,94 @@ func test_windows_long_path_explicit_verbatim_prefix() {
     let meta = testing::assert_ok$[FileMeta, Error](FileSystem::meta(verb_dir), @location());
     testing::assert_eq_fmt$[FileKind](meta.kind, FileKind::Directory, @location());
 }
+
+@test
+func test_windows_file_set_size_atomic_cursor_and_cpu_count() {
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let alloc = Heap::as_allocator(heap);
+
+    let root_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(root_buf);
+    }
+    let root = make_test_root(root_buf, "win_hardening");
+    defer {
+        let _rm = FileSystem::remove_dir_all(root);
+    }
+
+    let path_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(path_buf);
+    }
+    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, root), @location());
+    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, "\\eof.bin"), @location());
+
+    let f = @var(testing::assert_ok$[File, Error](
+        File::open(Buffer::as_string(path_buf), FileAccess::ReadWrite, FileCreate::CreateTruncate),
+        @location()
+    ));
+    defer {
+        let _cf = File::close(f);
+    }
+    testing::assert_status_ok$[Error](
+        File::write_all(f, String::as_view("0123456789ABCDEF")),
+        @location()
+    );
+
+    // Seek to offset 5 and truncate to 10 via SetFileInformationByHandle(FileEndOfFileInfo):
+    // cursor must remain at 5 without any SetFilePointerEx round-trip.
+    let pos1 = testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Start{ 5_u64 }), @location());
+    testing::assert_eq_fmt$[u64](pos1, 5_u64, @location());
+    testing::assert_status_ok$[Error](File::set_size(f, 10_u64), @location());
+    testing::assert_eq_fmt$[u64](
+        testing::assert_ok$[u64, Error](File::size(f), @location()),
+        10_u64,
+        @location()
+    );
+    testing::assert_eq_fmt$[u64](
+        testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Current{ 0_i64 }), @location()),
+        5_u64,
+        @location()
+    );
+
+    let buf = @var_uninit([16u]u8);
+    let n = testing::assert_ok$[usize, Error](
+        File::read(f, Slice$[u8]::from_array$[16u](buf)),
+        @location()
+    );
+    testing::assert_eq_fmt$[usize](n, 5u, @location());
+    testing::assert_str_eq(String{ data = buf[0u], len = n }, "56789", @location());
+
+    // Extend to 16 bytes while cursor is at offset 3; cursor stays 3 and grown tail is zeroed.
+    let _p2 = testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Start{ 3_u64 }), @location());
+    testing::assert_status_ok$[Error](File::set_size(f, 16_u64), @location());
+    testing::assert_eq_fmt$[u64](
+        testing::assert_ok$[u64, Error](File::size(f), @location()),
+        16_u64,
+        @location()
+    );
+    testing::assert_eq_fmt$[u64](
+        testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Current{ 0_i64 }), @location()),
+        3_u64,
+        @location()
+    );
+    let _p3 = testing::assert_ok$[u64, Error](File::seek(f, SeekPos::Start{ 10_u64 }), @location());
+    let n2 = testing::assert_ok$[usize, Error](
+        File::read(f, Slice$[u8]::from_array$[16u](buf)),
+        @location()
+    );
+    testing::assert_eq_fmt$[usize](n2, 6u, @location());
+    let j = @var(0u);
+    while (*j < 6u) {
+        testing::assert_eq_fmt$[u8](*(buf[*j]), 0_u8, @location());
+        set j = *j + 1u;
+    }
+
+    // Verify GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) matches Thread::cpu_count().
+    let active = windows::GetActiveProcessorCount(windows::ALL_PROCESSOR_GROUPS);
+    testing::assert(active >= 1_u32, @location());
+    testing::assert_eq_fmt$[usize](Thread::cpu_count(), @itoi(usize, active), @location());
+}

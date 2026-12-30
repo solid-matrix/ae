@@ -456,7 +456,8 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
     }
 
     // 4. Optional working directory NUL-terminated string.
-    let cwd_cp = @var(linux_cpath_empty());
+    let cwd_cp = @var_uninit(LinuxCPath);
+    linux_cpath_init_empty(cwd_cp);
     let cwd_ptr = @var(@null(&readonly u8));
     defer {
         linux_cpath_destroy(cwd_cp);

@@ -19,7 +19,7 @@ func os_file_open(
     access: FileAccess,
     create: FileCreate
 ): Result$[OsFile, Error] {
-    let cp = @var(linux_cpath_empty());
+    let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return Result$[OsFile, Error]::Err{ st as Status$[Error]::Err };
@@ -132,18 +132,14 @@ func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64, Error] {
 }
 
 @internal
-func os_file_statx(inner: OsFile, stx: &writeonly linux::Statx): Status$[Error] {
-    let rc = linux::statx(
+func os_file_statx(inner: OsFile, stx: &linux::Statx): Status$[Error] {
+    return linux_statx_at(
         inner.fd,
         LINUX_EMPTY_CSTR[0u],
         linux::AT_EMPTY_PATH,
         linux::STATX_BASIC_STATS | linux::STATX_BTIME,
         stx
     );
-    if (rc != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
-    }
-    return Status$[Error]::Ok;
 }
 
 @internal

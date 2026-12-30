@@ -1,5 +1,6 @@
 // Cross-platform standard streams and terminal capabilities (Console, ConsoleSize).
 
+/// 进程标准流标识（标准输入、标准输出、标准错误）。
 @public
 variant Console: u8 {
     Stdin,
@@ -7,17 +8,20 @@ variant Console: u8 {
     Stderr,
 }
 
+/// 终端可见窗口尺寸（字符列数 × 行数）。
 @public
 struct ConsoleSize {
     columns: u16,
     rows: u16,
 }
 
+/// 比较两个 `ConsoleSize` 是否相等。
 @public
 func ConsoleSize::equal(left: ConsoleSize, right: ConsoleSize): bool {
     return left.columns == right.columns && left.rows == right.rows;
 }
 
+/// 比较两个 `Console` 变体是否相等。
 @public
 func Console::equal(left: Console, right: Console): bool {
     if (left is Console::Stdin) {
@@ -29,6 +33,7 @@ func Console::equal(left: Console, right: Console): bool {
     return right is Console::Stderr;
 }
 
+/// 格式化 `Console` 为 `"stdin"` / `"stdout"` / `"stderr"`；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
 func Console::format(w: &Writer, stream: Console, spec: String): Status$[Error] {
     if (spec.len != 0u) {
@@ -47,16 +52,19 @@ func Console::format(w: &Writer, stream: Console, spec: String): Status$[Error] 
 // Terminal capabilities
 // =========================================================================
 
+/// 判断指定标准流当前是否连接到交互式终端（TTY / Win32 控制台）。
 @public
 func Console::is_terminal(stream: Console): bool {
     return os_console_is_terminal(stream);
 }
 
+/// 尝试在指定标准流上启用 ANSI/VT 转义序列处理（Windows 控制台启用 `ENABLE_VIRTUAL_TERMINAL_*`，Unix 终端为幂等无操作）。
 @public
 func Console::enable_vt(stream: Console): Status$[Error] {
     return os_console_enable_vt(stream);
 }
 
+/// 查询终端窗口尺寸；对 `Console::Stdin` 或非终端输出流返回错误（`Unsupported` / 平台错误）。
 @public
 func Console::size(stream: Console): Result$[ConsoleSize, Error] {
     if (stream is Console::Stdin) {
@@ -69,11 +77,13 @@ func Console::size(stream: Console): Result$[ConsoleSize, Error] {
 // Direct unbuffered text output & stdin reading
 // =========================================================================
 
+/// 向标准输出无缓冲写入全部 UTF-8 字节（自动处理短写与 `EINTR`）。
 @public
 func Console::print(s: String): Status$[Error] {
     return os_console_write_all(Console::Stdout, String::as_view(s));
 }
 
+/// 向标准输出写入字符串并追加 `'\n'`。
 @public
 func Console::println(s: String): Status$[Error] {
     if (s.len > 0u) {
@@ -85,11 +95,13 @@ func Console::println(s: String): Status$[Error] {
     return os_console_write_all(Console::Stdout, String::as_view("\n"));
 }
 
+/// 向标准错误无缓冲写入全部 UTF-8 字节。
 @public
 func Console::eprint(s: String): Status$[Error] {
     return os_console_write_all(Console::Stderr, String::as_view(s));
 }
 
+/// 向标准错误写入字符串并追加 `'\n'`。
 @public
 func Console::eprintln(s: String): Status$[Error] {
     if (s.len > 0u) {
@@ -101,6 +113,7 @@ func Console::eprintln(s: String): Status$[Error] {
     return os_console_write_all(Console::Stderr, String::as_view("\n"));
 }
 
+/// 从标准输入执行单次无缓冲读取至 `dst`；返回实际读取字节数，`0` 表示 EOF。
 @public
 func Console::read(dst: Slice$[u8]): Result$[usize, Error] {
     if (dst.len == 0u) {
@@ -109,6 +122,15 @@ func Console::read(dst: Slice$[u8]): Result$[usize, Error] {
     return os_console_read(dst);
 }
 
+/// 从标准输入读取一行并追加到 `dst`（自动剥离行尾 `'\n'` 或 `"\r\n"`），返回指向新追加内容的 `String` 视图。
+///
+/// ## Unbuffered Byte-by-Byte Semantics
+/// 本函数严格采用**逐字节无预读**实现：不持有任何隐藏全局 stdin 缓冲区，绝不消费超出当前行尾
+/// `'\n'` 的任何后续字节，适合交互式提示或与后续直接读取 stdin 混用的场景。
+/// 若需高吞吐批量读取重定向文件或管道输入，请显式组合 `Console::as_stdin_reader(buf)`
+/// 与调用方自持缓冲区的 `Reader` 接口。
+///
+/// 遇 EOF 且当前行尚未读到任何字节时返回 `ErrorKind::EndOfStream`；中途出错或 OOM 时回滚 `dst` 至调用前长度。
 @public
 func Console::read_line(dst: &Buffer): Result$[String, Error] {
     let start_len = Buffer::len(dst);
@@ -154,16 +176,19 @@ func console_reader_fill(ctx: &Opaque, dst: Slice$[u8]): Result$[usize, Error] {
     return Console::read(dst);
 }
 
+/// 基于调用方显式提供的 `buffer` 构造标准输入的带缓冲 `Reader`（零全局缓冲、零堆分配）。
 @public
 func Console::as_stdin_reader(buffer: Slice$[u8]): Reader {
     return Reader::make(@null(&Opaque), console_reader_fill, buffer);
 }
 
+/// 基于调用方显式提供的 `buffer` 构造标准输出的带缓冲 `Writer`（须在使用完毕后调用 `Writer::flush`）。
 @public
 func Console::as_stdout_writer(buffer: Slice$[u8]): Writer {
     return os_console_writer(Console::Stdout, buffer);
 }
 
+/// 基于调用方显式提供的 `buffer` 构造标准错误的带缓冲 `Writer`（须在使用完毕后调用 `Writer::flush`）。
 @public
 func Console::as_stderr_writer(buffer: Slice$[u8]): Writer {
     return os_console_writer(Console::Stderr, buffer);

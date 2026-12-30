@@ -449,7 +449,8 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild, Error] {
         }
     }
 
-    let cwd_cp = @var(macos_cpath_empty());
+    let cwd_cp = @var_uninit(MacosCPath);
+    macos_cpath_init_empty(cwd_cp);
     let cwd_ptr = @var(@null(&readonly u8));
     defer {
         macos_cpath_destroy(cwd_cp);
