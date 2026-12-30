@@ -536,3 +536,91 @@ func memory_checker_oom_fault_injection() {
     MemoryChecker::clear_fail_after(mc);
     MemoryChecker::assert_clean(mc, @location());
 }
+
+@test
+func memory_checker_relocating_realloc_quota_and_fail_after() {
+    // Regression for STD-14 (mc-max-bytes-realloc):
+    // Relocating OP_REMAP must charge ONLY net delta against set_max_bytes (zero transient
+    // double-accounting OOM), decrement fail_after at most once on grow, allow shrink-reloc at
+    // fail_after == 0, preserve guards/poison, and catch double-free on the relocated-from pointer.
+    let mem = @var_uninit([8192u]u8);
+    let arena = @var(FixedArena::from_array$[8192u](mem));
+    let opts = @var(MemoryCheckerOptions::make_default());
+    set opts.guard = true;
+    set opts.violation_mode = ViolationMode::Record;
+    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    defer {
+        MemoryChecker::destroy(mc);
+    }
+    let alloc = MemoryChecker::as_allocator(mc);
+
+    // Pin a second block after p1 so p1 CANNOT resize in place on FixedArena (forces relocation).
+    let p1 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 64u, 16u), @location());
+    Memory::fill_bytes(p1, 0x3C_u8, 64u);
+    let pin = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    // Live bytes = 80. Tight quota = 112: growing p1 64 -> 96 leaves live = 112 <= 112,
+    // whereas transient double-accounting would compute 80 + 96 = 176 > 112 and falsely OOM!
+    MemoryChecker::set_max_bytes(mc, 112u);
+    let p1_grow = assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p1, 64u, 96u, 16u),
+        @location("relocating realloc must fit net max_bytes quota")
+    );
+    assert(@bitcast(usize, p1_grow) != @bitcast(usize, p1), @location("relocated"));
+    assert_eq_fmt$[usize](MemoryChecker::live_bytes(mc), 112u, @location());
+    assert_eq_fmt$[usize](MemoryChecker::peak_bytes(mc), 112u, @location("no transient peak spike"));
+    assert_eq_fmt$[usize](MemoryChecker::failed_alloc_count(mc), 0u, @location());
+    assert_eq_fmt$[u8](*p1_grow, 0x3C_u8, @location("preserved head"));
+    assert_eq_fmt$[u8](*@offset(p1_grow, 63i), 0x3C_u8, @location("preserved tail"));
+    assert_eq_fmt$[u8](*@offset(p1_grow, 64i), 0xAA_u8, @location("poisoned new tail"));
+    assert_eq_fmt$[u8](*p1, 0xDD_u8, @location("old relocated block poisoned"));
+    assert(MemoryChecker::check_guards(mc), @location("guards intact after relocating realloc"));
+
+    // Growing beyond net quota (112 -> 113) must fail cleanly and increment failed_alloc_count ONCE.
+    let _over = assert_err_kind$[&u8](
+        Allocator::realloc_raw(alloc, p1_grow, 96u, 97u, 16u),
+        ErrorKind::OutOfMemory,
+        @location("net quota exceeded")
+    );
+    assert_eq_fmt$[usize](MemoryChecker::failed_alloc_count(mc), 1u, @location("single fail count"));
+    MemoryChecker::clear_max_bytes(mc);
+
+    // Pin again so p1_grow also forces relocation, and verify fail_after == 1 allows exactly 1
+    // relocating grow, while fail_after == 0 still allows a relocating SHRINK!
+    let pin2 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    MemoryChecker::set_fail_after(mc, 1u);
+    let p1_grow2 = assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p1_grow, 96u, 128u, 16u),
+        @location("single relocating grow consumes exactly 1 fail_after budget")
+    );
+    assert_eq_fmt$[u8](*@offset(p1_grow2, 63i), 0x3C_u8, @location());
+    let _denied = assert_err_kind$[&u8](
+        Allocator::realloc_raw(alloc, p1_grow2, 128u, 160u, 16u),
+        ErrorKind::OutOfMemory,
+        @location("next grow denied at budget 0")
+    );
+    assert_eq_fmt$[usize](MemoryChecker::failed_alloc_count(mc), 2u, @location());
+
+    // Pin again so shrinking p1_grow2 forces relocation even at fail_remaining == 0!
+    MemoryChecker::clear_fail_after(mc);
+    let pin3 = assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 16u, 8u), @location());
+    MemoryChecker::set_fail_after(mc, 0u);
+    let p1_shrunk = assert_ok$[&u8, Error](
+        Allocator::realloc_raw(alloc, p1_grow2, 128u, 32u, 16u),
+        @location("relocating shrink allowed at fail_after == 0")
+    );
+    assert_eq_fmt$[u8](*p1_shrunk, 0x3C_u8, @location());
+    assert_eq_fmt$[u8](*@offset(p1_shrunk, 31i), 0x3C_u8, @location());
+    assert(MemoryChecker::check_guards(mc), @location("guards intact after shrink reloc"));
+    MemoryChecker::clear_fail_after(mc);
+
+    // Freeing the stale old pointer p1 must be caught as double-free.
+    Allocator::free_raw(alloc, p1, 64u, 16u);
+    assert_eq_fmt$[usize](MemoryChecker::double_free_count(mc), 1u, @location("stale ptr double-free"));
+
+    Allocator::free_raw(alloc, p1_shrunk, 32u, 16u);
+    Allocator::free_raw(alloc, pin3, 16u, 8u);
+    Allocator::free_raw(alloc, pin2, 16u, 8u);
+    Allocator::free_raw(alloc, pin, 16u, 8u);
+    MemoryChecker::assert_no_leaks(mc, @location());
+    assert_eq_fmt$[usize](MemoryChecker::violation_count(mc), 1u, @location());
+}

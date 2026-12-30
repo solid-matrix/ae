@@ -411,3 +411,140 @@ func test_heap_destroy_reclaims_all_unfreed_allocations() {
     Heap::destroy(h);
     testing::assert_eq_fmt$[usize](*(cb.live_alloc_count), 0u, @location());
 }
+
+@internal
+struct McStressWorkerCtx {
+    mc: &testing::MemoryChecker,
+    worker_id: usize,
+    iters: usize,
+}
+
+@internal
+func mc_stress_worker(ctx: &McStressWorkerCtx) {
+    let mc = *(ctx.mc);
+    let alloc = testing::MemoryChecker::as_allocator(mc);
+    let wid = *(ctx.worker_id);
+    let tag = @itoi(u8, (wid & 0x7Fu) + 1u);
+    let iters = *(ctx.iters);
+
+    let i = @var(0u);
+    while (*i < iters) {
+        // Mix small slab, medium slab, and cross-class realloc sizes (including > 8 KiB large).
+        let sz1 = 24u + ((*i + wid * 7u) % 16u) * 32u;
+        let sz2 = 64u + ((*i * 3u + wid * 11u) % 24u) * 128u;
+        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, sz1, 16u), @location());
+        Memory::fill_bytes(p, tag, sz1);
+
+        // Concurrent atomic stat queries from worker threads (verifies zero data race).
+        let _lb = testing::MemoryChecker::live_bytes(mc);
+        let _la = testing::MemoryChecker::live_alloc_count(mc);
+        let _vc = testing::MemoryChecker::violation_count(mc);
+
+        let p2 = testing::assert_ok$[&u8, Error](
+            Allocator::realloc_raw(alloc, p, sz1, sz2, 16u),
+            @location()
+        );
+        let keep = usize::min(sz1, sz2);
+        testing::assert_eq_fmt$[u8](*p2, tag, @location());
+        testing::assert_eq_fmt$[u8](*@offset(p2, @itoi(isize, keep - 1u)), tag, @location());
+
+        // Exercise shrink realloc as well.
+        let sz3 = 32u + (wid * 8u);
+        let p3 = testing::assert_ok$[&u8, Error](
+            Allocator::realloc_raw(alloc, p2, sz2, sz3, 16u),
+            @location()
+        );
+        testing::assert_eq_fmt$[u8](*p3, tag, @location());
+        Allocator::free_raw(alloc, p3, sz3, 16u);
+        set i = *i + 1u;
+    }
+}
+
+@test
+func test_memory_checker_cross_class_quota_and_8_thread_concurrency() {
+    // 1. Cross-class Heap realloc under tight set_max_bytes quota (STD-14).
+    {
+        let h = @var(Heap::new());
+        defer {
+            Heap::destroy(h);
+        }
+        let mc = @var(testing::MemoryChecker::new(Heap::as_allocator(h)));
+        defer {
+            testing::MemoryChecker::destroy(mc);
+        }
+        let alloc = testing::MemoryChecker::as_allocator(mc);
+
+        testing::MemoryChecker::set_max_bytes(mc, 20000u);
+        let p = testing::assert_ok$[&u8, Error](Allocator::alloc_raw(alloc, 4096u, 16u), @location());
+        Memory::fill_bytes(p, 0x5A_u8, 4096u);
+        // Cross from 4096B slab class to 16384B large class: net 16384 <= 20000 (4096 + 16384 would exceed 20000!).
+        let p_big = testing::assert_ok$[&u8, Error](
+            Allocator::realloc_raw(alloc, p, 4096u, 16384u, 16u),
+            @location("cross-class Heap realloc under tight max_bytes")
+        );
+        testing::assert_eq_fmt$[u8](*p_big, 0x5A_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(p_big, 4095i), 0x5A_u8, @location());
+        testing::assert_eq_fmt$[usize](testing::MemoryChecker::live_bytes(mc), 16384u, @location());
+        Allocator::free_raw(alloc, p_big, 16384u, 16u);
+        testing::MemoryChecker::assert_clean(mc, @location());
+    }
+
+    // 2. 8-thread concurrent stress test over shared MemoryChecker (guards + poison + spill table).
+    {
+        let h = @var(Heap::new());
+        defer {
+            Heap::destroy(h);
+        }
+        let opts = @var(testing::MemoryCheckerOptions::make_default());
+        set opts.guard = true;
+        let mc = @var(testing::MemoryChecker::new_with_options(Heap::as_allocator(h), *opts));
+        defer {
+            testing::MemoryChecker::destroy(mc);
+        }
+
+        let ctxs = @var_uninit([8u]McStressWorkerCtx);
+        let threads = @var_uninit([8u]Thread);
+        let w = @var(0u);
+        while (*w < 8u) {
+            set ctxs[*w] = McStressWorkerCtx{
+                mc = mc,
+                worker_id = *w,
+                iters = 128u,
+            };
+            set threads[*w] = testing::assert_ok$[Thread, Error](
+                Thread::spawn$[McStressWorkerCtx](mc_stress_worker, ctxs[*w]),
+                @location()
+            );
+            set w = *w + 1u;
+        }
+
+        // Main thread concurrently queries atomic stats while 8 workers contend on MemoryChecker.
+        let polls = @var(0u);
+        while (*polls < 64u) {
+            let _lb = testing::MemoryChecker::live_bytes(mc);
+            let _pb = testing::MemoryChecker::peak_bytes(mc);
+            let _ta = testing::MemoryChecker::total_alloc_count(mc);
+            let _tf = testing::MemoryChecker::total_free_count(mc);
+            testing::assert(!testing::MemoryChecker::has_violations(mc), @location());
+            Thread::yield();
+            set polls = *polls + 1u;
+        }
+
+        set w = 0u;
+        while (*w < 8u) {
+            testing::assert_status_ok$[Error](Thread::join(threads[*w]), @location());
+            set w = *w + 1u;
+        }
+
+        testing::MemoryChecker::assert_no_leaks(mc, @location());
+        testing::MemoryChecker::assert_clean(mc, @location());
+        testing::assert_eq_fmt$[usize](testing::MemoryChecker::live_alloc_count(mc), 0u, @location());
+        testing::assert_eq_fmt$[usize](testing::MemoryChecker::live_bytes(mc), 0u, @location());
+        testing::assert(testing::MemoryChecker::total_alloc_count(mc) >= 8u * 128u, @location());
+        testing::assert_eq_fmt$[usize](
+            testing::MemoryChecker::total_alloc_count(mc),
+            testing::MemoryChecker::total_free_count(mc),
+            @location()
+        );
+    }
+}
