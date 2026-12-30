@@ -91,4 +91,14 @@ func test_ed25519_rfc8032_vectors() {
     });
     let e3 = testing::assert_status_err$[Error](Ed25519::verify(*bad_pub, View$[u8]::empty(), *sig1), "ed25519 non-canonical pub");
     testing::assert_u64_eq(@itoi(u64, e3.code), @itoi(u64, ERR_INVALID_PUBLIC_KEY), "ed25519 non-canonical pub code");
+
+    // Ed25519::generate_keypair roundtrip
+    let rng_seed = @var([32u]u8{ 0xE1_u8, 0x25_u8, 0x51_u8, 0x90_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 1_u8 });
+    let csprng = @var(ChaCha20Rng::make(rng_seed));
+    let rng = @var(ChaCha20Rng::as_random(csprng));
+    let gkp1 = @var(Ed25519::generate_keypair(rng));
+    let gkp2 = @var(Ed25519::generate_keypair(rng));
+    testing::assert(!ct_equal(View$[u8]::from_array$[32u](gkp1.public), View$[u8]::from_array$[32u](gkp2.public)), "ed25519 generate distinct keys");
+    let gsig = Ed25519::sign(gkp1, String::as_view("generated ed25519 msg"));
+    testing::assert_status_ok$[Error](Ed25519::verify(*(gkp1.public), String::as_view("generated ed25519 msg"), gsig), "ed25519 generated verify");
 }

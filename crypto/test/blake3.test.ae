@@ -115,4 +115,26 @@ func test_blake3_keyed_derive_and_xof_seek() {
         ct_equal(View$[u8]::from_array$[32u](d_oneshot), View$[u8]::from_array$[32u](d_stream)),
         "blake3 4-way SIMD matches 137B streaming"
     );
+
+    // Reset preserves standard, keyed, and derive_key contexts (even after multi-chunk update)
+    Blake3::reset(st);
+    Blake3::update(st, View$[u8]::sub(ro, 0u, 1025u));
+    let d_rst = @var(Blake3::finish(st));
+    assert_hex_eq(View$[u8]::from_array$[32u](d_rst), "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444", "blake3 standard reset");
+
+    let hk = @var(Blake3::make_keyed(key));
+    Blake3::update(hk, big_view);
+    Blake3::reset(hk);
+    Blake3::update(hk, View$[u8]::sub(ro, 0u, 1025u));
+    let mac_rst = @var(Blake3::finish(hk));
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](mac_rst), View$[u8]::from_array$[32u](mac)), "blake3 keyed reset");
+
+    let hdk = @var(Blake3::make_derive_key("BLAKE3 2019-12-27 16:29:52 test vectors context"));
+    Blake3::update(hdk, String::as_view("discarded input"));
+    Blake3::reset(hdk);
+    Blake3::update(hdk, View$[u8]::sub(ro, 0u, 1025u));
+    let xof_dk = @var(Blake3::finish_xof(hdk));
+    let dk_rst = @var_uninit([64u]u8);
+    Blake3Output::fill(xof_dk, Slice$[u8]::from_array$[64u](dk_rst));
+    testing::assert(ct_equal(View$[u8]::from_array$[64u](dk_rst), View$[u8]::from_array$[64u](dk)), "blake3 derive_key reset");
 }

@@ -100,4 +100,34 @@ func test_xxhash3_64_and_128_vectors() {
     assert_hex_eq(View$[u8]::from_array$[16u](d1024), "20ccbe01f48bc14295c63c696323768e", "xxh3_128 1024");
     let d2243 = @var(XxHash3_128::hash(ro));
     assert_hex_eq(View$[u8]::from_array$[16u](d2243), "52a472d5a813ac2601d4c244cbe2b06a", "xxh3_128 2243");
+
+    // Reset tests for all 4 XxHash types (preserving seeds across both short and long payloads)
+    let r32 = @var(XxHash32::with_seed(2654435761_u32));
+    XxHash32::update(r32, ro);
+    XxHash32::reset(r32);
+    XxHash32::update(r32, View$[u8]::sub(ro, 0u, 222u));
+    testing::assert_u64_eq(@itoi(u64, XxHash32::finish(r32)), 0xE95E_0A6B_u64, "xxh32 seeded reset");
+
+    let r64 = @var(XxHash64::with_seed(0x1234_5678_u64));
+    XxHash64::update(r64, View$[u8]::sub(ro, 0u, 100u));
+    XxHash64::reset(r64);
+    XxHash64::update(r64, ro);
+    testing::assert_u64_eq(XxHash64::finish(r64), XxHash64::hash_with_seed(ro, 0x1234_5678_u64), "xxh64 seeded reset");
+
+    let r3 = @var(XxHash3::with_seed(0xCAFE_BABE_u64));
+    XxHash3::update(r3, ro);
+    XxHash3::reset(r3);
+    XxHash3::update(r3, View$[u8]::sub(ro, 0u, 64u));
+    testing::assert_u64_eq(XxHash3::finish(r3), XxHash3::hash_with_seed(View$[u8]::sub(ro, 0u, 64u), 0xCAFE_BABE_u64), "xxh3 seeded reset short");
+    XxHash3::reset(r3);
+    XxHash3::update(r3, ro);
+    testing::assert_u64_eq(XxHash3::finish(r3), XxHash3::hash_with_seed(ro, 0xCAFE_BABE_u64), "xxh3 seeded reset long");
+
+    let r128 = @var(XxHash3_128::with_seed(0xDEAD_BEEF_u64));
+    XxHash3_128::update(r128, ro);
+    XxHash3_128::reset(r128);
+    XxHash3_128::update(r128, ro);
+    let r128_got = @var(XxHash3_128::finish(r128));
+    let r128_exp = @var(XxHash3_128::hash_with_seed(ro, 0xDEAD_BEEF_u64));
+    testing::assert(ct_equal(View$[u8]::from_array$[16u](r128_got), View$[u8]::from_array$[16u](r128_exp)), "xxh3_128 seeded reset");
 }

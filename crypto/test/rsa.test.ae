@@ -13,19 +13,19 @@ func test_rsa2048_openssl_vectors() {
         Slice$[u8]::from_array$[128u](q)
     );
 
-    let priv_res = RsaPrivateKey::make_from_primes(
+    let priv_res = RsaPrivateKey::from_primes(
         View$[u8]::from_array$[128u](p),
         View$[u8]::from_array$[128u](q),
         Rsa::DEFAULT_EXPONENT
     );
-    testing::assert((priv_res is Result$[RsaPrivateKey, Error]::Ok), "rsa2048 make_from_primes ok");
+    testing::assert((priv_res is Result$[RsaPrivateKey, Error]::Ok), "rsa2048 from_primes ok");
 
     // DER-encoded primes with leading 0x00 sign byte must be accepted and yield identical modulus
     let p_der = @var(@zeroed([129u]u8));
     let q_der = @var(@zeroed([129u]u8));
     Memory::copy_bytes(p_der[1u], p[0u], 128u);
     Memory::copy_bytes(q_der[1u], q[0u], 128u);
-    let priv_der_res = RsaPrivateKey::make_from_primes(
+    let priv_der_res = RsaPrivateKey::from_primes(
         View$[u8]::from_array$[129u](p_der),
         View$[u8]::from_array$[129u](q_der),
         Rsa::DEFAULT_EXPONENT
@@ -145,9 +145,9 @@ func test_rsa2048_openssl_vectors() {
     );
     testing::assert_str_eq(String{ data = pt[0u], len = v15_len }, "legacy pkcs1v15", "rsa2048 pkcs1v15 decrypt matches");
 
-    // 5. Swapped primes (q < p) & non-CRT make_from_components(n, e, d) must produce identical PKCS#1 v1.5 signature
+    // 5. Swapped primes (q < p) & non-CRT from_components(n, e, d) must produce identical PKCS#1 v1.5 signature
     let priv_swapped = @var((
-        RsaPrivateKey::make_from_primes(View$[u8]::from_array$[128u](q), View$[u8]::from_array$[128u](p), Rsa::DEFAULT_EXPONENT) as Result$[RsaPrivateKey, Error]::Ok
+        RsaPrivateKey::from_primes(View$[u8]::from_array$[128u](q), View$[u8]::from_array$[128u](p), Rsa::DEFAULT_EXPONENT) as Result$[RsaPrivateKey, Error]::Ok
     ));
     let sig_sw = @var_uninit([256u]u8);
     let _ssw = (Rsa::sign_pkcs1v15(priv_swapped, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig_sw)) as Result$[usize, Error]::Ok);
@@ -163,11 +163,47 @@ func test_rsa2048_openssl_vectors() {
         Slice$[u8]::from_array$[256u](d_bytes)
     );
     let priv_nocrt = @var((
-        RsaPrivateKey::make_from_components(View$[u8]::from_array$[256u](mod_bytes), Rsa::DEFAULT_EXPONENT, View$[u8]::from_array$[256u](d_bytes)) as Result$[RsaPrivateKey, Error]::Ok
+        RsaPrivateKey::from_components(View$[u8]::from_array$[256u](mod_bytes), Rsa::DEFAULT_EXPONENT, View$[u8]::from_array$[256u](d_bytes)) as Result$[RsaPrivateKey, Error]::Ok
     ));
     let sig_nc = @var_uninit([256u]u8);
     let _snc = (Rsa::sign_pkcs1v15(priv_nocrt, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig_nc)) as Result$[usize, Error]::Ok);
     testing::assert(ct_equal(View$[u8]::from_array$[256u](sig_nc), View$[u8]::from_array$[256u](sig_sw)), "rsa2048 non-CRT matches CRT");
+
+    // 6. Randomized Kocher blinding overloads (*_with_random) must yield bit-for-bit identical outputs
+    let blind_seed = @var([32u]u8{ 0x55_u8, 0xAA_u8, 0x33_u8, 0xCC_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 7_u8 });
+    let blind_csprng = @var(ChaCha20Rng::make(blind_seed));
+    let blind_rng = @var(ChaCha20Rng::as_random(blind_csprng));
+
+    let sig_rnd = @var_uninit([256u]u8);
+    let _sr1 = (Rsa::sign_pkcs1v15_with_random(priv, RsaHash::Sha256, msg, blind_rng, Slice$[u8]::from_array$[256u](sig_rnd)) as Result$[usize, Error]::Ok);
+    testing::assert(ct_equal(View$[u8]::from_array$[256u](sig_rnd), View$[u8]::from_array$[256u](sig_sw)), "rsa2048 blinded CRT pkcs1v15 sig matches");
+
+    let sig_nc_rnd = @var_uninit([256u]u8);
+    let _sr2 = (Rsa::sign_pkcs1v15_with_random(priv_nocrt, RsaHash::Sha256, msg, blind_rng, Slice$[u8]::from_array$[256u](sig_nc_rnd)) as Result$[usize, Error]::Ok);
+    testing::assert(ct_equal(View$[u8]::from_array$[256u](sig_nc_rnd), View$[u8]::from_array$[256u](sig_sw)), "rsa2048 blinded non-CRT pkcs1v15 sig matches");
+
+    let pt_rnd = @var_uninit([256u]u8);
+    let pt_rnd_len = (
+        Rsa::decrypt_oaep_with_random(
+            priv,
+            RsaHash::Sha256,
+            String::as_view("ae-oaep"),
+            View$[u8]::from_array$[256u](ct),
+            blind_rng,
+            Slice$[u8]::from_array$[256u](pt_rnd)
+        ) as Result$[usize, Error]::Ok
+    );
+    testing::assert_str_eq(String{ data = pt_rnd[0u], len = pt_rnd_len }, "hello rsa-oaep-sha256!", "rsa2048 blinded oaep decrypt matches");
+
+    let v15_rnd_len = (
+        Rsa::decrypt_pkcs1v15_with_random(
+            priv,
+            View$[u8]::from_array$[256u](ct_v15),
+            blind_rng,
+            Slice$[u8]::from_array$[256u](pt_rnd)
+        ) as Result$[usize, Error]::Ok
+    );
+    testing::assert_str_eq(String{ data = pt_rnd[0u], len = v15_rnd_len }, "legacy pkcs1v15", "rsa2048 blinded pkcs1v15 decrypt matches");
 }
 
 @test
@@ -210,4 +246,74 @@ func test_rsa_keygen_and_full_roundtrip() {
         Rsa::decrypt_pkcs1v15(priv, View$[u8]::from_array$[128u](ct), Slice$[u8]::from_array$[128u](pt)) as Result$[usize, Error]::Ok
     );
     testing::assert_str_eq(String{ data = pt[0u], len = plen2 }, "v15-rt", "rsa1024 pkcs1v15 roundtrip");
+}
+
+@test
+func test_rsa_baillie_psw_and_mod_inv() {
+    let seed = @var([32u]u8{ 0x42_u8, 0x19_u8, 0x88_u8, 0x77_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 3_u8 });
+    let csprng = @var(ChaCha20Rng::make(seed));
+    let rng = @var(ChaCha20Rng::as_random(csprng));
+
+    // Small primes & composites
+    let p2 = @var(bn_from_u64(2_u64, 1u));
+    let p3 = @var(bn_from_u64(3_u64, 1u));
+    let p65537 = @var(bn_from_u64(65537_u64, 1u));
+    let c1 = @var(bn_from_u64(1_u64, 1u));
+    let c561 = @var(bn_from_u64(561_u64, 1u));
+    let c1729 = @var(bn_from_u64(1729_u64, 1u));
+    let c_carm_big = @var(bn_from_u64(216_821_881_u64, 1u)); // 331 * 661 * 991 (Carmichael, all factors > 313)
+    testing::assert(bn_is_probable_prime(p2, rng, 1u), "bpsw prime 2");
+    testing::assert(bn_is_probable_prime(p3, rng, 1u), "bpsw prime 3");
+    testing::assert(bn_is_probable_prime(p65537, rng, 1u), "bpsw prime 65537");
+    testing::assert(!bn_is_probable_prime(c1, rng, 1u), "bpsw composite 1");
+    testing::assert(!bn_is_probable_prime(c561, rng, 1u), "bpsw carmichael 561");
+    testing::assert(!bn_is_probable_prime(c1729, rng, 1u), "bpsw carmichael 1729");
+    testing::assert(!bn_is_probable_prime(c_carm_big, rng, 1u), "bpsw carmichael 331*661*991");
+
+    // Jaeschke 7-base strong Miller-Rabin pseudoprime (passes bases 2,3,5,7,11,13,17):
+    // 341550071728321 = 10670053 * 32010157; Strong Lucas MUST reject it even with rounds = 1!
+    let jaeschke = @var(bn_from_u64(341_550_071_728_321_u64, 1u));
+    testing::assert(!bn_is_probable_prime(jaeschke, rng, 1u), "bpsw rejects Jaeschke 7-base MR pseudoprime");
+
+    // Mersenne primes M61 = 2^61 - 1 and M127 = 2^127 - 1 (multi-limb)
+    let m61 = @var(bn_from_u64(2_305_843_009_213_693_951_u64, 1u));
+    testing::assert(bn_is_probable_prime(m61, rng, 4u), "bpsw accepts M61");
+    let m127 = @var(bn_zero(2u));
+    set m127.l[0u] = 0xFFFF_FFFF_FFFF_FFFF_u64;
+    set m127.l[1u] = 0x7FFF_FFFF_FFFF_FFFF_u64;
+    testing::assert(bn_is_probable_prime(m127, rng, 4u), "bpsw accepts M127");
+
+    // Perfect square detector (1-limb and multi-limb)
+    let sq1 = @var(bn_from_u64(10007_u64 * 10007_u64, 1u));
+    let nsq1 = @var(bn_from_u64(10007_u64 * 10007_u64 + 1_u64, 1u));
+    testing::assert(bn_is_perfect_square(sq1), "perfect square 10007^2");
+    testing::assert(!bn_is_perfect_square(nsq1), "non-square 10007^2 + 1");
+    testing::assert(!bn_is_probable_prime(sq1, rng, 1u), "bpsw rejects 10007^2");
+
+    // Multi-limb perfect square: (2^64 + 3)^2 = 2^128 + 6*2^64 + 9
+    let sq_big = @var(bn_zero(3u));
+    set sq_big.l[0u] = 9_u64;
+    set sq_big.l[1u] = 6_u64;
+    set sq_big.l[2u] = 1_u64;
+    testing::assert(bn_is_perfect_square(sq_big), "perfect square (2^64+3)^2");
+    set sq_big.l[0u] = 11_u64;
+    testing::assert(!bn_is_perfect_square(sq_big), "non-square (2^64+3)^2 + 2");
+
+    // Unsigned binary EGCD modular inverse mod M127
+    let a = @var(bn_zero(2u));
+    set a.l[0u] = 0x1234_5678_9ABC_DEF0_u64;
+    set a.l[1u] = 0x0FED_CBA9_8765_4321_u64;
+    let inv = @var(bn_zero(2u));
+    testing::assert(bn_mod_inv_odd(a, m127, inv), "bn_mod_inv_odd invertible");
+    let ctx = @var_uninit(MontCtx);
+    bn_mont_ctx_init(m127, ctx);
+    let am = @var(bn_zero(2u));
+    let im = @var(bn_zero(2u));
+    let pm = @var(bn_zero(2u));
+    let prod = @var(bn_zero(2u));
+    bn_to_mont(a, ctx, am);
+    bn_to_mont(inv, ctx, im);
+    bn_mont_mul(am, im, ctx, pm);
+    bn_from_mont(pm, ctx, prod);
+    testing::assert(bn_is_one(prod), "a * a^-1 == 1 mod M127");
 }

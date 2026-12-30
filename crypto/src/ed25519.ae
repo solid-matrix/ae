@@ -419,6 +419,16 @@ func Ed25519::public_from_seed(seed: &readonly [32u]u8): [32u]u8 {
     return pub_bytes;
 }
 
+/// 使用密码学安全随机源 `rng` 生成一对 Ed25519 密钥对。
+@public
+func Ed25519::generate_keypair(rng: &Random): Ed25519Keypair {
+    let seed = @var_uninit([32u]u8);
+    Random::fill(rng, Slice$[u8]::from_array$[32u](seed));
+    let kp = Ed25519::keypair_from_seed(seed);
+    secure_zero$[[32u]u8](seed);
+    return kp;
+}
+
 /// 从 32 字节高熵种子引用构造 Ed25519 密钥对。
 @public
 func Ed25519::keypair_from_seed(seed: &readonly [32u]u8): Ed25519Keypair {

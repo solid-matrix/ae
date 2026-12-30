@@ -9,6 +9,7 @@
 @public
 struct HmacSha1 {
     @internal inner: Sha1,
+    @internal inner_init: Sha1,
     @internal outer: Sha1,
 }
 
@@ -43,7 +44,13 @@ func HmacSha1::make(key: View$[u8]): HmacSha1 {
     secure_zero$[[64u]u8](kblock);
     secure_zero$[[64u]u8](ipad);
     secure_zero$[[64u]u8](opad);
-    return HmacSha1{ inner = *inner, outer = *outer };
+    return HmacSha1{ inner = *inner, inner_init = *inner, outer = *outer };
+}
+
+/// 重置 HMAC-SHA1 状态至初始空消息状态（保留已派生的密钥上下文）。
+@public
+func HmacSha1::reset(m: &HmacSha1) {
+    set m.inner = *(m.inner_init);
 }
 
 /// 向 HMAC-SHA1 追加消息字节。
@@ -98,6 +105,7 @@ func HmacSha1::verify(key: View$[u8], data: View$[u8], expected_tag: [20u]u8): b
 @public
 struct HmacSha256 {
     @internal inner: Sha256,
+    @internal inner_init: Sha256,
     @internal outer: Sha256,
 }
 
@@ -132,7 +140,13 @@ func HmacSha256::make(key: View$[u8]): HmacSha256 {
     secure_zero$[[64u]u8](kblock);
     secure_zero$[[64u]u8](ipad);
     secure_zero$[[64u]u8](opad);
-    return HmacSha256{ inner = *inner, outer = *outer };
+    return HmacSha256{ inner = *inner, inner_init = *inner, outer = *outer };
+}
+
+/// 重置 HMAC-SHA256 状态至初始空消息状态（保留已派生的密钥上下文）。
+@public
+func HmacSha256::reset(m: &HmacSha256) {
+    set m.inner = *(m.inner_init);
 }
 
 /// 向 HMAC-SHA256 追加消息字节。
@@ -187,6 +201,7 @@ func HmacSha256::verify(key: View$[u8], data: View$[u8], expected_tag: [32u]u8):
 @public
 struct HmacSha384 {
     @internal inner: Sha384,
+    @internal inner_init: Sha384,
     @internal outer: Sha384,
 }
 
@@ -221,7 +236,13 @@ func HmacSha384::make(key: View$[u8]): HmacSha384 {
     secure_zero$[[128u]u8](kblock);
     secure_zero$[[128u]u8](ipad);
     secure_zero$[[128u]u8](opad);
-    return HmacSha384{ inner = *inner, outer = *outer };
+    return HmacSha384{ inner = *inner, inner_init = *inner, outer = *outer };
+}
+
+/// 重置 HMAC-SHA384 状态至初始空消息状态（保留已派生的密钥上下文）。
+@public
+func HmacSha384::reset(m: &HmacSha384) {
+    set m.inner = *(m.inner_init);
 }
 
 /// 向 HMAC-SHA384 追加消息字节。
@@ -276,6 +297,7 @@ func HmacSha384::verify(key: View$[u8], data: View$[u8], expected_tag: [48u]u8):
 @public
 struct HmacSha512 {
     @internal inner: Sha512,
+    @internal inner_init: Sha512,
     @internal outer: Sha512,
 }
 
@@ -310,7 +332,13 @@ func HmacSha512::make(key: View$[u8]): HmacSha512 {
     secure_zero$[[128u]u8](kblock);
     secure_zero$[[128u]u8](ipad);
     secure_zero$[[128u]u8](opad);
-    return HmacSha512{ inner = *inner, outer = *outer };
+    return HmacSha512{ inner = *inner, inner_init = *inner, outer = *outer };
+}
+
+/// 重置 HMAC-SHA512 状态至初始空消息状态（保留已派生的密钥上下文）。
+@public
+func HmacSha512::reset(m: &HmacSha512) {
+    set m.inner = *(m.inner_init);
 }
 
 /// 向 HMAC-SHA512 追加消息字节。

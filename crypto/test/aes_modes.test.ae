@@ -64,6 +64,21 @@ func test_aes_cmac_and_keywrap_vectors() {
     let t256 = @var(Aes256Cmac::mac(k256, View$[u8]::sub(View$[u8]::from_array$[40u](m40), 0u, 16u)));
     assert_hex_eq(View$[u8]::from_array$[16u](t256), "28a7023f452e8f82bd4bf28d8c37c35c", "cmac256 16B");
 
+    // Reset preserves expanded key & subkeys for Aes128Cmac and Aes256Cmac
+    let cm128 = @var(Aes128Cmac::make(*k128));
+    Aes128Cmac::update(cm128, View$[u8]::from_array$[40u](m40));
+    Aes128Cmac::reset(cm128);
+    Aes128Cmac::update(cm128, View$[u8]::sub(View$[u8]::from_array$[40u](m40), 0u, 16u));
+    let cm128_rst = @var(Aes128Cmac::finish(cm128));
+    testing::assert(ct_equal(View$[u8]::from_array$[16u](cm128_rst), View$[u8]::from_array$[16u](t16)), "cmac128 reset");
+
+    let cm256 = @var(Aes256Cmac::make(k256));
+    Aes256Cmac::update(cm256, View$[u8]::from_array$[40u](m40));
+    Aes256Cmac::reset(cm256);
+    Aes256Cmac::update(cm256, View$[u8]::sub(View$[u8]::from_array$[40u](m40), 0u, 16u));
+    let cm256_rst = @var(Aes256Cmac::finish(cm256));
+    testing::assert(ct_equal(View$[u8]::from_array$[16u](cm256_rst), View$[u8]::from_array$[16u](t256)), "cmac256 reset");
+
     // RFC 3394 Key Wrap
     let kek128 = @var_uninit([16u]u8);
     let kd128 = @var_uninit([16u]u8);

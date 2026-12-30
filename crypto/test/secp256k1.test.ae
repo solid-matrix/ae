@@ -119,4 +119,39 @@ func test_secp256k1_bip340_schnorr_vectors() {
         Secp256k1::schnorr_verify(xpk, String::as_view("arbitrary length bip340 message"), rsig),
         "bip340 arbitrary message verify"
     );
+
+    // Precomputed Secp256k1Keypair BIP-340 overloads: bit-for-bit identical on both even-Y (v0) & odd-Y (v1)
+    let kp0 = @var((Secp256k1::keypair_from_secret(sk0) as Result$[Secp256k1Keypair, Error]::Ok));
+    let xpk0_kp = @var(Secp256k1::xonly_public_from_keypair(kp0));
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](xpk0_kp), View$[u8]::from_array$[32u](pk0)), "bip340 v0 xonly from keypair");
+    let sig0_kp = @var((Secp256k1::schnorr_sign_keypair_with_aux(kp0, View$[u8]::from_array$[32u](msg0), aux0) as Result$[[64u]u8, Error]::Ok));
+    testing::assert(ct_equal(View$[u8]::from_array$[64u](sig0_kp), View$[u8]::from_array$[64u](sig0)), "bip340 v0 keypair sig matches");
+    let sig0_kp_det = @var((Secp256k1::schnorr_sign_keypair(kp0, View$[u8]::from_array$[32u](msg0)) as Result$[[64u]u8, Error]::Ok));
+    testing::assert(ct_equal(View$[u8]::from_array$[64u](sig0_kp_det), View$[u8]::from_array$[64u](sig0)), "bip340 v0 keypair zero-aux matches");
+
+    let kp1 = @var((Secp256k1::keypair_from_secret(sk1) as Result$[Secp256k1Keypair, Error]::Ok));
+    let xpk1_kp = @var(Secp256k1::xonly_public_from_keypair(kp1));
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](xpk1_kp), View$[u8]::from_array$[32u](pk1)), "bip340 v1 xonly from keypair");
+    let sig1_kp = @var((Secp256k1::schnorr_sign_keypair_with_aux(kp1, View$[u8]::from_array$[32u](msg1), aux1) as Result$[[64u]u8, Error]::Ok));
+    testing::assert(ct_equal(View$[u8]::from_array$[64u](sig1_kp), View$[u8]::from_array$[64u](sig1)), "bip340 v1 keypair sig matches");
+
+    let rsig_kp = (Secp256k1::schnorr_sign_keypair_with_random(kp, String::as_view("keypair random schnorr"), rng) as Result$[[64u]u8, Error]::Ok);
+    let xpk_kp = Secp256k1::xonly_public_from_keypair(kp);
+    testing::assert_status_ok$[Error](
+        Secp256k1::schnorr_verify(xpk_kp, String::as_view("keypair random schnorr"), rsig_kp),
+        "bip340 keypair random verify"
+    );
+
+    // Invalid (zeroed / malformed) keypair must be rejected
+    let bad_kp = @var(Secp256k1Keypair{ secret = @zeroed([32u]u8), public = @zeroed([65u]u8) });
+    testing::assert(
+        (Secp256k1::schnorr_sign_keypair(bad_kp, View$[u8]::from_array$[32u](msg0)) is Result$[[64u]u8, Error]::Err),
+        "bip340 zeroed keypair sign rejected"
+    );
+    let bad_pub_kp = @var(*kp0);
+    set bad_pub_kp.public[0u] = 0x00_u8;
+    testing::assert(
+        (Secp256k1::schnorr_sign_keypair(bad_pub_kp, View$[u8]::from_array$[32u](msg0)) is Result$[[64u]u8, Error]::Err),
+        "bip340 malformed keypair public rejected"
+    );
 }

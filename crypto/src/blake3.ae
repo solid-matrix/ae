@@ -540,6 +540,15 @@ func Blake3::make_derive_key(context: String): Blake3 {
     return res;
 }
 
+/// 重置 BLAKE3 状态至初始空输入状态（保留原有无密钥、密钥 MAC 或 KDF 派生上下文）。
+@public
+func Blake3::reset(h: &Blake3) {
+    secure_zero$[Blake3ChunkState](h.chunk);
+    set h.chunk = blake3_chunk_make(h.key_words, 0_u64, *(h.flags));
+    secure_zero$[[54u][8u]u32](h.cv_stack);
+    set h.cv_stack_len = 0u;
+}
+
 @internal
 func blake3_add_chunk_cv(h: &Blake3, new_cv: [8u]u32, total_chunks: u64) {
     let cv = @var(new_cv);

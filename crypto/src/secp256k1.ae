@@ -583,6 +583,14 @@ func Secp256k1::xonly_public_from_secret(secret: &readonly [32u]u8): Result$[[32
     return Result$[[32u]u8, Error]::Ok{ *xb };
 }
 
+/// 从预计算的 `Secp256k1Keypair` 零开销提取 32 字节 BIP-340 x-only 公钥（无需标量乘法）。
+@public
+func Secp256k1::xonly_public_from_keypair(kp: &readonly Secp256k1Keypair): [32u]u8 {
+    let out = @var_uninit([32u]u8);
+    Memory::copy_bytes(out[0u], kp.public[1u], 32u);
+    return *out;
+}
+
 /// 从 32 字节私钥引用构造 `secp256k1` 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
 func Secp256k1::keypair_from_secret(secret: &readonly [32u]u8): Result$[Secp256k1Keypair, Error] {
@@ -715,23 +723,14 @@ func Secp256k1::verify(public_key: View$[u8], message: View$[u8], signature: [64
 // BIP-340 Schnorr Signatures
 // =========================================================================
 
-/// 使用显式 32 字节辅助随机熵引用 `aux_rand` 生成 64 字节 BIP-340 Schnorr 签名（`R.x || s`）。
-@public
-func Secp256k1::schnorr_sign_with_aux(
-    secret: &readonly [32u]u8,
+@internal
+func k1_schnorr_sign_core(
+    d0: U256,
+    px: &readonly [32u]u8,
+    d_odd: bool,
     message: View$[u8],
     aux_rand: &readonly [32u]u8
 ): Result$[[64u]u8, Error] {
-    let d0 = u256_from_be_bytes(secret);
-    if (!u256_is_valid_scalar(d0, SECP256K1_N)) {
-        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
-    }
-
-    let p_pt = k1_point_mul(k1_point_generator(), d0);
-    let px = @var_uninit([32u]u8);
-    let py = @var_uninit([32u]u8);
-    let _ok1 = k1_point_to_affine_bytes(p_pt, px, py);
-    let d_odd = (*(py[31u]) & 1_u8) != 0_u8;
     let d = u256_ct_select(d_odd, u256_neg_mod(d0, SECP256K1_N), d0);
 
     let d_bytes = @var_uninit([32u]u8);
@@ -788,6 +787,74 @@ func Secp256k1::schnorr_sign_with_aux(
     Memory::copy_bytes(sig[0u], rx[0u], 32u);
     Memory::copy_bytes(sig[32u], s_bytes[0u], 32u);
     return Result$[[64u]u8, Error]::Ok{ *sig };
+}
+
+/// 使用预计算 `Secp256k1Keypair` 与显式 32 字节辅助随机熵 `aux_rand` 生成 64 字节 BIP-340 Schnorr 签名。
+///
+/// 复用 `kp.public` 中已预计算的公钥坐标与奇偶性，免去每次重复计算 `d * G` 标量乘（提速约 2×）。
+@public
+func Secp256k1::schnorr_sign_keypair_with_aux(
+    kp: &readonly Secp256k1Keypair,
+    message: View$[u8],
+    aux_rand: &readonly [32u]u8
+): Result$[[64u]u8, Error] {
+    let d0 = u256_from_be_bytes(kp.secret);
+    if (!u256_is_valid_scalar(d0, SECP256K1_N)) {
+        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    }
+    if (*(kp.public[0u]) != 0x04_u8) {
+        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
+    }
+    let px = @var_uninit([32u]u8);
+    Memory::copy_bytes(px[0u], kp.public[1u], 32u);
+    let d_odd = (*(kp.public[64u]) & 1_u8) != 0_u8;
+    return k1_schnorr_sign_core(d0, px, d_odd, message, aux_rand);
+}
+
+/// 使用预计算 `Secp256k1Keypair` 生成确定性 BIP-340 Schnorr 签名（`aux_rand` 固定为全零 32 字节）。
+@public
+func Secp256k1::schnorr_sign_keypair(
+    kp: &readonly Secp256k1Keypair,
+    message: View$[u8]
+): Result$[[64u]u8, Error] {
+    let zeros = @var(@zeroed([32u]u8));
+    return Secp256k1::schnorr_sign_keypair_with_aux(kp, message, zeros);
+}
+
+/// 使用预计算 `Secp256k1Keypair` 与 `rng` 辅助熵生成 BIP-340 Schnorr 签名（推荐生产接口）。
+@public
+func Secp256k1::schnorr_sign_keypair_with_random(
+    kp: &readonly Secp256k1Keypair,
+    message: View$[u8],
+    rng: &Random
+): Result$[[64u]u8, Error] {
+    let aux = @var_uninit([32u]u8);
+    Random::fill(rng, Slice$[u8]::from_array$[32u](aux));
+    let res = Secp256k1::schnorr_sign_keypair_with_aux(kp, message, aux);
+    secure_zero$[[32u]u8](aux);
+    return res;
+}
+
+/// 使用显式 32 字节辅助随机熵引用 `aux_rand` 生成 64 字节 BIP-340 Schnorr 签名（`R.x || s`）。
+///
+/// 高频签名请优先使用 `Secp256k1::schnorr_sign_keypair_with_aux` / `schnorr_sign_keypair_with_random` 以免重复计算 `d * G`。
+@public
+func Secp256k1::schnorr_sign_with_aux(
+    secret: &readonly [32u]u8,
+    message: View$[u8],
+    aux_rand: &readonly [32u]u8
+): Result$[[64u]u8, Error] {
+    let d0 = u256_from_be_bytes(secret);
+    if (!u256_is_valid_scalar(d0, SECP256K1_N)) {
+        return Result$[[64u]u8, Error]::Err{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    }
+
+    let p_pt = k1_point_mul(k1_point_generator(), d0);
+    let px = @var_uninit([32u]u8);
+    let py = @var_uninit([32u]u8);
+    let _ok1 = k1_point_to_affine_bytes(p_pt, px, py);
+    let d_odd = (*(py[31u]) & 1_u8) != 0_u8;
+    return k1_schnorr_sign_core(d0, px, d_odd, message, aux_rand);
 }
 
 /// 生成确定性 BIP-340 Schnorr 签名（`aux_rand` 固定为全零 32 字节）。

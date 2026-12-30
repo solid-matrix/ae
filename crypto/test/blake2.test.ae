@@ -69,4 +69,37 @@ func test_blake2s_vectors() {
     Blake2s::update(h, View$[u8]::sub(View$[u8]::from_array$[100u](seq), 37u, 63u));
     let d100 = @var(Blake2s::finish(h));
     assert_hex_eq(View$[u8]::from_array$[32u](d100), "81dcc3a505eace3f879d8f702776770f9df50e521d1428a85daf04f9ad2150e0", "blake2s 100B streaming");
+
+    // Reset preserves out_len and key for both Blake2b and Blake2s
+    Blake2s::reset(h);
+    Blake2s::update(h, String::as_view("abc"));
+    let d1_reset = @var(Blake2s::finish(h));
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](d1_reset), View$[u8]::from_array$[32u](d1)), "blake2s unkeyed reset");
+
+    let h2s_k = @var((Blake2s::with_len(16u, String::as_view("secret-key")) as Result$[Blake2s, Error]::Ok));
+    Blake2s::update(h2s_k, String::as_view("discard me first"));
+    Blake2s::reset(h2s_k);
+    Blake2s::update(h2s_k, String::as_view("The quick brown fox"));
+    let k16_reset = @var_uninit([16u]u8);
+    testing::assert_status_ok$[Error](Blake2s::finish_to(h2s_k, Slice$[u8]::from_array$[16u](k16_reset)), "blake2s keyed reset finish");
+    testing::assert(ct_equal(View$[u8]::from_array$[16u](k16_reset), View$[u8]::from_array$[16u](keyed16)), "blake2s keyed reset matches");
+
+    let h2b = @var(Blake2b::make());
+    Blake2b::update(h2b, String::as_view("junk before reset"));
+    Blake2b::reset(h2b);
+    Blake2b::update(h2b, String::as_view("abc"));
+    let b_abc = @var(Blake2b::finish(h2b));
+    assert_hex_eq(
+        View$[u8]::from_array$[64u](b_abc),
+        "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923",
+        "blake2b unkeyed reset"
+    );
+
+    let h2b_k = @var((Blake2b::with_len(32u, String::as_view("secret-key")) as Result$[Blake2b, Error]::Ok));
+    Blake2b::update(h2b_k, String::as_view("some earlier payload"));
+    Blake2b::reset(h2b_k);
+    Blake2b::update(h2b_k, String::as_view("The quick brown fox"));
+    let k32_reset = @var_uninit([32u]u8);
+    testing::assert_status_ok$[Error](Blake2b::finish_to(h2b_k, Slice$[u8]::from_array$[32u](k32_reset)), "blake2b keyed reset finish");
+    assert_hex_eq(View$[u8]::from_array$[32u](k32_reset), "cc803b138cd6c939a140e625fcc06976b86dd0f6524143707cda767a4b912cf7", "blake2b keyed reset matches");
 }

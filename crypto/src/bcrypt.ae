@@ -1294,7 +1294,10 @@ func bcrypt_b64_validate_hash_31(src: &readonly u8): bool {
     return (*last_val & 0x03_u8) == 0_u8;
 }
 
-/// 计算 Bcrypt 23 字节原始摘要（按 `$2b$` 规范截断至前 72 字节并附加 `\0`；`cost` 须在 `4..=31`）。
+/// 计算 Bcrypt 23 字节原始摘要（`cost` 须在 `4..=31`）。
+///
+/// `password` 按原始二进制字节处理：取前 `min(password.len, 72)` 字节（包含其中任意内嵌的 `\0` 字节）并在末尾附加一个 `\0` 终结符后参与密钥扩展；
+/// 这与按 C 字符串 `strlen` 遇到首个 `\0` 即截断的 `crypt_blowfish` 实现语义不同。若需与 C 实现完全一致，请调用方在传入前自行在首个 `\0` 处截断或禁止口令包含 `\0`。
 @public
 func Bcrypt::hash_raw(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[23u]u8, Error] {
     if (cost < Bcrypt::MIN_COST || cost > Bcrypt::MAX_COST) {
@@ -1357,6 +1360,8 @@ func Bcrypt::hash_raw(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[2
 }
 
 /// 生成标准 60 字节 `$2b$` MCF 编码 Bcrypt 口令哈希。
+///
+/// `password` 按原始二进制字节处理（最多前 72 字节，保留内嵌 `\0` 并在末尾附加一个 `\0`），详见 `Bcrypt::hash_raw`。
 @public
 func Bcrypt::hash_mcf(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[60u]u8, Error] {
     let raw_res = Bcrypt::hash_raw(password, salt, cost);
@@ -1381,6 +1386,8 @@ func Bcrypt::hash_mcf(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[6
 
 /// 常量时间校验口令与 60 字节 Bcrypt MCF 哈希（兼容 `$2a$` / `$2b$` / `$2y$` 前缀）。
 /// 若 `mcf` 格式非法返回 `Err`，校验通过返回 `Ok{ true }`，口令不匹配返回 `Ok{ false }`。
+///
+/// `password` 按原始二进制字节语义（保留前 72 字节内的内嵌 `\0`）与 `Bcrypt::hash_mcf` 保持一致。
 @public
 func Bcrypt::verify_mcf(password: View$[u8], mcf: String): Result$[bool, Error] {
     if (mcf.len != 60u) {

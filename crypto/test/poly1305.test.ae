@@ -21,6 +21,12 @@ func test_poly1305_rfc8439_vectors() {
     let tag2 = @var(Poly1305::finish(st));
     assert_hex_eq(View$[u8]::from_array$[16u](tag2), "a8061dc1305136c6c22b8baf0c0127a9", "poly1305 streaming");
 
+    // Reset clears accumulator & buffer back to empty-message state
+    Poly1305::reset(st);
+    Poly1305::update(st, msg);
+    let tag_rst = @var(Poly1305::finish(st));
+    assert_hex_eq(View$[u8]::from_array$[16u](tag_rst), "a8061dc1305136c6c22b8baf0c0127a9", "poly1305 reset");
+
     // Empty message with key = (r, s) always produces s
     let k_empty = @var_uninit([32u]u8);
     hex_decode_into(

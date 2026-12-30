@@ -75,6 +75,16 @@ func X25519::public_from_secret(secret: &readonly [32u]u8): [32u]u8 {
     return X25519::scalarmult(secret, *base);
 }
 
+/// 使用密码学安全随机源 `rng` 生成一对 X25519 密钥对。
+@public
+func X25519::generate_keypair(rng: &Random): X25519Keypair {
+    let secret = @var_uninit([32u]u8);
+    Random::fill(rng, Slice$[u8]::from_array$[32u](secret));
+    let kp = X25519::keypair_from_secret(secret);
+    secure_zero$[[32u]u8](secret);
+    return kp;
+}
+
 /// 从 32 字节高熵私钥种子引用构造 X25519 密钥对。
 @public
 func X25519::keypair_from_secret(secret: &readonly [32u]u8): X25519Keypair {

@@ -53,4 +53,33 @@ func test_hmac_rfc4231_vectors() {
         "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598",
         "hmac-sha512 tc6"
     );
+
+    // Reset preserves key context across all 4 HMAC variants
+    let m1 = @var(HmacSha1::make(k6_s));
+    HmacSha1::update(m1, String::as_view("stale payload"));
+    HmacSha1::reset(m1);
+    HmacSha1::update(m1, d6);
+    let r1 = @var(HmacSha1::finish(m1));
+    testing::assert(ct_equal(View$[u8]::from_array$[20u](r1), View$[u8]::from_array$[20u](t6_1)), "hmac-sha1 reset");
+
+    let m256 = @var(HmacSha256::make(k6_s));
+    HmacSha256::update(m256, String::as_view("stale payload"));
+    HmacSha256::reset(m256);
+    HmacSha256::update(m256, d6);
+    let r256 = @var(HmacSha256::finish(m256));
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](r256), View$[u8]::from_array$[32u](t6_256)), "hmac-sha256 reset");
+
+    let m384 = @var(HmacSha384::make(k6_s));
+    HmacSha384::update(m384, String::as_view("stale payload"));
+    HmacSha384::reset(m384);
+    HmacSha384::update(m384, d6);
+    let r384 = @var(HmacSha384::finish(m384));
+    testing::assert(ct_equal(View$[u8]::from_array$[48u](r384), View$[u8]::from_array$[48u](t6_384)), "hmac-sha384 reset");
+
+    let m512 = @var(HmacSha512::make(k6_s));
+    HmacSha512::update(m512, String::as_view("stale payload"));
+    HmacSha512::reset(m512);
+    HmacSha512::update(m512, d6);
+    let r512 = @var(HmacSha512::finish(m512));
+    testing::assert(ct_equal(View$[u8]::from_array$[64u](r512), View$[u8]::from_array$[64u](t6_512)), "hmac-sha512 reset");
 }

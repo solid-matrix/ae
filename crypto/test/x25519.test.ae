@@ -54,4 +54,15 @@ func test_x25519_rfc7748_vectors() {
     // Low-order point rejection (all zeros)
     let low_err = testing::assert_err$[[32u]u8, Error](X25519::diffie_hellman(alice_sk, @zeroed([32u]u8)), "x25519 low order");
     testing::assert_u64_eq(@itoi(u64, low_err.code), @itoi(u64, ERR_LOW_ORDER_POINT), "x25519 low order code");
+
+    // X25519::generate_keypair DH roundtrip
+    let rng_seed = @var([32u]u8{ 0x25_u8, 0x51_u8, 0x9F_u8, 0x0A_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 2_u8 });
+    let csprng = @var(ChaCha20Rng::make(rng_seed));
+    let rng = @var(ChaCha20Rng::as_random(csprng));
+    let ga = @var(X25519::generate_keypair(rng));
+    let gb = @var(X25519::generate_keypair(rng));
+    testing::assert(!ct_equal(View$[u8]::from_array$[32u](ga.public), View$[u8]::from_array$[32u](gb.public)), "x25519 generate distinct keys");
+    let gsh_a = @var(testing::assert_ok$[[32u]u8, Error](X25519::diffie_hellman(ga.secret, *(gb.public)), "x25519 gen dh a"));
+    let gsh_b = @var(testing::assert_ok$[[32u]u8, Error](X25519::diffie_hellman(gb.secret, *(ga.public)), "x25519 gen dh b"));
+    testing::assert(ct_equal(View$[u8]::from_array$[32u](gsh_a), View$[u8]::from_array$[32u](gsh_b)), "x25519 gen dh symmetric");
 }
