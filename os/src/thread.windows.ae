@@ -38,13 +38,17 @@ func os_thread_spawn(
         ctx = ctx,
         ready = 0_u32,
     });
+    let flags = @var(0_u32);
+    if (stack_size > 0u) {
+        set flags = windows::STACK_SIZE_PARAM_IS_A_RESERVATION;
+    }
     let tid = @var(0_u32);
     let h = windows::CreateThread(
         @null(&readonly windows::SecurityAttributes),
         stack_size,
         win_thread_trampoline,
         @bitcast(&Opaque, start),
-        0_u32,
+        *flags,
         tid
     );
     if (h == @null(&Opaque)) {
@@ -100,6 +104,10 @@ func os_thread_current_id(): u64 {
 
 @internal
 func os_thread_cpu_count(): usize {
+    let active = windows::GetActiveProcessorCount(windows::ALL_PROCESSOR_GROUPS);
+    if (active > 0_u32) {
+        return @itoi(usize, active);
+    }
     let si = @var(@zeroed(windows::SystemInfo));
     windows::GetSystemInfo(si);
     let n = @itoi(usize, *(si.number_of_processors));

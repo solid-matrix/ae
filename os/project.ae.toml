@@ -35,11 +35,15 @@ select = [
     { files = "windows/*.win32.ae", when = { os = "windows", arch = "x86" } },
 
     # Linux
-    { files = ["*.linux.ae", "linux/*.ae", "!linux/*.x86_64.ae", "!linux/*.aarch64.ae", "!linux/*.x86.gnu.ae", "!linux/*.x86.musl.ae"], when = { os = "linux" } },
-    { files = "linux/*.x86_64.ae",   when = { os = "linux", arch = "x86_64" } },
-    { files = "linux/*.aarch64.ae",  when = { os = "linux", arch = "aarch64" } },
-    { files = "linux/*.x86.gnu.ae",  when = { os = "linux", arch = "x86", abi = "gnu" } },
-    { files = "linux/*.x86.musl.ae", when = { os = "linux", arch = "x86", abi = "musl" } },
+    { files = ["*.linux.ae", "linux/*.ae", "!linux/*.x86_64.ae", "!linux/*.x86_64.gnu.ae", "!linux/*.x86_64.musl.ae", "!linux/*.aarch64.ae", "!linux/*.aarch64.gnu.ae", "!linux/*.aarch64.musl.ae", "!linux/*.x86.gnu.ae", "!linux/*.x86.musl.ae"], when = { os = "linux" } },
+    { files = "linux/*.x86_64.ae",       when = { os = "linux", arch = "x86_64" } },
+    { files = "linux/*.x86_64.gnu.ae",   when = { os = "linux", arch = "x86_64", abi = "gnu" } },
+    { files = "linux/*.x86_64.musl.ae",  when = { os = "linux", arch = "x86_64", abi = "musl" } },
+    { files = "linux/*.aarch64.ae",      when = { os = "linux", arch = "aarch64" } },
+    { files = "linux/*.aarch64.gnu.ae",  when = { os = "linux", arch = "aarch64", abi = "gnu" } },
+    { files = "linux/*.aarch64.musl.ae", when = { os = "linux", arch = "aarch64", abi = "musl" } },
+    { files = "linux/*.x86.gnu.ae",      when = { os = "linux", arch = "x86", abi = "gnu" } },
+    { files = "linux/*.x86.musl.ae",     when = { os = "linux", arch = "x86", abi = "musl" } },
 
     # macOS
     { files = ["*.macos.ae", "macos/*.ae", "!macos/*.aarch64.ae", "!macos/*.x86_64.ae"], when = { os = "macos" } },

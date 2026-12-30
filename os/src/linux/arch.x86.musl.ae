@@ -15,6 +15,30 @@ struct Timespec {
     tv_nsec: i64,
 }
 
+// Linux x86 (32-bit) musl 1.2.5 time64 struct stat (144 bytes; i64/u64 alignment is 4 on SysV i386).
+@public
+struct Stat {
+    st_dev: u64,
+    st_dev_pad: i32,
+    st_ino_short: i32,
+    st_mode: u32,
+    st_nlink: u32,
+    st_uid: u32,
+    st_gid: u32,
+    st_rdev: u64,
+    st_rdev_pad: i32,
+    st_size: i64,
+    st_blksize: i32,
+    st_blocks: i64,
+    st_atim32: [2u]i32,
+    st_mtim32: [2u]i32,
+    st_ctim32: [2u]i32,
+    st_ino: u64,
+    st_atim: Timespec,
+    st_mtim: Timespec,
+    st_ctim: Timespec,
+}
+
 @internal
 let TIMESPEC_MAX_SECS: u64 = @itoi(u64, i64::MAX);
 
@@ -76,6 +100,9 @@ func mmap(addr: &Opaque, length: usize, prot: i32, flags: i32, fd: i32, offset: 
 
 @public @import(libc, "readdir")
 func readdir(dirp: &Opaque) cdecl: &Dirent;
+
+@public @import(libc, "__fstatat_time64")
+func fstatat(dfd: i32, pathname: &readonly u8, buf: &writeonly Stat, flags: i32) cdecl: i32;
 
 @public @import(libc, "__clock_gettime64")
 func clock_gettime(clock_id: i32, tp: &writeonly Timespec) cdecl: i32;

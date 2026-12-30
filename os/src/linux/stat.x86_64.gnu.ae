@@ -1,0 +1,15 @@
+// Linux x86_64 glibc fstatat binding (glibc 2.28 exports __fxstatat with _STAT_VER_LINUX = 1).
+
+@internal @import(libc, "__fxstatat")
+func __fxstatat(
+    ver: i32,
+    dfd: i32,
+    pathname: &readonly u8,
+    buf: &writeonly Stat,
+    flags: i32
+) cdecl: i32;
+
+@public
+func fstatat(dfd: i32, pathname: &readonly u8, buf: &writeonly Stat, flags: i32): i32 {
+    return __fxstatat(1_i32, dfd, pathname, buf, flags);
+}

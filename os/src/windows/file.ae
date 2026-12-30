@@ -93,6 +93,10 @@ let MOVEFILE_WRITE_THROUGH: u32 = 0x0000_0008_u32;
 @public
 let GET_FILE_EX_INFO_STANDARD: i32 = 0_i32;
 
+// FILE_INFO_BY_HANDLE_CLASS (SetFileInformationByHandle)
+@public
+let FILE_INFO_END_OF_FILE: i32 = 6_i32;
+
 // CreateSymbolicLinkW flags
 @public
 let SYMBOLIC_LINK_FLAG_DIRECTORY: u32 = 0x0000_0001_u32;
@@ -147,6 +151,14 @@ func SetFilePointerEx(
 
 @public @import(kernel32, "SetEndOfFile")
 func SetEndOfFile(file: &Opaque) system: i32;
+
+@public @import(kernel32, "SetFileInformationByHandle")
+func SetFileInformationByHandle(
+    file: &Opaque,
+    file_information_class: i32,
+    file_information: &readonly Opaque,
+    buffer_size: u32
+) system: i32;
 
 @public @import(kernel32, "GetFileSizeEx")
 func GetFileSizeEx(file: &Opaque, file_size: &writeonly i64) system: i32;

@@ -12,7 +12,7 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 
 @internal
 func os_dir_open(path: String): Result$[OsDir, Error] {
-    let cp = @var(linux_cpath_empty());
+    let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return Result$[OsDir, Error]::Err{ st as Status$[Error]::Err };
@@ -20,13 +20,32 @@ func os_dir_open(path: String): Result$[OsDir, Error] {
     defer {
         linux_cpath_destroy(cp);
     }
-    let dirp = linux::opendir(linux_cpath_ptr(cp));
-    if (dirp == @null(&Opaque)) {
-        return Result$[OsDir, Error]::Err{ linux::last_error() };
+
+    // Open with atomic O_DIRECTORY | O_CLOEXEC before wrapping with fdopendir to avoid
+    // any FD_CLOEXEC race window under concurrent Child::spawn.
+    let fd = @var(-1_i32);
+    while (true) {
+        let opened = linux::open(
+            linux_cpath_ptr(cp),
+            linux::O_RDONLY | linux::O_DIRECTORY | linux::O_CLOEXEC,
+            0_u32
+        );
+        if (opened >= 0_i32) {
+            set fd = opened;
+            break;
+        }
+        let err = linux::get_errno();
+        if (err == linux::EINTR) {
+            continue;
+        }
+        return Result$[OsDir, Error]::Err{ linux::error_from_code(err) };
     }
-    let dfd = linux::dirfd(dirp);
-    if (dfd >= 0_i32) {
-        let _rc = linux::fcntl(dfd, linux::F_SETFD, @itoi(isize, linux::FD_CLOEXEC));
+
+    let dirp = linux::fdopendir(*fd);
+    if (dirp == @null(&Opaque)) {
+        let err = linux::get_errno();
+        let _c = linux::close(*fd);
+        return Result$[OsDir, Error]::Err{ linux::error_from_code(err) };
     }
     return Result$[OsDir, Error]::Ok{ OsDir{ dirp = dirp } };
 }
@@ -51,14 +70,14 @@ func linux_dirent_kind(dirp: &Opaque, ent: &readonly linux::Dirent): FileKind {
         return FileKind::Other;
     }
     let stx = @var(@zeroed(linux::Statx));
-    let rc = linux::statx(
+    let st = linux_statx_at(
         dfd,
         ent.d_name[0u],
         linux::AT_SYMLINK_NOFOLLOW,
         linux::STATX_TYPE,
         stx
     );
-    if (rc != 0_i32) {
+    if (st is Status$[Error]::Err) {
         return FileKind::Other;
     }
     return linux_file_kind_from_mode(@itoi(u32, *(stx.stx_mode)));

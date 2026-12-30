@@ -14,12 +14,9 @@ struct LinuxCPath {
 }
 
 @internal
-func linux_cpath_empty(): LinuxCPath {
-    return LinuxCPath{
-        stack_buf = @zeroed([1024u]u8),
-        heap_ptr = @null(&u8),
-        heap_cap = 0u,
-    };
+func linux_cpath_init_empty(cp: &LinuxCPath) {
+    set cp.heap_ptr = @null(&u8);
+    set cp.heap_cap = 0u;
 }
 
 @internal
@@ -41,6 +38,7 @@ func linux_cpath_destroy(cp: &LinuxCPath) {
 
 @internal
 func linux_cpath_init(cp: &LinuxCPath, path: String): Status$[Error] {
+    linux_cpath_init_empty(cp);
     let total = path.len + 1u;
     let dst = @var(cp.stack_buf[0u]);
     if (total > LINUX_CPATH_STACK_CAP) {
@@ -101,8 +99,66 @@ func linux_meta_from_statx(stx: &readonly linux::Statx): FileMeta {
 }
 
 @internal
-func linux_statx_path(path: String, flags: i32, stx: &writeonly linux::Statx): Status$[Error] {
-    let cp = @var(linux_cpath_empty());
+func linux_statx_from_stat(st: &readonly linux::Stat, stx: &linux::Statx) {
+    let dev = *(st.st_dev);
+    let dev_major = @itoi(
+        u32,
+        ((dev >> 32u) & 0xFFFF_F000_u64) | ((dev >> 8u) & 0x0000_0FFF_u64)
+    );
+    let dev_minor = @itoi(
+        u32,
+        ((dev >> 12u) & 0xFFFF_FF00_u64) | (dev & 0x0000_00FF_u64)
+    );
+    let sz = @var(0_u64);
+    if (*(st.st_size) > 0_i64) {
+        set sz = @itoi(u64, *(st.st_size));
+    }
+    set stx.stx_mask = linux::STATX_BASIC_STATS;
+    set stx.stx_mode = @itoi(u16, *(st.st_mode));
+    set stx.stx_ino = *(st.st_ino);
+    set stx.stx_size = *sz;
+    set stx.stx_mtime.tv_sec = linux::timespec_secs(*(st.st_mtim));
+    set stx.stx_mtime.tv_nsec = linux::timespec_nanos(*(st.st_mtim));
+    set stx.stx_dev_major = dev_major;
+    set stx.stx_dev_minor = dev_minor;
+}
+
+@internal
+func linux_fstatat_to_statx(
+    dirfd: i32,
+    pathname: &readonly u8,
+    flags: i32,
+    stx: &linux::Statx
+): Status$[Error] {
+    let st = @var(@zeroed(linux::Stat));
+    if (linux::fstatat(dirfd, pathname, st, flags) != 0_i32) {
+        return Status$[Error]::Err{ linux::last_error() };
+    }
+    linux_statx_from_stat(st, stx);
+    return Status$[Error]::Ok;
+}
+
+@internal
+func linux_statx_at(
+    dirfd: i32,
+    pathname: &readonly u8,
+    flags: i32,
+    mask: u32,
+    stx: &linux::Statx
+): Status$[Error] {
+    if (linux::statx(dirfd, pathname, flags, mask, stx) == 0_i32) {
+        return Status$[Error]::Ok;
+    }
+    let err = linux::get_errno();
+    if (err == linux::ENOSYS || err == linux::EPERM) {
+        return linux_fstatat_to_statx(dirfd, pathname, flags, stx);
+    }
+    return Status$[Error]::Err{ linux::error_from_code(err) };
+}
+
+@internal
+func linux_statx_path(path: String, flags: i32, stx: &linux::Statx): Status$[Error] {
+    let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return st;
@@ -110,17 +166,13 @@ func linux_statx_path(path: String, flags: i32, stx: &writeonly linux::Statx): S
     defer {
         linux_cpath_destroy(cp);
     }
-    let rc = linux::statx(
+    return linux_statx_at(
         linux::AT_FDCWD,
         linux_cpath_ptr(cp),
         flags,
         linux::STATX_BASIC_STATS | linux::STATX_BTIME,
         stx
     );
-    if (rc != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
-    }
-    return Status$[Error]::Ok;
 }
 
 @internal
@@ -210,7 +262,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
 
 @internal
 func os_fs_rename(from: String, to: String): Status$[Error] {
-    let cfrom = @var(linux_cpath_empty());
+    let cfrom = @var_uninit(LinuxCPath);
     let st1 = linux_cpath_init(cfrom, from);
     if (st1 is Status$[Error]::Err) {
         return st1;
@@ -218,7 +270,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
     defer {
         linux_cpath_destroy(cfrom);
     }
-    let cto = @var(linux_cpath_empty());
+    let cto = @var_uninit(LinuxCPath);
     let st2 = linux_cpath_init(cto, to);
     if (st2 is Status$[Error]::Err) {
         return st2;
@@ -234,7 +286,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
 
 @internal
 func os_fs_remove_file(path: String): Status$[Error] {
-    let cp = @var(linux_cpath_empty());
+    let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return st;
@@ -255,7 +307,7 @@ func os_fs_remove_symlink(path: String): Status$[Error] {
 
 @internal
 func os_fs_create_dir(path: String): Status$[Error] {
-    let cp = @var(linux_cpath_empty());
+    let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return st;
@@ -271,7 +323,7 @@ func os_fs_create_dir(path: String): Status$[Error] {
 
 @internal
 func os_fs_remove_dir(path: String): Status$[Error] {
-    let cp = @var(linux_cpath_empty());
+    let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return st;

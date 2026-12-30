@@ -3,6 +3,10 @@
 @public
 let CREATE_SUSPENDED: u32 = 0x0000_0004_u32;
 @public
+let STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 0x0001_0000_u32;
+@public
+let ALL_PROCESSOR_GROUPS: u16 = 0xFFFF_u16;
+@public
 let CONDITION_VARIABLE_LOCKMODE_SHARED: u32 = 0x1_u32;
 
 @public @import(kernel32, "CreateThread")
@@ -29,6 +33,9 @@ func GetExitCodeThread(thread: &Opaque, exit_code: &writeonly u32) system: i32;
 
 @public @import(kernel32, "SwitchToThread")
 func SwitchToThread() system: i32;
+
+@public @import(kernel32, "GetActiveProcessorCount")
+func GetActiveProcessorCount(group_number: u16) system: u32;
 
 @public @import(kernel32, "ResumeThread")
 func ResumeThread(thread: &Opaque) system: u32;

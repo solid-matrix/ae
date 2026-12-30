@@ -19,7 +19,7 @@ func os_file_open(
     access: FileAccess,
     create: FileCreate
 ): Result$[OsFile, Error] {
-    let wp = @var(win_wide_path_empty());
+    let wp = @var_uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is Status$[Error]::Err) {
         return Result$[OsFile, Error]::Err{ st as Status$[Error]::Err };
@@ -156,25 +156,15 @@ func os_file_size(inner: OsFile): Result$[u64, Error] {
 
 @internal
 func os_file_set_size(inner: OsFile, size: u64): Status$[Error] {
-    // Save and restore file pointer to match POSIX ftruncate semantics (cursor unchanged).
-    let saved = @var(0_i64);
-    if (windows::SetFilePointerEx(inner.handle, 0_i64, saved, windows::FILE_CURRENT) == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
-    }
-    let tmp = @var(0_i64);
-    if (windows::SetFilePointerEx(inner.handle, @itoi(i64, size), tmp, windows::FILE_BEGIN) == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
-    }
-    let eof_ok = windows::SetEndOfFile(inner.handle);
-    let eof_err = @var(0_u32);
-    if (eof_ok == 0_i32) {
-        set eof_err = windows::GetLastError();
-    }
-    let restore_ok = windows::SetFilePointerEx(inner.handle, *saved, tmp, windows::FILE_BEGIN);
-    if (eof_ok == 0_i32) {
-        return Status$[Error]::Err{ windows::error_from_code(*eof_err) };
-    }
-    if (restore_ok == 0_i32) {
+    // Atomic EOF update without moving or racing on the file pointer (matches POSIX ftruncate).
+    let info = @var(windows::FileEndOfFileInfo{ end_of_file = @itoi(i64, size) });
+    let ok = windows::SetFileInformationByHandle(
+        inner.handle,
+        windows::FILE_INFO_END_OF_FILE,
+        @bitcast(&readonly Opaque, info),
+        @itoi(u32, @sizeof(windows::FileEndOfFileInfo))
+    );
+    if (ok == 0_i32) {
         return Status$[Error]::Err{ windows::last_error() };
     }
     return Status$[Error]::Ok;

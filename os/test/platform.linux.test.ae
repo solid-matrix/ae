@@ -30,3 +30,107 @@ func test_linux_error_code_formatting_and_fallback() {
     testing::assert_status_ok$[Error](Error::format(w, err_zero, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "linux: unknown", @location());
 }
+
+@test
+func test_linux_fstatat_fallback_and_dir_cloexec() {
+    let heap = @var(Heap::new());
+    defer {
+        Heap::destroy(heap);
+    }
+    let alloc = Heap::as_allocator(heap);
+
+    let root_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(root_buf);
+    }
+    let root = make_test_root(root_buf, "linux_hardening");
+    defer {
+        let _rm = FileSystem::remove_dir_all(root);
+    }
+
+    let path_buf = @var(Buffer::new(alloc));
+    defer {
+        Buffer::destroy(path_buf);
+    }
+    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, root), @location());
+    testing::assert_status_ok$[Error](Buffer::push_string(path_buf, "/probe.txt"), @location());
+    let file_path = Buffer::as_string(path_buf);
+
+    let payload = "fstatat-fallback-check";
+    testing::assert_status_ok$[Error](
+        FileSystem::write_all(file_path, String::as_view(payload)),
+        @location()
+    );
+
+    // 1. Compare direct statx against linux_fstatat_to_statx fallback (path mode).
+    let cp = @var_uninit(LinuxCPath);
+    testing::assert_status_ok$[Error](linux_cpath_init(cp, file_path), @location());
+    defer {
+        linux_cpath_destroy(cp);
+    }
+
+    let stx_direct = @var(@zeroed(linux::Statx));
+    let stx_fb = @var(@zeroed(linux::Statx));
+    testing::assert_status_ok$[Error](
+        linux_statx_at(
+            linux::AT_FDCWD,
+            linux_cpath_ptr(cp),
+            0_i32,
+            linux::STATX_BASIC_STATS | linux::STATX_BTIME,
+            stx_direct
+        ),
+        @location()
+    );
+    testing::assert_status_ok$[Error](
+        linux_fstatat_to_statx(linux::AT_FDCWD, linux_cpath_ptr(cp), 0_i32, stx_fb),
+        @location()
+    );
+    testing::assert_eq_fmt$[u16](*(stx_fb.stx_mode), *(stx_direct.stx_mode), @location());
+    testing::assert_eq_fmt$[u64](*(stx_fb.stx_size), @itoi(u64, payload.len), @location());
+    testing::assert_eq_fmt$[u64](*(stx_fb.stx_size), *(stx_direct.stx_size), @location());
+    testing::assert_eq_fmt$[u64](*(stx_fb.stx_ino), *(stx_direct.stx_ino), @location());
+    testing::assert_eq_fmt$[u32](*(stx_fb.stx_dev_major), *(stx_direct.stx_dev_major), @location());
+    testing::assert_eq_fmt$[u32](*(stx_fb.stx_dev_minor), *(stx_direct.stx_dev_minor), @location());
+    testing::assert_eq_fmt$[i64](
+        *(stx_fb.stx_mtime.tv_sec),
+        *(stx_direct.stx_mtime.tv_sec),
+        @location()
+    );
+    testing::assert_eq_fmt$[u32](
+        *(stx_fb.stx_mtime.tv_nsec),
+        *(stx_direct.stx_mtime.tv_nsec),
+        @location()
+    );
+    let fb_meta = linux_meta_from_statx(stx_fb);
+    testing::assert_eq_fmt$[FileKind](fb_meta.kind, FileKind::File, @location());
+    testing::assert_eq_fmt$[u64](fb_meta.size, @itoi(u64, payload.len), @location());
+    testing::assert(fb_meta.created is Option$[Time]::None, @location());
+
+    // 2. Compare AT_EMPTY_PATH fd-based fstatat fallback against os_file_statx.
+    let f = @var(testing::assert_ok$[File, Error](
+        File::open(file_path, FileAccess::Read, FileCreate::OpenExisting),
+        @location()
+    ));
+    defer {
+        let _c = File::close(f);
+    }
+    let stx_fd = @var(@zeroed(linux::Statx));
+    testing::assert_status_ok$[Error](
+        linux_fstatat_to_statx(*(f.inner.fd), LINUX_EMPTY_CSTR[0u], linux::AT_EMPTY_PATH, stx_fd),
+        @location()
+    );
+    testing::assert_eq_fmt$[u64](*(stx_fd.stx_size), *(stx_direct.stx_size), @location());
+    testing::assert_eq_fmt$[u64](*(stx_fd.stx_ino), *(stx_direct.stx_ino), @location());
+    testing::assert_eq_fmt$[u16](*(stx_fd.stx_mode), *(stx_direct.stx_mode), @location());
+
+    // 3. Verify Dir::open sets FD_CLOEXEC atomically via open(O_DIRECTORY | O_CLOEXEC) + fdopendir.
+    let dir = @var(testing::assert_ok$[Dir, Error](Dir::open(root), @location()));
+    defer {
+        let _cd = Dir::close(dir);
+    }
+    let dfd = linux::dirfd(*(dir.inner.dirp));
+    testing::assert(dfd >= 0_i32, @location());
+    let fd_flags = linux::fcntl(dfd, linux::F_GETFD, 0i);
+    testing::assert(fd_flags >= 0_i32, @location());
+    testing::assert((fd_flags & linux::FD_CLOEXEC) != 0_i32, @location());
+}

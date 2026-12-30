@@ -11,12 +11,9 @@ struct MacosCPath {
 }
 
 @internal
-func macos_cpath_empty(): MacosCPath {
-    return MacosCPath{
-        stack_buf = @zeroed([1024u]u8),
-        heap_ptr = @null(&u8),
-        heap_cap = 0u,
-    };
+func macos_cpath_init_empty(cp: &MacosCPath) {
+    set cp.heap_ptr = @null(&u8);
+    set cp.heap_cap = 0u;
 }
 
 @internal
@@ -38,6 +35,7 @@ func macos_cpath_destroy(cp: &MacosCPath) {
 
 @internal
 func macos_cpath_init(cp: &MacosCPath, path: String): Status$[Error] {
+    macos_cpath_init_empty(cp);
     let total = path.len + 1u;
     let dst = @var(cp.stack_buf[0u]);
     if (total > MACOS_CPATH_STACK_CAP) {
@@ -109,7 +107,7 @@ func macos_meta_from_stat(st: &readonly macos::Stat): FileMeta {
 
 @internal
 func macos_stat_path(path: String, follow: bool, st: &writeonly macos::Stat): Status$[Error] {
-    let cp = @var(macos_cpath_empty());
+    let cp = @var_uninit(MacosCPath);
     let cst = macos_cpath_init(cp, path);
     if (cst is Status$[Error]::Err) {
         return cst;
@@ -215,7 +213,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
 
 @internal
 func os_fs_rename(from: String, to: String): Status$[Error] {
-    let cfrom = @var(macos_cpath_empty());
+    let cfrom = @var_uninit(MacosCPath);
     let st1 = macos_cpath_init(cfrom, from);
     if (st1 is Status$[Error]::Err) {
         return st1;
@@ -223,7 +221,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
     defer {
         macos_cpath_destroy(cfrom);
     }
-    let cto = @var(macos_cpath_empty());
+    let cto = @var_uninit(MacosCPath);
     let st2 = macos_cpath_init(cto, to);
     if (st2 is Status$[Error]::Err) {
         return st2;
@@ -239,7 +237,7 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
 
 @internal
 func os_fs_remove_file(path: String): Status$[Error] {
-    let cp = @var(macos_cpath_empty());
+    let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return st;
@@ -260,7 +258,7 @@ func os_fs_remove_symlink(path: String): Status$[Error] {
 
 @internal
 func os_fs_create_dir(path: String): Status$[Error] {
-    let cp = @var(macos_cpath_empty());
+    let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return st;
@@ -276,7 +274,7 @@ func os_fs_create_dir(path: String): Status$[Error] {
 
 @internal
 func os_fs_remove_dir(path: String): Status$[Error] {
-    let cp = @var(macos_cpath_empty());
+    let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is Status$[Error]::Err) {
         return st;
