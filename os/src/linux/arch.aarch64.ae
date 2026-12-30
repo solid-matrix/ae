@@ -79,7 +79,7 @@ struct PthreadAttr {
 func open(path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
 
 @public @import(libc, "openat")
-func openat(dirfd: i32, path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
+func openat(dir_fd: i32, path: &readonly u8, flags: i32, mode: u32) cdecl: i32;
 
 @public @import(libc, "lseek")
 func lseek(fd: i32, offset: i64, whence: i32) cdecl: i64;

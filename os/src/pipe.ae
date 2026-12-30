@@ -26,17 +26,17 @@ func pipe_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error
     while (Writer::buffered(w).len > 0u) {
         let pending = Writer::buffered(w);
         let res = Pipe::write(p, pending);
-        if (res is Result$[usize, Error]::Err) {
-            return Status$[Error]::Err{ res as Result$[usize, Error]::Err };
+        if (res is ::Error) {
+            return Status$[Error]::Error{ res as ::Error };
         }
-        let n = res as Result$[usize, Error]::Ok;
+        let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::WriteZero) };
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
         Writer::consume(w, n);
     }
     if (data.len == 0u) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (data.len >= Writer::cap(w)) {
         return Pipe::write_all(p, data);
@@ -52,11 +52,11 @@ func pipe_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status$[Error
 @public
 func Pipe::open(): Result$[Pipe, Error] {
     let res = os_pipe_open();
-    if (res is Result$[OsPipe, Error]::Err) {
-        return Result$[Pipe, Error]::Err{ res as Result$[OsPipe, Error]::Err };
+    if (res is ::Error) {
+        return Result$[Pipe, Error]::Error{ res as ::Error };
     }
-    return Result$[Pipe, Error]::Ok{
-        Pipe{ inner = res as Result$[OsPipe, Error]::Ok },
+    return Result$[Pipe, Error]::Value{
+        Pipe{ inner = res as ::Value },
     };
 }
 
@@ -65,7 +65,7 @@ func Pipe::open(): Result$[Pipe, Error] {
 func Pipe::close(pipe: &Pipe): Status$[Error] {
     let st_r = os_pipe_shutdown_read(pipe.inner);
     let st_w = os_pipe_shutdown_write(pipe.inner);
-    if (st_r is Status$[Error]::Err) {
+    if (st_r is ::Error) {
         return st_r;
     }
     return st_w;
@@ -105,14 +105,14 @@ func Pipe::is_writable(pipe: &readonly Pipe): bool {
 // Direct I/O
 // =========================================================================
 
-/// 从管道读端读取至多 `dst.len` 字节；对端写端全部关闭时返回 `Ok(0u)`。
+/// 从管道读端读取至多 `dst.len` 字节；对端写端全部关闭时返回 `Value(0u)`。
 @public
 func Pipe::read(pipe: &Pipe, dst: Slice$[u8]): Result$[usize, Error] {
     if (!Pipe::is_readable(pipe)) {
-        return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     if (dst.len == 0u) {
-        return Result$[usize, Error]::Ok{ 0u };
+        return Result$[usize, Error]::Value{ 0u };
     }
     return os_pipe_read(pipe.inner, dst);
 }
@@ -121,28 +121,28 @@ func Pipe::read(pipe: &Pipe, dst: Slice$[u8]): Result$[usize, Error] {
 @public
 func Pipe::read_exact(pipe: &Pipe, dst: Slice$[u8]): Status$[Error] {
     if (!Pipe::is_readable(pipe)) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let off = @var(0u);
     while (*off < dst.len) {
         let res = os_pipe_read(pipe.inner, Slice$[u8]::sub(dst, *off, dst.len - *off));
-        if (res is Result$[usize, Error]::Err) {
-            return Status$[Error]::Err{ res as Result$[usize, Error]::Err };
+        if (res is ::Error) {
+            return Status$[Error]::Error{ res as ::Error };
         }
-        let n = res as Result$[usize, Error]::Ok;
+        let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::UnexpectedEnd) };
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::UnexpectedEnd) };
         }
         set off = *off + n;
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 /// 持续读取管道直至 EOF，追加写入 `dst` 并返回新增字节数；出错时回滚 `dst`。
 @public
 func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize, Error] {
     if (!Pipe::is_readable(pipe)) {
-        return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let start_len = Buffer::len(dst);
     let chunk = @var_uninit([4096u]u8);
@@ -150,31 +150,31 @@ func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize, Error] {
 
     while (true) {
         let res = os_pipe_read(pipe.inner, chunk_slice);
-        if (res is Result$[usize, Error]::Err) {
+        if (res is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize, Error]::Err{ res as Result$[usize, Error]::Err };
+            return Result$[usize, Error]::Error{ res as ::Error };
         }
-        let n = res as Result$[usize, Error]::Ok;
+        let n = res as ::Value;
         if (n == 0u) {
             break;
         }
         let st = Buffer::push_view(dst, View$[u8]{ data = chunk[0u], len = n });
-        if (st is Status$[Error]::Err) {
+        if (st is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize, Error]::Err{ st as Status$[Error]::Err };
+            return Result$[usize, Error]::Error{ st as ::Error };
         }
     }
-    return Result$[usize, Error]::Ok{ Buffer::len(dst) - start_len };
+    return Result$[usize, Error]::Value{ Buffer::len(dst) - start_len };
 }
 
 /// 向管道写端写入至多 `data.len` 字节并返回实际写入字节数。
 @public
 func Pipe::write(pipe: &Pipe, data: View$[u8]): Result$[usize, Error] {
     if (!Pipe::is_writable(pipe)) {
-        return Result$[usize, Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[usize, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     if (data.len == 0u) {
-        return Result$[usize, Error]::Ok{ 0u };
+        return Result$[usize, Error]::Value{ 0u };
     }
     return os_pipe_write(pipe.inner, data);
 }
@@ -183,21 +183,21 @@ func Pipe::write(pipe: &Pipe, data: View$[u8]): Result$[usize, Error] {
 @public
 func Pipe::write_all(pipe: &Pipe, data: View$[u8]): Status$[Error] {
     if (!Pipe::is_writable(pipe)) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let off = @var(0u);
     while (*off < data.len) {
         let res = os_pipe_write(pipe.inner, View$[u8]::sub(data, *off, data.len - *off));
-        if (res is Result$[usize, Error]::Err) {
-            return Status$[Error]::Err{ res as Result$[usize, Error]::Err };
+        if (res is ::Error) {
+            return Status$[Error]::Error{ res as ::Error };
         }
-        let n = res as Result$[usize, Error]::Ok;
+        let n = res as ::Value;
         if (n == 0u) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::WriteZero) };
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
         set off = *off + n;
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 // =========================================================================

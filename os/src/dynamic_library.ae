@@ -22,12 +22,12 @@ let DynamicLibrary::FILE_EXTENSION: String = OS_DYLIB_FILE_EXTENSION;
 @internal
 func dylib_validate_symbol_name(name: String): Status$[Error] {
     if (name.len == 0u) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    if (Memory::find_byte(name.data, name.len, 0_u8) is Option$[usize]::Some) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    if (Memory::find_byte(name.data, name.len, b'\0') is ::Some) {
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 // =========================================================================
@@ -38,15 +38,15 @@ func dylib_validate_symbol_name(name: String): Status$[Error] {
 @public
 func DynamicLibrary::open(path: String): Result$[DynamicLibrary, Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
-        return Result$[DynamicLibrary, Error]::Err{ pv as Status$[Error]::Err };
+    if (pv is ::Error) {
+        return Result$[DynamicLibrary, Error]::Error{ pv as ::Error };
     }
     let res = os_dylib_open(path);
-    if (res is Result$[OsDynamicLibrary, Error]::Err) {
-        return Result$[DynamicLibrary, Error]::Err{ res as Result$[OsDynamicLibrary, Error]::Err };
+    if (res is ::Error) {
+        return Result$[DynamicLibrary, Error]::Error{ res as ::Error };
     }
-    return Result$[DynamicLibrary, Error]::Ok{
-        DynamicLibrary{ inner = res as Result$[OsDynamicLibrary, Error]::Ok },
+    return Result$[DynamicLibrary, Error]::Value{
+        DynamicLibrary{ inner = res as ::Value },
     };
 }
 
@@ -54,7 +54,7 @@ func DynamicLibrary::open(path: String): Result$[DynamicLibrary, Error] {
 @public
 func DynamicLibrary::close(lib: &DynamicLibrary): Status$[Error] {
     if (!DynamicLibrary::is_valid(lib)) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     return os_dylib_close(lib.inner);
 }
@@ -73,7 +73,7 @@ func DynamicLibrary::is_valid(lib: &readonly DynamicLibrary): bool {
 @public
 func DynamicLibrary::has_symbol(lib: &readonly DynamicLibrary, name: String): bool {
     let res = DynamicLibrary::get_symbol_raw(lib, name);
-    return res is Result$[&Opaque, Error]::Ok;
+    return res is ::Value;
 }
 
 /// 按名称查找动态库导出的无类型裸符号地址。
@@ -83,11 +83,11 @@ func DynamicLibrary::get_symbol_raw(
     name: String
 ): Result$[&Opaque, Error] {
     if (!DynamicLibrary::is_valid(lib)) {
-        return Result$[&Opaque, Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Result$[&Opaque, Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let nv = dylib_validate_symbol_name(name);
-    if (nv is Status$[Error]::Err) {
-        return Result$[&Opaque, Error]::Err{ nv as Status$[Error]::Err };
+    if (nv is ::Error) {
+        return Result$[&Opaque, Error]::Error{ nv as ::Error };
     }
     return os_dylib_get_symbol_raw(lib.inner, name);
 }
@@ -101,8 +101,8 @@ func DynamicLibrary::get_symbol$[T](
     require (@is_ref(T))
 {
     let res = DynamicLibrary::get_symbol_raw(lib, name);
-    if (res is Result$[&Opaque, Error]::Err) {
-        return Result$[T, Error]::Err{ res as Result$[&Opaque, Error]::Err };
+    if (res is ::Error) {
+        return Result$[T, Error]::Error{ res as ::Error };
     }
-    return Result$[T, Error]::Ok{ @bitcast(T, res as Result$[&Opaque, Error]::Ok) };
+    return Result$[T, Error]::Value{ @bitcast(T, res as ::Value) };
 }

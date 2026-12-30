@@ -119,26 +119,26 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
         let ms = win_duration_to_timeout_ms(*rem);
         let ok = windows::SleepConditionVariableSRW(cv.raw, m.raw, ms, 0_u32);
         if (ok != 0_i32) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
         let code = windows::GetLastError();
         if (code != windows::ERROR_TIMEOUT) {
-            return Status$[Error]::Err{ windows::error_from_code(code) };
+            return Status$[Error]::Error{ windows::error_from_code(code) };
         }
         // If total timeout exceeded one 49.7-day Win32 chunk, keep waiting until monotonic deadline.
-        if (deadline_opt is Result$[Instant, Error]::Ok) {
-            let left_res = Instant::duration_since(deadline_opt as Result$[Instant, Error]::Ok, Instant::now());
-            if (left_res is Result$[Duration, Error]::Ok) {
-                let left = left_res as Result$[Duration, Error]::Ok;
+        if (deadline_opt is ::Value) {
+            let left_res = Instant::duration_since(deadline_opt as ::Value, Instant::now());
+            if (left_res is ::Value) {
+                let left = left_res as ::Value;
                 if (!Duration::is_zero(left)) {
                     set rem = left;
                     continue;
                 }
             }
         }
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::TimedOut) };
     }
-    return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+    return Status$[Error]::Error{ Error::from_kind(ErrorKind::TimedOut) };
 }
 
 @internal

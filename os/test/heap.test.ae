@@ -22,23 +22,23 @@ func counting_backing_proc(
     let inner = *(cb.inner);
     if (op == Allocator::OP_ALLOC) {
         let res = Allocator::alloc_raw(inner, new_len, align);
-        if (res is Result$[&u8, Error]::Err) {
+        if (res is ::Error) {
             return @null(&u8);
         }
         set cb.live_alloc_count = *(cb.live_alloc_count) + 1u;
         set cb.live_bytes = *(cb.live_bytes) + new_len;
         set cb.total_allocs = *(cb.total_allocs) + 1u;
-        return res as Result$[&u8, Error]::Ok;
+        return res as ::Value;
     }
     if (op == Allocator::OP_ALLOC_ZEROED) {
         let res = Allocator::alloc_raw_zeroed(inner, new_len, align);
-        if (res is Result$[&u8, Error]::Err) {
+        if (res is ::Error) {
             return @null(&u8);
         }
         set cb.live_alloc_count = *(cb.live_alloc_count) + 1u;
         set cb.live_bytes = *(cb.live_bytes) + new_len;
         set cb.total_allocs = *(cb.total_allocs) + 1u;
-        return res as Result$[&u8, Error]::Ok;
+        return res as ::Value;
     }
     if (op == Allocator::OP_RESIZE) {
         if (Allocator::resize_raw(inner, old_ref, old_len, new_len, align)) {
@@ -49,11 +49,11 @@ func counting_backing_proc(
     }
     if (op == Allocator::OP_REMAP) {
         let res = Allocator::realloc_raw(inner, old_ref, old_len, new_len, align);
-        if (res is Result$[&u8, Error]::Err) {
+        if (res is ::Error) {
             return @null(&u8);
         }
         set cb.live_bytes = *(cb.live_bytes) - old_len + new_len;
-        return res as Result$[&u8, Error]::Ok;
+        return res as ::Value;
     }
     if (op == Allocator::OP_FREE) {
         Allocator::free_raw(inner, old_ref, old_len, align);
@@ -204,7 +204,7 @@ func test_heap_all_size_classes_and_alignment() {
         let p = *(ptrs[*i]);
         let tag = @itoi(u8, *i + 1u);
         testing::assert_eq_fmt$[u8](*p, tag, @location());
-        testing::assert_eq_fmt$[u8](*@offset(p, @itoi(isize, sz - 1u)), tag, @location());
+        testing::assert_eq_fmt$[u8](*@offset(p, sz - 1u), tag, @location());
         Allocator::free_raw(alloc, p, sz, 8u);
         set i = *i + 1u;
     }
@@ -300,7 +300,7 @@ func test_heap_slab_full_recycle_and_zeroed() {
     );
     let j = @var(0u);
     while (*j < 256u) {
-        testing::assert_eq_fmt$[u8](*@offset(z, @itoi(isize, *j)), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(z, *j), 0_u8, @location());
         set j = *j + 1u;
     }
     Allocator::free_raw(alloc, z, 256u, 16u);
@@ -498,7 +498,7 @@ func mc_stress_worker(ctx: &McStressWorkerCtx) {
         );
         let keep = usize::min(sz1, sz2);
         testing::assert_eq_fmt$[u8](*p2, tag, @location());
-        testing::assert_eq_fmt$[u8](*@offset(p2, @itoi(isize, keep - 1u)), tag, @location());
+        testing::assert_eq_fmt$[u8](*@offset(p2, keep - 1u), tag, @location());
 
         // Exercise shrink realloc as well.
         let sz3 = 32u + (wid * 8u);
@@ -633,23 +633,23 @@ func last_alloc_tracker_proc(
         set tr.last_alloc_len = new_len;
         set tr.last_alloc_align = align;
         let res = Allocator::alloc_raw(inner, new_len, align);
-        if (res is Result$[&u8, Error]::Err) {
+        if (res is ::Error) {
             return @null(&u8);
         }
         set tr.live_alloc_count = *(tr.live_alloc_count) + 1u;
         set tr.live_bytes = *(tr.live_bytes) + new_len;
-        return res as Result$[&u8, Error]::Ok;
+        return res as ::Value;
     }
     if (op == Allocator::OP_ALLOC_ZEROED) {
         set tr.last_alloc_len = new_len;
         set tr.last_alloc_align = align;
         let res = Allocator::alloc_raw_zeroed(inner, new_len, align);
-        if (res is Result$[&u8, Error]::Err) {
+        if (res is ::Error) {
             return @null(&u8);
         }
         set tr.live_alloc_count = *(tr.live_alloc_count) + 1u;
         set tr.live_bytes = *(tr.live_bytes) + new_len;
-        return res as Result$[&u8, Error]::Ok;
+        return res as ::Value;
     }
     if (op == Allocator::OP_RESIZE) {
         if (Allocator::resize_raw(inner, old_ref, old_len, new_len, align)) {
@@ -660,11 +660,11 @@ func last_alloc_tracker_proc(
     }
     if (op == Allocator::OP_REMAP) {
         let res = Allocator::realloc_raw(inner, old_ref, old_len, new_len, align);
-        if (res is Result$[&u8, Error]::Err) {
+        if (res is ::Error) {
             return @null(&u8);
         }
         set tr.live_bytes = *(tr.live_bytes) - old_len + new_len;
-        return res as Result$[&u8, Error]::Ok;
+        return res as ::Value;
     }
     if (op == Allocator::OP_FREE) {
         Allocator::free_raw(inner, old_ref, old_len, align);
@@ -896,7 +896,7 @@ func test_heap_high_align_no_amplification() {
         let p = *(ptrs[*i]);
         let tag = @itoi(u8, 0x30u + *i);
         testing::assert_eq_fmt$[u8](*p, tag, @location());
-        testing::assert_eq_fmt$[u8](*@offset(p, @itoi(isize, req_len - 1u)), tag, @location());
+        testing::assert_eq_fmt$[u8](*@offset(p, req_len - 1u), tag, @location());
         Allocator::free_raw(alloc, p, req_len, req_align);
         set i = *i + 1u;
     }
@@ -985,7 +985,7 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
         );
         let b = @var(0u);
         while (*b < sz) {
-            testing::assert_eq_fmt$[u8](*@offset(z, @itoi(isize, *b)), 0_u8, @location());
+            testing::assert_eq_fmt$[u8](*@offset(z, *b), 0_u8, @location());
             set b = *b + 1u;
         }
         Memory::fill_bytes(z, 0xCC_u8, sz);
@@ -1020,8 +1020,8 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
     );
     let k = @var(0u);
     while (*k < 256u) {
-        testing::assert_eq_fmt$[u8](*@offset(a_reused, @itoi(isize, *k)), 0_u8, @location());
-        testing::assert_eq_fmt$[u8](*@offset(c_fresh, @itoi(isize, *k)), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(a_reused, *k), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(c_fresh, *k), 0_u8, @location());
         set k = *k + 1u;
     }
     Memory::fill_bytes(a_reused, 0xEE_u8, 256u);
@@ -1044,8 +1044,8 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
     );
     set k = 0u;
     while (*k < 256u) {
-        testing::assert_eq_fmt$[u8](*@offset(d1, @itoi(isize, *k)), 0_u8, @location());
-        testing::assert_eq_fmt$[u8](*@offset(d2, @itoi(isize, *k)), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(d1, *k), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(d2, *k), 0_u8, @location());
         set k = *k + 1u;
     }
     Allocator::free_raw(alloc, d1, 256u, 16u);
@@ -1118,7 +1118,7 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
             let tag = @itoi(u8, *i + 1u);
             let keep = usize::min(old_sz, *new_sz);
             testing::assert_eq_fmt$[u8](*moved, tag, @location());
-            testing::assert_eq_fmt$[u8](*@offset(moved, @itoi(isize, keep - 1u)), tag, @location());
+            testing::assert_eq_fmt$[u8](*@offset(moved, keep - 1u), tag, @location());
             set ptrs[*i] = moved;
             set lens[*i] = *new_sz;
             set i = *i + 2u;

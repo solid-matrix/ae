@@ -19,15 +19,15 @@ func test_clock_now_valid_utc() {
 func test_instant_monotonic_and_contracts() {
     let t0 = Instant::now();
     let t1 = Instant::now();
-    testing::assert(!(Instant::compare(t1, t0) is Ordering::Less), @location());
+    testing::assert(!(Instant::compare(t1, t0) is ::Less), @location());
     testing::assert(Instant::equal(t0, t0), @location());
     testing::assert_eq_fmt$[u64](hash_instant(t0), hash_instant(t0), @location());
 
     // Add and sub round-trip across second carry and borrow boundaries.
     let delta = Duration::make(2_u64, 750_000_000_u32);
     let t_plus = testing::assert_ok$[Instant, Error](Instant::checked_add(t0, delta), @location());
-    testing::assert(Instant::compare(t_plus, t0) is Ordering::Greater, @location());
-    testing::assert(Instant::compare(t0, t_plus) is Ordering::Less, @location());
+    testing::assert(Instant::compare(t_plus, t0) is ::Greater, @location());
+    testing::assert(Instant::compare(t0, t_plus) is ::Less, @location());
     testing::assert(!Instant::equal(t_plus, t0), @location());
 
     let diff = testing::assert_ok$[Duration, Error](
@@ -94,5 +94,5 @@ func test_thread_sleep_and_sleep_until() {
     );
     Thread::sleep_until(deadline);
     let after = Instant::now();
-    testing::assert(!(Instant::compare(after, deadline) is Ordering::Less), @location());
+    testing::assert(!(Instant::compare(after, deadline) is ::Less), @location());
 }

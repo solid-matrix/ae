@@ -8,18 +8,18 @@ let FS_MAX_REMOVE_DEPTH: usize = 64u;
 
 @internal
 func fs_is_path_sep(b: u8): bool {
-    return b == 47_u8 || b == 92_u8; // '/' or '\'
+    return b == b'/' || b == b'\\';
 }
 
 @internal
 func fs_validate_path(path: String): Status$[Error] {
     if (path.len == 0u) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    if (Memory::find_byte(path.data, path.len, 0_u8) is Option$[usize]::Some) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+    if (Memory::find_byte(path.data, path.len, b'\0') is ::Some) {
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -36,16 +36,16 @@ func fs_create_dir_all_start_idx(path: String): usize {
     }
     // Windows extended-length / device prefix: \\?\UNC\server\share\..., \\?\C:\..., \\.\...
     if (len >= 4u
-        && *String::at(path, 0u) == 92_u8
-        && *String::at(path, 1u) == 92_u8
-        && (*String::at(path, 2u) == 63_u8 || *String::at(path, 2u) == 46_u8)
-        && *String::at(path, 3u) == 92_u8) {
+        && *String::at(path, 0u) == b'\\'
+        && *String::at(path, 1u) == b'\\'
+        && (*String::at(path, 2u) == b'?' || *String::at(path, 2u) == b'.')
+        && *String::at(path, 3u) == b'\\') {
         let i = @var(4u);
         if (len >= 8u
-            && (*String::at(path, 4u) == 85_u8 || *String::at(path, 4u) == 117_u8)
-            && (*String::at(path, 5u) == 78_u8 || *String::at(path, 5u) == 110_u8)
-            && (*String::at(path, 6u) == 67_u8 || *String::at(path, 6u) == 99_u8)
-            && *String::at(path, 7u) == 92_u8) {
+            && (*String::at(path, 4u) == b'U' || *String::at(path, 4u) == b'u')
+            && (*String::at(path, 5u) == b'N' || *String::at(path, 5u) == b'n')
+            && (*String::at(path, 6u) == b'C' || *String::at(path, 6u) == b'c')
+            && *String::at(path, 7u) == b'\\') {
             set i = 8u;
             while (*i < len && !fs_is_path_sep(*String::at(path, *i))) {
                 set i = *i + 1u;
@@ -90,7 +90,7 @@ func fs_create_dir_all_start_idx(path: String): usize {
         return *i;
     }
     // Windows drive prefix: C:\... or C:/...
-    if (len >= 2u && *String::at(path, 1u) == 58_u8) { // ':'
+    if (len >= 2u && *String::at(path, 1u) == b':') {
         let i = @var(2u);
         while (*i < len && fs_is_path_sep(*String::at(path, *i))) {
             set i = *i + 1u;
@@ -110,11 +110,13 @@ func fs_create_dir_all_start_idx(path: String): usize {
 
 @internal
 func fs_is_directory(path: String): bool {
-    let res = FileSystem::meta(path);
-    if (res is Result$[FileMeta, Error]::Err) {
+    match (FileSystem::meta(path))
+    ::Value as m {
+        return m.kind == FileKind::Directory;
+    }
+    ::Error {
         return false;
     }
-    return (res as Result$[FileMeta, Error]::Ok).kind == FileKind::Directory;
 }
 
 @internal
@@ -125,14 +127,14 @@ func fs_remove_dir_all_rec(
     depth: usize
 ): Status$[Error] {
     if (depth >= FS_MAX_REMOVE_DEPTH) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::LimitExceeded) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::LimitExceeded) };
     }
     let dir_path = String::sub(Buffer::as_string(path_buf), dir_start, dir_len);
     let open_res = Dir::open(dir_path);
-    if (open_res is Result$[Dir, Error]::Err) {
-        return Status$[Error]::Err{ open_res as Result$[Dir, Error]::Err };
+    if (open_res is ::Error) {
+        return Status$[Error]::Error{ open_res as ::Error };
     }
-    let dir = @var(open_res as Result$[Dir, Error]::Ok);
+    let dir = @var(open_res as ::Value);
 
     let child_base = Buffer::len(path_buf);
     let loop_err = @var(Option$[Error]::None);
@@ -141,36 +143,36 @@ func fs_remove_dir_all_rec(
         Buffer::truncate(path_buf, child_base);
         let cur_dir_str = String::sub(Buffer::as_string(path_buf), dir_start, dir_len);
         let st_copy = Buffer::push_string(path_buf, cur_dir_str);
-        if (st_copy is Status$[Error]::Err) {
-            set loop_err = Option$[Error]::Some{ st_copy as Status$[Error]::Err };
+        if (st_copy is ::Error) {
+            set loop_err = Option$[Error]::Some{ st_copy as ::Error };
             break;
         }
         let need_sep = dir_len > 0u && !fs_is_path_sep(*Buffer::at(path_buf, Buffer::len(path_buf) - 1u));
         if (need_sep) {
-            let sep = @var(47_u8); // '/'
+            let sep = @var(b'/');
             if (@target_os("windows")) {
-                set sep = 92_u8; // '\'
+                set sep = b'\\';
             }
             let st_sep = Buffer::push_byte(path_buf, *sep);
-            if (st_sep is Status$[Error]::Err) {
-                set loop_err = Option$[Error]::Some{ st_sep as Status$[Error]::Err };
+            if (st_sep is ::Error) {
+                set loop_err = Option$[Error]::Some{ st_sep as ::Error };
                 break;
             }
         }
         let next_res = Dir::next(dir, path_buf);
-        if (next_res is Result$[DirEntry, Error]::Err) {
-            let err = next_res as Result$[DirEntry, Error]::Err;
+        if (next_res is ::Error) {
+            let err = next_res as ::Error;
             if (err.kind == ErrorKind::EndOfStream) {
                 break;
             }
             set loop_err = Option$[Error]::Some{ err };
             break;
         }
-        let entry = next_res as Result$[DirEntry, Error]::Ok;
+        let entry = next_res as ::Value;
         let child_len = Buffer::len(path_buf) - child_base;
         let child_path = String::sub(Buffer::as_string(path_buf), child_base, child_len);
 
-        let rm_st = @var(Status$[Error]::Ok);
+        let rm_st = @var(Status$[Error]::Success);
         if (entry.kind == FileKind::Symlink) {
             // Never traverse into symlinked directories; remove only the link itself.
             set rm_st = os_fs_remove_symlink(child_path);
@@ -179,8 +181,8 @@ func fs_remove_dir_all_rec(
         } else {
             set rm_st = FileSystem::remove_file(child_path);
         }
-        if (*rm_st is Status$[Error]::Err) {
-            set loop_err = Option$[Error]::Some{ *rm_st as Status$[Error]::Err };
+        if (*rm_st is ::Error) {
+            set loop_err = Option$[Error]::Some{ *rm_st as ::Error };
             break;
         }
     }
@@ -189,10 +191,10 @@ func fs_remove_dir_all_rec(
 
     // Close directory handle BEFORE removing the directory itself (required on Windows).
     let close_st = Dir::close(dir);
-    if (*loop_err is Option$[Error]::Some) {
-        return Status$[Error]::Err{ *loop_err as Option$[Error]::Some };
+    if (*loop_err is ::Some) {
+        return Status$[Error]::Error{ *loop_err as ::Some };
     }
-    if (close_st is Status$[Error]::Err) {
+    if (close_st is ::Error) {
         return close_st;
     }
     let final_dir_path = String::sub(Buffer::as_string(path_buf), dir_start, dir_len);
@@ -206,8 +208,8 @@ func fs_remove_dir_all_rec(
 @public
 func FileSystem::meta(path: String): Result$[FileMeta, Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
-        return Result$[FileMeta, Error]::Err{ pv as Status$[Error]::Err };
+    if (pv is ::Error) {
+        return Result$[FileMeta, Error]::Error{ pv as ::Error };
     }
     return os_fs_meta(path);
 }
@@ -215,15 +217,15 @@ func FileSystem::meta(path: String): Result$[FileMeta, Error] {
 @public
 func FileSystem::symlink_meta(path: String): Result$[FileMeta, Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
-        return Result$[FileMeta, Error]::Err{ pv as Status$[Error]::Err };
+    if (pv is ::Error) {
+        return Result$[FileMeta, Error]::Error{ pv as ::Error };
     }
     return os_fs_symlink_meta(path);
 }
 
 @public
 func FileSystem::exist(path: String): bool {
-    return FileSystem::meta(path) is Result$[FileMeta, Error]::Ok;
+    return FileSystem::meta(path) is ::Value;
 }
 
 // =========================================================================
@@ -233,11 +235,11 @@ func FileSystem::exist(path: String): bool {
 @public
 func FileSystem::copy(from: String, to: String): Status$[Error] {
     let pv1 = fs_validate_path(from);
-    if (pv1 is Status$[Error]::Err) {
+    if (pv1 is ::Error) {
         return pv1;
     }
     let pv2 = fs_validate_path(to);
-    if (pv2 is Status$[Error]::Err) {
+    if (pv2 is ::Error) {
         return pv2;
     }
     return os_fs_copy(from, to);
@@ -246,11 +248,11 @@ func FileSystem::copy(from: String, to: String): Status$[Error] {
 @public
 func FileSystem::rename(from: String, to: String): Status$[Error] {
     let pv1 = fs_validate_path(from);
-    if (pv1 is Status$[Error]::Err) {
+    if (pv1 is ::Error) {
         return pv1;
     }
     let pv2 = fs_validate_path(to);
-    if (pv2 is Status$[Error]::Err) {
+    if (pv2 is ::Error) {
         return pv2;
     }
     return os_fs_rename(from, to);
@@ -259,7 +261,7 @@ func FileSystem::rename(from: String, to: String): Status$[Error] {
 @public
 func FileSystem::remove_file(path: String): Status$[Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
+    if (pv is ::Error) {
         return pv;
     }
     return os_fs_remove_file(path);
@@ -268,10 +270,10 @@ func FileSystem::remove_file(path: String): Status$[Error] {
 @public
 func FileSystem::read_all(path: String, dst: &Buffer): Result$[usize, Error] {
     let open_res = File::open(path, FileAccess::Read, FileCreate::OpenExisting);
-    if (open_res is Result$[File, Error]::Err) {
-        return Result$[usize, Error]::Err{ open_res as Result$[File, Error]::Err };
+    if (open_res is ::Error) {
+        return Result$[usize, Error]::Error{ open_res as ::Error };
     }
-    let file = @var(open_res as Result$[File, Error]::Ok);
+    let file = @var(open_res as ::Value);
     defer {
         let _st = File::close(file);
     }
@@ -281,13 +283,13 @@ func FileSystem::read_all(path: String, dst: &Buffer): Result$[usize, Error] {
 @public
 func FileSystem::write_all(path: String, data: View$[u8]): Status$[Error] {
     let open_res = File::open(path, FileAccess::Write, FileCreate::CreateTruncate);
-    if (open_res is Result$[File, Error]::Err) {
-        return Status$[Error]::Err{ open_res as Result$[File, Error]::Err };
+    if (open_res is ::Error) {
+        return Status$[Error]::Error{ open_res as ::Error };
     }
-    let file = @var(open_res as Result$[File, Error]::Ok);
+    let file = @var(open_res as ::Value);
     let wst = File::write_all(file, data);
     let cst = File::close(file);
-    if (wst is Status$[Error]::Err) {
+    if (wst is ::Error) {
         return wst;
     }
     return cst;
@@ -300,7 +302,7 @@ func FileSystem::write_all(path: String, data: View$[u8]): Status$[Error] {
 @public
 func FileSystem::create_dir(path: String): Status$[Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
+    if (pv is ::Error) {
         return pv;
     }
     return os_fs_create_dir(path);
@@ -309,23 +311,23 @@ func FileSystem::create_dir(path: String): Status$[Error] {
 @public
 func FileSystem::create_dir_all(path: String): Status$[Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
+    if (pv is ::Error) {
         return pv;
     }
     // Fast path: single syscall when parent already exists.
     let st0 = os_fs_create_dir(path);
-    if (st0 is Status$[Error]::Ok) {
-        return Status$[Error]::Ok;
+    if (st0 is ::Success) {
+        return Status$[Error]::Success;
     }
-    let err0 = st0 as Status$[Error]::Err;
+    let err0 = st0 as ::Error;
     if (err0.kind != ErrorKind::NotFound) {
         if (fs_is_directory(path)) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
         if (err0.kind == ErrorKind::AlreadyExists) {
-            return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotDirectory) };
+            return Status$[Error]::Error{ Error::from_kind(ErrorKind::NotDirectory) };
         }
-        return Status$[Error]::Err{ err0 };
+        return Status$[Error]::Error{ err0 };
     }
 
     // Iterative left-to-right creation (zero recursion, zero heap allocation).
@@ -337,29 +339,29 @@ func FileSystem::create_dir_all(path: String): Status$[Error] {
         if ((at_end || at_sep) && *i > start_idx && !fs_is_path_sep(*String::at(path, *i - 1u))) {
             let prefix = String::sub(path, 0u, *i);
             let st = os_fs_create_dir(prefix);
-            if (st is Status$[Error]::Err) {
-                let err = st as Status$[Error]::Err;
+            if (st is ::Error) {
+                let err = st as ::Error;
                 if (err.kind == ErrorKind::AlreadyExists || err.kind == ErrorKind::PermissionDenied || err.kind == ErrorKind::ReadOnly) {
                     if (!fs_is_directory(prefix)) {
                         if (err.kind == ErrorKind::AlreadyExists) {
-                            return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotDirectory) };
+                            return Status$[Error]::Error{ Error::from_kind(ErrorKind::NotDirectory) };
                         }
-                        return Status$[Error]::Err{ err };
+                        return Status$[Error]::Error{ err };
                     }
                 } else {
-                    return Status$[Error]::Err{ err };
+                    return Status$[Error]::Error{ err };
                 }
             }
         }
         set i = *i + 1u;
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @public
 func FileSystem::remove_dir(path: String): Status$[Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
+    if (pv is ::Error) {
         return pv;
     }
     return os_fs_remove_dir(path);
@@ -368,26 +370,26 @@ func FileSystem::remove_dir(path: String): Status$[Error] {
 @public
 func FileSystem::remove_dir_all(path: String): Status$[Error] {
     let pv = fs_validate_path(path);
-    if (pv is Status$[Error]::Err) {
+    if (pv is ::Error) {
         return pv;
     }
     let meta_res = os_fs_symlink_meta(path);
-    if (meta_res is Result$[FileMeta, Error]::Err) {
-        return Status$[Error]::Err{ meta_res as Result$[FileMeta, Error]::Err };
+    if (meta_res is ::Error) {
+        return Status$[Error]::Error{ meta_res as ::Error };
     }
-    let meta = meta_res as Result$[FileMeta, Error]::Ok;
+    let meta = meta_res as ::Value;
     if (meta.kind == FileKind::Symlink) {
         return os_fs_remove_symlink(path);
     }
     if (meta.kind != FileKind::Directory) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::NotDirectory) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::NotDirectory) };
     }
     let path_buf = @var(Buffer::new(Page::allocator()));
     defer {
         Buffer::destroy(path_buf);
     }
     let st_init = Buffer::push_string(path_buf, path);
-    if (st_init is Status$[Error]::Err) {
+    if (st_init is ::Error) {
         return st_init;
     }
     return fs_remove_dir_all_rec(path_buf, 0u, path.len, 0u);

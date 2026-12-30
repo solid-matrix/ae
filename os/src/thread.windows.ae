@@ -52,10 +52,10 @@ func os_thread_spawn(
         tid
     );
     if (h == @null(&Opaque)) {
-        return Result$[OsThread, Error]::Err{ windows::last_error() };
+        return Result$[OsThread, Error]::Error{ windows::last_error() };
     }
     thread_wait_handshake(start);
-    return Result$[OsThread, Error]::Ok{ OsThread{ handle = h } };
+    return Result$[OsThread, Error]::Value{ OsThread{ handle = h } };
 }
 
 @internal
@@ -66,12 +66,12 @@ func os_thread_join(inner: &OsThread): Status$[Error] {
     if (rc != windows::WAIT_OBJECT_0) {
         let err = windows::last_error();
         let _ch = windows::CloseHandle(h);
-        return Status$[Error]::Err{ err };
+        return Status$[Error]::Error{ err };
     }
     if (windows::CloseHandle(h) == 0_i32) {
-        return Status$[Error]::Err{ windows::last_error() };
+        return Status$[Error]::Error{ windows::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal

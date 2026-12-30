@@ -24,28 +24,34 @@ func ConsoleSize::equal(left: ConsoleSize, right: ConsoleSize): bool {
 /// 比较两个 `Console` 变体是否相等。
 @public
 func Console::equal(left: Console, right: Console): bool {
-    if (left is Console::Stdin) {
-        return right is Console::Stdin;
+    match (left)
+    ::Stdin {
+        return right is ::Stdin;
     }
-    if (left is Console::Stdout) {
-        return right is Console::Stdout;
+    ::Stdout {
+        return right is ::Stdout;
     }
-    return right is Console::Stderr;
+    ::Stderr {
+        return right is ::Stderr;
+    }
 }
 
 /// 格式化 `Console` 为 `"stdin"` / `"stdout"` / `"stderr"`；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
 func Console::format(w: &Writer, stream: Console, spec: String): Status$[Error] {
     if (spec.len != 0u) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::InvalidFormat) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }
-    if (stream is Console::Stdin) {
+    match (stream)
+    ::Stdin {
         return Writer::write_string(w, "stdin");
     }
-    if (stream is Console::Stdout) {
+    ::Stdout {
         return Writer::write_string(w, "stdout");
     }
-    return Writer::write_string(w, "stderr");
+    ::Stderr {
+        return Writer::write_string(w, "stderr");
+    }
 }
 
 // =========================================================================
@@ -67,8 +73,8 @@ func Console::enable_vt(stream: Console): Status$[Error] {
 /// 查询终端窗口尺寸；对 `Console::Stdin` 或非终端输出流返回错误（`Unsupported` / 平台错误）。
 @public
 func Console::size(stream: Console): Result$[ConsoleSize, Error] {
-    if (stream is Console::Stdin) {
-        return Result$[ConsoleSize, Error]::Err{ Error::from_kind(ErrorKind::Unsupported) };
+    if (stream is ::Stdin) {
+        return Result$[ConsoleSize, Error]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
     return os_console_size(stream);
 }
@@ -88,7 +94,7 @@ func Console::print(s: String): Status$[Error] {
 func Console::println(s: String): Status$[Error] {
     if (s.len > 0u) {
         let st = os_console_write_all(Console::Stdout, String::as_view(s));
-        if (st is Status$[Error]::Err) {
+        if (st is ::Error) {
             return st;
         }
     }
@@ -106,7 +112,7 @@ func Console::eprint(s: String): Status$[Error] {
 func Console::eprintln(s: String): Status$[Error] {
     if (s.len > 0u) {
         let st = os_console_write_all(Console::Stderr, String::as_view(s));
-        if (st is Status$[Error]::Err) {
+        if (st is ::Error) {
             return st;
         }
     }
@@ -117,7 +123,7 @@ func Console::eprintln(s: String): Status$[Error] {
 @public
 func Console::read(dst: Slice$[u8]): Result$[usize, Error] {
     if (dst.len == 0u) {
-        return Result$[usize, Error]::Ok{ 0u };
+        return Result$[usize, Error]::Value{ 0u };
     }
     return os_console_read(dst);
 }
@@ -138,33 +144,34 @@ func Console::read_line(dst: &Buffer): Result$[String, Error] {
     let one_slice = Slice$[u8]::from_array$[1u](one);
 
     while (true) {
-        let res = os_console_read(one_slice);
-        if (res is Result$[usize, Error]::Err) {
+        match (os_console_read(one_slice))
+        ::Error as err {
             Buffer::truncate(dst, start_len);
-            return Result$[String, Error]::Err{ res as Result$[usize, Error]::Err };
+            return Result$[String, Error]::Error{ err };
         }
-        let n = res as Result$[usize, Error]::Ok;
-        if (n == 0u) {
-            if (Buffer::len(dst) == start_len) {
-                return Result$[String, Error]::Err{ Error::from_kind(ErrorKind::EndOfStream) };
+        ::Value as n {
+            if (n == 0u) {
+                if (Buffer::len(dst) == start_len) {
+                    return Result$[String, Error]::Error{ Error::from_kind(ErrorKind::EndOfStream) };
+                }
+                break;
             }
-            break;
         }
         let b = *(one[0u]);
-        if (b == 10_u8) { // '\n'
+        if (b == b'\n') {
             let cur_len = Buffer::len(dst);
-            if (cur_len > start_len && *Buffer::at(dst, cur_len - 1u) == 13_u8) { // '\r'
+            if (cur_len > start_len && *Buffer::at(dst, cur_len - 1u) == b'\r') {
                 Buffer::truncate(dst, cur_len - 1u);
             }
             break;
         }
         let pst = Buffer::push_byte(dst, b);
-        if (pst is Status$[Error]::Err) {
+        if (pst is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[String, Error]::Err{ pst as Status$[Error]::Err };
+            return Result$[String, Error]::Error{ pst as ::Error };
         }
     }
-    return Result$[String, Error]::Ok{ fs_buffer_tail_string(dst, start_len) };
+    return Result$[String, Error]::Value{ fs_buffer_tail_string(dst, start_len) };
 }
 
 // =========================================================================

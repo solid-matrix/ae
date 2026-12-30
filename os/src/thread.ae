@@ -60,10 +60,10 @@ func Thread::sleep_until(deadline: Instant) {
     while (true) {
         let now = Instant::now();
         let rem_res = Instant::duration_since(deadline, now);
-        if (rem_res is Result$[Duration, Error]::Err) {
+        if (rem_res is ::Error) {
             return;
         }
-        let rem = rem_res as Result$[Duration, Error]::Ok;
+        let rem = rem_res as ::Value;
         if (Duration::is_zero(rem)) {
             return;
         }
@@ -101,14 +101,14 @@ func Thread::spawn_with_options_raw(
     ctx: &Opaque
 ): Result$[Thread, Error] {
     if (entry == @null(&func(&Opaque))) {
-        return Result$[Thread, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Thread, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     let res = os_thread_spawn(options.stack_size, entry, ctx);
-    if (res is Result$[OsThread, Error]::Err) {
-        return Result$[Thread, Error]::Err{ res as Result$[OsThread, Error]::Err };
+    if (res is ::Error) {
+        return Result$[Thread, Error]::Error{ res as ::Error };
     }
-    return Result$[Thread, Error]::Ok{
-        Thread{ inner = res as Result$[OsThread, Error]::Ok },
+    return Result$[Thread, Error]::Value{
+        Thread{ inner = res as ::Value },
     };
 }
 
@@ -126,7 +126,7 @@ func Thread::spawn_with_options$[T](
     ctx: &T
 ): Result$[Thread, Error] {
     if (entry == @null(&func(&T))) {
-        return Result$[Thread, Error]::Err{ Error::from_kind(ErrorKind::InvalidArgument) };
+        return Result$[Thread, Error]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
     return Thread::spawn_with_options_raw(
         options,
@@ -145,7 +145,7 @@ func Thread::spawn$[T](entry: &func(&T), ctx: &T): Result$[Thread, Error] {
 @public
 func Thread::join(thread: &Thread): Status$[Error] {
     if (!Thread::is_valid(thread)) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::Closed) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     return os_thread_join(thread.inner);
 }

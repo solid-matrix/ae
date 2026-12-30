@@ -155,7 +155,7 @@ func fdatasync(fd: i32) cdecl: i32;
 
 @public @import(libc, "statx")
 func statx(
-    dirfd: i32,
+    dir_fd: i32,
     pathname: &readonly u8,
     flags: i32,
     mask: u32,

@@ -119,7 +119,7 @@ func linux_condition_ensure_init(cv: &OsCondition) {
         return;
     }
     let cas = Atomic::cas_acq_rel_acquire$[u32](cv.state, LINUX_COND_UNINIT, LINUX_COND_INITING);
-    if (cas is Status$[u32]::Ok) {
+    if (cas is ::Success) {
         let attr = @var(@zeroed(linux::PthreadCondAttr));
         let rc1 = linux::pthread_condattr_init(attr);
         if (rc1 != 0_i32) {
@@ -168,7 +168,7 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
     linux_condition_ensure_init(cv);
     let now_ts = @var(@zeroed(linux::Timespec));
     if (linux::clock_gettime(linux::CLOCK_MONOTONIC, now_ts) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
     let now_s = linux::timespec_secs(*now_ts);
     let now_n = linux::timespec_nanos(*now_ts);
@@ -200,12 +200,12 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
     let abstime = @var(linux::timespec_from_parts(@itoi(i64, *abs_s), *abs_n));
     let rc = linux::pthread_cond_timedwait(cv.raw, m.raw, abstime);
     if (rc == 0_i32 || rc == linux::EINTR) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     if (rc == linux::ETIMEDOUT) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::TimedOut) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::TimedOut) };
     }
-    return Status$[Error]::Err{ linux::error_from_code(rc) };
+    return Status$[Error]::Error{ linux::error_from_code(rc) };
 }
 
 @internal

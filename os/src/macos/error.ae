@@ -415,11 +415,11 @@ func format_error(w: &Writer, kind: ErrorKind, code: u32): Status$[Error] {
         return Error::format_parts(w, "macos", kind, msg);
     }
     let st1 = Error::format_parts(w, "macos", kind, "");
-    if (st1 is Status$[Error]::Err) {
+    if (st1 is ::Error) {
         return st1;
     }
     let st2 = Writer::write_string(w, ": errno ");
-    if (st2 is Status$[Error]::Err) {
+    if (st2 is ::Error) {
         return st2;
     }
     return u32::format(w, code, "");

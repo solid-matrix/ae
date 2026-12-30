@@ -21,9 +21,9 @@ func Process::id(): u32 {
 func Process::exe_path(dst: &Buffer): Result$[String, Error] {
     let start_len = Buffer::len(dst);
     let st = os_process_exe_path(dst);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         Buffer::truncate(dst, start_len);
-        return Result$[String, Error]::Err{ st as Status$[Error]::Err };
+        return Result$[String, Error]::Error{ st as ::Error };
     }
-    return Result$[String, Error]::Ok{ fs_buffer_tail_string(dst, start_len) };
+    return Result$[String, Error]::Value{ fs_buffer_tail_string(dst, start_len) };
 }

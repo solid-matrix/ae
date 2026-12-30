@@ -4,7 +4,7 @@
 let LINUX_CPATH_STACK_CAP: usize = 1024u;
 
 @internal
-let LINUX_EMPTY_CSTR: &readonly [1u]u8 = @const([1u]u8{ 0_u8 });
+let LINUX_EMPTY_CSTR: &readonly [1u]u8 = @const([1u]u8{ b'\0' });
 
 @internal
 struct LinuxCPath {
@@ -43,23 +43,23 @@ func linux_cpath_init(cp: &LinuxCPath, path: String): Status$[Error] {
     let dst = @var(cp.stack_buf[0u]);
     if (total > LINUX_CPATH_STACK_CAP) {
         let res = Allocator::alloc_raw(Page::allocator(), total, 1u);
-        if (res is Result$[&u8, Error]::Err) {
-            return Status$[Error]::Err{ res as Result$[&u8, Error]::Err };
+        if (res is ::Error) {
+            return Status$[Error]::Error{ res as ::Error };
         }
-        let ptr = res as Result$[&u8, Error]::Ok;
+        let ptr = res as ::Value;
         set cp.heap_ptr = ptr;
         set cp.heap_cap = total;
         set dst = ptr;
     }
     Memory::copy_bytes(*dst, path.data, path.len);
-    set @offset(*dst, @itoi(isize, path.len)) = 0_u8;
-    return Status$[Error]::Ok;
+    set @offset(*dst, path.len) = b'\0';
+    return Status$[Error]::Success;
 }
 
 @internal
 func linux_cstr_len(ptr: &readonly u8): usize {
     let i = @var(0u);
-    while (*@offset(ptr, @itoi(isize, *i)) != 0_u8) {
+    while (*@offset(ptr, *i) != b'\0') {
         set i = *i + 1u;
     }
     return *i;
@@ -132,10 +132,10 @@ func linux_fstatat_to_statx(
 ): Status$[Error] {
     let st = @var(@zeroed(linux::Stat));
     if (linux::fstatat(dirfd, pathname, st, flags) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
     linux_statx_from_stat(st, stx);
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -147,20 +147,20 @@ func linux_statx_at(
     stx: &linux::Statx
 ): Status$[Error] {
     if (linux::statx(dirfd, pathname, flags, mask, stx) == 0_i32) {
-        return Status$[Error]::Ok;
+        return Status$[Error]::Success;
     }
     let err = linux::get_errno();
     if (err == linux::ENOSYS || err == linux::EPERM) {
         return linux_fstatat_to_statx(dirfd, pathname, flags, stx);
     }
-    return Status$[Error]::Err{ linux::error_from_code(err) };
+    return Status$[Error]::Error{ linux::error_from_code(err) };
 }
 
 @internal
 func linux_statx_path(path: String, flags: i32, stx: &linux::Statx): Status$[Error] {
     let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     defer {
@@ -179,83 +179,83 @@ func linux_statx_path(path: String, flags: i32, stx: &linux::Statx): Status$[Err
 func os_fs_meta(path: String): Result$[FileMeta, Error] {
     let stx = @var(@zeroed(linux::Statx));
     let st = linux_statx_path(path, 0_i32, stx);
-    if (st is Status$[Error]::Err) {
-        return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
+    if (st is ::Error) {
+        return Result$[FileMeta, Error]::Error{ st as ::Error };
     }
-    return Result$[FileMeta, Error]::Ok{ linux_meta_from_statx(stx) };
+    return Result$[FileMeta, Error]::Value{ linux_meta_from_statx(stx) };
 }
 
 @internal
 func os_fs_symlink_meta(path: String): Result$[FileMeta, Error] {
     let stx = @var(@zeroed(linux::Statx));
     let st = linux_statx_path(path, linux::AT_SYMLINK_NOFOLLOW, stx);
-    if (st is Status$[Error]::Err) {
-        return Result$[FileMeta, Error]::Err{ st as Status$[Error]::Err };
+    if (st is ::Error) {
+        return Result$[FileMeta, Error]::Error{ st as ::Error };
     }
-    return Result$[FileMeta, Error]::Ok{ linux_meta_from_statx(stx) };
+    return Result$[FileMeta, Error]::Value{ linux_meta_from_statx(stx) };
 }
 
 @internal
 func os_fs_copy(from: String, to: String): Status$[Error] {
     let src_stx = @var(@zeroed(linux::Statx));
     let st_src = linux_statx_path(from, 0_i32, src_stx);
-    if (st_src is Status$[Error]::Err) {
+    if (st_src is ::Error) {
         return st_src;
     }
     let src_mode = @itoi(u32, *(src_stx.stx_mode));
     if ((src_mode & linux::S_IFMT) == linux::S_IFDIR) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::IsDirectory) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::IsDirectory) };
     }
 
     // Prevent O_TRUNC from destroying the source when `from` and `to` resolve to the same inode.
     let dst_stx = @var(@zeroed(linux::Statx));
-    if (linux_statx_path(to, 0_i32, dst_stx) is Status$[Error]::Ok) {
+    if (linux_statx_path(to, 0_i32, dst_stx) is ::Success) {
         if (*(src_stx.stx_ino) == *(dst_stx.stx_ino) && *(src_stx.stx_dev_major) == *(dst_stx.stx_dev_major) && *(src_stx.stx_dev_minor) == *(dst_stx.stx_dev_minor)) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
     }
 
     let in_res = File::open(from, FileAccess::Read, FileCreate::OpenExisting);
-    if (in_res is Result$[File, Error]::Err) {
-        return Status$[Error]::Err{ in_res as Result$[File, Error]::Err };
+    if (in_res is ::Error) {
+        return Status$[Error]::Error{ in_res as ::Error };
     }
-    let in_file = @var(in_res as Result$[File, Error]::Ok);
+    let in_file = @var(in_res as ::Value);
     defer {
         let _c = File::close(in_file);
     }
 
     let out_res = File::open(to, FileAccess::Write, FileCreate::CreateTruncate);
-    if (out_res is Result$[File, Error]::Err) {
-        return Status$[Error]::Err{ out_res as Result$[File, Error]::Err };
+    if (out_res is ::Error) {
+        return Status$[Error]::Error{ out_res as ::Error };
     }
-    let out_file = @var(out_res as Result$[File, Error]::Ok);
+    let out_file = @var(out_res as ::Value);
 
     let chunk = @var_uninit([16384u]u8);
     let chunk_slice = Slice$[u8]::from_array$[16384u](chunk);
     let copy_err = @var(Option$[Error]::None);
     while (true) {
         let rres = File::read(in_file, chunk_slice);
-        if (rres is Result$[usize, Error]::Err) {
-            set copy_err = Option$[Error]::Some{ rres as Result$[usize, Error]::Err };
+        if (rres is ::Error) {
+            set copy_err = Option$[Error]::Some{ rres as ::Error };
             break;
         }
-        let n = rres as Result$[usize, Error]::Ok;
+        let n = rres as ::Value;
         if (n == 0u) {
             break;
         }
         let wst = File::write_all(out_file, View$[u8]{ data = chunk[0u], len = n });
-        if (wst is Status$[Error]::Err) {
-            set copy_err = Option$[Error]::Some{ wst as Status$[Error]::Err };
+        if (wst is ::Error) {
+            set copy_err = Option$[Error]::Some{ wst as ::Error };
             break;
         }
     }
 
-    if (*copy_err is Option$[Error]::None) {
+    if (*copy_err is ::None) {
         let _m = linux::fchmod(*(out_file.inner.fd), src_mode & 0o777_u32);
     }
     let close_st = File::close(out_file);
-    if (*copy_err is Option$[Error]::Some) {
-        return Status$[Error]::Err{ *copy_err as Option$[Error]::Some };
+    if (*copy_err is ::Some) {
+        return Status$[Error]::Error{ *copy_err as ::Some };
     }
     return close_st;
 }
@@ -264,7 +264,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
 func os_fs_rename(from: String, to: String): Status$[Error] {
     let cfrom = @var_uninit(LinuxCPath);
     let st1 = linux_cpath_init(cfrom, from);
-    if (st1 is Status$[Error]::Err) {
+    if (st1 is ::Error) {
         return st1;
     }
     defer {
@@ -272,32 +272,32 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
     }
     let cto = @var_uninit(LinuxCPath);
     let st2 = linux_cpath_init(cto, to);
-    if (st2 is Status$[Error]::Err) {
+    if (st2 is ::Error) {
         return st2;
     }
     defer {
         linux_cpath_destroy(cto);
     }
     if (linux::rename(linux_cpath_ptr(cfrom), linux_cpath_ptr(cto)) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_fs_remove_file(path: String): Status$[Error] {
     let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     defer {
         linux_cpath_destroy(cp);
     }
     if (linux::unlink(linux_cpath_ptr(cp)) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -309,30 +309,30 @@ func os_fs_remove_symlink(path: String): Status$[Error] {
 func os_fs_create_dir(path: String): Status$[Error] {
     let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     defer {
         linux_cpath_destroy(cp);
     }
     if (linux::mkdir(linux_cpath_ptr(cp), 0o777_u32) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_fs_remove_dir(path: String): Status$[Error] {
     let cp = @var_uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     defer {
         linux_cpath_destroy(cp);
     }
     if (linux::rmdir(linux_cpath_ptr(cp)) != 0_i32) {
-        return Status$[Error]::Err{ linux::last_error() };
+        return Status$[Error]::Error{ linux::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }

@@ -40,23 +40,23 @@ func macos_cpath_init(cp: &MacosCPath, path: String): Status$[Error] {
     let dst = @var(cp.stack_buf[0u]);
     if (total > MACOS_CPATH_STACK_CAP) {
         let res = Allocator::alloc_raw(Page::allocator(), total, 1u);
-        if (res is Result$[&u8, Error]::Err) {
-            return Status$[Error]::Err{ res as Result$[&u8, Error]::Err };
+        if (res is ::Error) {
+            return Status$[Error]::Error{ res as ::Error };
         }
-        let ptr = res as Result$[&u8, Error]::Ok;
+        let ptr = res as ::Value;
         set cp.heap_ptr = ptr;
         set cp.heap_cap = total;
         set dst = ptr;
     }
     Memory::copy_bytes(*dst, path.data, path.len);
-    set @offset(*dst, @itoi(isize, path.len)) = 0_u8;
-    return Status$[Error]::Ok;
+    set @offset(*dst, path.len) = b'\0';
+    return Status$[Error]::Success;
 }
 
 @internal
 func macos_cstr_len(ptr: &readonly u8): usize {
     let i = @var(0u);
-    while (*@offset(ptr, @itoi(isize, *i)) != 0_u8) {
+    while (*@offset(ptr, *i) != b'\0') {
         set i = *i + 1u;
     }
     return *i;
@@ -109,7 +109,7 @@ func macos_meta_from_stat(st: &readonly macos::Stat): FileMeta {
 func macos_stat_path(path: String, follow: bool, st: &writeonly macos::Stat): Status$[Error] {
     let cp = @var_uninit(MacosCPath);
     let cst = macos_cpath_init(cp, path);
-    if (cst is Status$[Error]::Err) {
+    if (cst is ::Error) {
         return cst;
     }
     defer {
@@ -122,91 +122,91 @@ func macos_stat_path(path: String, follow: bool, st: &writeonly macos::Stat): St
         set rc = macos::lstat(macos_cpath_ptr(cp), st);
     }
     if (*rc != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_fs_meta(path: String): Result$[FileMeta, Error] {
     let st = @var(@zeroed(macos::Stat));
     let res = macos_stat_path(path, true, st);
-    if (res is Status$[Error]::Err) {
-        return Result$[FileMeta, Error]::Err{ res as Status$[Error]::Err };
+    if (res is ::Error) {
+        return Result$[FileMeta, Error]::Error{ res as ::Error };
     }
-    return Result$[FileMeta, Error]::Ok{ macos_meta_from_stat(st) };
+    return Result$[FileMeta, Error]::Value{ macos_meta_from_stat(st) };
 }
 
 @internal
 func os_fs_symlink_meta(path: String): Result$[FileMeta, Error] {
     let st = @var(@zeroed(macos::Stat));
     let res = macos_stat_path(path, false, st);
-    if (res is Status$[Error]::Err) {
-        return Result$[FileMeta, Error]::Err{ res as Status$[Error]::Err };
+    if (res is ::Error) {
+        return Result$[FileMeta, Error]::Error{ res as ::Error };
     }
-    return Result$[FileMeta, Error]::Ok{ macos_meta_from_stat(st) };
+    return Result$[FileMeta, Error]::Value{ macos_meta_from_stat(st) };
 }
 
 @internal
 func os_fs_copy(from: String, to: String): Status$[Error] {
     let src_st = @var(@zeroed(macos::Stat));
     let r1 = macos_stat_path(from, true, src_st);
-    if (r1 is Status$[Error]::Err) {
+    if (r1 is ::Error) {
         return r1;
     }
     let src_mode = @itoi(u32, *(src_st.st_mode));
     if ((src_mode & macos::S_IFMT) == macos::S_IFDIR) {
-        return Status$[Error]::Err{ Error::from_kind(ErrorKind::IsDirectory) };
+        return Status$[Error]::Error{ Error::from_kind(ErrorKind::IsDirectory) };
     }
 
     let dst_st = @var(@zeroed(macos::Stat));
-    if (macos_stat_path(to, true, dst_st) is Status$[Error]::Ok) {
+    if (macos_stat_path(to, true, dst_st) is ::Success) {
         if (*(src_st.st_ino) == *(dst_st.st_ino) && *(src_st.st_dev) == *(dst_st.st_dev)) {
-            return Status$[Error]::Ok;
+            return Status$[Error]::Success;
         }
     }
 
     let in_res = File::open(from, FileAccess::Read, FileCreate::OpenExisting);
-    if (in_res is Result$[File, Error]::Err) {
-        return Status$[Error]::Err{ in_res as Result$[File, Error]::Err };
+    if (in_res is ::Error) {
+        return Status$[Error]::Error{ in_res as ::Error };
     }
-    let in_file = @var(in_res as Result$[File, Error]::Ok);
+    let in_file = @var(in_res as ::Value);
     defer {
         let _c = File::close(in_file);
     }
 
     let out_res = File::open(to, FileAccess::Write, FileCreate::CreateTruncate);
-    if (out_res is Result$[File, Error]::Err) {
-        return Status$[Error]::Err{ out_res as Result$[File, Error]::Err };
+    if (out_res is ::Error) {
+        return Status$[Error]::Error{ out_res as ::Error };
     }
-    let out_file = @var(out_res as Result$[File, Error]::Ok);
+    let out_file = @var(out_res as ::Value);
 
     let chunk = @var_uninit([16384u]u8);
     let chunk_slice = Slice$[u8]::from_array$[16384u](chunk);
     let copy_err = @var(Option$[Error]::None);
     while (true) {
         let rres = File::read(in_file, chunk_slice);
-        if (rres is Result$[usize, Error]::Err) {
-            set copy_err = Option$[Error]::Some{ rres as Result$[usize, Error]::Err };
+        if (rres is ::Error) {
+            set copy_err = Option$[Error]::Some{ rres as ::Error };
             break;
         }
-        let n = rres as Result$[usize, Error]::Ok;
+        let n = rres as ::Value;
         if (n == 0u) {
             break;
         }
         let wst = File::write_all(out_file, View$[u8]{ data = chunk[0u], len = n });
-        if (wst is Status$[Error]::Err) {
-            set copy_err = Option$[Error]::Some{ wst as Status$[Error]::Err };
+        if (wst is ::Error) {
+            set copy_err = Option$[Error]::Some{ wst as ::Error };
             break;
         }
     }
 
-    if (*copy_err is Option$[Error]::None) {
+    if (*copy_err is ::None) {
         let _m = macos::fchmod(*(out_file.inner.fd), src_mode & 0o777_u32);
     }
     let close_st = File::close(out_file);
-    if (*copy_err is Option$[Error]::Some) {
-        return Status$[Error]::Err{ *copy_err as Option$[Error]::Some };
+    if (*copy_err is ::Some) {
+        return Status$[Error]::Error{ *copy_err as ::Some };
     }
     return close_st;
 }
@@ -215,7 +215,7 @@ func os_fs_copy(from: String, to: String): Status$[Error] {
 func os_fs_rename(from: String, to: String): Status$[Error] {
     let cfrom = @var_uninit(MacosCPath);
     let st1 = macos_cpath_init(cfrom, from);
-    if (st1 is Status$[Error]::Err) {
+    if (st1 is ::Error) {
         return st1;
     }
     defer {
@@ -223,32 +223,32 @@ func os_fs_rename(from: String, to: String): Status$[Error] {
     }
     let cto = @var_uninit(MacosCPath);
     let st2 = macos_cpath_init(cto, to);
-    if (st2 is Status$[Error]::Err) {
+    if (st2 is ::Error) {
         return st2;
     }
     defer {
         macos_cpath_destroy(cto);
     }
     if (macos::rename(macos_cpath_ptr(cfrom), macos_cpath_ptr(cto)) != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_fs_remove_file(path: String): Status$[Error] {
     let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     defer {
         macos_cpath_destroy(cp);
     }
     if (macos::unlink(macos_cpath_ptr(cp)) != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
@@ -260,30 +260,30 @@ func os_fs_remove_symlink(path: String): Status$[Error] {
 func os_fs_create_dir(path: String): Status$[Error] {
     let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     defer {
         macos_cpath_destroy(cp);
     }
     if (macos::mkdir(macos_cpath_ptr(cp), 0o777_u32) != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
 
 @internal
 func os_fs_remove_dir(path: String): Status$[Error] {
     let cp = @var_uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
-    if (st is Status$[Error]::Err) {
+    if (st is ::Error) {
         return st;
     }
     defer {
         macos_cpath_destroy(cp);
     }
     if (macos::rmdir(macos_cpath_ptr(cp)) != 0_i32) {
-        return Status$[Error]::Err{ macos::last_error() };
+        return Status$[Error]::Error{ macos::last_error() };
     }
-    return Status$[Error]::Ok;
+    return Status$[Error]::Success;
 }
