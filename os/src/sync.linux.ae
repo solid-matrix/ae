@@ -27,7 +27,7 @@ struct OsCondition {
 
 // On Linux (glibc & musl across all architectures), PTHREAD_*_INITIALIZER is all zeros.
 // OsCondition lazily initializes its pthread_cond_t with CLOCK_MONOTONIC on first wait while
-// keeping Condition::INIT 100% all-zero for @static(Condition::INIT) with zero .init_array.
+// keeping Condition::INIT 100% all-zero for `@static let ... = var Condition::INIT;` with zero .init_array.
 @internal
 let OS_MUTEX_INIT: OsMutex = OsMutex{ raw = @zeroed(linux::PthreadMutex) };
 
@@ -120,7 +120,7 @@ func linux_condition_ensure_init(cv: &OsCondition) {
     }
     let cas = Atomic::cas_acq_rel_acquire$[u32](cv.state, LINUX_COND_UNINIT, LINUX_COND_INITING);
     if (cas is ::Success) {
-        let attr = @var(@zeroed(linux::PthreadCondAttr));
+        let attr = var @zeroed(linux::PthreadCondAttr);
         let rc1 = linux::pthread_condattr_init(attr);
         if (rc1 != 0_i32) {
             Atomic::store_release$[u32](cv.state, LINUX_COND_UNINIT);
@@ -166,7 +166,7 @@ func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
 @internal
 func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status {
     linux_condition_ensure_init(cv);
-    let now_ts = @var(@zeroed(linux::Timespec));
+    let now_ts = var @zeroed(linux::Timespec);
     if (linux::clock_gettime(linux::CLOCK_MONOTONIC, now_ts) != 0_i32) {
         return Status::Error{ linux::last_error() };
     }
@@ -176,16 +176,16 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
     let add_s = Duration::seconds(timeout);
     let add_n = Duration::subsecond_nanoseconds(timeout);
 
-    let total_n = @var(@itoi(u64, now_n) + @itoi(u64, add_n));
-    let carry = @var(0_u64);
+    let total_n = var @itoi(u64, now_n) + @itoi(u64, add_n);
+    let carry = var 0_u64;
     if (*total_n >= 1_000_000_000_u64) {
         set total_n = *total_n - 1_000_000_000_u64;
         set carry = 1_u64;
     }
 
     let max_s = linux::TIMESPEC_MAX_SECS;
-    let abs_s = @var(max_s);
-    let abs_n = @var(999_999_999_u32);
+    let abs_s = var max_s;
+    let abs_n = var 999_999_999_u32;
     if (now_s >= 0_i64) {
         let base_s = @itoi(u64, now_s);
         if (add_s <= max_s - base_s) {
@@ -197,7 +197,7 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
         }
     }
 
-    let abstime = @var(linux::timespec_from_parts(@itoi(i64, *abs_s), *abs_n));
+    let abstime = var linux::timespec_from_parts(@itoi(i64, *abs_s), *abs_n);
     let rc = linux::pthread_cond_timedwait(cv.raw, m.raw, abstime);
     if (rc == 0_i32 || rc == linux::EINTR) {
         return Status::Success;

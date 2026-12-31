@@ -3,8 +3,8 @@
 @internal
 let LINUX_CPATH_STACK_CAP: usize = 1024u;
 
-@internal
-let LINUX_EMPTY_CSTR: &readonly [1u]u8 = @const([1u]u8{ b'\0' });
+@internal @const
+let LINUX_EMPTY_CSTR: &readonly [1u]u8 = var [1u]u8{ b'\0' };
 
 @internal
 struct LinuxCPath {
@@ -40,7 +40,7 @@ func linux_cpath_destroy(cp: &LinuxCPath) {
 func linux_cpath_init(cp: &LinuxCPath, path: String): Status {
     linux_cpath_init_empty(cp);
     let total = path.len + 1u;
-    let dst = @var(cp.stack_buf[0u]);
+    let dst = var cp.stack_buf[0u];
     if (total > LINUX_CPATH_STACK_CAP) {
         let res = Allocator::alloc_raw(Page::allocator(), total, 1u);
         if (res is ::Error) {
@@ -58,7 +58,7 @@ func linux_cpath_init(cp: &LinuxCPath, path: String): Status {
 
 @internal
 func linux_cstr_len(ptr: &readonly u8): usize {
-    let i = @var(0u);
+    let i = var 0u;
     while (*@offset(ptr, *i) != b'\0') {
         set i = *i + 1u;
     }
@@ -83,7 +83,7 @@ func linux_file_kind_from_mode(mode: u32): FileKind {
 @internal
 func linux_meta_from_statx(stx: &readonly linux::Statx): FileMeta {
     let mode = @itoi(u32, *(stx.stx_mode));
-    let created = @var(Option$[Time]::None);
+    let created = var Option$[Time]::None;
     if ((*(stx.stx_mask) & linux::STATX_BTIME) != 0_u32) {
         set created = Option$[Time]::Some{
             Time::from_unix(*(stx.stx_btime.tv_sec), *(stx.stx_btime.tv_nsec)),
@@ -109,7 +109,7 @@ func linux_statx_from_stat(st: &readonly linux::Stat, stx: &linux::Statx) {
         u32,
         ((dev >> 12u) & 0xFFFF_FF00_u64) | (dev & 0x0000_00FF_u64)
     );
-    let sz = @var(0_u64);
+    let sz = var 0_u64;
     if (*(st.st_size) > 0_i64) {
         set sz = @itoi(u64, *(st.st_size));
     }
@@ -130,7 +130,7 @@ func linux_fstatat_to_statx(
     flags: i32,
     stx: &linux::Statx
 ): Status {
-    let st = @var(@zeroed(linux::Stat));
+    let st = var @zeroed(linux::Stat);
     if (linux::fstatat(dirfd, pathname, st, flags) != 0_i32) {
         return Status::Error{ linux::last_error() };
     }
@@ -158,7 +158,7 @@ func linux_statx_at(
 
 @internal
 func linux_statx_path(path: String, flags: i32, stx: &linux::Statx): Status {
-    let cp = @var_uninit(LinuxCPath);
+    let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
         return st;
@@ -177,7 +177,7 @@ func linux_statx_path(path: String, flags: i32, stx: &linux::Statx): Status {
 
 @internal
 func os_fs_meta(path: String): Result$[FileMeta] {
-    let stx = @var(@zeroed(linux::Statx));
+    let stx = var @zeroed(linux::Statx);
     let st = linux_statx_path(path, 0_i32, stx);
     if (st is ::Error) {
         return Result$[FileMeta]::Error{ st as ::Error };
@@ -187,7 +187,7 @@ func os_fs_meta(path: String): Result$[FileMeta] {
 
 @internal
 func os_fs_symlink_meta(path: String): Result$[FileMeta] {
-    let stx = @var(@zeroed(linux::Statx));
+    let stx = var @zeroed(linux::Statx);
     let st = linux_statx_path(path, linux::AT_SYMLINK_NOFOLLOW, stx);
     if (st is ::Error) {
         return Result$[FileMeta]::Error{ st as ::Error };
@@ -197,7 +197,7 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta] {
 
 @internal
 func os_fs_copy(from: String, to: String): Status {
-    let src_stx = @var(@zeroed(linux::Statx));
+    let src_stx = var @zeroed(linux::Statx);
     let st_src = linux_statx_path(from, 0_i32, src_stx);
     if (st_src is ::Error) {
         return st_src;
@@ -208,7 +208,7 @@ func os_fs_copy(from: String, to: String): Status {
     }
 
     // Prevent O_TRUNC from destroying the source when `from` and `to` resolve to the same inode.
-    let dst_stx = @var(@zeroed(linux::Statx));
+    let dst_stx = var @zeroed(linux::Statx);
     if (linux_statx_path(to, 0_i32, dst_stx) is ::Success) {
         if (*(src_stx.stx_ino) == *(dst_stx.stx_ino) && *(src_stx.stx_dev_major) == *(dst_stx.stx_dev_major) && *(src_stx.stx_dev_minor) == *(dst_stx.stx_dev_minor)) {
             return Status::Success;
@@ -219,7 +219,7 @@ func os_fs_copy(from: String, to: String): Status {
     if (in_res is ::Error) {
         return Status::Error{ in_res as ::Error };
     }
-    let in_file = @var(in_res as ::Value);
+    let in_file = var in_res as ::Value;
     defer {
         let _c = File::close(in_file);
     }
@@ -228,11 +228,11 @@ func os_fs_copy(from: String, to: String): Status {
     if (out_res is ::Error) {
         return Status::Error{ out_res as ::Error };
     }
-    let out_file = @var(out_res as ::Value);
+    let out_file = var out_res as ::Value;
 
-    let chunk = @var_uninit([16384u]u8);
+    let chunk = var @uninit([16384u]u8);
     let chunk_slice = Slice$[u8]::from_array$[16384u](chunk);
-    let copy_err = @var(Option$[Error]::None);
+    let copy_err = var Option$[Error]::None;
     while (true) {
         let rres = File::read(in_file, chunk_slice);
         if (rres is ::Error) {
@@ -262,7 +262,7 @@ func os_fs_copy(from: String, to: String): Status {
 
 @internal
 func os_fs_rename(from: String, to: String): Status {
-    let cfrom = @var_uninit(LinuxCPath);
+    let cfrom = var @uninit(LinuxCPath);
     let st1 = linux_cpath_init(cfrom, from);
     if (st1 is ::Error) {
         return st1;
@@ -270,7 +270,7 @@ func os_fs_rename(from: String, to: String): Status {
     defer {
         linux_cpath_destroy(cfrom);
     }
-    let cto = @var_uninit(LinuxCPath);
+    let cto = var @uninit(LinuxCPath);
     let st2 = linux_cpath_init(cto, to);
     if (st2 is ::Error) {
         return st2;
@@ -286,7 +286,7 @@ func os_fs_rename(from: String, to: String): Status {
 
 @internal
 func os_fs_remove_file(path: String): Status {
-    let cp = @var_uninit(LinuxCPath);
+    let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
         return st;
@@ -307,7 +307,7 @@ func os_fs_remove_symlink(path: String): Status {
 
 @internal
 func os_fs_create_dir(path: String): Status {
-    let cp = @var_uninit(LinuxCPath);
+    let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
         return st;
@@ -323,7 +323,7 @@ func os_fs_create_dir(path: String): Status {
 
 @internal
 func os_fs_remove_dir(path: String): Status {
-    let cp = @var_uninit(LinuxCPath);
+    let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
         return st;

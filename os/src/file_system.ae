@@ -40,7 +40,7 @@ func fs_create_dir_all_start_idx(path: String): usize {
         && *String::at(path, 1u) == b'\\'
         && (*String::at(path, 2u) == b'?' || *String::at(path, 2u) == b'.')
         && *String::at(path, 3u) == b'\\') {
-        let i = @var(4u);
+        let i = var 4u;
         if (len >= 8u
             && (*String::at(path, 4u) == b'U' || *String::at(path, 4u) == b'u')
             && (*String::at(path, 5u) == b'N' || *String::at(path, 5u) == b'n')
@@ -71,7 +71,7 @@ func fs_create_dir_all_start_idx(path: String): usize {
     }
     // UNC prefix: \\server\share\... or //server/share/...
     if (len >= 2u && fs_is_path_sep(*String::at(path, 0u)) && fs_is_path_sep(*String::at(path, 1u))) {
-        let i = @var(2u);
+        let i = var 2u;
         while (*i < len && fs_is_path_sep(*String::at(path, *i))) {
             set i = *i + 1u;
         }
@@ -91,7 +91,7 @@ func fs_create_dir_all_start_idx(path: String): usize {
     }
     // Windows drive prefix: C:\... or C:/...
     if (len >= 2u && *String::at(path, 1u) == b':') {
-        let i = @var(2u);
+        let i = var 2u;
         while (*i < len && fs_is_path_sep(*String::at(path, *i))) {
             set i = *i + 1u;
         }
@@ -99,7 +99,7 @@ func fs_create_dir_all_start_idx(path: String): usize {
     }
     // POSIX root: /...
     if (fs_is_path_sep(*String::at(path, 0u))) {
-        let i = @var(1u);
+        let i = var 1u;
         while (*i < len && fs_is_path_sep(*String::at(path, *i))) {
             set i = *i + 1u;
         }
@@ -134,10 +134,10 @@ func fs_remove_dir_all_rec(
     if (open_res is ::Error) {
         return Status::Error{ open_res as ::Error };
     }
-    let dir = @var(open_res as ::Value);
+    let dir = var open_res as ::Value;
 
     let child_base = Buffer::len(path_buf);
-    let loop_err = @var(Option$[Error]::None);
+    let loop_err = var Option$[Error]::None;
 
     while (true) {
         Buffer::truncate(path_buf, child_base);
@@ -149,7 +149,7 @@ func fs_remove_dir_all_rec(
         }
         let need_sep = dir_len > 0u && !fs_is_path_sep(*Buffer::at(path_buf, Buffer::len(path_buf) - 1u));
         if (need_sep) {
-            let sep = @var(b'/');
+            let sep = var b'/';
             if (@target_os("windows")) {
                 set sep = b'\\';
             }
@@ -172,7 +172,7 @@ func fs_remove_dir_all_rec(
         let child_len = Buffer::len(path_buf) - child_base;
         let child_path = String::sub(Buffer::as_string(path_buf), child_base, child_len);
 
-        let rm_st = @var(Status::Success);
+        let rm_st = var Status::Success;
         if (entry.kind == FileKind::Symlink) {
             // Never traverse into symlinked directories; remove only the link itself.
             set rm_st = os_fs_remove_symlink(child_path);
@@ -273,7 +273,7 @@ func FileSystem::read_all(path: String, dst: &Buffer): Result$[usize] {
     if (open_res is ::Error) {
         return Result$[usize]::Error{ open_res as ::Error };
     }
-    let file = @var(open_res as ::Value);
+    let file = var open_res as ::Value;
     defer {
         let _st = File::close(file);
     }
@@ -286,7 +286,7 @@ func FileSystem::write_all(path: String, data: View$[u8]): Status {
     if (open_res is ::Error) {
         return Status::Error{ open_res as ::Error };
     }
-    let file = @var(open_res as ::Value);
+    let file = var open_res as ::Value;
     let wst = File::write_all(file, data);
     let cst = File::close(file);
     if (wst is ::Error) {
@@ -332,7 +332,7 @@ func FileSystem::create_dir_all(path: String): Status {
 
     // Iterative left-to-right creation (zero recursion, zero heap allocation).
     let start_idx = fs_create_dir_all_start_idx(path);
-    let i = @var(start_idx);
+    let i = var start_idx;
     while (*i <= path.len) {
         let at_end = *i == path.len;
         let at_sep = !at_end && fs_is_path_sep(*String::at(path, *i));
@@ -384,7 +384,7 @@ func FileSystem::remove_dir_all(path: String): Status {
     if (meta.kind != FileKind::Directory) {
         return Status::Error{ Error::from_kind(ErrorKind::NotDirectory) };
     }
-    let path_buf = @var(Buffer::new(Page::allocator()));
+    let path_buf = var Buffer::new(Page::allocator());
     defer {
         Buffer::destroy(path_buf);
     }

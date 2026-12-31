@@ -19,7 +19,7 @@ func os_file_open(
     access: FileAccess,
     create: FileCreate
 ): Result$[OsFile] {
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
         return Result$[OsFile]::Error{ st as ::Error };
@@ -28,7 +28,7 @@ func os_file_open(
         win_wide_path_destroy(wp);
     }
 
-    let desired = @var(windows::GENERIC_READ);
+    let desired = var windows::GENERIC_READ;
     if (access == FileAccess::Write) {
         set desired = windows::GENERIC_WRITE;
     } else if (access == FileAccess::ReadWrite) {
@@ -39,7 +39,7 @@ func os_file_open(
         set desired = windows::GENERIC_READ | windows::FILE_APPEND_DATA | windows::SYNCHRONIZE;
     }
 
-    let disp = @var(windows::OPEN_EXISTING);
+    let disp = var windows::OPEN_EXISTING;
     if (create == FileCreate::OpenOrCreate) {
         set disp = windows::OPEN_ALWAYS;
     } else if (create == FileCreate::CreateTruncate) {
@@ -81,7 +81,7 @@ func os_file_close(inner: &OsFile): Status {
 @internal
 func os_file_read(inner: OsFile, dst: Slice$[u8]): Result$[usize] {
     let chunk = usize::min(dst.len, WIN_MAX_IO_CHUNK);
-    let got = @var(0_u32);
+    let got = var 0_u32;
     let ok = windows::ReadFile(
         inner.handle,
         dst.data,
@@ -102,7 +102,7 @@ func os_file_read(inner: OsFile, dst: Slice$[u8]): Result$[usize] {
 @internal
 func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize] {
     let chunk = usize::min(data.len, WIN_MAX_IO_CHUNK);
-    let written = @var(0_u32);
+    let written = var 0_u32;
     let ok = windows::WriteFile(
         inner.handle,
         data.data,
@@ -118,8 +118,8 @@ func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize] {
 
 @internal
 func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64] {
-    let dist = @var(0_i64);
-    let method = @var(windows::FILE_BEGIN);
+    let dist = var 0_i64;
+    let method = var windows::FILE_BEGIN;
     match (pos)
     ::Start as off {
         set dist = @itoi(i64, off);
@@ -133,7 +133,7 @@ func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64] {
         set dist = delta;
         set method = windows::FILE_END;
     }
-    let out = @var(0_i64);
+    let out = var 0_i64;
     let ok = windows::SetFilePointerEx(inner.handle, *dist, out, *method);
     if (ok == 0_i32) {
         return Result$[u64]::Error{ windows::last_error() };
@@ -146,7 +146,7 @@ func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64] {
 
 @internal
 func os_file_size(inner: OsFile): Result$[u64] {
-    let sz = @var(0_i64);
+    let sz = var 0_i64;
     let ok = windows::GetFileSizeEx(inner.handle, sz);
     if (ok == 0_i32) {
         return Result$[u64]::Error{ windows::last_error() };
@@ -160,7 +160,7 @@ func os_file_size(inner: OsFile): Result$[u64] {
 @internal
 func os_file_set_size(inner: OsFile, size: u64): Status {
     // Atomic EOF update without moving or racing on the file pointer (matches POSIX ftruncate).
-    let info = @var(windows::FileEndOfFileInfo{ end_of_file = @itoi(i64, size) });
+    let info = var windows::FileEndOfFileInfo{ end_of_file = @itoi(i64, size) };
     let ok = windows::SetFileInformationByHandle(
         inner.handle,
         windows::FILE_INFO_END_OF_FILE,

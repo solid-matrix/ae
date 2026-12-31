@@ -4,8 +4,8 @@
 
 @internal
 func crc32_update_slice8(crc: u32, data: View$[u8], tbl: &readonly [8u][256u]u32): u32 {
-    let c = @var(crc);
-    let i = @var(0u);
+    let c = var crc;
+    let i = var 0u;
     while (*i + 8u <= data.len) {
         let p = @offset(data.data, @itoi(isize, *i));
         let w0 = *c ^ load_le_u32(p);
@@ -30,8 +30,8 @@ func crc32_update_slice8(crc: u32, data: View$[u8], tbl: &readonly [8u][256u]u32
 
 @internal
 func crc64_update_slice8(crc: u64, data: View$[u8], tbl: &readonly [8u][256u]u64): u64 {
-    let c = @var(crc);
-    let i = @var(0u);
+    let c = var crc;
+    let i = var 0u;
     while (*i + 8u <= data.len) {
         let w = *c ^ load_le_u64(@offset(data.data, @itoi(isize, *i)));
         set c = *(tbl[7u][@itoi(usize, w & 0xFF_u64)])
@@ -95,7 +95,7 @@ func Crc32::finish(h: &readonly Crc32): u32 {
 /// 一次性计算输入切片的 CRC-32（IEEE）校验值。
 @public
 func Crc32::hash(data: View$[u8]): u32 {
-    let h = @var(Crc32::make());
+    let h = var Crc32::make();
     Crc32::update(h, data);
     return Crc32::finish(h);
 }
@@ -139,7 +139,7 @@ func Crc32c::finish(h: &readonly Crc32c): u32 {
 /// 一次性计算输入切片的 CRC-32C（Castagnoli）校验值。
 @public
 func Crc32c::hash(data: View$[u8]): u32 {
-    let h = @var(Crc32c::make());
+    let h = var Crc32c::make();
     Crc32c::update(h, data);
     return Crc32c::finish(h);
 }
@@ -187,7 +187,7 @@ func Crc64::finish(h: &readonly Crc64): u64 {
 /// 一次性计算输入切片的 CRC-64（ECMA/XZ）校验值。
 @public
 func Crc64::hash(data: View$[u8]): u64 {
-    let h = @var(Crc64::make());
+    let h = var Crc64::make();
     Crc64::update(h, data);
     return Crc64::finish(h);
 }
@@ -231,7 +231,7 @@ func Crc64Iso::finish(h: &readonly Crc64Iso): u64 {
 /// 一次性计算输入切片的 CRC-64/ISO 校验值。
 @public
 func Crc64Iso::hash(data: View$[u8]): u64 {
-    let h = @var(Crc64Iso::make());
+    let h = var Crc64Iso::make();
     Crc64Iso::update(h, data);
     return Crc64Iso::finish(h);
 }
@@ -263,9 +263,9 @@ func Adler32::reset(h: &Adler32) {
 /// 向 Adler-32 追加字节数据。
 @public
 func Adler32::update(h: &Adler32, data: View$[u8]) {
-    let a = @var(*(h.a));
-    let b = @var(*(h.b));
-    let offset = @var(0u);
+    let a = var *(h.a);
+    let b = var *(h.b);
+    let offset = var 0u;
     while (*offset < data.len) {
         // NMAX = 5552 guarantees no u32 overflow before modulo 65521.
         let chunk = usize::min(5552u, data.len - *offset);
@@ -297,7 +297,7 @@ func Adler32::finish(h: &readonly Adler32): u32 {
 /// 一次性计算输入切片的 Adler-32 校验值。
 @public
 func Adler32::hash(data: View$[u8]): u32 {
-    let h = @var(Adler32::make());
+    let h = var Adler32::make();
     Adler32::update(h, data);
     return Adler32::finish(h);
 }
@@ -327,8 +327,8 @@ func Fnv1a32::reset(h: &Fnv1a32) {
 /// 向 FNV-1a 32 位哈希器追加字节数据。
 @public
 func Fnv1a32::update(h: &Fnv1a32, data: View$[u8]) {
-    let s = @var(*(h.state));
-    let i = @var(0u);
+    let s = var *(h.state);
+    let i = var 0u;
     while (*i < data.len) {
         set s = (*s ^ @itoi(u32, *@offset(data.data, @itoi(isize, *i)))) * 0x0100_0193_u32;
         set i = *i + 1u;
@@ -351,7 +351,7 @@ func Fnv1a32::finish(h: &readonly Fnv1a32): u32 {
 /// 一次性计算输入切片的 FNV-1a 32 位哈希值。
 @public
 func Fnv1a32::hash(data: View$[u8]): u32 {
-    let h = @var(Fnv1a32::make());
+    let h = var Fnv1a32::make();
     Fnv1a32::update(h, data);
     return Fnv1a32::finish(h);
 }
@@ -377,8 +377,8 @@ func Fnv1a64::reset(h: &Fnv1a64) {
 /// 向 FNV-1a 64 位哈希器追加字节数据。
 @public
 func Fnv1a64::update(h: &Fnv1a64, data: View$[u8]) {
-    let s = @var(*(h.state));
-    let i = @var(0u);
+    let s = var *(h.state);
+    let i = var 0u;
     while (*i < data.len) {
         set s = (*s ^ @itoi(u64, *@offset(data.data, @itoi(isize, *i)))) * 0x0000_0100_0000_01B3_u64;
         set i = *i + 1u;
@@ -401,7 +401,7 @@ func Fnv1a64::finish(h: &readonly Fnv1a64): u64 {
 /// 一次性计算输入切片的 FNV-1a 64 位哈希值。
 @public
 func Fnv1a64::hash(data: View$[u8]): u64 {
-    let h = @var(Fnv1a64::make());
+    let h = var Fnv1a64::make();
     Fnv1a64::update(h, data);
     return Fnv1a64::finish(h);
 }

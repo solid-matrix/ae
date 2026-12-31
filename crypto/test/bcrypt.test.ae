@@ -49,7 +49,7 @@ func test_bcrypt_openbsd_vectors() {
     );
 
     // Round-trip hash_mcf ($2b$) -> verify_mcf
-    let salt = @var([16u]u8{
+    let salt = var [16u]u8{
         1_u8,
         2_u8,
         3_u8,
@@ -66,11 +66,11 @@ func test_bcrypt_openbsd_vectors() {
         14_u8,
         15_u8,
         16_u8,
-    });
-    let mcf_bytes = @var(testing::assert_ok$[[60u]u8](
+    };
+    let mcf_bytes = var testing::assert_ok$[[60u]u8](
         Bcrypt::hash_mcf(String::as_view("correct horse battery staple"), *salt, 4_u32),
         "bcrypt hash_mcf"
-    ));
+    );
     let mcf_str = String{ data = mcf_bytes[0u], len = 60u };
     testing::assert(
         testing::assert_ok$[bool](Bcrypt::verify_mcf(String::as_view("correct horse battery staple"), mcf_str), "bcrypt roundtrip"),

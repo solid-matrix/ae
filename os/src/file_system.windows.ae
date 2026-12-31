@@ -58,7 +58,7 @@ let WIN_LONG_PATH_THRESHOLD: usize = 248u;
 
 @internal
 func win_is_ascii_u8(src: &readonly u8, len: usize): bool {
-    let i = @var(0u);
+    let i = var 0u;
     if (len >= 16u) {
         let hi = Simd$[u8, 16u]::splat(0x7F_u8);
         while (*i + 16u <= len) {
@@ -80,7 +80,7 @@ func win_is_ascii_u8(src: &readonly u8, len: usize): bool {
 
 @internal
 func win_ascii_copy_u8_to_u16(src: &readonly u8, len: usize, dst: &writeonly u16) {
-    let i = @var(0u);
+    let i = var 0u;
     while (*i + 16u <= len) {
         let off = @itoi(isize, *i);
         let v = Simd$[u8, 16u]::unaligned_load(@offset(src, off));
@@ -97,7 +97,7 @@ func win_ascii_copy_u8_to_u16(src: &readonly u8, len: usize, dst: &writeonly u16
 
 @internal
 func win_is_ascii_u16(src: &readonly u16, len: usize): bool {
-    let i = @var(0u);
+    let i = var 0u;
     if (len >= 8u) {
         let hi = Simd$[u16, 8u]::splat(0x007F_u16);
         while (*i + 8u <= len) {
@@ -119,7 +119,7 @@ func win_is_ascii_u16(src: &readonly u16, len: usize): bool {
 
 @internal
 func win_ascii_copy_u16_to_u8(src: &readonly u16, len: usize, dst: &writeonly u8) {
-    let i = @var(0u);
+    let i = var 0u;
     while (*i + 16u <= len) {
         let off = @itoi(isize, *i);
         let w = Simd$[u16, 16u]::unaligned_load(@offset(src, off));
@@ -144,7 +144,7 @@ func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): S
     // Zero-FFI SIMD ASCII fast path (covers >99% of paths).
     if (path.len > 0u && win_is_ascii_u8(path.data, path.len)) {
         let total_units = path.len + ascii_suffix.len + 1u;
-        let dst = @var(wp.stack_buf[0u]);
+        let dst = var wp.stack_buf[0u];
         if (total_units > WIN_WIDE_STACK_CAP) {
             let alloc_res = Allocator::alloc$[u16](Page::allocator(), total_units);
             if (alloc_res is ::Error) {
@@ -182,7 +182,7 @@ func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): S
     let path_units = @itoi(usize, needed);
     let total_units = path_units + ascii_suffix.len + 1u;
 
-    let dst = @var(wp.stack_buf[0u]);
+    let dst = var wp.stack_buf[0u];
     if (total_units > WIN_WIDE_STACK_CAP) {
         let alloc_res = Allocator::alloc$[u16](Page::allocator(), total_units);
         if (alloc_res is ::Error) {
@@ -208,7 +208,7 @@ func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): S
         return Status::Error{ err };
     }
     let w_len = @itoi(usize, written);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < ascii_suffix.len) {
         set @offset(*dst, w_len + *i) = @itoi(u16, *String::at(ascii_suffix, *i));
         set i = *i + 1u;
@@ -261,28 +261,28 @@ func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String)
     set @offset(wp_mut, path_only_len) = 0_u16;
 
     let page_alloc = Page::allocator();
-    let full_ptr = @var(@null(&u16));
-    let full_cap = @var(0u);
-    let full_len = @var(0u);
+    let full_ptr = var @null(&u16);
+    let full_cap = var 0u;
+    let full_len = var 0u;
     defer {
         if (*full_ptr != @null(&u16)) {
             Allocator::free$[u16](page_alloc, *full_ptr, *full_cap);
         }
     }
 
-    let req = @var(windows::GetFullPathNameW(
+    let req = var windows::GetFullPathNameW(
         wp_mut,
         0_u32,
         @null(&u16),
         @null(&writeonly &u16)
-    ));
+    );
     if (*req == 0_u32) {
         let err = windows::last_error();
         win_wide_path_destroy(wp);
         return Status::Error{ err };
     }
 
-    let attempt = @var(0u);
+    let attempt = var 0u;
     while (*attempt < 4u) {
         set attempt = *attempt + 1u;
         let cap_res = usize::checked_add(@itoi(usize, *req), 1u);
@@ -331,8 +331,8 @@ func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String)
     let fp = *full_ptr;
     let flen = *full_len;
 
-    let prefix_len = @var(0u);
-    let copy_from = @var(0u);
+    let prefix_len = var 0u;
+    let copy_from = var 0u;
     if (win_wide_has_extended_or_device_prefix(fp, flen)) {
         set prefix_len = 0u;
         set copy_from = 0u;
@@ -347,7 +347,7 @@ func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String)
     }
 
     let copy_len = flen - *copy_from;
-    let suf_start = @var(0u);
+    let suf_start = var 0u;
     if (ascii_suffix.len > 0u
         && *String::at(ascii_suffix, 0u) == b'\\'
         && copy_len > 0u
@@ -389,10 +389,10 @@ func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String)
         );
     }
 
-    let si = @var(0u);
+    let si = var 0u;
     while (*si < suf_len) {
         let ch = *String::at(ascii_suffix, *suf_start + *si);
-        let u = @var(@itoi(u16, ch));
+        let u = var @itoi(u16, ch);
         if (*u == 47_u16) {
             set u = 92_u16;
         }
@@ -522,7 +522,7 @@ func win_meta_from_attr_data_kind(data: windows::Win32FileAttributeData, kind: F
 
 @internal
 func win_meta_from_handle(handle: &Opaque): Result$[FileMeta] {
-    let info = @var(@zeroed(windows::ByHandleFileInformation));
+    let info = var @zeroed(windows::ByHandleFileInformation);
     let ok = windows::GetFileInformationByHandle(handle, info);
     if (ok == 0_i32) {
         return Result$[FileMeta]::Error{ windows::last_error() };
@@ -542,7 +542,7 @@ func win_meta_from_handle(handle: &Opaque): Result$[FileMeta] {
 
 @internal
 func os_fs_symlink_meta(path: String): Result$[FileMeta] {
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
         return Result$[FileMeta]::Error{ st as ::Error };
@@ -550,7 +550,7 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta] {
     defer {
         win_wide_path_destroy(wp);
     }
-    let data = @var(@zeroed(windows::Win32FileAttributeData));
+    let data = var @zeroed(windows::Win32FileAttributeData);
     let ok = windows::GetFileAttributesExW(
         win_wide_path_ptr(wp),
         windows::GET_FILE_EX_INFO_STANDARD,
@@ -560,9 +560,9 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta] {
         return Result$[FileMeta]::Error{ windows::last_error() };
     }
     let attrs = *(data.file_attributes);
-    let kind = @var(win_file_kind_followed(attrs));
+    let kind = var win_file_kind_followed(attrs);
     if ((attrs & windows::FILE_ATTRIBUTE_REPARSE_POINT) != 0_u32) {
-        let fdata = @var(@zeroed(windows::Win32FindDataW));
+        let fdata = var @zeroed(windows::Win32FindDataW);
         let fh = windows::FindFirstFileW(win_wide_path_ptr(wp), fdata);
         if (fh != windows::INVALID_HANDLE_VALUE) {
             let _fc = windows::FindClose(fh);
@@ -576,7 +576,7 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta] {
 
 @internal
 func os_fs_meta(path: String): Result$[FileMeta] {
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
         return Result$[FileMeta]::Error{ st as ::Error };
@@ -584,7 +584,7 @@ func os_fs_meta(path: String): Result$[FileMeta] {
     defer {
         win_wide_path_destroy(wp);
     }
-    let data = @var(@zeroed(windows::Win32FileAttributeData));
+    let data = var @zeroed(windows::Win32FileAttributeData);
     let ok = windows::GetFileAttributesExW(
         win_wide_path_ptr(wp),
         windows::GET_FILE_EX_INFO_STANDARD,
@@ -645,8 +645,8 @@ func win_is_same_file(wfrom: &readonly u16, wto: &readonly u16): bool {
         let _c1 = windows::CloseHandle(h1);
         return false;
     }
-    let i1 = @var(@zeroed(windows::ByHandleFileInformation));
-    let i2 = @var(@zeroed(windows::ByHandleFileInformation));
+    let i1 = var @zeroed(windows::ByHandleFileInformation);
+    let i2 = var @zeroed(windows::ByHandleFileInformation);
     let ok1 = windows::GetFileInformationByHandle(h1, i1);
     let ok2 = windows::GetFileInformationByHandle(h2, i2);
     let _c2 = windows::CloseHandle(h2);
@@ -661,7 +661,7 @@ func win_is_same_file(wfrom: &readonly u16, wto: &readonly u16): bool {
 
 @internal
 func os_fs_copy(from: String, to: String): Status {
-    let wfrom = @var_uninit(WinWidePath);
+    let wfrom = var @uninit(WinWidePath);
     let st1 = win_wide_fs_path_init(wfrom, from, "");
     if (st1 is ::Error) {
         return st1;
@@ -669,7 +669,7 @@ func os_fs_copy(from: String, to: String): Status {
     defer {
         win_wide_path_destroy(wfrom);
     }
-    let wto = @var_uninit(WinWidePath);
+    let wto = var @uninit(WinWidePath);
     let st2 = win_wide_fs_path_init(wto, to, "");
     if (st2 is ::Error) {
         return st2;
@@ -692,7 +692,7 @@ func os_fs_copy(from: String, to: String): Status {
 
 @internal
 func os_fs_rename(from: String, to: String): Status {
-    let wfrom = @var_uninit(WinWidePath);
+    let wfrom = var @uninit(WinWidePath);
     let st1 = win_wide_fs_path_init(wfrom, from, "");
     if (st1 is ::Error) {
         return st1;
@@ -700,7 +700,7 @@ func os_fs_rename(from: String, to: String): Status {
     defer {
         win_wide_path_destroy(wfrom);
     }
-    let wto = @var_uninit(WinWidePath);
+    let wto = var @uninit(WinWidePath);
     let st2 = win_wide_fs_path_init(wto, to, "");
     if (st2 is ::Error) {
         return st2;
@@ -721,7 +721,7 @@ func os_fs_rename(from: String, to: String): Status {
 
 @internal
 func os_fs_remove_file(path: String): Status {
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
         return st;
@@ -738,7 +738,7 @@ func os_fs_remove_file(path: String): Status {
 
 @internal
 func os_fs_remove_symlink(path: String): Status {
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
         return st;
@@ -765,7 +765,7 @@ func os_fs_remove_symlink(path: String): Status {
 
 @internal
 func os_fs_create_dir(path: String): Status {
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
         return st;
@@ -785,7 +785,7 @@ func os_fs_create_dir(path: String): Status {
 
 @internal
 func os_fs_remove_dir(path: String): Status {
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
         return st;

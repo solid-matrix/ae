@@ -60,7 +60,7 @@ func w_quoted_preview(w: &Writer, s: String) {
     if (s.len <= max_preview) {
         w_str(w, s);
     } else {
-        let preview_len = @var(max_preview);
+        let preview_len = var max_preview;
         while (*preview_len > 0u && !String::is_rune_boundary(s, *preview_len)) {
             set preview_len = *preview_len - 1u;
         }
@@ -82,8 +82,8 @@ func w_msg_suffix(w: &Writer, msg: String) {
 
 @internal
 func emit_simple_failure(fatal: bool, label: String, msg: String) {
-    let buf = @var_uninit([512u]u8);
-    let w = @var(Writer::truncating(Slice$[u8]::from_array$[512u](buf)));
+    let buf = var @uninit([512u]u8);
+    let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
     w_str(w, label);
     w_msg_suffix(w, msg);
     let out = Writer::buffered_string(w);

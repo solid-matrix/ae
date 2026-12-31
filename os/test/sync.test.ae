@@ -1,22 +1,22 @@
 // Concurrent tests for os::Mutex, os::RwLock, os::Condition, and os::Once.
 
-@internal
-let TEST_STATIC_MUTEX: &Mutex = @static(Mutex::INIT);
+@internal @static
+let TEST_STATIC_MUTEX: &Mutex = var Mutex::INIT;
 
-@internal
-let TEST_STATIC_RWLOCK: &RwLock = @static(RwLock::INIT);
+@internal @static
+let TEST_STATIC_RWLOCK: &RwLock = var RwLock::INIT;
 
-@internal
-let TEST_STATIC_COND: &Condition = @static(Condition::INIT);
+@internal @static
+let TEST_STATIC_COND: &Condition = var Condition::INIT;
 
-@internal
-let TEST_STATIC_ONCE: &Once = @static(Once::INIT);
+@internal @static
+let TEST_STATIC_ONCE: &Once = var Once::INIT;
 
-@internal
-let TEST_STATIC_ONCE_RUNS: &u32 = @static(0_u32);
+@internal @static
+let TEST_STATIC_ONCE_RUNS: &u32 = var 0_u32;
 
-@internal
-let TEST_STATIC_ONCE_VAL: &u64 = @static(0_u64);
+@internal @static
+let TEST_STATIC_ONCE_VAL: &u64 = var 0_u64;
 
 // =========================================================================
 // Mutex test helpers
@@ -33,7 +33,7 @@ struct TestMutexCtx {
 func test_mutex_worker(ctx: &TestMutexCtx) {
     let lock = *(ctx.lock);
     let iters = *(ctx.iters);
-    let i = @var(0_u64);
+    let i = var 0_u64;
     while (*i < iters) {
         Mutex::lock(lock);
         set ctx.counter = *(ctx.counter) + 1_u64;
@@ -60,29 +60,29 @@ func test_try_lock_worker(ctx: &TestTryLockCtx) {
 
 @test
 func test_mutex_static_try_lock_and_contention() {
-    // 1. Global @static(Mutex::INIT)
+    // 1. Global @static Mutex::INIT
     Mutex::lock(TEST_STATIC_MUTEX);
     Mutex::unlock(TEST_STATIC_MUTEX);
 
     // 2. try_lock fails when held by another thread.
-    let m = @var(Mutex::new());
+    let m = var Mutex::new();
     defer {
         Mutex::destroy(m);
     }
     testing::assert(Mutex::try_lock(m), @location());
-    let try_ctx = @var(TestTryLockCtx{ lock = m, saw_busy = false });
-    let probe = @var(testing::assert_ok$[Thread](
+    let try_ctx = var TestTryLockCtx{ lock = m, saw_busy = false };
+    let probe = var testing::assert_ok$[Thread](
         Thread::spawn$[TestTryLockCtx](test_try_lock_worker, try_ctx),
         @location()
-    ));
+    );
     testing::assert_status_ok(Thread::join(probe), @location());
     Mutex::unlock(m);
     testing::assert(*(try_ctx.saw_busy), @location());
 
     // 3. 8 threads x 20,000 increments = exact 160,000 under contention.
-    let shared = @var(TestMutexCtx{ lock = m, counter = 0_u64, iters = 20_000_u64 });
-    let threads = @var_uninit([8u]Thread);
-    let i = @var(0u);
+    let shared = var TestMutexCtx{ lock = m, counter = 0_u64, iters = 20_000_u64 };
+    let threads = var @uninit([8u]Thread);
+    let i = var 0u;
     while (*i < 8u) {
         set threads[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestMutexCtx](test_mutex_worker, shared),
@@ -90,7 +90,7 @@ func test_mutex_static_try_lock_and_contention() {
         );
         set i = *i + 1u;
     }
-    let j = @var(0u);
+    let j = var 0u;
     while (*j < 8u) {
         testing::assert_status_ok(Thread::join(threads[*j]), @location());
         set j = *j + 1u;
@@ -115,7 +115,7 @@ struct TestRwCtx {
 func test_rw_writer_worker(ctx: &TestRwCtx) {
     let rw = *(ctx.rw);
     let iters = *(ctx.iters);
-    let i = @var(0_u64);
+    let i = var 0_u64;
     while (*i < iters) {
         RwLock::lock_write(rw);
         let next_a = *(ctx.a) + 1_u64;
@@ -130,7 +130,7 @@ func test_rw_writer_worker(ctx: &TestRwCtx) {
 func test_rw_reader_worker(ctx: &TestRwCtx) {
     let rw = *(ctx.rw);
     let iters = *(ctx.iters);
-    let i = @var(0_u64);
+    let i = var 0_u64;
     while (*i < iters) {
         RwLock::lock_read(rw);
         let a = *(ctx.a);
@@ -166,33 +166,33 @@ func test_rw_probe_worker(ctx: &TestRwProbeCtx) {
 
 @test
 func test_rwlock_static_shared_readers_and_exclusive_writers() {
-    // 1. Global @static(RwLock::INIT)
+    // 1. Global @static RwLock::INIT
     RwLock::lock_read(TEST_STATIC_RWLOCK);
     RwLock::unlock_read(TEST_STATIC_RWLOCK);
     RwLock::lock_write(TEST_STATIC_RWLOCK);
     RwLock::unlock_write(TEST_STATIC_RWLOCK);
 
     // 2. Concurrent readers allowed while write lock is blocked.
-    let rw = @var(RwLock::new());
+    let rw = var RwLock::new();
     defer {
         RwLock::destroy(rw);
     }
     RwLock::lock_read(rw);
-    let probe_ctx = @var(TestRwProbeCtx{ rw = rw, can_read = false, write_blocked = false });
-    let probe = @var(testing::assert_ok$[Thread](
+    let probe_ctx = var TestRwProbeCtx{ rw = rw, can_read = false, write_blocked = false };
+    let probe = var testing::assert_ok$[Thread](
         Thread::spawn$[TestRwProbeCtx](test_rw_probe_worker, probe_ctx),
         @location()
-    ));
+    );
     testing::assert_status_ok(Thread::join(probe), @location());
     RwLock::unlock_read(rw);
     testing::assert(*(probe_ctx.can_read), @location());
     testing::assert(*(probe_ctx.write_blocked), @location());
 
     // 3. 4 writers x 5,000 + 4 readers verifying invariant b == 2 * a.
-    let shared = @var(TestRwCtx{ rw = rw, a = 0_u64, b = 0_u64, bad_reads = 0_u32, iters = 5_000_u64 });
-    let writers = @var_uninit([4u]Thread);
-    let readers = @var_uninit([4u]Thread);
-    let i = @var(0u);
+    let shared = var TestRwCtx{ rw = rw, a = 0_u64, b = 0_u64, bad_reads = 0_u32, iters = 5_000_u64 };
+    let writers = var @uninit([4u]Thread);
+    let readers = var @uninit([4u]Thread);
+    let i = var 0u;
     while (*i < 4u) {
         set writers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestRwCtx](test_rw_writer_worker, shared),
@@ -204,7 +204,7 @@ func test_rwlock_static_shared_readers_and_exclusive_writers() {
         );
         set i = *i + 1u;
     }
-    let j = @var(0u);
+    let j = var 0u;
     while (*j < 4u) {
         testing::assert_status_ok(Thread::join(writers[*j]), @location());
         testing::assert_status_ok(Thread::join(readers[*j]), @location());
@@ -232,7 +232,7 @@ struct TestProdCons {
 
 @internal
 func test_cond_producer(q: &TestProdCons) {
-    let i = @var(1_u64);
+    let i = var 1_u64;
     while (*i <= 100_u64) {
         Mutex::lock(q.lock);
         while (*(q.has_item)) {
@@ -276,7 +276,7 @@ func test_cond_broadcast_worker(ctx: &TestBroadcastCtx) {
 
 @test
 func test_condition_timeout_notify_one_and_notify_all() {
-    // 1. Global @static(Condition::INIT) + zero & short timeout.
+    // 1. Global @static Condition::INIT + zero & short timeout.
     Mutex::lock(TEST_STATIC_MUTEX);
     let _t0 = testing::assert_status_err_kind(
         Condition::wait_for(TEST_STATIC_COND, TEST_STATIC_MUTEX, Duration::zero()),
@@ -294,7 +294,7 @@ func test_condition_timeout_notify_one_and_notify_all() {
     testing::assert(Duration::to_milliseconds(elapsed) >= 5_u64, @location());
 
     // 2. Producer-consumer using notify_one (sum 1..=100 == 5050).
-    let q = @var(TestProdCons{
+    let q = var TestProdCons{
         lock = Mutex::new(),
         not_empty = Condition::new(),
         not_full = Condition::new(),
@@ -302,16 +302,16 @@ func test_condition_timeout_notify_one_and_notify_all() {
         item = 0_u64,
         done = false,
         sum = 0_u64,
-    });
+    };
     defer {
         Condition::destroy(q.not_empty);
         Condition::destroy(q.not_full);
         Mutex::destroy(q.lock);
     }
-    let prod = @var(testing::assert_ok$[Thread](
+    let prod = var testing::assert_ok$[Thread](
         Thread::spawn$[TestProdCons](test_cond_producer, q),
         @location()
-    ));
+    );
     while (true) {
         Mutex::lock(q.lock);
         while (!(*(q.has_item)) && !(*(q.done))) {
@@ -331,19 +331,19 @@ func test_condition_timeout_notify_one_and_notify_all() {
     testing::assert_eq_fmt$[u64](*(q.sum), 5050_u64, @location());
 
     // 3. Broadcast using notify_all waking 4 waiting threads simultaneously.
-    let bc = @var(TestBroadcastCtx{
+    let bc = var TestBroadcastCtx{
         lock = Mutex::new(),
         cond = Condition::new(),
         ready_count = 0_u32,
         go = false,
         woke_count = 0_u32,
-    });
+    };
     defer {
         Condition::destroy(bc.cond);
         Mutex::destroy(bc.lock);
     }
-    let workers = @var_uninit([4u]Thread);
-    let i = @var(0u);
+    let workers = var @uninit([4u]Thread);
+    let i = var 0u;
     while (*i < 4u) {
         set workers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestBroadcastCtx](test_cond_broadcast_worker, bc),
@@ -359,7 +359,7 @@ func test_condition_timeout_notify_one_and_notify_all() {
     Condition::notify_all(bc.cond);
     Mutex::unlock(bc.lock);
 
-    let j = @var(0u);
+    let j = var 0u;
     while (*j < 4u) {
         testing::assert_status_ok(Thread::join(workers[*j]), @location());
         set j = *j + 1u;
@@ -404,20 +404,20 @@ func test_static_once_init(raw: &Opaque) {
 @test
 func test_once_static_and_concurrent_race() {
     // 1. Local Once with 8 concurrent racing threads.
-    let once = @var(Once::new());
+    let once = var Once::new();
     defer {
         Once::destroy(once);
     }
     testing::assert(!Once::is_completed(once), @location());
 
-    let ctx = @var(TestOnceCtx{
+    let ctx = var TestOnceCtx{
         once = once,
         init_runs = 0_u32,
         value = 0_u64,
         bad_observers = 0_u32,
-    });
-    let racers = @var_uninit([8u]Thread);
-    let i = @var(0u);
+    };
+    let racers = var @uninit([8u]Thread);
+    let i = var 0u;
     while (*i < 8u) {
         set racers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestOnceCtx](test_once_racer, ctx),
@@ -425,7 +425,7 @@ func test_once_static_and_concurrent_race() {
         );
         set i = *i + 1u;
     }
-    let j = @var(0u);
+    let j = var 0u;
     while (*j < 8u) {
         testing::assert_status_ok(Thread::join(racers[*j]), @location());
         set j = *j + 1u;
@@ -440,7 +440,7 @@ func test_once_static_and_concurrent_race() {
     Once::call$[TestOnceCtx](once, test_once_init_fn, ctx);
     testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.init_runs), 1_u32, @location());
 
-    // 2. Global @static(Once::INIT) with call_raw.
+    // 2. Global @static Once::INIT with call_raw.
     Once::call_raw(TEST_STATIC_ONCE, test_static_once_init, @null(&Opaque));
     Once::call_raw(TEST_STATIC_ONCE, test_static_once_init, @null(&Opaque));
     testing::assert(Once::is_completed(TEST_STATIC_ONCE), @location());
@@ -461,7 +461,7 @@ func test_lazy_cond_timeout_racer(ctx: &TestLazyCondCtx) {
     let deadline = Instant::checked_add(Instant::now(), Duration::from_milliseconds(20_u64));
     Mutex::lock(ctx.lock);
     while (true) {
-        let rem = @var(Duration::from_milliseconds(20_u64));
+        let rem = var Duration::from_milliseconds(20_u64);
         if (deadline is ::Value) {
             let left = Instant::duration_since(deadline as ::Value, Instant::now());
             if (left is ::Value) {
@@ -494,24 +494,24 @@ func test_lazy_cond_waker(ctx: &TestLazyCondCtx) {
 @test
 func test_condition_uninit_notify_destroy_and_concurrent_wait_for() {
     // 1. notify_one / notify_all / destroy on a Condition never waited on must be safe no-ops.
-    let unused_cv = @var(Condition::new());
+    let unused_cv = var Condition::new();
     Condition::notify_one(unused_cv);
     Condition::notify_all(unused_cv);
     Condition::destroy(unused_cv);
 
     // 2. Concurrent first-use lazy initialization on wait_for (Linux CLOCK_MONOTONIC init race).
-    let race = @var(TestLazyCondCtx{
+    let race = var TestLazyCondCtx{
         lock = Mutex::new(),
         cond = Condition::new(),
         timed_out_count = 0_u32,
         signaled = false,
-    });
+    };
     defer {
         Condition::destroy(race.cond);
         Mutex::destroy(race.lock);
     }
-    let racers = @var_uninit([4u]Thread);
-    let i = @var(0u);
+    let racers = var @uninit([4u]Thread);
+    let i = var 0u;
     while (*i < 4u) {
         set racers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestLazyCondCtx](test_lazy_cond_timeout_racer, race),
@@ -519,7 +519,7 @@ func test_condition_uninit_notify_destroy_and_concurrent_wait_for() {
         );
         set i = *i + 1u;
     }
-    let j = @var(0u);
+    let j = var 0u;
     while (*j < 4u) {
         testing::assert_status_ok(Thread::join(racers[*j]), @location());
         set j = *j + 1u;
@@ -527,21 +527,21 @@ func test_condition_uninit_notify_destroy_and_concurrent_wait_for() {
     testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](race.timed_out_count), 4_u32, @location());
 
     // 3. wait_for wakes early when notified before a long timeout expires.
-    let wake = @var(TestLazyCondCtx{
+    let wake = var TestLazyCondCtx{
         lock = Mutex::new(),
         cond = Condition::new(),
         timed_out_count = 0_u32,
         signaled = false,
-    });
+    };
     defer {
         Condition::destroy(wake.cond);
         Mutex::destroy(wake.lock);
     }
     let before = Instant::now();
-    let waker = @var(testing::assert_ok$[Thread](
+    let waker = var testing::assert_ok$[Thread](
         Thread::spawn$[TestLazyCondCtx](test_lazy_cond_waker, wake),
         @location()
-    ));
+    );
     Mutex::lock(wake.lock);
     while (!(*(wake.signaled))) {
         testing::assert_status_ok(

@@ -27,8 +27,8 @@ let XXH3_PRIME_MX1: u64 = 0x1656_6791_9E37_79F9_u64;
 @internal
 let XXH3_PRIME_MX2: u64 = 0x9FB2_1C65_1E98_DF25_u64;
 
-@internal
-let XXH3_DEFAULT_SECRET: &readonly [192u]u8 = @const([192u]u8{
+@internal @const
+let XXH3_DEFAULT_SECRET: &readonly [192u]u8 = var [192u]u8{
     0xB8_u8,
     0xFE_u8,
     0x6C_u8,
@@ -221,7 +221,7 @@ let XXH3_DEFAULT_SECRET: &readonly [192u]u8 = @const([192u]u8{
     0x4B_u8,
     0x40_u8,
     0x7E_u8,
-});
+};
 
 // =========================================================================
 // XxHash32
@@ -305,7 +305,7 @@ func XxHash32::update(h: &XxHash32, data: View$[u8]) {
         return;
     }
     set h.total_len = *(h.total_len) + @itoi(u64, data.len);
-    let offset = @var(0u);
+    let offset = var 0u;
     let cur = *(h.buf_len);
     if (cur > 0u) {
         let take = usize::min(16u - cur, data.len);
@@ -324,7 +324,7 @@ func XxHash32::update(h: &XxHash32, data: View$[u8]) {
         }
     }
     if (data.len - *offset >= 16u) {
-        let v = @var(Simd$[u32, 4u]::from_array([4u]u32{ *(h.v1), *(h.v2), *(h.v3), *(h.v4) }));
+        let v = var Simd$[u32, 4u]::from_array([4u]u32{ *(h.v1), *(h.v2), *(h.v3), *(h.v4) });
         while (data.len - *offset >= 16u) {
             let inp = Simd$[u32, 4u]::unaligned_load(@bitcast(&readonly u32, @offset(data.data, @itoi(isize, *offset))));
             set v = xxh32_round_vec(*v, inp);
@@ -351,7 +351,7 @@ func XxHash32::as_writer(h: &XxHash32): Writer {
 /// 计算当前 XXH32 哈希值（不修改状态）。
 @public
 func XxHash32::finish(h: &readonly XxHash32): u32 {
-    let acc = @var(0_u32);
+    let acc = var 0_u32;
     if (*(h.total_len) >= 16_u64) {
         set acc = u32::rotate_left(*(h.v1), 1u)
             + u32::rotate_left(*(h.v2), 7u)
@@ -361,7 +361,7 @@ func XxHash32::finish(h: &readonly XxHash32): u32 {
         set acc = *(h.seed) + XXH_PRIME32_5;
     }
     set acc = *acc + @itoi(u32, *(h.total_len));
-    let i = @var(0u);
+    let i = var 0u;
     let len = *(h.buf_len);
     while (*i + 4u <= len) {
         let k = load_le_u32(@offset(h.buf[0u], @itoi(isize, *i)));
@@ -379,7 +379,7 @@ func XxHash32::finish(h: &readonly XxHash32): u32 {
 /// 一次性以指定种子计算 XXH32 哈希值。
 @public
 func XxHash32::hash_with_seed(data: View$[u8], seed: u32): u32 {
-    let h = @var(XxHash32::with_seed(seed));
+    let h = var XxHash32::with_seed(seed);
     XxHash32::update(h, data);
     return XxHash32::finish(h);
 }
@@ -466,7 +466,7 @@ func XxHash64::update(h: &XxHash64, data: View$[u8]) {
         return;
     }
     set h.total_len = *(h.total_len) + @itoi(u64, data.len);
-    let offset = @var(0u);
+    let offset = var 0u;
     let cur = *(h.buf_len);
     if (cur > 0u) {
         let take = usize::min(32u - cur, data.len);
@@ -505,7 +505,7 @@ func XxHash64::as_writer(h: &XxHash64): Writer {
 /// 计算当前 XXH64 哈希值（不修改状态）。
 @public
 func XxHash64::finish(h: &readonly XxHash64): u64 {
-    let acc = @var(0_u64);
+    let acc = var 0_u64;
     if (*(h.total_len) >= 32_u64) {
         let a = u64::rotate_left(*(h.v1), 1u)
             + u64::rotate_left(*(h.v2), 7u)
@@ -519,7 +519,7 @@ func XxHash64::finish(h: &readonly XxHash64): u64 {
         set acc = *(h.seed) + XXH_PRIME64_5;
     }
     set acc = *acc + *(h.total_len);
-    let i = @var(0u);
+    let i = var 0u;
     let len = *(h.buf_len);
     while (*i + 8u <= len) {
         let k1 = xxh64_round(0_u64, load_le_u64(@offset(h.buf[0u], @itoi(isize, *i))));
@@ -542,7 +542,7 @@ func XxHash64::finish(h: &readonly XxHash64): u64 {
 /// 一次性以指定种子计算 XXH64 哈希值。
 @public
 func XxHash64::hash_with_seed(data: View$[u8], seed: u64): u64 {
-    let h = @var(XxHash64::with_seed(seed));
+    let h = var XxHash64::with_seed(seed);
     XxHash64::update(h, data);
     return XxHash64::finish(h);
 }
@@ -600,7 +600,7 @@ func xxh3_rrmxmx(h: u64, len: u64): u64 {
 
 @internal
 func xxh3_init_secret_from_seed(dst: &[192u]u8, seed: u64) {
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 12u) {
         let off = *i * 16u;
         let lo = load_le_u64(@offset(XXH3_DEFAULT_SECRET[0u], @itoi(isize, off))) + seed;
@@ -699,7 +699,7 @@ func xxh3_64_short_mid(data: View$[u8], seed: u64): u64 {
         return xxh3_avalanche(acc);
     }
     if (len <= 128u) {
-        let acc = @var(@itoi(u64, len) * XXH_PRIME64_1);
+        let acc = var @itoi(u64, len) * XXH_PRIME64_1;
         if (len > 32u) {
             if (len > 64u) {
                 if (len > 96u) {
@@ -717,9 +717,9 @@ func xxh3_64_short_mid(data: View$[u8], seed: u64): u64 {
         return xxh3_avalanche(*acc);
     }
     // 129..=240
-    let acc = @var(@itoi(u64, len) * XXH_PRIME64_1);
+    let acc = var @itoi(u64, len) * XXH_PRIME64_1;
     let nb_rounds = len >> 4u;
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 8u) {
         set acc = *acc + xxh3_mix16b(@offset(data.data, @itoi(isize, *i * 16u)), @offset(sec, @itoi(isize, *i * 16u)), seed);
         set i = *i + 1u;
@@ -775,7 +775,7 @@ func xxh3_128_short_mid(data: View$[u8], seed: u64): Xxh128Pair {
         let input64 = in_lo + (in_hi << 32u);
         let bitflip = (load_le_u64(@offset(sec, 16i)) ^ load_le_u64(@offset(sec, 24i))) + s;
         let keyed = input64 ^ bitflip;
-        let m128 = @var(xxh3_mul128(keyed, XXH_PRIME64_1 + (@itoi(u64, len) << 2u)));
+        let m128 = var xxh3_mul128(keyed, XXH_PRIME64_1 + (@itoi(u64, len) << 2u));
         set m128.hi = *(m128.hi) + (*(m128.lo) << 1u);
         set m128.lo = *(m128.lo) ^ (*(m128.hi) >> 3u);
         set m128.lo = *(m128.lo) ^ (*(m128.lo) >> 35u);
@@ -789,19 +789,19 @@ func xxh3_128_short_mid(data: View$[u8], seed: u64): Xxh128Pair {
         let bfh = (load_le_u64(@offset(sec, 48i)) ^ load_le_u64(@offset(sec, 56i))) + seed;
         let in_lo = load_le_u64(data.data);
         let in_hi = load_le_u64(@offset(data.data, @itoi(isize, len - 8u)));
-        let m128 = @var(xxh3_mul128(in_lo ^ in_hi ^ bfl, XXH_PRIME64_1));
+        let m128 = var xxh3_mul128(in_lo ^ in_hi ^ bfl, XXH_PRIME64_1);
         set m128.lo = *(m128.lo) + (@itoi(u64, len - 1u) << 54u);
         let hi_mixed = in_hi ^ bfh;
         set m128.hi = *(m128.hi) + hi_mixed + (hi_mixed & 0xFFFF_FFFF_u64) * @itoi(u64, XXH_PRIME32_2 - 1_u32);
         set m128.lo = *(m128.lo) ^ u64::byte_swap(*(m128.hi));
-        let h128 = @var(xxh3_mul128(*(m128.lo), XXH_PRIME64_2));
+        let h128 = var xxh3_mul128(*(m128.lo), XXH_PRIME64_2);
         set h128.hi = *(h128.hi) + *(m128.hi) * XXH_PRIME64_2;
         set h128.lo = xxh3_avalanche(*(h128.lo));
         set h128.hi = xxh3_avalanche(*(h128.hi));
         return *h128;
     }
     if (len <= 128u) {
-        let acc = @var(Xxh128Pair{ lo = @itoi(u64, len) * XXH_PRIME64_1, hi = 0_u64 });
+        let acc = var Xxh128Pair{ lo = @itoi(u64, len) * XXH_PRIME64_1, hi = 0_u64 };
         if (len > 32u) {
             if (len > 64u) {
                 if (len > 96u) {
@@ -820,9 +820,9 @@ func xxh3_128_short_mid(data: View$[u8], seed: u64): Xxh128Pair {
         };
     }
     // 129..=240
-    let acc = @var(Xxh128Pair{ lo = @itoi(u64, len) * XXH_PRIME64_1, hi = 0_u64 });
+    let acc = var Xxh128Pair{ lo = @itoi(u64, len) * XXH_PRIME64_1, hi = 0_u64 };
     let nb_rounds = len >> 5u;
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 4u) {
         set acc = xxh3_128_mix32b(
             *acc,
@@ -874,7 +874,7 @@ struct Xxh3State {
 
 @internal
 func xxh3_state_make(seed: u64): Xxh3State {
-    let st = @var(Xxh3State{
+    let st = var Xxh3State{
         acc = [8u]u64{
             @itoi(u64, XXH_PRIME32_3),
             XXH_PRIME64_1,
@@ -891,7 +891,7 @@ func xxh3_state_make(seed: u64): Xxh3State {
         stripes_so_far = 0u,
         total_len = 0_u64,
         seed = seed,
-    });
+    };
     if (seed != 0_u64) {
         xxh3_init_secret_from_seed(st.secret, seed);
     }
@@ -918,7 +918,7 @@ func xxh3_state_reset(st: &Xxh3State) {
 
 @internal
 func xxh3_consume_stripes(st: &Xxh3State, data: &readonly u8, count: usize) {
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < count) {
         let s_idx = *(st.stripes_so_far);
         xxh3_accumulate_512(
@@ -941,7 +941,7 @@ func xxh3_state_update(st: &Xxh3State, data: View$[u8]) {
         return;
     }
     set st.total_len = *(st.total_len) + @itoi(u64, data.len);
-    let offset = @var(0u);
+    let offset = var 0u;
 
     // Fill internal 256B buffer if it does not overflow
     if (data.len <= 256u - *(st.buf_len)) {
@@ -979,9 +979,9 @@ func xxh3_state_update(st: &Xxh3State, data: View$[u8]) {
 
 @internal
 func xxh3_state_finalize_long(st: &readonly Xxh3State): [8u]u64 {
-    let copy = @var(*st);
+    let copy = var *st;
     let blen = *(copy.buf_len);
-    let last_stripe = @var_uninit([64u]u8);
+    let last_stripe = var @uninit([64u]u8);
 
     if (blen >= 64u) {
         let full_stripes = (blen - 1u) >> 6u;
@@ -1051,7 +1051,7 @@ func XxHash3::finish(h: &readonly XxHash3): u64 {
             *(h.st.seed)
         );
     }
-    let acc = @var(xxh3_state_finalize_long(h.st));
+    let acc = var xxh3_state_finalize_long(h.st);
     return xxh3_merge_accs(acc, @offset(h.st.secret[0u], 11i), *(h.st.total_len) * XXH_PRIME64_1);
 }
 
@@ -1061,7 +1061,7 @@ func XxHash3::hash_with_seed(data: View$[u8], seed: u64): u64 {
     if (data.len <= 240u) {
         return xxh3_64_short_mid(data, seed);
     }
-    let h = @var(XxHash3::with_seed(seed));
+    let h = var XxHash3::with_seed(seed);
     XxHash3::update(h, data);
     return XxHash3::finish(h);
 }
@@ -1115,14 +1115,14 @@ func XxHash3_128::as_writer(h: &XxHash3_128): Writer {
 /// 计算当前 XXH3（128 位）规范大端字节摘要（不修改状态）。
 @public
 func XxHash3_128::finish(h: &readonly XxHash3_128): [16u]u8 {
-    let pair = @var(Xxh128Pair{ lo = 0_u64, hi = 0_u64 });
+    let pair = var Xxh128Pair{ lo = 0_u64, hi = 0_u64 };
     if (*(h.st.total_len) <= 240_u64) {
         set pair = xxh3_128_short_mid(
             View$[u8]{ data = h.st.buf[0u], len = *(h.st.buf_len) },
             *(h.st.seed)
         );
     } else {
-        let acc = @var(xxh3_state_finalize_long(h.st));
+        let acc = var xxh3_state_finalize_long(h.st);
         let lo = xxh3_merge_accs(acc, @offset(h.st.secret[0u], 11i), *(h.st.total_len) * XXH_PRIME64_1);
         let hi = xxh3_merge_accs(
             acc,
@@ -1131,7 +1131,7 @@ func XxHash3_128::finish(h: &readonly XxHash3_128): [16u]u8 {
         );
         set pair = Xxh128Pair{ lo = lo, hi = hi };
     }
-    let out = @var_uninit([16u]u8);
+    let out = var @uninit([16u]u8);
     store_be_u64(out[0u], *(pair.hi));
     store_be_u64(out[8u], *(pair.lo));
     return *out;
@@ -1140,7 +1140,7 @@ func XxHash3_128::finish(h: &readonly XxHash3_128): [16u]u8 {
 /// 一次性以指定种子计算 XXH3（128 位）规范大端字节摘要。
 @public
 func XxHash3_128::hash_with_seed(data: View$[u8], seed: u64): [16u]u8 {
-    let h = @var(XxHash3_128::with_seed(seed));
+    let h = var XxHash3_128::with_seed(seed);
     XxHash3_128::update(h, data);
     return XxHash3_128::finish(h);
 }

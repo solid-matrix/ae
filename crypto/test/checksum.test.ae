@@ -20,7 +20,7 @@ func test_crc_and_adler32_vectors() {
     testing::assert_u64_eq(@itoi(u64, Adler32::hash(String::as_view("Wikipedia"))), 0x11E6_0398_u64, "adler32 Wikipedia");
 
     // Streaming split check
-    let h = @var(Crc32c::make());
+    let h = var Crc32c::make();
     Crc32c::update(h, String::as_view("1234"));
     Crc32c::update(h, String::as_view("56789"));
     testing::assert_u64_eq(@itoi(u64, Crc32c::finish(h)), 0xE306_9283_u64, "crc32c streaming");
@@ -41,11 +41,11 @@ func test_fnv1a_vectors() {
 
 @internal
 func ref_crc32_bitwise(data: View$[u8], poly: u32): u32 {
-    let crc = @var(0xFFFF_FFFF_u32);
-    let i = @var(0u);
+    let crc = var 0xFFFF_FFFF_u32;
+    let i = var 0u;
     while (*i < data.len) {
         set crc = *crc ^ @itoi(u32, *@offset(data.data, @itoi(isize, *i)));
-        let b = @var(0u);
+        let b = var 0u;
         while (*b < 8u) {
             if ((*crc & 1_u32) != 0_u32) {
                 set crc = (*crc >> 1u) ^ poly;
@@ -61,11 +61,11 @@ func ref_crc32_bitwise(data: View$[u8], poly: u32): u32 {
 
 @internal
 func ref_crc64_bitwise(data: View$[u8], poly: u64): u64 {
-    let crc = @var(0xFFFF_FFFF_FFFF_FFFF_u64);
-    let i = @var(0u);
+    let crc = var 0xFFFF_FFFF_FFFF_FFFF_u64;
+    let i = var 0u;
     while (*i < data.len) {
         set crc = *crc ^ @itoi(u64, *@offset(data.data, @itoi(isize, *i)));
-        let b = @var(0u);
+        let b = var 0u;
         while (*b < 8u) {
             if ((*crc & 1_u64) != 0_u64) {
                 set crc = (*crc >> 1u) ^ poly;
@@ -81,8 +81,8 @@ func ref_crc64_bitwise(data: View$[u8], poly: u64): u64 {
 
 @test
 func test_crc_slice8_boundaries_and_unaligned() {
-    let buf = @var_uninit([96u]u8);
-    let i = @var(0u);
+    let buf = var @uninit([96u]u8);
+    let i = var 0u;
     while (*i < 96u) {
         set buf[*i] = @itoi(u8, (*i * 131u + 17u) & 255u);
         set i = *i + 1u;
@@ -90,7 +90,7 @@ func test_crc_slice8_boundaries_and_unaligned() {
     let full = View$[u8]::from_array$[96u](buf);
 
     // Verify every length 0..=73 against bit-by-bit reference across all 4 CRCs
-    let len = @var(0u);
+    let len = var 0u;
     while (*len <= 73u) {
         let sub = View$[u8]::sub(full, 0u, *len);
         testing::assert_u64_eq(@itoi(u64, Crc32::hash(sub)), @itoi(u64, ref_crc32_bitwise(sub, 0xEDB8_8320_u32)), "crc32 slice8 len");
@@ -101,7 +101,7 @@ func test_crc_slice8_boundaries_and_unaligned() {
     }
 
     // Verify unaligned starting offsets 1..=7 and streaming split across 8-byte boundaries
-    let off = @var(1u);
+    let off = var 1u;
     while (*off < 8u) {
         let sub = View$[u8]::sub(full, *off, 67u);
         testing::assert_u64_eq(@itoi(u64, Crc32::hash(sub)), @itoi(u64, ref_crc32_bitwise(sub, 0xEDB8_8320_u32)), "crc32 unaligned");
@@ -111,12 +111,12 @@ func test_crc_slice8_boundaries_and_unaligned() {
         set off = *off + 1u;
     }
 
-    let c32 = @var(Crc32::make());
-    let c32c = @var(Crc32c::make());
-    let c64 = @var(Crc64::make());
-    let c64i = @var(Crc64Iso::make());
-    let pos = @var(0u);
-    let step = @var(1u);
+    let c32 = var Crc32::make();
+    let c32c = var Crc32c::make();
+    let c64 = var Crc64::make();
+    let c64i = var Crc64Iso::make();
+    let pos = var 0u;
+    let step = var 1u;
     while (*pos < 96u) {
         let take = usize::min(*step, 96u - *pos);
         let chunk = View$[u8]::sub(full, *pos, take);

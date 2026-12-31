@@ -7,7 +7,7 @@
 /// 互斥锁。
 ///
 /// ## Ownership & Pinning
-/// - 可通过编译期常量 `Mutex::INIT` 用于 `@static(Mutex::INIT)` 全局静态初始化（零 `.init_array`）；
+/// - 可通过编译期常量 `Mutex::INIT` 配合 `@static` 与 `var Mutex::INIT` 全局静态初始化（零 `.init_array`）；
 /// - 局部或堆内构造使用 `Mutex::new` / `Mutex::destroy` 成对管理；
 /// - 首次调用 `lock` / `try_lock` 后对象须保持在固定内存地址，禁止按值移动或复制。
 @public
@@ -15,7 +15,7 @@ struct Mutex {
     @internal inner: OsMutex,
 }
 
-/// 互斥锁的编译期静态初值常量（可直接用于 `@static(Mutex::INIT)`）。
+/// 互斥锁的编译期静态初值常量（可直接用于 `@static let ... = var Mutex::INIT;`）。
 @public
 let Mutex::INIT: Mutex = Mutex{ inner = OS_MUTEX_INIT };
 
@@ -56,7 +56,7 @@ func Mutex::unlock(m: &Mutex) {
 /// 读写锁（允许并发多读或独占单写）。
 ///
 /// ## Ownership & Pinning
-/// - 可通过 `RwLock::INIT` 用于 `@static(RwLock::INIT)` 全局静态初始化；
+/// - 可通过 `RwLock::INIT` 配合 `@static` 与 `var RwLock::INIT` 全局静态初始化；
 /// - 局部或堆内构造使用 `RwLock::new` / `RwLock::destroy` 成对管理；
 /// - 读锁须配对 `unlock_read`，写锁须配对 `unlock_write`；首次加锁后须保持地址固定。
 @public
@@ -64,7 +64,7 @@ struct RwLock {
     @internal inner: OsRwLock,
 }
 
-/// 读写锁的编译期静态初值常量（可直接用于 `@static(RwLock::INIT)`）。
+/// 读写锁的编译期静态初值常量（可直接用于 `@static let ... = var RwLock::INIT;`）。
 @public
 let RwLock::INIT: RwLock = RwLock{ inner = OS_RWLOCK_INIT };
 
@@ -123,7 +123,7 @@ func RwLock::unlock_write(rw: &RwLock) {
 /// 条件变量（须与 `Mutex` 配套使用，调用方须在循环中复检业务谓词以处理虚假唤醒）。
 ///
 /// ## Ownership & Pinning
-/// - 可通过 `Condition::INIT` 用于 `@static(Condition::INIT)` 全局静态初始化；
+/// - 可通过 `Condition::INIT` 配合 `@static` 与 `var Condition::INIT` 全局静态初始化；
 /// - 局部或堆内构造使用 `Condition::new` / `Condition::destroy` 成对管理；
 /// - 首次等待或唤醒后须保持地址固定。
 @public
@@ -131,7 +131,7 @@ struct Condition {
     @internal inner: OsCondition,
 }
 
-/// 条件变量的编译期静态初值常量（可直接用于 `@static(Condition::INIT)`）。
+/// 条件变量的编译期静态初值常量（可直接用于 `@static let ... = var Condition::INIT;`）。
 @public
 let Condition::INIT: Condition = Condition{ inner = OS_CONDITION_INIT };
 
@@ -192,7 +192,7 @@ let ONCE_STATE_COMPLETE: u32 = 2_u32;
 /// 线程安全的一次性初始化同步原语（快路径单条原子加载，慢路径内核挂起等待）。
 ///
 /// ## Ownership & Pinning
-/// - 可通过 `Once::INIT` 用于 `@static(Once::INIT)` 全局惰性初始化（零 `.init_array`）；
+/// - 可通过 `Once::INIT` 配合 `@static` 与 `var Once::INIT` 全局惰性初始化（零 `.init_array`）；
 /// - 局部或堆内构造使用 `Once::new` / `Once::destroy` 成对管理；
 /// - 首次调用后须保持地址固定。
 @public
@@ -202,7 +202,7 @@ struct Once {
     @internal cond: Condition,
 }
 
-/// `Once` 的编译期静态初值常量（可直接用于 `@static(Once::INIT)`）。
+/// `Once` 的编译期静态初值常量（可直接用于 `@static let ... = var Once::INIT;`）。
 @public
 let Once::INIT: Once = Once{
     state = ONCE_STATE_UNINIT,

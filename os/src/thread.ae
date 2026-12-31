@@ -24,7 +24,7 @@ struct ThreadStart {
 
 @internal
 func thread_wait_handshake(start: &ThreadStart) {
-    let spins = @var(0u);
+    let spins = var 0u;
     while (Atomic::load_acquire$[u32](start.ready) == 0_u32) {
         if (*spins < 64u) {
             Atomic::spin_loop();

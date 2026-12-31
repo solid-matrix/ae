@@ -19,12 +19,12 @@ func chacha_rotl_u32x4(v: Simd$[u32, 4u], k: usize): Simd$[u32, 4u] {
 
 @internal
 func chacha_core_rounds(working: &[16u]u32, double_rounds: usize) {
-    let r0 = @var(Simd$[u32, 4u]::unaligned_load(working[0u]));
-    let r1 = @var(Simd$[u32, 4u]::unaligned_load(working[4u]));
-    let r2 = @var(Simd$[u32, 4u]::unaligned_load(working[8u]));
-    let r3 = @var(Simd$[u32, 4u]::unaligned_load(working[12u]));
+    let r0 = var Simd$[u32, 4u]::unaligned_load(working[0u]);
+    let r1 = var Simd$[u32, 4u]::unaligned_load(working[4u]);
+    let r2 = var Simd$[u32, 4u]::unaligned_load(working[8u]);
+    let r3 = var Simd$[u32, 4u]::unaligned_load(working[12u]);
 
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < double_rounds) {
         // Column quarter-rounds (all 4 columns in parallel)
         set r0 = Simd$[u32, 4u]::add(*r0, *r1);
@@ -67,7 +67,7 @@ func chacha_core_rounds(working: &[16u]u32, double_rounds: usize) {
 
 @internal
 func chacha_block_bytes(state: &readonly [16u]u32, double_rounds: usize, out: &[64u]u8) {
-    let w = @var(*state);
+    let w = var *state;
     chacha_core_rounds(w, double_rounds);
     let r0 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[0u]), Simd$[u32, 4u]::unaligned_load(state[0u]));
     let r1 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[4u]), Simd$[u32, 4u]::unaligned_load(state[4u]));
@@ -82,7 +82,7 @@ func chacha_block_bytes(state: &readonly [16u]u32, double_rounds: usize, out: &[
 
 @internal
 func hchacha20_subkey(key: &readonly [32u]u8, nonce16: View$[u8]): [32u]u8 {
-    let st = @var([16u]u32{
+    let st = var [16u]u32{
         CHACHA_CONST_0,
         CHACHA_CONST_1,
         CHACHA_CONST_2,
@@ -99,9 +99,9 @@ func hchacha20_subkey(key: &readonly [32u]u8, nonce16: View$[u8]): [32u]u8 {
         load_le_u32(@offset(nonce16.data, 4i)),
         load_le_u32(@offset(nonce16.data, 8i)),
         load_le_u32(@offset(nonce16.data, 12i)),
-    });
+    };
     chacha_core_rounds(st, 10u);
-    let subkey = @var_uninit([32u]u8);
+    let subkey = var @uninit([32u]u8);
     store_le_u32(subkey[0u], *(st[0u]));
     store_le_u32(subkey[4u], *(st[1u]));
     store_le_u32(subkey[8u], *(st[2u]));
@@ -142,7 +142,7 @@ let ChaCha20::BLOCK_SIZE: usize = 64u;
 /// 构造 ChaCha20 流密码（按只读引用接收 32 字节密钥；`counter` 为初始 32 位块计数器，RFC 8439 默认常用 `0` 或 `1`）。
 @public
 func ChaCha20::make(key: &readonly [32u]u8, nonce: [12u]u8, counter: u32): ChaCha20 {
-    let nb = @var(nonce);
+    let nb = var nonce;
     let st = [16u]u32{
         CHACHA_CONST_0,
         CHACHA_CONST_1,
@@ -189,10 +189,10 @@ func chacha_advance_counter(c: &ChaCha20) {
 /// 将 ChaCha20 密钥流原地异或到 `data`（加密与解密相同）。
 @public
 func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
-    let i = @var(0u);
+    let i = var 0u;
     if (*(c.buf_pos) < 64u && data.len > 0u) {
         let take = usize::min(64u - *(c.buf_pos), data.len);
-        let j = @var(0u);
+        let j = var 0u;
         while (*j < take) {
             let dp = @offset(data.data, @itoi(isize, *j));
             set dp = *dp ^ *(c.buf[*(c.buf_pos) + *j]);
@@ -202,7 +202,7 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
         set i = take;
     }
     if (data.len - *i >= 64u) {
-        let ks = @var_uninit([64u]u8);
+        let ks = var @uninit([64u]u8);
         while (data.len - *i >= 64u) {
             if (*(c.exhausted)) {
                 secure_zero$[[64u]u8](ks);
@@ -211,7 +211,7 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
             chacha_block_bytes(c.state, 10u, ks);
             chacha_advance_counter(c);
             let base = @offset(data.data, @itoi(isize, *i));
-            let k = @var(0u);
+            let k = var 0u;
             while (*k < 64u) {
                 let off = @itoi(isize, *k);
                 let dp = @offset(base, off);
@@ -231,7 +231,7 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
         }
         chacha_block_bytes(c.state, 10u, c.buf);
         chacha_advance_counter(c);
-        let j = @var(0u);
+        let j = var 0u;
         while (*j < rem) {
             let dp = @offset(data.data, @itoi(isize, *i + *j));
             set dp = *dp ^ *(c.buf[*j]);
@@ -275,9 +275,9 @@ let XChaCha20::BLOCK_SIZE: usize = 64u;
 /// 使用 32 字节密钥引用、24 字节 Nonce 与初始块计数器构造 XChaCha20 流密码。
 @public
 func XChaCha20::make(key: &readonly [32u]u8, nonce: [24u]u8, counter: u32): XChaCha20 {
-    let nb = @var(nonce);
-    let subkey = @var(hchacha20_subkey(key, View$[u8]{ data = nb[0u], len = 16u }));
-    let n12 = @var(@zeroed([12u]u8));
+    let nb = var nonce;
+    let subkey = var hchacha20_subkey(key, View$[u8]{ data = nb[0u], len = 16u });
+    let n12 = var @zeroed([12u]u8);
     Memory::copy_bytes(n12[4u], nb[16u], 8u);
     let inner = ChaCha20::make(subkey, *n12, counter);
     secure_zero$[[32u]u8](subkey);

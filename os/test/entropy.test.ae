@@ -6,7 +6,7 @@ func test_entropy_fill_empty_uniqueness_and_large() {
     testing::assert_status_ok(Entropy::fill(Slice$[u8]::empty()), @location());
 
     // Two independent 32-byte fills must not be all-zero and must differ.
-    let a = @var([32u]u8{
+    let a = var [32u]u8{
         0_u8,
         0_u8,
         0_u8,
@@ -39,16 +39,16 @@ func test_entropy_fill_empty_uniqueness_and_large() {
         0_u8,
         0_u8,
         0_u8,
-    });
-    let b = @var(*a);
+    };
+    let b = var *a;
     let sa = Slice$[u8]::from_array$[32u](a);
     let sb = Slice$[u8]::from_array$[32u](b);
 
     testing::assert_status_ok(Entropy::fill(sa), @location());
     testing::assert_status_ok(Entropy::fill(sb), @location());
 
-    let nonzero = @var(false);
-    let i = @var(0u);
+    let nonzero = var false;
+    let i = var 0u;
     while (*i < 32u) {
         if (*Slice$[u8]::at(sa, *i) != 0_u8) {
             set nonzero = true;
@@ -63,19 +63,19 @@ func test_entropy_fill_empty_uniqueness_and_large() {
     );
 
     // Large fill (4096 B, well beyond 256 B kernel fast threshold) has high byte diversity.
-    let big = @var_uninit([4096u]u8);
+    let big = var @uninit([4096u]u8);
     let sbig = Slice$[u8]::from_array$[4096u](big);
     testing::assert_status_ok(Entropy::fill(sbig), @location());
 
-    let seen = @var(@zeroed([256u]u8));
-    let j = @var(0u);
+    let seen = var @zeroed([256u]u8);
+    let j = var 0u;
     while (*j < 4096u) {
         let byte_idx = @itoi(usize, *Slice$[u8]::at(sbig, *j));
         set seen[byte_idx] = 1_u8;
         set j = *j + 1u;
     }
-    let distinct = @var(0u);
-    let k = @var(0u);
+    let distinct = var 0u;
+    let k = var 0u;
     while (*k < 256u) {
         if (*(seen[*k]) != 0_u8) {
             set distinct = *distinct + 1u;
@@ -87,7 +87,7 @@ func test_entropy_fill_empty_uniqueness_and_large() {
 
 @test
 func test_entropy_random_interface() {
-    let rng = @var(Entropy::random());
+    let rng = var Entropy::random();
 
     // Direct scalar sampling.
     let x = u64::random(rng);
@@ -95,7 +95,7 @@ func test_entropy_random_interface() {
     testing::assert(x != y, @location());
 
     // Range sampling bounds.
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 64u) {
         let v = u32::random_range(rng, 10_u32, 20_u32);
         testing::assert(v >= 10_u32 && v < 20_u32, @location());
@@ -112,12 +112,12 @@ func test_entropy_random_interface() {
     testing::assert(Random::chance(rng, 10_u64, 10_u64), @location());
 
     // Shuffle preserves exact multiset sum and XOR.
-    let arr = @var([8u]u32{ 1_u32, 2_u32, 3_u32, 4_u32, 5_u32, 6_u32, 7_u32, 8_u32 });
+    let arr = var [8u]u32{ 1_u32, 2_u32, 3_u32, 4_u32, 5_u32, 6_u32, 7_u32, 8_u32 };
     let s = Slice$[u32]::from_array$[8u](arr);
     Random::shuffle$[u32](rng, s);
-    let sum = @var(0_u32);
-    let xr = @var(0_u32);
-    let m = @var(0u);
+    let sum = var 0_u32;
+    let xr = var 0_u32;
+    let m = var 0u;
     while (*m < 8u) {
         let val = *Slice$[u32]::at(s, *m);
         set sum = *sum + val;

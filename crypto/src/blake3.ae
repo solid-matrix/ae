@@ -1,7 +1,7 @@
 // BLAKE3 cryptographic hash, keyed MAC, KDF, and seekable XOF (official BLAKE3 spec).
 
-@internal
-let BLAKE3_IV: &readonly [8u]u32 = @const([8u]u32{
+@internal @const
+let BLAKE3_IV: &readonly [8u]u32 = var [8u]u32{
     0x6A09_E667_u32,
     0xBB67_AE85_u32,
     0x3C6E_F372_u32,
@@ -10,10 +10,10 @@ let BLAKE3_IV: &readonly [8u]u32 = @const([8u]u32{
     0x9B05_688C_u32,
     0x1F83_D9AB_u32,
     0x5BE0_CD19_u32,
-});
+};
 
-@internal
-let BLAKE3_MSG_SCHEDULE: &readonly [7u][16u]u8 = @const([7u][16u]u8{
+@internal @const
+let BLAKE3_MSG_SCHEDULE: &readonly [7u][16u]u8 = var [7u][16u]u8{
     [16u]u8{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
     [16u]u8{ 2_u8, 6_u8, 3_u8, 10_u8, 7_u8, 0_u8, 4_u8, 13_u8, 1_u8, 11_u8, 12_u8, 5_u8, 9_u8, 14_u8, 15_u8, 8_u8 },
     [16u]u8{ 3_u8, 4_u8, 10_u8, 12_u8, 13_u8, 2_u8, 7_u8, 14_u8, 6_u8, 5_u8, 9_u8, 0_u8, 11_u8, 15_u8, 8_u8, 1_u8 },
@@ -21,7 +21,7 @@ let BLAKE3_MSG_SCHEDULE: &readonly [7u][16u]u8 = @const([7u][16u]u8{
     [16u]u8{ 12_u8, 13_u8, 9_u8, 11_u8, 15_u8, 10_u8, 14_u8, 8_u8, 7_u8, 2_u8, 5_u8, 3_u8, 0_u8, 1_u8, 6_u8, 4_u8 },
     [16u]u8{ 9_u8, 14_u8, 11_u8, 5_u8, 8_u8, 12_u8, 15_u8, 1_u8, 13_u8, 3_u8, 0_u8, 10_u8, 2_u8, 6_u8, 4_u8, 7_u8 },
     [16u]u8{ 11_u8, 15_u8, 5_u8, 0_u8, 1_u8, 9_u8, 8_u8, 6_u8, 14_u8, 10_u8, 2_u8, 12_u8, 3_u8, 4_u8, 7_u8, 13_u8 },
-});
+};
 
 @internal
 let BLAKE3_FLAG_CHUNK_START: u32 = 1_u32;
@@ -56,17 +56,17 @@ func blake3_compress(
 ): [16u]u32 {
     let cv0 = Simd$[u32, 4u]::unaligned_load(cv[0u]);
     let cv1 = Simd$[u32, 4u]::unaligned_load(cv[4u]);
-    let r0 = @var(cv0);
-    let r1 = @var(cv1);
-    let r2 = @var(Simd$[u32, 4u]::unaligned_load(BLAKE3_IV[0u]));
-    let r3 = @var(Simd$[u32, 4u]::from_array([4u]u32{
+    let r0 = var cv0;
+    let r1 = var cv1;
+    let r2 = var Simd$[u32, 4u]::unaligned_load(BLAKE3_IV[0u]);
+    let r3 = var Simd$[u32, 4u]::from_array([4u]u32{
         @itoi(u32, counter),
         @itoi(u32, counter >> 32u),
         block_len,
         flags,
-    }));
+    });
 
-    let r = @var(0u);
+    let r = var 0u;
     while (*r < 7u) {
         let sched = BLAKE3_MSG_SCHEDULE[*r];
         let mx0 = Simd$[u32, 4u]::from_array([4u]u32{
@@ -124,7 +124,7 @@ func blake3_compress(
         set r = *r + 1u;
     }
 
-    let out = @var_uninit([16u]u32);
+    let out = var @uninit([16u]u32);
     Simd$[u32, 4u]::unaligned_store(out[0u], Simd$[u32, 4u]::bit_xor(*r0, *r2));
     Simd$[u32, 4u]::unaligned_store(out[4u], Simd$[u32, 4u]::bit_xor(*r1, *r3));
     Simd$[u32, 4u]::unaligned_store(out[8u], Simd$[u32, 4u]::bit_xor(*r2, cv0));
@@ -165,8 +165,8 @@ func blake3_hash4_chunks(
     data: &readonly u8,
     out_cvs: &[4u][8u]u32
 ) {
-    let cv = @var_uninit([8u]Simd$[u32, 4u]);
-    let i = @var(0u);
+    let cv = var @uninit([8u]Simd$[u32, 4u]);
+    let i = var 0u;
     while (*i < 8u) {
         set cv[*i] = Simd$[u32, 4u]::splat(*(key_words[*i]));
         set i = *i + 1u;
@@ -194,10 +194,10 @@ func blake3_hash4_chunks(
     let iv3 = Simd$[u32, 4u]::splat(*(BLAKE3_IV[3u]));
     let blen_v = Simd$[u32, 4u]::splat(64_u32);
 
-    let st = @var_uninit([16u]Simd$[u32, 4u]);
-    let m = @var_uninit([16u]Simd$[u32, 4u]);
+    let st = var @uninit([16u]Simd$[u32, 4u]);
+    let m = var @uninit([16u]Simd$[u32, 4u]);
 
-    let blk = @var(0u);
+    let blk = var 0u;
     while (*blk < 16u) {
         let boff = *blk * 64u;
         let p0 = @offset(data, @itoi(isize, boff));
@@ -205,7 +205,7 @@ func blake3_hash4_chunks(
         let p2 = @offset(data, @itoi(isize, 2048u + boff));
         let p3 = @offset(data, @itoi(isize, 3072u + boff));
 
-        let w = @var(0u);
+        let w = var 0u;
         while (*w < 16u) {
             let woff = @itoi(isize, *w * 4u);
             set m[*w] = Simd$[u32, 4u]::from_array([4u]u32{
@@ -217,7 +217,7 @@ func blake3_hash4_chunks(
             set w = *w + 1u;
         }
 
-        let bflags = @var(flags);
+        let bflags = var flags;
         if (*blk == 0u) {
             set bflags = *bflags | BLAKE3_FLAG_CHUNK_START;
         }
@@ -239,7 +239,7 @@ func blake3_hash4_chunks(
         set st[14u] = blen_v;
         set st[15u] = Simd$[u32, 4u]::splat(*bflags);
 
-        let r = @var(0u);
+        let r = var 0u;
         while (*r < 7u) {
             let s = BLAKE3_MSG_SCHEDULE[*r];
             blake3_g_4way(st, 0u, 4u, 8u, 12u, *(m[@itoi(usize, *(s[0u]))]), *(m[@itoi(usize, *(s[1u]))]));
@@ -291,8 +291,8 @@ func blake3_first_8_words(out: &readonly [16u]u32): [8u]u32 {
 
 @internal
 func blake3_words_from_le_bytes(src: &readonly u8): [16u]u32 {
-    let w = @var_uninit([16u]u32);
-    let i = @var(0u);
+    let w = var @uninit([16u]u32);
+    let i = var 0u;
     while (*i < 16u) {
         set w[*i] = load_le_u32(@offset(src, @itoi(isize, *i * 4u)));
         set i = *i + 1u;
@@ -313,7 +313,7 @@ struct Blake3Output {
 
 @internal
 func blake3_output_chaining_value(o: &readonly Blake3Output): [8u]u32 {
-    let full = @var(blake3_compress(o.input_cv, o.block_words, *(o.counter), *(o.block_len), *(o.flags)));
+    let full = var blake3_compress(o.input_cv, o.block_words, *(o.counter), *(o.block_len), *(o.flags));
     return blake3_first_8_words(full);
 }
 
@@ -326,20 +326,20 @@ func Blake3Output::seek(o: &Blake3Output, byte_offset: u64) {
 /// 从当前偏移位置连续生成任意长度 BLAKE3 XOF 输出字节到 `dst`。
 @public
 func Blake3Output::fill(o: &Blake3Output, dst: Slice$[u8]) {
-    let offset = @var(0u);
+    let offset = var 0u;
     while (*offset < dst.len) {
         let cur_pos = *(o.pos);
         let blk_idx = cur_pos >> 6u;
         let in_blk = @itoi(usize, cur_pos & 63_u64);
-        let words = @var(blake3_compress(
+        let words = var blake3_compress(
             o.input_cv,
             o.block_words,
             blk_idx,
             *(o.block_len),
             *(o.flags) | BLAKE3_FLAG_ROOT
-        ));
-        let block_bytes = @var_uninit([64u]u8);
-        let i = @var(0u);
+        );
+        let block_bytes = var @uninit([64u]u8);
+        let i = var 0u;
         while (*i < 16u) {
             store_le_u32(@offset(block_bytes[0u], @itoi(isize, *i * 4u)), *(words[*i]));
             set i = *i + 1u;
@@ -400,17 +400,17 @@ func blake3_chunk_start_flag(c: &readonly Blake3ChunkState): u32 {
 
 @internal
 func blake3_chunk_update(c: &Blake3ChunkState, data: View$[u8]) {
-    let offset = @var(0u);
+    let offset = var 0u;
     while (*offset < data.len) {
         if (*(c.buf_len) == 64u) {
-            let bw = @var(blake3_words_from_le_bytes(c.buf[0u]));
-            let out = @var(blake3_compress(
+            let bw = var blake3_words_from_le_bytes(c.buf[0u]);
+            let out = var blake3_compress(
                 c.cv,
                 bw,
                 *(c.chunk_counter),
                 64_u32,
                 *(c.flags) | blake3_chunk_start_flag(c)
-            ));
+            );
             set c.cv = blake3_first_8_words(out);
             set c.blocks_compressed = *(c.blocks_compressed) + 1_u8;
             Memory::zero_bytes(c.buf[0u], 64u);
@@ -429,7 +429,7 @@ func blake3_chunk_update(c: &Blake3ChunkState, data: View$[u8]) {
 
 @internal
 func blake3_chunk_output(c: &readonly Blake3ChunkState): Blake3Output {
-    let padded = @var(@zeroed([64u]u8));
+    let padded = var @zeroed([64u]u8);
     if (*(c.buf_len) > 0u) {
         Memory::copy_bytes(padded[0u], c.buf[0u], *(c.buf_len));
     }
@@ -451,8 +451,8 @@ func blake3_parent_output(
     key_words: &readonly [8u]u32,
     flags: u32
 ): Blake3Output {
-    let bw = @var_uninit([16u]u32);
-    let i = @var(0u);
+    let bw = var @uninit([16u]u32);
+    let i = var 0u;
     while (*i < 8u) {
         set bw[*i] = *(left_cv[*i]);
         set bw[*i + 8u] = *(right_cv[*i]);
@@ -510,8 +510,8 @@ func Blake3::make(): Blake3 {
 /// 构造 32 字节密钥的 BLAKE3 Keyed MAC 哈希器（按只读引用接收密钥）。
 @public
 func Blake3::make_keyed(key: &readonly [32u]u8): Blake3 {
-    let kw = @var_uninit([8u]u32);
-    let i = @var(0u);
+    let kw = var @uninit([8u]u32);
+    let i = var 0u;
     while (*i < 8u) {
         set kw[*i] = load_le_u32(@offset(key[0u], @itoi(isize, *i * 4u)));
         set i = *i + 1u;
@@ -524,12 +524,12 @@ func Blake3::make_keyed(key: &readonly [32u]u8): Blake3 {
 /// 构造 BLAKE3 密钥派生（KDF）模式哈希器；`context` 应为硬编码全局唯一的应用上下文字符串。
 @public
 func Blake3::make_derive_key(context: String): Blake3 {
-    let ctx_h = @var(blake3_make_internal(BLAKE3_IV, BLAKE3_FLAG_DERIVE_KEY_CONTEXT));
+    let ctx_h = var blake3_make_internal(BLAKE3_IV, BLAKE3_FLAG_DERIVE_KEY_CONTEXT);
     Blake3::update(ctx_h, String::as_view(context));
-    let ctx_key = @var(Blake3::finish(ctx_h));
+    let ctx_key = var Blake3::finish(ctx_h);
     secure_zero$[Blake3](ctx_h);
-    let kw = @var_uninit([8u]u32);
-    let i = @var(0u);
+    let kw = var @uninit([8u]u32);
+    let i = var 0u;
     while (*i < 8u) {
         set kw[*i] = load_le_u32(@offset(ctx_key[0u], @itoi(isize, *i * 4u)));
         set i = *i + 1u;
@@ -551,12 +551,12 @@ func Blake3::reset(h: &Blake3) {
 
 @internal
 func blake3_add_chunk_cv(h: &Blake3, new_cv: [8u]u32, total_chunks: u64) {
-    let cv = @var(new_cv);
-    let tc = @var(total_chunks);
+    let cv = var new_cv;
+    let tc = var total_chunks;
     while ((*tc & 1_u64) == 0_u64) {
         set h.cv_stack_len = *(h.cv_stack_len) - 1u;
         let left_cv = h.cv_stack[*(h.cv_stack_len)];
-        let po = @var(blake3_parent_output(left_cv, cv, h.key_words, *(h.flags)));
+        let po = var blake3_parent_output(left_cv, cv, h.key_words, *(h.flags));
         set cv = blake3_output_chaining_value(po);
         set tc = *tc >> 1u;
     }
@@ -567,17 +567,17 @@ func blake3_add_chunk_cv(h: &Blake3, new_cv: [8u]u32, total_chunks: u64) {
 /// 向 BLAKE3 状态追加输入字节。
 @public
 func Blake3::update(h: &Blake3, data: View$[u8]) {
-    let offset = @var(0u);
+    let offset = var 0u;
     while (*offset < data.len) {
         let clen = blake3_chunk_len(h.chunk);
         if (clen == 1024u) {
-            let co = @var(blake3_chunk_output(h.chunk));
+            let co = var blake3_chunk_output(h.chunk);
             let chunk_cv = blake3_output_chaining_value(co);
             let total_chunks = *(h.chunk.chunk_counter) + 1_u64;
             blake3_add_chunk_cv(h, chunk_cv, total_chunks);
             set h.chunk = blake3_chunk_make(h.key_words, total_chunks, *(h.flags));
         } else if (clen == 0u && data.len - *offset > 4096u) {
-            let cvs = @var_uninit([4u][8u]u32);
+            let cvs = var @uninit([4u][8u]u32);
             let base_ctr = *(h.chunk.chunk_counter);
             blake3_hash4_chunks(
                 h.key_words,
@@ -610,11 +610,11 @@ func Blake3::as_writer(h: &Blake3): Writer {
 /// 返回可寻址的 BLAKE3 XOF 输出读取器（不修改 `h` 的内部状态）。
 @public
 func Blake3::finish_xof(h: &readonly Blake3): Blake3Output {
-    let out = @var(blake3_chunk_output(h.chunk));
-    let rem = @var(*(h.cv_stack_len));
+    let out = var blake3_chunk_output(h.chunk);
+    let rem = var *(h.cv_stack_len);
     while (*rem > 0u) {
         set rem = *rem - 1u;
-        let right_cv = @var(blake3_output_chaining_value(out));
+        let right_cv = var blake3_output_chaining_value(out);
         let left_cv = h.cv_stack[*rem];
         set out = blake3_parent_output(left_cv, right_cv, h.key_words, *(h.flags));
     }
@@ -624,8 +624,8 @@ func Blake3::finish_xof(h: &readonly Blake3): Blake3Output {
 /// 计算默认 32 字节 BLAKE3 摘要（不修改 `h` 的内部状态）。
 @public
 func Blake3::finish(h: &readonly Blake3): [32u]u8 {
-    let xof = @var(Blake3::finish_xof(h));
-    let out = @var_uninit([32u]u8);
+    let xof = var Blake3::finish_xof(h);
+    let out = var @uninit([32u]u8);
     Blake3Output::fill(xof, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
@@ -633,7 +633,7 @@ func Blake3::finish(h: &readonly Blake3): [32u]u8 {
 /// 一次性计算输入切片的 32 字节 BLAKE3 摘要。
 @public
 func Blake3::hash(data: View$[u8]): [32u]u8 {
-    let h = @var(Blake3::make());
+    let h = var Blake3::make();
     Blake3::update(h, data);
     return Blake3::finish(h);
 }
@@ -641,7 +641,7 @@ func Blake3::hash(data: View$[u8]): [32u]u8 {
 /// 一次性计算 32 字节 BLAKE3 Keyed MAC（按只读引用接收密钥）。
 @public
 func Blake3::hash_keyed(key: &readonly [32u]u8, data: View$[u8]): [32u]u8 {
-    let h = @var(Blake3::make_keyed(key));
+    let h = var Blake3::make_keyed(key);
     Blake3::update(h, data);
     let out = Blake3::finish(h);
     secure_zero$[Blake3](h);
@@ -651,9 +651,9 @@ func Blake3::hash_keyed(key: &readonly [32u]u8, data: View$[u8]): [32u]u8 {
 /// 一次性使用 BLAKE3 KDF 模式从上下文 `context` 与密钥材料 `key_material` 派生任意长度密钥写入 `dst`。
 @public
 func Blake3::derive_key(context: String, key_material: View$[u8], dst: Slice$[u8]) {
-    let h = @var(Blake3::make_derive_key(context));
+    let h = var Blake3::make_derive_key(context);
     Blake3::update(h, key_material);
-    let xof = @var(Blake3::finish_xof(h));
+    let xof = var Blake3::finish_xof(h);
     Blake3Output::fill(xof, dst);
     secure_zero$[Blake3Output](xof);
     secure_zero$[Blake3](h);

@@ -30,15 +30,15 @@ func os_thread_spawn(
     entry: &func(&Opaque),
     ctx: &Opaque
 ): Result$[OsThread] {
-    let attr = @var(@zeroed(macos::PthreadAttr));
-    let has_attr = @var(false);
+    let attr = var @zeroed(macos::PthreadAttr);
+    let has_attr = var false;
     defer {
         if (*has_attr) {
             let _d = macos::pthread_attr_destroy(attr);
         }
     }
 
-    let attr_ptr = @var(@null(&readonly macos::PthreadAttr));
+    let attr_ptr = var @null(&readonly macos::PthreadAttr);
     if (stack_size > 0u) {
         let irc = macos::pthread_attr_init(attr);
         if (irc != 0_i32) {
@@ -52,12 +52,12 @@ func os_thread_spawn(
         set attr_ptr = attr;
     }
 
-    let start = @var(ThreadStart{
+    let start = var ThreadStart{
         entry = entry,
         ctx = ctx,
         ready = 0_u32,
-    });
-    let tid = @var(0u);
+    };
+    let tid = var 0u;
     let rc = macos::pthread_create(tid, *attr_ptr, macos_thread_trampoline, @bitcast(&Opaque, start));
     if (rc != 0_i32) {
         return Result$[OsThread]::Error{ macos::error_from_code(rc) };
@@ -71,7 +71,7 @@ func os_thread_join(inner: &OsThread): Status {
     let tid = *(inner.id);
     set inner.valid = false;
     set inner.id = 0u;
-    let retval = @var(@null(&Opaque));
+    let retval = var @null(&Opaque);
     let rc = macos::pthread_join(tid, retval);
     if (rc != 0_i32) {
         return Status::Error{ macos::error_from_code(rc) };
@@ -81,25 +81,23 @@ func os_thread_join(inner: &OsThread): Status {
 
 @internal
 func os_thread_sleep(duration: Duration) {
-    let secs = @var(Duration::seconds(duration));
-    let nanos = @var(Duration::subsecond_nanoseconds(duration));
+    let secs = var Duration::seconds(duration);
+    let nanos = var Duration::subsecond_nanoseconds(duration);
 
     while (*secs > 0_u64 || *nanos > 0_u32) {
         let chunk_s = u64::min(*secs, MACOS_TIMESPEC_MAX_SECS);
-        let chunk_n = @var(0_u32);
+        let chunk_n = var 0_u32;
         if (*secs == chunk_s) {
             set chunk_n = *nanos;
             set nanos = 0_u32;
         }
         set secs = *secs - chunk_s;
 
-        let req = @var(
-            macos::Timespec{
-                tv_sec = @itoi(i64, chunk_s),
-                tv_nsec = @itoi(i64, *chunk_n),
-            }
-        );
-        let rem = @var(@zeroed(macos::Timespec));
+        let req = var macos::Timespec{
+            tv_sec = @itoi(i64, chunk_s),
+            tv_nsec = @itoi(i64, *chunk_n),
+        };
+        let rem = var @zeroed(macos::Timespec);
         while (true) {
             let rc = macos::nanosleep(req, rem);
             if (rc == 0_i32) {

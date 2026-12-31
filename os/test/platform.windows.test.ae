@@ -48,14 +48,14 @@ func test_windows_reparse_tag_classification() {
 
 @test
 func test_windows_error_code_formatting_and_fallback() {
-    let raw = @var_uninit([128u]u8);
+    let raw = var @uninit([128u]u8);
     let slice = Slice$[u8]::from_array$[128u](raw);
 
     // Newly mapped ERROR_CANT_ACCESS_FILE (1920) & ERROR_CANT_RESOLVE_FILENAME (1921).
     let err1920 = windows::error_from_code(windows::ERROR_CANT_ACCESS_FILE);
     testing::assert_error_kind(err1920, ErrorKind::IoFailed, @location());
     testing::assert_eq_fmt$[u32](err1920.code, 1920_u32, @location());
-    let w = @var(Writer::from_slice(slice));
+    let w = var Writer::from_slice(slice);
     testing::assert_status_ok(Error::format(w, err1920, ""), @location());
     testing::assert_str_eq(
         Writer::buffered_string(w),
@@ -93,13 +93,13 @@ func test_windows_error_code_formatting_and_fallback() {
 
 @test
 func test_windows_long_path_explicit_verbatim_prefix() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -109,12 +109,12 @@ func test_windows_long_path_explicit_verbatim_prefix() {
     }
 
     // Build an explicit `\\?\` prefixed long path (>300 chars) and ensure it passes through verbatim.
-    let verb_buf = @var(Buffer::new(alloc));
+    let verb_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(verb_buf);
     }
     testing::assert_status_ok(Buffer::push_string(verb_buf, "\\\\?\\"), @location());
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < root.len) {
         let b = *String::at(root, *i);
         if (b == 47_u8) {
@@ -124,7 +124,7 @@ func test_windows_long_path_explicit_verbatim_prefix() {
         }
         set i = *i + 1u;
     }
-    let seg = @var(0u);
+    let seg = var 0u;
     while (*seg < 6u) {
         testing::assert_status_ok(
             Buffer::push_string(verb_buf, "\\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
@@ -140,13 +140,13 @@ func test_windows_long_path_explicit_verbatim_prefix() {
 
 @test
 func test_windows_file_set_size_atomic_cursor_and_cpu_count() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -155,17 +155,17 @@ func test_windows_file_set_size_atomic_cursor_and_cpu_count() {
         let _rm = FileSystem::remove_dir_all(root);
     }
 
-    let path_buf = @var(Buffer::new(alloc));
+    let path_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(path_buf);
     }
     testing::assert_status_ok(Buffer::push_string(path_buf, root), @location());
     testing::assert_status_ok(Buffer::push_string(path_buf, "\\eof.bin"), @location());
 
-    let f = @var(testing::assert_ok$[File](
+    let f = var testing::assert_ok$[File](
         File::open(Buffer::as_string(path_buf), FileAccess::ReadWrite, FileCreate::CreateTruncate),
         @location()
-    ));
+    );
     defer {
         let _cf = File::close(f);
     }
@@ -190,7 +190,7 @@ func test_windows_file_set_size_atomic_cursor_and_cpu_count() {
         @location()
     );
 
-    let buf = @var_uninit([16u]u8);
+    let buf = var @uninit([16u]u8);
     let n = testing::assert_ok$[usize](
         File::read(f, Slice$[u8]::from_array$[16u](buf)),
         @location()
@@ -217,7 +217,7 @@ func test_windows_file_set_size_atomic_cursor_and_cpu_count() {
         @location()
     );
     testing::assert_eq_fmt$[usize](n2, 6u, @location());
-    let j = @var(0u);
+    let j = var 0u;
     while (*j < 6u) {
         testing::assert_eq_fmt$[u8](*(buf[*j]), 0_u8, @location());
         set j = *j + 1u;

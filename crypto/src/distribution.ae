@@ -112,8 +112,8 @@ func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize] {
     if (weights.len == 0u) {
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let total = @var(0_u64);
-    let i = @var(0u);
+    let total = var 0_u64;
+    let i = var 0u;
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         let sum_res = u64::checked_add(*total, w);
@@ -127,7 +127,7 @@ func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize] {
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pick = u64::random_range(rng, 0_u64, *total);
-    let acc = @var(0_u64);
+    let acc = var 0_u64;
     set i = 0u;
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
@@ -150,9 +150,9 @@ func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize] {
     if (weights.len == 0u) {
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let total = @var(0.0_f64);
-    let last_pos = @var(0u);
-    let i = @var(0u);
+    let total = var 0.0_f64;
+    let last_pos = var 0u;
+    let i = var 0u;
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         if (!f64::is_finite(w) || w < 0.0_f64) {
@@ -168,7 +168,7 @@ func sample_weighted_f64(rng: &Random, weights: View$[f64]): Result$[usize] {
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let target = f64::random(rng) * (*total);
-    let acc = @var(0.0_f64);
+    let acc = var 0.0_f64;
     set i = 0u;
     while (*i < weights.len) {
         let w = *@offset(weights.data, @itoi(isize, *i));
@@ -204,8 +204,8 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
         return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let n = weights.len;
-    let total = @var(0.0_f64);
-    let i = @var(0u);
+    let total = var 0.0_f64;
+    let i = var 0u;
     while (*i < n) {
         let w = *@offset(weights.data, @itoi(isize, *i));
         if (!f64::is_finite(w) || w < 0.0_f64) {
@@ -259,8 +259,8 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
     let large = large_res as ::Value;
 
     let n_f = @itof(f64, n);
-    let small_len = @var(0u);
-    let large_len = @var(0u);
+    let small_len = var 0u;
+    let large_len = var 0u;
     set i = 0u;
     while (*i < n) {
         let s = (*@offset(weights.data, @itoi(isize, *i)) / (*total)) * n_f;

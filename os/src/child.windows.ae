@@ -1,15 +1,15 @@
 // Windows Win32 CreateProcessW + overlapped named-pipe capture backend for Child.
 
-@internal
-let WIN_CAP_PIPE_SEQ: &u64 = @static(0_u64);
+@internal @static
+let WIN_CAP_PIPE_SEQ: &u64 = var 0_u64;
 
 // L"NUL\0"
-@internal
-let WIN_NUL_WIDE: &readonly [4u]u16 = @const([4u]u16{ 78_u16, 85_u16, 76_u16, 0_u16 });
+@internal @const
+let WIN_NUL_WIDE: &readonly [4u]u16 = var [4u]u16{ 78_u16, 85_u16, 76_u16, 0_u16 };
 
 // Empty double-NUL Unicode environment block
-@internal
-let WIN_EMPTY_ENV_WIDE: &readonly [2u]u16 = @const([2u]u16{ 0_u16, 0_u16 });
+@internal @const
+let WIN_EMPTY_ENV_WIDE: &readonly [2u]u16 = var [2u]u16{ 0_u16, 0_u16 };
 
 @internal
 struct OsChild {
@@ -76,7 +76,7 @@ func win_child_close_all(inner: &OsChild) {
 
 @internal
 func win_str_has_ws(s: String): bool {
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < s.len) {
         let b = *String::at(s, *i);
         if (b == b' ' || b == b'\t') {
@@ -92,7 +92,7 @@ func win_arg_needs_quotes(arg: String): bool {
     if (arg.len == 0u) {
         return true;
     }
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < arg.len) {
         let b = *String::at(arg, *i);
         if (b == b' ' || b == b'\t' || b == b'"') {
@@ -105,7 +105,7 @@ func win_arg_needs_quotes(arg: String): bool {
 
 @internal
 func win_push_backslashes(dst: &Buffer, count: usize): Status {
-    let k = @var(0u);
+    let k = var 0u;
     while (*k < count) {
         let st = Buffer::push_byte(dst, b'\\');
         if (st is ::Error) {
@@ -125,8 +125,8 @@ func win_append_quoted_arg(dst: &Buffer, arg: String): Status {
     if (s0 is ::Error) {
         return s0;
     }
-    let bs = @var(0u);
-    let i = @var(0u);
+    let bs = var 0u;
+    let i = var 0u;
     while (*i < arg.len) {
         let b = *String::at(arg, *i);
         if (b == b'\\') {
@@ -195,7 +195,7 @@ func win_build_command_line(
         }
     }
 
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < args.len) {
         let sp = Buffer::push_byte(dst_utf8, b' ');
         if (sp is ::Error) {
@@ -225,7 +225,7 @@ func win_ascii_upper(b: u8): u8 {
 @internal
 func win_env_name_less_ci(a: String, b: String): bool {
     let min_len = usize::min(a.len, b.len);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < min_len) {
         let ca = win_ascii_upper(*String::at(a, *i));
         let cb = win_ascii_upper(*String::at(b, *i));
@@ -257,8 +257,8 @@ func win_env_block_destroy(blk: &WinEnvBlock) {
     }
 }
 
-@internal
-let g_win_spawn_mutex: &Mutex = @static(Mutex::INIT);
+@internal @static
+let g_win_spawn_mutex: &Mutex = var Mutex::INIT;
 
 @internal
 func win_utf8_wide_len(s: String): Result$[usize] {
@@ -324,11 +324,11 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
     }
 
     // Insertion-sort entry indices by ASCII case-insensitive name order (required by Win32).
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < entries.len) {
         let key_idx = *i;
         let key_name = (*View$[EnvEntry]::at(entries, key_idx)).name;
-        let pos = @var(*i);
+        let pos = var *i;
         while (*pos > 0u) {
             let prev_idx = *@offset(order, *pos - 1u);
             let prev_name = (*View$[EnvEntry]::at(entries, prev_idx)).name;
@@ -343,8 +343,8 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
     }
 
     // Pass 1: total UTF-16 code units including '=' and '\0' per entry + final '\0'.
-    let total = @var(1u);
-    let k = @var(0u);
+    let total = var 1u;
+    let k = var 0u;
     while (*k < entries.len) {
         let e = *View$[EnvEntry]::at(entries, *@offset(order, *k));
         let nl = win_utf8_wide_len(e.name);
@@ -380,8 +380,8 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
     set out.cap = *total;
 
     // Pass 2: encode each `NAME=VALUE\0` entry.
-    let pos = @var(0u);
-    let m = @var(0u);
+    let pos = var 0u;
+    let m = var 0u;
     while (*m < entries.len) {
         let e = *View$[EnvEntry]::at(entries, *@offset(order, *m));
         let nw = win_utf8_encode_wide(e.name, @offset(mem, *pos), *total - *pos);
@@ -415,7 +415,7 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
 @internal
 func win_dup_inheritable(src: &Opaque): Result$[&Opaque] {
     let cur = windows::GetCurrentProcess();
-    let dup = @var(windows::INVALID_HANDLE_VALUE);
+    let dup = var windows::INVALID_HANDLE_VALUE;
     let ok = windows::DuplicateHandle(
         cur,
         src,
@@ -433,12 +433,12 @@ func win_dup_inheritable(src: &Opaque): Result$[&Opaque] {
 
 @internal
 func win_open_nul_inheritable(for_write: bool): Result$[&Opaque] {
-    let sa = @var(windows::SecurityAttributes{
+    let sa = var windows::SecurityAttributes{
         length = @itoi(u32, @sizeof(windows::SecurityAttributes)),
         security_descriptor = @null(&Opaque),
         inherit_handle = windows::TRUE,
-    });
-    let access = @var(windows::GENERIC_READ);
+    };
+    let access = var windows::GENERIC_READ;
     if (for_write) {
         set access = windows::GENERIC_WRITE;
     }
@@ -509,7 +509,7 @@ func win_prepare_stdio_handle(
         ::Error as err {
             return Result$[WinStdioHandle]::Error{ err };
         }
-        let child_end = @var(*(owned_pipe.inner.write_handle));
+        let child_end = var *(owned_pipe.inner.write_handle);
         if (is_stdin) {
             set child_end = *(owned_pipe.inner.read_handle);
         }
@@ -534,7 +534,7 @@ func win_prepare_stdio_handle(
         }
     }
     ::Pipe as p {
-        let src = @var(*(p.inner.write_handle));
+        let src = var *(p.inner.write_handle);
         if (is_stdin) {
             set src = *(p.inner.read_handle);
         }
@@ -559,7 +559,7 @@ func win_spawn_core(
     let page_alloc = Page::allocator();
 
     // 1. Build quoted UTF-8 command line then convert to mutable UTF-16.
-    let cmd_utf8 = @var(Buffer::new(page_alloc));
+    let cmd_utf8 = var Buffer::new(page_alloc);
     defer {
         Buffer::destroy(cmd_utf8);
     }
@@ -567,7 +567,7 @@ func win_spawn_core(
     if (cst is ::Error) {
         return Result$[OsChild]::Error{ cst as ::Error };
     }
-    let cmd_w = @var_uninit(WinWidePath);
+    let cmd_w = var @uninit(WinWidePath);
     let wst = win_wide_path_init(cmd_w, Buffer::as_string(cmd_utf8), "");
     if (wst is ::Error) {
         return Result$[OsChild]::Error{ wst as ::Error };
@@ -577,9 +577,9 @@ func win_spawn_core(
     }
 
     // 2. Optional working directory UTF-16.
-    let cwd_w = @var_uninit(WinWidePath);
+    let cwd_w = var @uninit(WinWidePath);
     win_wide_path_init_empty(cwd_w);
-    let cwd_ptr = @var(@null(&readonly u16));
+    let cwd_ptr = var @null(&readonly u16);
     defer {
         win_wide_path_destroy(cwd_w);
     }
@@ -592,12 +592,12 @@ func win_spawn_core(
     }
 
     // 3. Optional Unicode environment block.
-    let env_blk = @var(win_env_block_empty());
+    let env_blk = var win_env_block_empty();
     defer {
         win_env_block_destroy(env_blk);
     }
-    let env_ptr = @var(@null(&readonly Opaque));
-    let flags = @var(0_u32);
+    let env_ptr = var @null(&readonly Opaque);
+    let flags = var 0_u32;
     if (options.env is ::Some) {
         let entries = options.env as ::Some;
         set flags = *flags | windows::CREATE_UNICODE_ENVIRONMENT;
@@ -613,10 +613,10 @@ func win_spawn_core(
     }
 
     // 4. Prepare stdin / stdout / stderr handles.
-    let stdin_pipe = @var(pipe_empty());
-    let stdout_pipe = @var(pipe_empty());
-    let stderr_pipe = @var(pipe_empty());
-    let succeeded = @var(false);
+    let stdin_pipe = var pipe_empty();
+    let stdout_pipe = var pipe_empty();
+    let stderr_pipe = var pipe_empty();
+    let succeeded = var false;
     defer {
         if (!(*succeeded)) {
             let _c1 = Pipe::close(stdin_pipe);
@@ -636,7 +636,7 @@ func win_spawn_core(
         }
     }
 
-    let out_h = @var(WinStdioHandle{ handle = ext_out_handle, close_after_spawn = false });
+    let out_h = var WinStdioHandle{ handle = ext_out_handle, close_after_spawn = false };
     if (!os_pipe_handle_valid(ext_out_handle)) {
         let out_res = win_prepare_stdio_handle(options.stdout, windows::STD_OUTPUT_HANDLE, false, stdout_pipe);
         if (out_res is ::Error) {
@@ -650,7 +650,7 @@ func win_spawn_core(
         }
     }
 
-    let err_h = @var(WinStdioHandle{ handle = ext_err_handle, close_after_spawn = false });
+    let err_h = var WinStdioHandle{ handle = ext_err_handle, close_after_spawn = false };
     if (!os_pipe_handle_valid(ext_err_handle)) {
         let err_res = win_prepare_stdio_handle(options.stderr, windows::STD_ERROR_HANDLE, false, stderr_pipe);
         if (err_res is ::Error) {
@@ -664,14 +664,14 @@ func win_spawn_core(
         }
     }
 
-    let si = @var(@zeroed(windows::StartupInfoW));
+    let si = var @zeroed(windows::StartupInfoW);
     set si.cb = @itoi(u32, @sizeof(windows::StartupInfoW));
     set si.flags = windows::STARTF_USESTDHANDLES;
     set si.std_input = in_h.handle;
     set si.std_output = *(out_h.handle);
     set si.std_error = *(err_h.handle);
 
-    let pi = @var(@zeroed(windows::ProcessInformation));
+    let pi = var @zeroed(windows::ProcessInformation);
     let ok = windows::CreateProcessW(
         @null(&readonly u16),
         win_wide_path_mut_ptr(cmd_w),
@@ -724,7 +724,7 @@ func os_child_join(inner: &OsChild): Result$[ExitStatus] {
         win_child_close_all(inner);
         return Result$[ExitStatus]::Error{ err };
     }
-    let code = @var(0_u32);
+    let code = var 0_u32;
     if (windows::GetExitCodeProcess(h, code) == 0_i32) {
         let err = windows::last_error();
         win_child_close_all(inner);
@@ -746,7 +746,7 @@ func os_child_try_join(inner: &OsChild): Result$[Option$[ExitStatus]] {
     if (wait_rc != windows::WAIT_OBJECT_0) {
         return Result$[Option$[ExitStatus]]::Error{ windows::last_error() };
     }
-    let code = @var(0_u32);
+    let code = var 0_u32;
     if (windows::GetExitCodeProcess(h, code) == 0_i32) {
         let err = windows::last_error();
         win_child_close_all(inner);
@@ -784,13 +784,13 @@ struct WinCapturePipe {
 @internal
 func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe] {
     let pid = windows::GetCurrentProcessId();
-    let attempt = @var(0u);
+    let attempt = var 0u;
     while (*attempt < 16u) {
         set attempt = *attempt + 1u;
         let seq = Atomic::fetch_add_relaxed$[u64](WIN_CAP_PIPE_SEQ, 1_u64);
 
-        let name_raw = @var_uninit([128u]u8);
-        let w = @var(Writer::from_slice(Slice$[u8]::from_array$[128u](name_raw)));
+        let name_raw = var @uninit([128u]u8);
+        let w = var Writer::from_slice(Slice$[u8]::from_array$[128u](name_raw));
         let _w0 = Writer::write_string(w, "\\\\.\\pipe\\ae-os-cap-");
         let _w1 = u32::format(w, pid, "");
         let _w2 = Writer::write_string(w, "-");
@@ -798,7 +798,7 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe] {
         let _w4 = Writer::write_string(w, "-");
         let _w5 = u32::format(w, slot, "");
 
-        let name_w = @var_uninit(WinWidePath);
+        let name_w = var @uninit(WinWidePath);
         let nst = win_wide_path_init(name_w, Writer::buffered_string(w), "");
         if (nst is ::Error) {
             return Result$[WinCapturePipe]::Error{ nst as ::Error };
@@ -830,11 +830,11 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe] {
             return Result$[WinCapturePipe]::Error{ windows::error_from_code(code) };
         }
 
-        let sa = @var(windows::SecurityAttributes{
+        let sa = var windows::SecurityAttributes{
             length = @itoi(u32, @sizeof(windows::SecurityAttributes)),
             security_descriptor = @null(&Opaque),
             inherit_handle = windows::TRUE,
-        });
+        };
         let client = windows::CreateFileW(
             win_wide_path_ptr(name_w),
             windows::GENERIC_WRITE,
@@ -873,7 +873,7 @@ func win_capture_issue_reads(
         set ov.event = event_h;
         let ok = windows::ReadFile(handle, buf.data, @itoi(u32, buf.len), @null(&writeonly u32), ov);
         if (ok != 0_i32) {
-            let got = @var(0_u32);
+            let got = var 0_u32;
             if (windows::GetOverlappedResult(handle, ov, got, windows::FALSE) == 0_i32) {
                 let code = windows::GetLastError();
                 if (code == windows::ERROR_BROKEN_PIPE || code == windows::ERROR_HANDLE_EOF) {
@@ -917,7 +917,7 @@ func win_capture_complete_read(
     done: &bool
 ): Status {
     set pending = false;
-    let got = @var(0_u32);
+    let got = var 0_u32;
     let ok = windows::GetOverlappedResult(handle, ov, got, windows::TRUE);
     if (ok == 0_i32) {
         let code = windows::GetLastError();
@@ -939,7 +939,7 @@ func win_capture_complete_read(
 func win_cancel_pending_read(handle: &Opaque, ov: &windows::Overlapped, pending: &bool) {
     if (*pending) {
         let _c = windows::CancelIoEx(handle, ov);
-        let dummy = @var(0_u32);
+        let dummy = var 0_u32;
         let _w = windows::GetOverlappedResult(handle, ov, dummy, windows::TRUE);
         set pending = false;
     }
@@ -953,7 +953,7 @@ func os_child_capture_output(
 ): Result$[ExitStatus] {
     // Serialize inheritable capture pipe creation + CreateProcessW + parent child-handle closure
     // so concurrent spawns on other threads never inherit our pipe write ends (preventing EOF deadlocks).
-    let spawn_locked = @var(true);
+    let spawn_locked = var true;
     Mutex::lock(g_win_spawn_mutex);
     defer {
         if (*spawn_locked) {
@@ -965,7 +965,7 @@ func os_child_capture_output(
     if (out_pair_res is ::Error) {
         return Result$[ExitStatus]::Error{ out_pair_res as ::Error };
     }
-    let out_pair = @var(out_pair_res as ::Value);
+    let out_pair = var out_pair_res as ::Value;
     defer {
         if (os_pipe_handle_valid(*(out_pair.server_read))) {
             let _c = windows::CloseHandle(*(out_pair.server_read));
@@ -979,7 +979,7 @@ func os_child_capture_output(
     if (err_pair_res is ::Error) {
         return Result$[ExitStatus]::Error{ err_pair_res as ::Error };
     }
-    let err_pair = @var(err_pair_res as ::Value);
+    let err_pair = var err_pair_res as ::Value;
     defer {
         if (os_pipe_handle_valid(*(err_pair.server_read))) {
             let _c = windows::CloseHandle(*(err_pair.server_read));
@@ -1027,7 +1027,7 @@ func os_child_capture_output(
     if (spawn_res is ::Error) {
         return Result$[ExitStatus]::Error{ spawn_res as ::Error };
     }
-    let child = @var(Child{ inner = spawn_res as ::Value });
+    let child = var Child{ inner = spawn_res as ::Value };
     defer {
         if (Child::is_valid(child)) {
             let _k = Child::kill(child);
@@ -1035,17 +1035,17 @@ func os_child_capture_output(
         }
     }
 
-    let out_buf = @var_uninit([4096u]u8);
-    let err_buf = @var_uninit([4096u]u8);
+    let out_buf = var @uninit([4096u]u8);
+    let err_buf = var @uninit([4096u]u8);
     let out_slice = Slice$[u8]::from_array$[4096u](out_buf);
     let err_slice = Slice$[u8]::from_array$[4096u](err_buf);
 
-    let ov_out = @var(@zeroed(windows::Overlapped));
-    let ov_err = @var(@zeroed(windows::Overlapped));
-    let out_pending = @var(false);
-    let err_pending = @var(false);
-    let out_done = @var(false);
-    let err_done = @var(false);
+    let ov_out = var @zeroed(windows::Overlapped);
+    let ov_err = var @zeroed(windows::Overlapped);
+    let out_pending = var false;
+    let err_pending = var false;
+    let out_done = var false;
+    let err_done = var false;
 
     // Ensure any in-flight overlapped reads are cancelled before stack buffers leave scope.
     defer {
@@ -1079,9 +1079,9 @@ func os_child_capture_output(
     }
 
     while (!(*out_done) || !(*err_done)) {
-        let handles = @var([2u]&Opaque{ @null(&Opaque), @null(&Opaque) });
-        let slots = @var([2u]u8{ 0_u8, 0_u8 });
-        let n_wait = @var(0_u32);
+        let handles = var [2u]&Opaque{ @null(&Opaque), @null(&Opaque) };
+        let slots = var [2u]u8{ 0_u8, 0_u8 };
+        let n_wait = var 0_u32;
         if (*out_pending) {
             set handles[@itoi(usize, *n_wait)] = ev_out;
             set slots[@itoi(usize, *n_wait)] = 0_u8;

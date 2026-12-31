@@ -2,7 +2,7 @@
 
 @internal
 func os_entropy_fill(dst: Slice$[u8]): Status {
-    let offset = @var(0u);
+    let offset = var 0u;
     while (*offset < dst.len) {
         let n = linux::getrandom(
             @offset(dst.data, *offset),

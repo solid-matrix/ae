@@ -10,12 +10,12 @@ struct BigPair {
 
 @test
 func test_list_basic_push_pop_access_and_lifecycle() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
     let alloc = FixedArena::as_allocator(arena);
 
     // Empty list performs zero heap allocation
-    let list = @var(List$[i32]::new(alloc));
+    let list = var List$[i32]::new(alloc);
     testing::assert(List$[i32]::is_empty(list), "new list is empty");
     testing::assert_u64_eq(@itoi(u64, List$[i32]::len(list)), 0_u64, "len == 0");
     testing::assert_u64_eq(@itoi(u64, List$[i32]::cap(list)), 0_u64, "cap == 0");
@@ -26,7 +26,7 @@ func test_list_basic_push_pop_access_and_lifecycle() {
     testing::assert_none$[i32](List$[i32]::pop(list), "empty pop is none");
 
     // Push past initial capacity (8) to trigger growth
-    let i = @var(0_i32);
+    let i = var 0_i32;
     while (*i < 20_i32) {
         testing::assert_status_ok(List$[i32]::push(list, *i * 10_i32), "push ok");
         set i = *i + 1_i32;
@@ -65,16 +65,16 @@ func test_list_basic_push_pop_access_and_lifecycle() {
 
 @test
 func test_list_insert_remove_swap_reverse_and_self_aliasing() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
     let alloc = FixedArena::as_allocator(arena);
 
-    let init = @var([4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 });
-    let list = @var(testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[4u](init)), "new_from_view"));
+    let init = var [4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 };
+    let list = var testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[4u](init)), "new_from_view");
 
     // Self-aliasing insert_view: insert entire list at index 1 -> [10, 10, 20, 30, 40, 20, 30, 40]
     testing::assert_status_ok(List$[i32]::insert_view(list, 1u, List$[i32]::as_view(list)), "self insert_view ok");
-    let exp1 = @var([8u]i32{ 10_i32, 10_i32, 20_i32, 30_i32, 40_i32, 20_i32, 30_i32, 40_i32 });
+    let exp1 = var [8u]i32{ 10_i32, 10_i32, 20_i32, 30_i32, 40_i32, 20_i32, 30_i32, 40_i32 };
     testing::assert_view_eq_fmt$[i32](List$[i32]::as_view(list), View$[i32]::from_array$[8u](exp1), "self insert_view exact match");
 
     // Self-aliasing push_view (subview [2..5] = [20, 30, 40]) across reallocation
@@ -96,7 +96,7 @@ func test_list_insert_remove_swap_reverse_and_self_aliasing() {
     testing::assert_i64_eq(@itoi(i64, r2), 10_i64, "swap_remove returned 10");
     List$[i32]::swap(list, 1u, 3u); // [5, 30, 20, 99]
     List$[i32]::reverse(list); // [99, 20, 30, 5]
-    let exp2 = @var([4u]i32{ 99_i32, 20_i32, 30_i32, 5_i32 });
+    let exp2 = var [4u]i32{ 99_i32, 20_i32, 30_i32, 5_i32 };
     testing::assert_view_eq_fmt$[i32](List$[i32]::as_view(list), View$[i32]::from_array$[4u](exp2), "remove/swap/reverse match");
 
     List$[i32]::destroy(list);
@@ -105,12 +105,12 @@ func test_list_insert_remove_swap_reverse_and_self_aliasing() {
 
 @test
 func test_list_resize_push_zeroed_and_multi_arena() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
     let alloc = FixedArena::as_allocator(arena);
 
     // push_zeroed & resize_zeroed on struct
-    let pairs = @var(List$[BigPair]::new(alloc));
+    let pairs = var List$[BigPair]::new(alloc);
     let p0 = testing::assert_ok$[&BigPair](List$[BigPair]::push_zeroed(pairs), "push_zeroed");
     testing::assert_u64_eq(*(p0.a), 0_u64, "push_zeroed a == 0");
     testing::assert_u64_eq(*(p0.b), 0_u64, "push_zeroed b == 0");
@@ -126,18 +126,18 @@ func test_list_resize_push_zeroed_and_multi_arena() {
     testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "pairs arena freed");
 
     // List$[String] + explicit copy via new_from_view across two independent FixedArenas
-    let mem2 = @var(@zeroed([2048u]u8));
-    let arena2 = @var(FixedArena::from_array$[2048u](mem2));
+    let mem2 = var @zeroed([2048u]u8);
+    let arena2 = var FixedArena::from_array$[2048u](mem2);
     let alloc2 = FixedArena::as_allocator(arena2);
 
-    let names = @var(testing::assert_ok$[List$[String]](List$[String]::new_with_cap(alloc, 4u), "new_with_cap"));
+    let names = var testing::assert_ok$[List$[String]](List$[String]::new_with_cap(alloc, 4u), "new_with_cap");
     testing::assert_status_ok(List$[String]::push(names, "alpha"), "str push 1");
     testing::assert_status_ok(List$[String]::push(names, "gamma"), "str push 2");
     testing::assert_status_ok(List$[String]::insert(names, 1u, "beta"), "str insert");
     testing::assert_u64_eq(@itoi(u64, List$[String]::len(names)), 3_u64, "str len == 3");
     testing::assert_str_eq(testing::assert_ok$[String](List$[String]::get(names, 1u), "get(1)"), "beta", "str get(1)");
 
-    let copied = @var(testing::assert_ok$[List$[String]](List$[String]::new_from_view(alloc2, List$[String]::as_view(names)), "new_from_view arena2"));
+    let copied = var testing::assert_ok$[List$[String]](List$[String]::new_from_view(alloc2, List$[String]::as_view(names)), "new_from_view arena2");
     testing::assert_view_eq_fmt$[String](List$[String]::as_view(names), List$[String]::as_view(copied), "copied view equal");
     testing::assert(FixedArena::used(arena2) > 0u, "copied allocated in arena2");
     List$[String]::destroy(names);
@@ -148,19 +148,19 @@ func test_list_resize_push_zeroed_and_multi_arena() {
 
 @test
 func test_list_nested_owned_with_callbacks_and_oom_safety() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
-    let checker = @var(testing::MemoryChecker::new(FixedArena::as_allocator(arena)));
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
+    let checker = var testing::MemoryChecker::new(FixedArena::as_allocator(arena));
     defer {
         testing::MemoryChecker::destroy(checker);
     }
     let alloc = testing::MemoryChecker::as_allocator(checker);
 
     // Nested List$[Buffer] cleaned via truncate_with / clear_with / destroy_with
-    let bufs = @var(List$[Buffer]::new(alloc));
-    let i = @var(0u);
+    let bufs = var List$[Buffer]::new(alloc);
+    let i = var 0u;
     while (*i < 4u) {
-        let b = @var(Buffer::new(alloc));
+        let b = var Buffer::new(alloc);
         testing::assert_status_ok(Buffer::push_string(b, "hello-aelang-buffer"), "buf push");
         testing::assert_status_ok(List$[Buffer]::push(bufs, *b), "list push buf");
         set i = *i + 1u;
@@ -170,22 +170,22 @@ func test_list_nested_owned_with_callbacks_and_oom_safety() {
     List$[Buffer]::clear_with(bufs, Buffer::destroy);
     testing::assert(List$[Buffer]::is_empty(bufs), "cleared");
 
-    let b_last = @var(Buffer::new(alloc));
+    let b_last = var Buffer::new(alloc);
     testing::assert_status_ok(Buffer::push_string(b_last, "final"), "buf push final");
     testing::assert_status_ok(List$[Buffer]::push(bufs, *b_last), "list push final");
     List$[Buffer]::destroy_with(bufs, Buffer::destroy);
     testing::MemoryChecker::assert_clean(checker, "nested buffers zero leak");
 
     // OOM strong guarantee with Allocator::failing()
-    let fail_list = @var(List$[i32]::new(Allocator::failing()));
+    let fail_list = var List$[i32]::new(Allocator::failing());
     testing::assert_status_err_kind(List$[i32]::push(fail_list, 1_i32), ErrorKind::OutOfMemory, "failing push errs");
     testing::assert(List$[i32]::is_empty(fail_list), "failing push keeps len 0");
     testing::assert_err_kind$[List$[i32]](List$[i32]::new_with_cap(Allocator::failing(), 4u), ErrorKind::OutOfMemory, "failing cap errs");
 
     // OOM on growth preserves existing elements intact
-    let tiny_mem = @var(@zeroed([32u]u8));
-    let tiny_arena = @var(FixedArena::from_array$[32u](tiny_mem));
-    let tiny_list = @var(testing::assert_ok$[List$[u64]](List$[u64]::new_with_cap(FixedArena::as_allocator(tiny_arena), 2u), "tiny cap"));
+    let tiny_mem = var @zeroed([32u]u8);
+    let tiny_arena = var FixedArena::from_array$[32u](tiny_mem);
+    let tiny_list = var testing::assert_ok$[List$[u64]](List$[u64]::new_with_cap(FixedArena::as_allocator(tiny_arena), 2u), "tiny cap");
     testing::assert_status_ok(List$[u64]::push(tiny_list, 100_u64), "tiny push 1");
     testing::assert_status_ok(List$[u64]::push(tiny_list, 200_u64), "tiny push 2");
     testing::assert_status_err_kind(List$[u64]::insert(tiny_list, 1u, 300_u64), ErrorKind::OutOfMemory, "tiny insert OOM");
@@ -198,19 +198,19 @@ func test_list_nested_owned_with_callbacks_and_oom_safety() {
 
 @test
 func test_list_search_and_view_projection_contracts() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
-    let checker = @var(testing::MemoryChecker::new(FixedArena::as_allocator(arena)));
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
+    let checker = var testing::MemoryChecker::new(FixedArena::as_allocator(arena));
     defer {
         testing::MemoryChecker::destroy(checker);
     }
     let alloc = testing::MemoryChecker::as_allocator(checker);
 
-    let a_arr = @var([3u]i32{ 1_i32, 2_i32, 3_i32 });
-    let b_arr = @var([3u]i32{ 1_i32, 2_i32, 4_i32 });
-    let a = @var(testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[3u](a_arr)), "new a"));
-    let a_copy = @var(testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, List$[i32]::as_view(a)), "copy a"));
-    let b = @var(testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[3u](b_arr)), "new b"));
+    let a_arr = var [3u]i32{ 1_i32, 2_i32, 3_i32 };
+    let b_arr = var [3u]i32{ 1_i32, 2_i32, 4_i32 };
+    let a = var testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[3u](a_arr)), "new a");
+    let a_copy = var testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, List$[i32]::as_view(a)), "copy a");
+    let b = var testing::assert_ok$[List$[i32]](List$[i32]::new_from_view(alloc, View$[i32]::from_array$[3u](b_arr)), "new b");
 
     // find & contain
     testing::assert_u64_eq(@itoi(u64, testing::assert_some$[usize](List$[i32]::find(a, 2_i32), "find 2")), 1_u64, "find 2 == 1");
@@ -228,15 +228,15 @@ func test_list_search_and_view_projection_contracts() {
     testing::assert(View$[i32]::compare(va, vac) is ::Equal, "a == a_copy compare");
 
     // hash consistency via View
-    let h1 = @var(Hasher::make_default());
-    let h2 = @var(Hasher::make_default());
+    let h1 = var Hasher::make_default();
+    let h2 = var Hasher::make_default();
     View$[i32]::hash(h1, va);
     View$[i32]::hash(h2, vac);
     testing::assert_u64_eq(Hasher::finish(h1), Hasher::finish(h2), "equal views produce equal hash");
 
     // format via View -> "[1, 2, 3]"
-    let out = @var(Buffer::new(alloc));
-    let w = @var(Buffer::as_writer(out));
+    let out = var Buffer::new(alloc);
+    let w = var Buffer::as_writer(out);
     testing::assert_status_ok(View$[i32]::format(w, va, ""), "format ok");
     testing::assert_str_eq(Buffer::as_string(out), "[1, 2, 3]", "format output");
 
@@ -249,12 +249,12 @@ func test_list_search_and_view_projection_contracts() {
 
 @test @expect_trap("List::at: out of range")
 func test_list_at_out_of_bounds_traps() {
-    let list = @var(List$[i32]::new(Allocator::failing()));
+    let list = var List$[i32]::new(Allocator::failing());
     let _p = List$[i32]::at(list, 0u);
 }
 
 @test @expect_trap("List::remove: out of range")
 func test_list_remove_out_of_bounds_traps() {
-    let list = @var(List$[i32]::new(Allocator::failing()));
+    let list = var List$[i32]::new(Allocator::failing());
     let _v = List$[i32]::remove(list, 0u);
 }

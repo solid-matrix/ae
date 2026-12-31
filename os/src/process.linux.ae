@@ -6,8 +6,8 @@ let LINUX_EXE_STACK_CAP: usize = 1024u;
 @internal
 let LINUX_EXE_MAX_CAP: usize = 1048576u;
 
-@internal
-let LINUX_PROC_SELF_EXE: &readonly [15u]u8 = @const([15u]u8{
+@internal @const
+let LINUX_PROC_SELF_EXE: &readonly [15u]u8 = var [15u]u8{
     b'/',
     b'p',
     b'r',
@@ -23,7 +23,7 @@ let LINUX_PROC_SELF_EXE: &readonly [15u]u8 = @const([15u]u8{
     b'x',
     b'e',
     b'\0',
-});
+};
 
 @internal
 func os_process_exit(code: i32): never {
@@ -37,7 +37,7 @@ func os_process_id(): u32 {
 
 @internal
 func os_process_exe_path(dst: &Buffer): Status {
-    let stack = @var_uninit([1024u]u8);
+    let stack = var @uninit([1024u]u8);
     let n = linux::readlink(LINUX_PROC_SELF_EXE[0u], stack[0u], LINUX_EXE_STACK_CAP);
     if (n < 0i) {
         return Status::Error{ linux::last_error() };
@@ -47,7 +47,7 @@ func os_process_exe_path(dst: &Buffer): Status {
         return Buffer::push_view(dst, View$[u8]{ data = stack[0u], len = n_u });
     }
 
-    let cap = @var(4096u);
+    let cap = var 4096u;
     while (*cap <= LINUX_EXE_MAX_CAP) {
         let cur_cap = *cap;
         let alloc_res = Allocator::alloc_raw(Page::allocator(), cur_cap, 1u);

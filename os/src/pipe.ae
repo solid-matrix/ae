@@ -123,7 +123,7 @@ func Pipe::read_exact(pipe: &Pipe, dst: Slice$[u8]): Status {
     if (!Pipe::is_readable(pipe)) {
         return Status::Error{ Error::from_kind(ErrorKind::Closed) };
     }
-    let off = @var(0u);
+    let off = var 0u;
     while (*off < dst.len) {
         let res = os_pipe_read(pipe.inner, Slice$[u8]::sub(dst, *off, dst.len - *off));
         if (res is ::Error) {
@@ -145,7 +145,7 @@ func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize] {
         return Result$[usize]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
     let start_len = Buffer::len(dst);
-    let chunk = @var_uninit([4096u]u8);
+    let chunk = var @uninit([4096u]u8);
     let chunk_slice = Slice$[u8]::from_array$[4096u](chunk);
 
     while (true) {
@@ -185,7 +185,7 @@ func Pipe::write_all(pipe: &Pipe, data: View$[u8]): Status {
     if (!Pipe::is_writable(pipe)) {
         return Status::Error{ Error::from_kind(ErrorKind::Closed) };
     }
-    let off = @var(0u);
+    let off = var 0u;
     while (*off < data.len) {
         let res = os_pipe_write(pipe.inner, View$[u8]::sub(data, *off, data.len - *off));
         if (res is ::Error) {

@@ -1,7 +1,7 @@
 // macOS (Darwin) POSIX fork + execve + FD_CLOEXEC error pipe + poll(2) backend for Child.
 
-@internal
-let MACOS_DEV_NULL: &readonly [10u]u8 = @const([10u]u8{
+@internal @const
+let MACOS_DEV_NULL: &readonly [10u]u8 = var [10u]u8{
     b'/',
     b'd',
     b'e',
@@ -12,20 +12,20 @@ let MACOS_DEV_NULL: &readonly [10u]u8 = @const([10u]u8{
     b'l',
     b'l',
     b'\0',
-});
+};
 
-@internal
-let MACOS_PATH_ENV_CSTR: &readonly [5u]u8 = @const([5u]u8{
+@internal @const
+let MACOS_PATH_ENV_CSTR: &readonly [5u]u8 = var [5u]u8{
     b'P',
     b'A',
     b'T',
     b'H',
     b'\0',
-});
+};
 
 // Empty NULL-terminated envp fallback
-@internal
-let MACOS_EMPTY_ENVP: &readonly [1u]&readonly u8 = @const([1u]&readonly u8{ @null(&readonly u8) });
+@internal @const
+let MACOS_EMPTY_ENVP: &readonly [1u]&readonly u8 = var [1u]&readonly u8{ @null(&readonly u8) };
 
 @internal
 struct OsChild {
@@ -100,7 +100,7 @@ func macos_child_is_executable_file(cpath: &readonly u8): Result$[bool] {
         }
         return Result$[bool]::Value{ false };
     }
-    let st = @var(@zeroed(macos::Stat));
+    let st = var @zeroed(macos::Stat);
     if (macos::stat(cpath, st) != 0_i32) {
         return Result$[bool]::Value{ false };
     }
@@ -126,11 +126,11 @@ func macos_child_resolve_program(
         return Buffer::push_byte(dst, b'\0');
     }
 
-    let path_str = @var(String::empty());
-    let has_custom_path = @var(false);
+    let path_str = var String::empty();
+    let has_custom_path = var false;
     if (env_opt is ::Some) {
         let entries = env_opt as ::Some;
-        let idx = @var(0u);
+        let idx = var 0u;
         while (*idx < entries.len) {
             let e = *View$[EnvEntry]::at(entries, *idx);
             if (String::equal(e.name, "PATH")) {
@@ -141,13 +141,13 @@ func macos_child_resolve_program(
             set idx = *idx + 1u;
         }
     }
-    let path_env_buf = @var(Buffer::new(Page::allocator()));
+    let path_env_buf = var Buffer::new(Page::allocator());
     defer {
         Buffer::destroy(path_env_buf);
     }
     if (!(*has_custom_path)) {
-        let found_env_path = @var(false);
-        let copy_err = @var(Option$[Error]::None);
+        let found_env_path = var false;
+        let copy_err = var Option$[Error]::None;
         RwLock::lock_read(g_posix_env_lock);
         let raw_path = macos::getenv(MACOS_PATH_ENV_CSTR[0u]);
         if (raw_path != @null(&readonly u8)) {
@@ -176,23 +176,23 @@ func macos_child_resolve_program(
         return Status::Error{ Error::from_kind(ErrorKind::NotFound) };
     }
 
-    let probe_buf = @var(Buffer::new(Page::allocator()));
+    let probe_buf = var Buffer::new(Page::allocator());
     defer {
         Buffer::destroy(probe_buf);
     }
 
-    let saw_eacces = @var(false);
-    let pos = @var(0u);
+    let saw_eacces = var false;
+    let pos = var 0u;
     while (*pos <= p.len) {
         let seg_start = *pos;
-        let seg_end = @var(seg_start);
+        let seg_end = var seg_start;
         while (*seg_end < p.len && *String::at(p, *seg_end) != b':') {
             set seg_end = *seg_end + 1u;
         }
 
         Buffer::clear(dst);
         let seg_len = *seg_end - seg_start;
-        let is_rel_seg = @var(true);
+        let is_rel_seg = var true;
         if (seg_len == 0u) {
             let s1 = Buffer::push_string(dst, "./");
             if (s1 is ::Error) {
@@ -223,7 +223,7 @@ func macos_child_resolve_program(
             return s4;
         }
 
-        let probe_ptr = @var(Buffer::as_view(dst).data);
+        let probe_ptr = var Buffer::as_view(dst).data;
         if (*is_rel_seg && cwd_opt is ::Some) {
             let cwd = cwd_opt as ::Some;
             Buffer::clear(probe_buf);
@@ -268,13 +268,13 @@ func macos_child_resolve_program(
 
 @internal
 func macos_child_write_errno_and_exit(err_fd: i32, err_code: i32): never {
-    let raw = @var([4u]u8{
+    let raw = var [4u]u8{
         @itoi(u8, @bitcast(u32, err_code) & 0xFF_u32),
         @itoi(u8, (@bitcast(u32, err_code) >> 8u) & 0xFF_u32),
         @itoi(u8, (@bitcast(u32, err_code) >> 16u) & 0xFF_u32),
         @itoi(u8, (@bitcast(u32, err_code) >> 24u) & 0xFF_u32),
-    });
-    let off = @var(0u);
+    };
+    let off = var 0u;
     while (*off < 4u) {
         let n = macos::write(err_fd, @offset(raw[0u], *off), 4u - *off);
         if (n > 0i) {
@@ -315,7 +315,7 @@ func macos_child_dup_stdio_slot(src_fd: i32, dst_fd: i32, err_fd: i32) {
 func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     let page_alloc = Page::allocator();
 
-    let exec_buf = @var(Buffer::new(page_alloc));
+    let exec_buf = var Buffer::new(page_alloc);
     defer {
         Buffer::destroy(exec_buf);
     }
@@ -325,7 +325,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     }
 
     let argc = options.args.len + 1u;
-    let argv_buf = @var(Buffer::new(page_alloc));
+    let argv_buf = var Buffer::new(page_alloc);
     defer {
         Buffer::destroy(argv_buf);
     }
@@ -348,7 +348,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         return Result$[OsChild]::Error{ st_p1 as ::Error };
     }
 
-    let ai = @var(0u);
+    let ai = var 0u;
     while (*ai < options.args.len) {
         set @offset(argv_offs, *ai + 1u) = Buffer::len(argv_buf);
         let st_a = Buffer::push_string(argv_buf, *View$[String]::at(options.args, *ai));
@@ -371,7 +371,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         Allocator::free$[&readonly u8](page_alloc, argv_ptrs, argc + 1u);
     }
     let argv_base = Buffer::as_view(argv_buf).data;
-    let ak = @var(0u);
+    let ak = var 0u;
     while (*ak < argc) {
         let off = *@offset(argv_offs, *ak);
         set @offset(argv_ptrs, *ak) = @offset(argv_base, off);
@@ -379,12 +379,12 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     }
     set @offset(argv_ptrs, argc) = @null(&readonly u8);
 
-    let env_buf = @var(Buffer::new(page_alloc));
+    let env_buf = var Buffer::new(page_alloc);
     defer {
         Buffer::destroy(env_buf);
     }
-    let env_ptrs_alloc = @var(@null(& &readonly u8));
-    let env_ptrs_cap = @var(0u);
+    let env_ptrs_alloc = var @null(& &readonly u8);
+    let env_ptrs_cap = var 0u;
     defer {
         if (*env_ptrs_alloc != @null(& &readonly u8)) {
             Allocator::free$[&readonly u8](page_alloc, *env_ptrs_alloc, *env_ptrs_cap);
@@ -392,7 +392,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     }
 
     let inherit_env = !(options.env is ::Some);
-    let envp = @var(MACOS_EMPTY_ENVP[0u]);
+    let envp = var MACOS_EMPTY_ENVP[0u];
     if (options.env is ::Some) {
         let entries = options.env as ::Some;
         if (entries.len > 0u) {
@@ -405,7 +405,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
                 Allocator::free$[usize](page_alloc, env_offs, entries.len);
             }
 
-            let ei = @var(0u);
+            let ei = var 0u;
             while (*ei < entries.len) {
                 let e = *View$[EnvEntry]::at(entries, *ei);
                 set @offset(env_offs, *ei) = Buffer::len(env_buf);
@@ -437,7 +437,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
             set env_ptrs_cap = entries.len + 1u;
 
             let env_base = Buffer::as_view(env_buf).data;
-            let ek = @var(0u);
+            let ek = var 0u;
             while (*ek < entries.len) {
                 let off = *@offset(env_offs, *ek);
                 set @offset(ep, *ek) = @offset(env_base, off);
@@ -448,9 +448,9 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         }
     }
 
-    let cwd_cp = @var_uninit(MacosCPath);
+    let cwd_cp = var @uninit(MacosCPath);
     macos_cpath_init_empty(cwd_cp);
-    let cwd_ptr = @var(@null(&readonly u8));
+    let cwd_ptr = var @null(&readonly u8);
     defer {
         macos_cpath_destroy(cwd_cp);
     }
@@ -462,10 +462,10 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         set cwd_ptr = macos_cpath_ptr(cwd_cp);
     }
 
-    let stdin_pipe = @var(pipe_empty());
-    let stdout_pipe = @var(pipe_empty());
-    let stderr_pipe = @var(pipe_empty());
-    let succeeded = @var(false);
+    let stdin_pipe = var pipe_empty();
+    let stdout_pipe = var pipe_empty();
+    let stderr_pipe = var pipe_empty();
+    let succeeded = var false;
     defer {
         if (!(*succeeded)) {
             let _c1 = Pipe::close(stdin_pipe);
@@ -474,8 +474,8 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         }
     }
 
-    let devnull_rd = @var(-1_i32);
-    let devnull_wr = @var(-1_i32);
+    let devnull_rd = var -1_i32;
+    let devnull_wr = var -1_i32;
     defer {
         if (*devnull_rd >= 0_i32) {
             let _c = macos::close(*devnull_rd);
@@ -485,7 +485,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         }
     }
 
-    let child_in = @var(-1_i32);
+    let child_in = var -1_i32;
     match (options.stdin)
     ::Inherit {}
     ::Null {
@@ -513,7 +513,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         set child_in = *(p.inner.read_fd);
     }
 
-    let child_out = @var(-1_i32);
+    let child_out = var -1_i32;
     match (options.stdout)
     ::Inherit {}
     ::Null {
@@ -541,7 +541,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         set child_out = *(p.inner.write_fd);
     }
 
-    let child_err = @var(-1_i32);
+    let child_err = var -1_i32;
     match (options.stderr)
     ::Inherit {}
     ::Null {
@@ -575,7 +575,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     if (err_pipe_res is ::Error) {
         return Result$[OsChild]::Error{ err_pipe_res as ::Error };
     }
-    let err_pipe = @var(err_pipe_res as ::Value);
+    let err_pipe = var err_pipe_res as ::Value;
     defer {
         let _ce = Pipe::close(err_pipe);
     }
@@ -599,7 +599,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     }
 
     if (pid == 0_i32) {
-        let err_wr = @var(*(err_pipe.inner.write_fd));
+        let err_wr = var *(err_pipe.inner.write_fd);
         let _cr = macos::close(*(err_pipe.inner.read_fd));
 
         if (*err_wr >= 0_i32 && *err_wr <= 2_i32) {
@@ -611,9 +611,9 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
             set err_wr = moved;
         }
 
-        let src_in = @var(*child_in);
-        let src_out = @var(*child_out);
-        let src_err = @var(*child_err);
+        let src_in = var *child_in;
+        let src_out = var *child_out;
+        let src_err = var *child_err;
 
         if (*src_in >= 0_i32) {
             if (*src_out == 0_i32) {
@@ -665,8 +665,8 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     let _s3 = Pipe::shutdown_write(stderr_pipe);
     let _se = Pipe::shutdown_write(err_pipe);
 
-    let err_bytes = @var([4u]u8{ 0_u8, 0_u8, 0_u8, 0_u8 });
-    let err_got = @var(0u);
+    let err_bytes = var [4u]u8{ 0_u8, 0_u8, 0_u8, 0_u8 };
+    let err_got = var 0u;
     while (*err_got < 4u) {
         let rd = Pipe::read(
             err_pipe,
@@ -687,7 +687,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
             | (@itoi(u32, *err_bytes[1u]) << 8u)
             | (@itoi(u32, *err_bytes[2u]) << 16u)
             | (@itoi(u32, *err_bytes[3u]) << 24u);
-        let wst = @var(0_i32);
+        let wst = var 0_i32;
         while (true) {
             let wpid = macos::waitpid(pid, wst, 0_i32);
             if (wpid < 0_i32 && macos::get_errno() == macos::EINTR) {
@@ -712,7 +712,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
 @internal
 func os_child_join(inner: &OsChild): Result$[ExitStatus] {
     let pid = *(inner.pid);
-    let wstatus = @var(0_i32);
+    let wstatus = var 0_i32;
     while (true) {
         let wpid = macos::waitpid(pid, wstatus, 0_i32);
         if (wpid >= 0_i32) {
@@ -734,7 +734,7 @@ func os_child_join(inner: &OsChild): Result$[ExitStatus] {
 @internal
 func os_child_try_join(inner: &OsChild): Result$[Option$[ExitStatus]] {
     let pid = *(inner.pid);
-    let wstatus = @var(0_i32);
+    let wstatus = var 0_i32;
     while (true) {
         let wpid = macos::waitpid(pid, wstatus, macos::WNOHANG);
         if (wpid == 0_i32) {
@@ -779,7 +779,7 @@ func os_child_capture_output(
     if (spawn_res is ::Error) {
         return Result$[ExitStatus]::Error{ spawn_res as ::Error };
     }
-    let child = @var(Child{ inner = spawn_res as ::Value });
+    let child = var Child{ inner = spawn_res as ::Value };
     defer {
         if (Child::is_valid(child)) {
             let _k = Child::kill(child);
@@ -787,7 +787,7 @@ func os_child_capture_output(
         }
     }
 
-    let fds = @var([2u]macos::PollFd{
+    let fds = var [2u]macos::PollFd{
         macos::PollFd{
             fd = *(child.inner.stdout_pipe.inner.read_fd),
             events = macos::POLLIN,
@@ -798,8 +798,8 @@ func os_child_capture_output(
             events = macos::POLLIN,
             revents = 0_i16,
         },
-    });
-    let chunk = @var_uninit([4096u]u8);
+    };
+    let chunk = var @uninit([4096u]u8);
     let chunk_slice = Slice$[u8]::from_array$[4096u](chunk);
 
     while (*(fds[0u].fd) >= 0_i32 || *(fds[1u].fd) >= 0_i32) {

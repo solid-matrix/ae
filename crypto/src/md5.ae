@@ -1,8 +1,8 @@
 // MD5 message-digest algorithm (RFC 1321).
 // Legacy compatibility only — NOT collision-resistant or suitable for security purposes.
 
-@internal
-let MD5_K: &readonly [64u]u32 = @const([64u]u32{
+@internal @const
+let MD5_K: &readonly [64u]u32 = var [64u]u32{
     0xD76A_A478_u32,
     0xE8C7_B756_u32,
     0x2420_70DB_u32,
@@ -67,10 +67,10 @@ let MD5_K: &readonly [64u]u32 = @const([64u]u32{
     0xBD3A_F235_u32,
     0x2AD7_D2BB_u32,
     0xEB86_D391_u32,
-});
+};
 
-@internal
-let MD5_S: &readonly [64u]u8 = @const([64u]u8{
+@internal @const
+let MD5_S: &readonly [64u]u8 = var [64u]u8{
     7_u8,
     12_u8,
     17_u8,
@@ -135,7 +135,7 @@ let MD5_S: &readonly [64u]u8 = @const([64u]u8{
     10_u8,
     15_u8,
     21_u8,
-});
+};
 
 /// MD5 流式哈希状态（RFC 1321）。
 ///
@@ -158,22 +158,22 @@ let Md5::BLOCK_SIZE: usize = 64u;
 
 @internal
 func md5_compress(state: &[4u]u32, block: &readonly u8) {
-    let m = @var_uninit([16u]u32);
-    let i = @var(0u);
+    let m = var @uninit([16u]u32);
+    let i = var 0u;
     while (*i < 16u) {
         set m[*i] = load_le_u32(@offset(block, @itoi(isize, *i * 4u)));
         set i = *i + 1u;
     }
 
-    let a = @var(*(state[0u]));
-    let b = @var(*(state[1u]));
-    let c = @var(*(state[2u]));
-    let d = @var(*(state[3u]));
+    let a = var *(state[0u]);
+    let b = var *(state[1u]);
+    let c = var *(state[2u]);
+    let d = var *(state[3u]);
 
-    let r = @var(0u);
+    let r = var 0u;
     while (*r < 64u) {
-        let f = @var(0_u32);
-        let g = @var(0u);
+        let f = var 0_u32;
+        let g = var 0u;
         if (*r < 16u) {
             set f = (*b & *c) | ((~(*b)) & *d);
             set g = *r;
@@ -226,7 +226,7 @@ func Md5::update(h: &Md5, data: View$[u8]) {
         return;
     }
     set h.total_len = *(h.total_len) + @itoi(u64, data.len);
-    let offset = @var(0u);
+    let offset = var 0u;
     let cur_len = *(h.buf_len);
     if (cur_len > 0u) {
         let take = usize::min(64u - cur_len, data.len);
@@ -258,9 +258,9 @@ func Md5::as_writer(h: &Md5): Writer {
 /// 计算当前 MD5 摘要（不修改 `h` 的内部状态，可继续追加输入）。
 @public
 func Md5::finish(h: &readonly Md5): [16u]u8 {
-    let copy = @var(*h);
+    let copy = var *h;
     let total_bits = *(copy.total_len) << 3u;
-    let pad = @var([64u]u8{
+    let pad = var [64u]u8{
         0x80_u8,
         0_u8,
         0_u8,
@@ -325,9 +325,9 @@ func Md5::finish(h: &readonly Md5): [16u]u8 {
         0_u8,
         0_u8,
         0_u8,
-    });
+    };
     let rem = *(copy.buf_len);
-    let pad_len = @var(0u);
+    let pad_len = var 0u;
     if (rem < 56u) {
         set pad_len = 56u - rem;
     } else {
@@ -337,14 +337,14 @@ func Md5::finish(h: &readonly Md5): [16u]u8 {
         Md5::update(copy, View$[u8]{ data = pad[0u], len = *pad_len });
     } else {
         Md5::update(copy, View$[u8]{ data = pad[0u], len = 64u });
-        let zeros = @var(@zeroed([64u]u8));
+        let zeros = var @zeroed([64u]u8);
         Md5::update(copy, View$[u8]{ data = zeros[0u], len = *pad_len - 64u });
     }
-    let len_bytes = @var_uninit([8u]u8);
+    let len_bytes = var @uninit([8u]u8);
     store_le_u64(len_bytes[0u], total_bits);
     Md5::update(copy, View$[u8]::from_array$[8u](len_bytes));
 
-    let out = @var_uninit([16u]u8);
+    let out = var @uninit([16u]u8);
     store_le_u32(out[0u], *(copy.state[0u]));
     store_le_u32(out[4u], *(copy.state[1u]));
     store_le_u32(out[8u], *(copy.state[2u]));
@@ -355,7 +355,7 @@ func Md5::finish(h: &readonly Md5): [16u]u8 {
 /// 一次性计算输入切片的 MD5 摘要。
 @public
 func Md5::hash(data: View$[u8]): [16u]u8 {
-    let h = @var(Md5::make());
+    let h = var Md5::make();
     Md5::update(h, data);
     return Md5::finish(h);
 }

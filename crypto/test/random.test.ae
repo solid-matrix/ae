@@ -2,42 +2,42 @@
 
 @test
 func test_chacha_rng_vectors_and_random_contract() {
-    let seed = @var_uninit([32u]u8);
+    let seed = var @uninit([32u]u8);
     hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", Slice$[u8]::from_array$[32u](seed));
 
     // ChaCha20Rng(seed, stream=0) must match ChaCha20(seed, nonce=0, ctr=0) keystream
-    let r20 = @var(ChaCha20Rng::make(seed));
-    let out1 = @var_uninit([64u]u8);
+    let r20 = var ChaCha20Rng::make(seed);
+    let out1 = var @uninit([64u]u8);
     ChaCha20Rng::fill(r20, Slice$[u8]::from_array$[64u](out1));
 
-    let ref_c = @var(ChaCha20::make(seed, @zeroed([12u]u8), 0_u32));
-    let out_ref = @var(@zeroed([64u]u8));
+    let ref_c = var ChaCha20::make(seed, @zeroed([12u]u8), 0_u32);
+    let out_ref = var @zeroed([64u]u8);
     ChaCha20::apply_keystream(ref_c, Slice$[u8]::from_array$[64u](out_ref));
     testing::assert(ct_equal(View$[u8]::from_array$[64u](out1), View$[u8]::from_array$[64u](out_ref)), "chacha20rng matches chacha20 block 0");
 
     // Different stream IDs produce distinct output; ChaCha12Rng & ChaCha8Rng work via core::Random
-    let r20_s1 = @var(ChaCha20Rng::with_stream(seed, 1_u64));
-    let out_s1 = @var_uninit([64u]u8);
+    let r20_s1 = var ChaCha20Rng::with_stream(seed, 1_u64);
+    let out_s1 = var @uninit([64u]u8);
     ChaCha20Rng::fill(r20_s1, Slice$[u8]::from_array$[64u](out_s1));
     testing::assert(!ct_equal(View$[u8]::from_array$[64u](out1), View$[u8]::from_array$[64u](out_s1)), "distinct streams differ");
 
-    let r12 = @var(ChaCha12Rng::make(seed));
-    let r8 = @var(ChaCha8Rng::make(seed));
+    let r12 = var ChaCha12Rng::make(seed);
+    let r8 = var ChaCha8Rng::make(seed);
     let u12 = ChaCha12Rng::next_u64(r12);
     let u8v = ChaCha8Rng::next_u64(r8);
     testing::assert(u12 != u8v && u12 != 0_u64 && u8v != 0_u64, "chacha12 and chacha8 distinct non-zero");
 
     // core::Random integration (range + shuffle)
-    let rnd = @var(ChaCha20Rng::as_random(r20));
-    let i = @var(0u);
+    let rnd = var ChaCha20Rng::as_random(r20);
+    let i = var 0u;
     while (*i < 32u) {
         let v = u32::random_range(rnd, 10_u32, 20_u32);
         testing::assert(v >= 10_u32 && v < 20_u32, "Random::range_u32 bounds");
         set i = *i + 1u;
     }
-    let deck = @var([8u]u32{ 0_u32, 1_u32, 2_u32, 3_u32, 4_u32, 5_u32, 6_u32, 7_u32 });
+    let deck = var [8u]u32{ 0_u32, 1_u32, 2_u32, 3_u32, 4_u32, 5_u32, 6_u32, 7_u32 };
     Random::shuffle$[u32](rnd, Slice$[u32]::from_array$[8u](deck));
-    let sum = @var(0_u32);
+    let sum = var 0_u32;
     set i = 0u;
     while (*i < 8u) {
         set sum = *sum + *(deck[*i]);
@@ -49,14 +49,14 @@ func test_chacha_rng_vectors_and_random_contract() {
 @test
 func test_prng_reference_sequences() {
     // SplitMix64(42)
-    let sm = @var(SplitMix64::make(42_u64));
+    let sm = var SplitMix64::make(42_u64);
     testing::assert_u64_eq(SplitMix64::next_u64(sm), 0xBDD7_3226_2FEB_6E95_u64, "splitmix64 0");
     testing::assert_u64_eq(SplitMix64::next_u64(sm), 0x28EF_E333_B266_F103_u64, "splitmix64 1");
     testing::assert_u64_eq(SplitMix64::next_u64(sm), 0x4752_6757_130F_9F52_u64, "splitmix64 2");
     testing::assert_u64_eq(SplitMix64::next_u64(sm), 0x581C_E1FF_0E4A_E394_u64, "splitmix64 3");
 
     // Xoshiro256++(42)
-    let xpp = @var(Xoshiro256PlusPlus::make(42_u64));
+    let xpp = var Xoshiro256PlusPlus::make(42_u64);
     testing::assert_u64_eq(Xoshiro256PlusPlus::next_u64(xpp), 0xD076_4D4F_4476_689F_u64, "xoshiro++ 0");
     testing::assert_u64_eq(Xoshiro256PlusPlus::next_u64(xpp), 0x519E_4174_576F_3791_u64, "xoshiro++ 1");
     testing::assert_u64_eq(Xoshiro256PlusPlus::next_u64(xpp), 0xFBE0_7CFB_0C24_ED8C_u64, "xoshiro++ 2");
@@ -65,26 +65,26 @@ func test_prng_reference_sequences() {
     testing::assert(jumped != 0_u64, "xoshiro++ jump produces value");
 
     // Xoshiro256**(42)
-    let xss = @var(Xoshiro256StarStar::make(42_u64));
+    let xss = var Xoshiro256StarStar::make(42_u64);
     testing::assert_u64_eq(Xoshiro256StarStar::next_u64(xss), 0x1578_0B2E_0C2E_C716_u64, "xoshiro** 0");
     testing::assert_u64_eq(Xoshiro256StarStar::next_u64(xss), 0x6104_D986_6D11_3A7E_u64, "xoshiro** 1");
     testing::assert_u64_eq(Xoshiro256StarStar::next_u64(xss), 0xAE17_5332_39E4_99A1_u64, "xoshiro** 2");
 
     // PCG32(seed=42, stream=54) — classic O'Neill demo vector!
-    let p32 = @var(Pcg32::make(42_u64, 54_u64));
+    let p32 = var Pcg32::make(42_u64, 54_u64);
     testing::assert_u64_eq(@itoi(u64, Pcg32::next_u32(p32)), 0xA15C_02B7_u64, "pcg32 0");
     testing::assert_u64_eq(@itoi(u64, Pcg32::next_u32(p32)), 0x7B47_F409_u64, "pcg32 1");
     testing::assert_u64_eq(@itoi(u64, Pcg32::next_u32(p32)), 0xBA1D_3330_u64, "pcg32 2");
     testing::assert_u64_eq(@itoi(u64, Pcg32::next_u32(p32)), 0x83D2_F293_u64, "pcg32 3");
 
     // PCG64(seed=42, stream=54)
-    let p64 = @var(Pcg64::with_stream(0_u64, 42_u64, 0_u64, 54_u64));
+    let p64 = var Pcg64::with_stream(0_u64, 42_u64, 0_u64, 54_u64);
     testing::assert_u64_eq(Pcg64::next_u64(p64), 0x86B1_DA1D_7206_2B68_u64, "pcg64 0");
     testing::assert_u64_eq(Pcg64::next_u64(p64), 0x1304_AA46_C985_3D39_u64, "pcg64 1");
     testing::assert_u64_eq(Pcg64::next_u64(p64), 0xA367_0E9E_0DD5_0358_u64, "pcg64 2");
 
     // Verify core::Random works on PCG64 too
-    let r64 = @var(Pcg64::as_random(p64));
+    let r64 = var Pcg64::as_random(p64);
     let f = f64::random(r64);
     testing::assert(f >= 0.0_f64 && f < 1.0_f64, "pcg64 via Random::next_f64");
 }

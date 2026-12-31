@@ -1,7 +1,7 @@
 // SHA-2 family (FIPS 180-4): SHA-224, SHA-256, SHA-384, SHA-512, and SHA-512/256.
 
-@internal
-let SHA256_K: &readonly [64u]u32 = @const([64u]u32{
+@internal @const
+let SHA256_K: &readonly [64u]u32 = var [64u]u32{
     0x428A_2F98_u32,
     0x7137_4491_u32,
     0xB5C0_FBCF_u32,
@@ -66,10 +66,10 @@ let SHA256_K: &readonly [64u]u32 = @const([64u]u32{
     0xA450_6CEB_u32,
     0xBEF9_A3F7_u32,
     0xC671_78F2_u32,
-});
+};
 
-@internal
-let SHA512_K: &readonly [80u]u64 = @const([80u]u64{
+@internal @const
+let SHA512_K: &readonly [80u]u64 = var [80u]u64{
     0x428A_2F98_D728_AE22_u64,
     0x7137_4491_23EF_65CD_u64,
     0xB5C0_FBCF_EC4D_3B2F_u64,
@@ -150,7 +150,7 @@ let SHA512_K: &readonly [80u]u64 = @const([80u]u64{
     0x597F_299C_FC65_7E2A_u64,
     0x5FCB_6FAB_3AD6_FAEC_u64,
     0x6C44_198C_4A47_5817_u64,
-});
+};
 
 // =========================================================================
 // Internal SHA-256 / SHA-224 shared core
@@ -166,8 +166,8 @@ struct Sha256Core {
 
 @internal
 func sha256_compress(state: &[8u]u32, block: &readonly u8) {
-    let w = @var_uninit([64u]u32);
-    let i = @var(0u);
+    let w = var @uninit([64u]u32);
+    let i = var 0u;
     while (*i < 16u) {
         set w[*i] = load_be_u32(@offset(block, @itoi(isize, *i * 4u)));
         set i = *i + 1u;
@@ -181,16 +181,16 @@ func sha256_compress(state: &[8u]u32, block: &readonly u8) {
         set i = *i + 1u;
     }
 
-    let a = @var(*(state[0u]));
-    let b = @var(*(state[1u]));
-    let c = @var(*(state[2u]));
-    let d = @var(*(state[3u]));
-    let e = @var(*(state[4u]));
-    let f = @var(*(state[5u]));
-    let g = @var(*(state[6u]));
-    let h = @var(*(state[7u]));
+    let a = var *(state[0u]);
+    let b = var *(state[1u]);
+    let c = var *(state[2u]);
+    let d = var *(state[3u]);
+    let e = var *(state[4u]);
+    let f = var *(state[5u]);
+    let g = var *(state[6u]);
+    let h = var *(state[7u]);
 
-    let r = @var(0u);
+    let r = var 0u;
     while (*r < 64u) {
         let big_s1 = u32::rotate_right(*e, 6u) ^ u32::rotate_right(*e, 11u) ^ u32::rotate_right(*e, 25u);
         let ch = (*e & *f) ^ ((~(*e)) & *g);
@@ -226,7 +226,7 @@ func sha256_core_update(c: &Sha256Core, data: View$[u8]) {
         return;
     }
     set c.total_len = *(c.total_len) + @itoi(u64, data.len);
-    let offset = @var(0u);
+    let offset = var 0u;
     let cur_len = *(c.buf_len);
     if (cur_len > 0u) {
         let take = usize::min(64u - cur_len, data.len);
@@ -251,11 +251,11 @@ func sha256_core_update(c: &Sha256Core, data: View$[u8]) {
 
 @internal
 func sha256_core_finalize_words(c: &readonly Sha256Core): [8u]u32 {
-    let copy = @var(*c);
+    let copy = var *c;
     let total_bits = *(copy.total_len) << 3u;
-    let first = @var([1u]u8{ 0x80_u8 });
+    let first = var [1u]u8{ 0x80_u8 };
     sha256_core_update(copy, View$[u8]::from_array$[1u](first));
-    let zeros = @var(@zeroed([64u]u8));
+    let zeros = var @zeroed([64u]u8);
     if (*(copy.buf_len) > 56u) {
         sha256_core_update(copy, View$[u8]{ data = zeros[0u], len = 64u - *(copy.buf_len) });
     }
@@ -263,7 +263,7 @@ func sha256_core_finalize_words(c: &readonly Sha256Core): [8u]u32 {
     if (pad2 > 0u) {
         sha256_core_update(copy, View$[u8]{ data = zeros[0u], len = pad2 });
     }
-    let len_bytes = @var_uninit([8u]u8);
+    let len_bytes = var @uninit([8u]u8);
     store_be_u64(len_bytes[0u], total_bits);
     sha256_core_update(copy, View$[u8]::from_array$[8u](len_bytes));
     return *(copy.state);
@@ -330,9 +330,9 @@ func Sha256::as_writer(h: &Sha256): Writer {
 /// 计算当前 SHA-256 摘要（不修改 `h` 的内部状态）。
 @public
 func Sha256::finish(h: &readonly Sha256): [32u]u8 {
-    let words = @var(sha256_core_finalize_words(h.core));
-    let out = @var_uninit([32u]u8);
-    let i = @var(0u);
+    let words = var sha256_core_finalize_words(h.core);
+    let out = var @uninit([32u]u8);
+    let i = var 0u;
     while (*i < 8u) {
         store_be_u32(@offset(out[0u], @itoi(isize, *i * 4u)), *(words[*i]));
         set i = *i + 1u;
@@ -343,7 +343,7 @@ func Sha256::finish(h: &readonly Sha256): [32u]u8 {
 /// 一次性计算输入切片的 SHA-256 摘要。
 @public
 func Sha256::hash(data: View$[u8]): [32u]u8 {
-    let h = @var(Sha256::make());
+    let h = var Sha256::make();
     Sha256::update(h, data);
     return Sha256::finish(h);
 }
@@ -405,9 +405,9 @@ func Sha224::as_writer(h: &Sha224): Writer {
 /// 计算当前 SHA-224 摘要（不修改 `h` 的内部状态）。
 @public
 func Sha224::finish(h: &readonly Sha224): [28u]u8 {
-    let words = @var(sha256_core_finalize_words(h.core));
-    let out = @var_uninit([28u]u8);
-    let i = @var(0u);
+    let words = var sha256_core_finalize_words(h.core);
+    let out = var @uninit([28u]u8);
+    let i = var 0u;
     while (*i < 7u) {
         store_be_u32(@offset(out[0u], @itoi(isize, *i * 4u)), *(words[*i]));
         set i = *i + 1u;
@@ -418,7 +418,7 @@ func Sha224::finish(h: &readonly Sha224): [28u]u8 {
 /// 一次性计算输入切片的 SHA-224 摘要。
 @public
 func Sha224::hash(data: View$[u8]): [28u]u8 {
-    let h = @var(Sha224::make());
+    let h = var Sha224::make();
     Sha224::update(h, data);
     return Sha224::finish(h);
 }
@@ -438,8 +438,8 @@ struct Sha512Core {
 
 @internal
 func sha512_compress(state: &[8u]u64, block: &readonly u8) {
-    let w = @var_uninit([80u]u64);
-    let i = @var(0u);
+    let w = var @uninit([80u]u64);
+    let i = var 0u;
     while (*i < 16u) {
         set w[*i] = load_be_u64(@offset(block, @itoi(isize, *i * 8u)));
         set i = *i + 1u;
@@ -453,16 +453,16 @@ func sha512_compress(state: &[8u]u64, block: &readonly u8) {
         set i = *i + 1u;
     }
 
-    let a = @var(*(state[0u]));
-    let b = @var(*(state[1u]));
-    let c = @var(*(state[2u]));
-    let d = @var(*(state[3u]));
-    let e = @var(*(state[4u]));
-    let f = @var(*(state[5u]));
-    let g = @var(*(state[6u]));
-    let h = @var(*(state[7u]));
+    let a = var *(state[0u]);
+    let b = var *(state[1u]);
+    let c = var *(state[2u]);
+    let d = var *(state[3u]);
+    let e = var *(state[4u]);
+    let f = var *(state[5u]);
+    let g = var *(state[6u]);
+    let h = var *(state[7u]);
 
-    let r = @var(0u);
+    let r = var 0u;
     while (*r < 80u) {
         let big_s1 = u64::rotate_right(*e, 14u) ^ u64::rotate_right(*e, 18u) ^ u64::rotate_right(*e, 41u);
         let ch = (*e & *f) ^ ((~(*e)) & *g);
@@ -504,7 +504,7 @@ func sha512_core_update(c: &Sha512Core, data: View$[u8]) {
     }
     set c.total_lo = new_lo;
 
-    let offset = @var(0u);
+    let offset = var 0u;
     let cur_len = *(c.buf_len);
     if (cur_len > 0u) {
         let take = usize::min(128u - cur_len, data.len);
@@ -529,13 +529,13 @@ func sha512_core_update(c: &Sha512Core, data: View$[u8]) {
 
 @internal
 func sha512_core_finalize_words(c: &readonly Sha512Core): [8u]u64 {
-    let copy = @var(*c);
+    let copy = var *c;
     let bits_hi = (*(copy.total_hi) << 3u) | (*(copy.total_lo) >> 61u);
     let bits_lo = *(copy.total_lo) << 3u;
 
-    let first = @var([1u]u8{ 0x80_u8 });
+    let first = var [1u]u8{ 0x80_u8 };
     sha512_core_update(copy, View$[u8]::from_array$[1u](first));
-    let zeros = @var(@zeroed([128u]u8));
+    let zeros = var @zeroed([128u]u8);
     if (*(copy.buf_len) > 112u) {
         sha512_core_update(copy, View$[u8]{ data = zeros[0u], len = 128u - *(copy.buf_len) });
     }
@@ -543,7 +543,7 @@ func sha512_core_finalize_words(c: &readonly Sha512Core): [8u]u64 {
     if (pad2 > 0u) {
         sha512_core_update(copy, View$[u8]{ data = zeros[0u], len = pad2 });
     }
-    let len_bytes = @var_uninit([16u]u8);
+    let len_bytes = var @uninit([16u]u8);
     store_be_u64(len_bytes[0u], bits_hi);
     store_be_u64(len_bytes[8u], bits_lo);
     sha512_core_update(copy, View$[u8]::from_array$[16u](len_bytes));
@@ -612,9 +612,9 @@ func Sha512::as_writer(h: &Sha512): Writer {
 /// 计算当前 SHA-512 摘要（不修改 `h` 的内部状态）。
 @public
 func Sha512::finish(h: &readonly Sha512): [64u]u8 {
-    let words = @var(sha512_core_finalize_words(h.core));
-    let out = @var_uninit([64u]u8);
-    let i = @var(0u);
+    let words = var sha512_core_finalize_words(h.core);
+    let out = var @uninit([64u]u8);
+    let i = var 0u;
     while (*i < 8u) {
         store_be_u64(@offset(out[0u], @itoi(isize, *i * 8u)), *(words[*i]));
         set i = *i + 1u;
@@ -625,7 +625,7 @@ func Sha512::finish(h: &readonly Sha512): [64u]u8 {
 /// 一次性计算输入切片的 SHA-512 摘要。
 @public
 func Sha512::hash(data: View$[u8]): [64u]u8 {
-    let h = @var(Sha512::make());
+    let h = var Sha512::make();
     Sha512::update(h, data);
     return Sha512::finish(h);
 }
@@ -688,9 +688,9 @@ func Sha384::as_writer(h: &Sha384): Writer {
 /// 计算当前 SHA-384 摘要（不修改 `h` 的内部状态）。
 @public
 func Sha384::finish(h: &readonly Sha384): [48u]u8 {
-    let words = @var(sha512_core_finalize_words(h.core));
-    let out = @var_uninit([48u]u8);
-    let i = @var(0u);
+    let words = var sha512_core_finalize_words(h.core);
+    let out = var @uninit([48u]u8);
+    let i = var 0u;
     while (*i < 6u) {
         store_be_u64(@offset(out[0u], @itoi(isize, *i * 8u)), *(words[*i]));
         set i = *i + 1u;
@@ -701,7 +701,7 @@ func Sha384::finish(h: &readonly Sha384): [48u]u8 {
 /// 一次性计算输入切片的 SHA-384 摘要。
 @public
 func Sha384::hash(data: View$[u8]): [48u]u8 {
-    let h = @var(Sha384::make());
+    let h = var Sha384::make();
     Sha384::update(h, data);
     return Sha384::finish(h);
 }
@@ -764,9 +764,9 @@ func Sha512_256::as_writer(h: &Sha512_256): Writer {
 /// 计算当前 SHA-512/256 摘要（不修改 `h` 的内部状态）。
 @public
 func Sha512_256::finish(h: &readonly Sha512_256): [32u]u8 {
-    let words = @var(sha512_core_finalize_words(h.core));
-    let out = @var_uninit([32u]u8);
-    let i = @var(0u);
+    let words = var sha512_core_finalize_words(h.core);
+    let out = var @uninit([32u]u8);
+    let i = var 0u;
     while (*i < 4u) {
         store_be_u64(@offset(out[0u], @itoi(isize, *i * 8u)), *(words[*i]));
         set i = *i + 1u;
@@ -777,7 +777,7 @@ func Sha512_256::finish(h: &readonly Sha512_256): [32u]u8 {
 /// 一次性计算输入切片的 SHA-512/256 摘要。
 @public
 func Sha512_256::hash(data: View$[u8]): [32u]u8 {
-    let h = @var(Sha512_256::make());
+    let h = var Sha512_256::make();
     Sha512_256::update(h, data);
     return Sha512_256::finish(h);
 }

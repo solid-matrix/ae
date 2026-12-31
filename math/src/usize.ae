@@ -10,8 +10,8 @@ func gcd_usize(a: usize, b: usize): usize {
         return a;
     }
     let shift = @itoi(usize, usize::trailing_zeros(a | b));
-    let u = @var(a >> @itoi(usize, usize::trailing_zeros(a)));
-    let v = @var(b);
+    let u = var a >> @itoi(usize, usize::trailing_zeros(a));
+    let v = var b;
     while (*v != 0u) {
         set v = *v >> @itoi(usize, usize::trailing_zeros(*v));
         if (*u > *v) {
@@ -63,8 +63,8 @@ func ilog_usize(n: usize, base: usize): Result$[u32] {
     if (n == 0u || base < 2u) {
         return Result$[u32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    let acc = @var(0_u32);
-    let v = @var(n);
+    let acc = var 0_u32;
+    let v = var n;
     while (*v >= base) {
         set v = *v / base;
         set acc = *acc + 1_u32;
@@ -75,9 +75,9 @@ func ilog_usize(n: usize, base: usize): Result$[u32] {
 /// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 @public
 func checked_pow_usize(base: usize, exp: u32): Result$[usize] {
-    let acc = @var(1u);
-    let b = @var(base);
-    let e = @var(exp);
+    let acc = var 1u;
+    let b = var base;
+    let e = var exp;
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = usize::checked_mul(*acc, *b);
@@ -114,7 +114,7 @@ func div_ceil_usize(lhs: usize, rhs: usize): usize {
 /// 无溢出计算 `a` 与 `b` 的中点（当 `a + b` 为奇数时向 `a` 方向取整）。
 @public
 func midpoint_usize(a: usize, b: usize): usize {
-    let carry = @var(0u);
+    let carry = var 0u;
     if (a > b) {
         set carry = (a ^ b) & 1u;
     }

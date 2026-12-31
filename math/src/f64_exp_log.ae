@@ -242,10 +242,10 @@ func expm1_f64(x: f64): f64 {
         }
     }
 
-    let k = @var(0_i32);
-    let hi = @var(x);
-    let lo = @var(0.0_f64);
-    let r = @var(x);
+    let k = var 0_i32;
+    let hi = var x;
+    let lo = var 0.0_f64;
+    let r = var x;
 
     if (ax > 0x3FD6_2E42_FEFA_39EF_u64) {
         // |x| > 0.5 * ln(2)
@@ -347,8 +347,8 @@ func log_poly_f64(s: f64): f64 {
 // Decompose positive finite x into x = 2^k * (1 + f), with 1 + f in [sqrt(2)/2, sqrt(2)].
 @internal
 func log_decompose_f64(x: f64): LogSplitF64 {
-    let k = @var(0_i32);
-    let u = @var(@bitcast(u64, x));
+    let k = var 0_i32;
+    let u = var @bitcast(u64, x);
     if (*u < 0x0010_0000_0000_0000_u64) {
         // Subnormal: scale by 2^54.
         set k = -54_i32;
@@ -357,7 +357,7 @@ func log_decompose_f64(x: f64): LogSplitF64 {
     let be = @itoi(i32, *u >> 52u);
     set k = *k + (be - 1023_i32);
     let mant = *u & 0x000F_FFFF_FFFF_FFFF_u64;
-    let m_bits = @var(0_u64);
+    let m_bits = var 0_u64;
     if (mant > 0x0006_A09E_667F_3BCD_u64) {
         set k = *k + 1_i32;
         set m_bits = 0x3FE0_0000_0000_0000_u64 | mant;
@@ -436,7 +436,7 @@ func log1p_f64(x: f64): f64 {
     }
 
     let u = 1.0_f64 + x;
-    let c = @var(0.0_f64);
+    let c = var 0.0_f64;
     if (x >= 1.0_f64) {
         set c = 1.0_f64 - (u - x);
     } else {

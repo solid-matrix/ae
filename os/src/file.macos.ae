@@ -19,7 +19,7 @@ func os_file_open(
     access: FileAccess,
     create: FileCreate
 ): Result$[OsFile] {
-    let cp = @var_uninit(MacosCPath);
+    let cp = var @uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is ::Error) {
         return Result$[OsFile]::Error{ st as ::Error };
@@ -28,7 +28,7 @@ func os_file_open(
         macos_cpath_destroy(cp);
     }
 
-    let flags = @var(macos::O_CLOEXEC);
+    let flags = var macos::O_CLOEXEC;
     if (access == FileAccess::Read) {
         set flags = *flags | macos::O_RDONLY;
     } else if (access == FileAccess::Write) {
@@ -112,8 +112,8 @@ func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize] {
 
 @internal
 func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64] {
-    let offset = @var(0_i64);
-    let whence = @var(macos::SEEK_SET);
+    let offset = var 0_i64;
+    let whence = var macos::SEEK_SET;
     match (pos)
     ::Start as off {
         set offset = @itoi(i64, off);
@@ -136,7 +136,7 @@ func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64] {
 
 @internal
 func os_file_size(inner: OsFile): Result$[u64] {
-    let st = @var(@zeroed(macos::Stat));
+    let st = var @zeroed(macos::Stat);
     if (macos::fstat(inner.fd, st) != 0_i32) {
         return Result$[u64]::Error{ macos::last_error() };
     }
@@ -201,7 +201,7 @@ func os_file_sync_data(inner: OsFile): Status {
 
 @internal
 func os_file_meta(inner: OsFile): Result$[FileMeta] {
-    let st = @var(@zeroed(macos::Stat));
+    let st = var @zeroed(macos::Stat);
     if (macos::fstat(inner.fd, st) != 0_i32) {
         return Result$[FileMeta]::Error{ macos::last_error() };
     }

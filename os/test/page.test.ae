@@ -5,9 +5,9 @@ func test_page_protect_equal_and_format() {
     testing::assert(PageProtect::equal(PageProtect::None, PageProtect::None), @location());
     testing::assert(!PageProtect::equal(PageProtect::Read, PageProtect::ReadWrite), @location());
 
-    let raw = @var_uninit([64u]u8);
+    let raw = var @uninit([64u]u8);
     let buf_slice = Slice$[u8]::from_array$[64u](raw);
-    let w = @var(Writer::from_slice(buf_slice));
+    let w = var Writer::from_slice(buf_slice);
 
     testing::assert_status_ok(PageProtect::format(w, PageProtect::None, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "none", @location());
@@ -59,7 +59,7 @@ func test_page_allocator_basic_and_overaligned() {
         Allocator::alloc_raw_zeroed(alloc, ps + 123u, 8u),
         @location()
     );
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < ps + 123u) {
         testing::assert_eq_fmt$[u8](*@offset(p1, *i), 0_u8, @location());
         set i = *i + 1u;
@@ -71,7 +71,7 @@ func test_page_allocator_basic_and_overaligned() {
 
     // Over-aligned allocations exceeding both page_size (4 KiB) and Windows granularity (64 KiB).
     let aligns = [4u]usize{ ps, 65536u, 131072u, 262144u };
-    let idx = @var(0u);
+    let idx = var 0u;
     while (*idx < 4u) {
         let al = aligns[*idx];
         let req_len = ps * 3u + 17u;
@@ -128,14 +128,14 @@ func test_page_allocator_resize_remap_and_buffer() {
     Allocator::free_raw(alloc, p2, ps * 8u, 16u);
 
     // Buffer backed directly by Page::allocator().
-    let buf = @var(Buffer::new(alloc));
+    let buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(buf);
     }
-    let chunk = @var_uninit([1024u]u8);
+    let chunk = var @uninit([1024u]u8);
     Slice$[u8]::fill(Slice$[u8]::from_array$[1024u](chunk), 0x77_u8);
     let v = View$[u8]::from_array$[1024u](chunk);
-    let k = @var(0u);
+    let k = var 0u;
     while (*k < 160u) {
         testing::assert_status_ok(Buffer::push_view(buf, v), @location());
         set k = *k + 1u;
@@ -151,7 +151,7 @@ func test_virtual_region_lifecycle_and_decommit_zeroes() {
     let ag = Page::granularity();
 
     // Reserve rounds up to granularity.
-    let reg = @var(testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(1u), @location()));
+    let reg = var testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(1u), @location());
     defer {
         let _st = VirtualRegion::unreserve(reg);
     }
@@ -202,7 +202,7 @@ func test_virtual_region_lifecycle_and_decommit_zeroes() {
         @location()
     );
     let v_zero = VirtualRegion::as_view(reg, 0u, ps);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < ps) {
         testing::assert_eq_fmt$[u8](*View$[u8]::at(v_zero, *i), 0_u8, @location());
         set i = *i + 1u;
@@ -243,9 +243,7 @@ func test_virtual_region_error_validation() {
         @location()
     );
 
-    let reg = @var(
-        testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(ps * 4u), @location())
-    );
+    let reg = var testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(ps * 4u), @location());
     let total = VirtualRegion::len(reg);
 
     // Commit with PageProtect::None is rejected for cross-platform determinism.
@@ -315,9 +313,7 @@ func test_virtual_region_error_validation() {
 
 @test @expect_trap("VirtualRegion::as_view: out of range")
 func test_virtual_region_as_view_oob_traps() {
-    let reg = @var(
-        testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(Page::size()), @location())
-    );
+    let reg = var testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(Page::size()), @location());
     defer {
         let _st = VirtualRegion::unreserve(reg);
     }
@@ -326,9 +322,7 @@ func test_virtual_region_as_view_oob_traps() {
 
 @test @expect_trap("VirtualRegion::as_slice: out of range")
 func test_virtual_region_as_slice_oob_traps() {
-    let reg = @var(
-        testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(Page::size()), @location())
-    );
+    let reg = var testing::assert_ok$[VirtualRegion](VirtualRegion::reserve(Page::size()), @location());
     defer {
         let _st = VirtualRegion::unreserve(reg);
     }

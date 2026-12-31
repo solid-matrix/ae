@@ -168,8 +168,8 @@ func ed_point_cmov(dst: &EdPoint, src: EdPoint, cond: bool) {
 
 @internal
 func ed_point_scalarmult(scalar: &readonly [32u]u8, base: EdPoint): EdPoint {
-    let acc = @var(ed_identity());
-    let i = @var(256u);
+    let acc = var ed_identity();
+    let i = var 256u;
     while (*i > 0u) {
         set i = *i - 1u;
         set acc = ed_point_double(*acc);
@@ -185,7 +185,7 @@ func ed_point_to_bytes(p: EdPoint): [32u]u8 {
     let zinv = fe_inv(p.z);
     let x = fe_mul(p.x, zinv);
     let y = fe_mul(p.y, zinv);
-    let out = @var(fe_to_bytes(y));
+    let out = var fe_to_bytes(y);
     if (fe_is_negative(x)) {
         set out[31u] = *(out[31u]) | 0x80_u8;
     }
@@ -226,7 +226,7 @@ func ed_point_from_bytes(bytes: &readonly [32u]u8): Option$[EdPoint] {
     let v7 = fe_mul(fe_sq(v3), v);
     let uv3 = fe_mul(u, v3);
     let uv7 = fe_mul(u, v7);
-    let x = @var(fe_mul(uv3, fe_pow22523(uv7)));
+    let x = var fe_mul(uv3, fe_pow22523(uv7));
 
     let vx2 = fe_mul(v, fe_sq(*x));
     if (!fe_equal(vx2, u)) {
@@ -287,8 +287,8 @@ func ed_scalar_is_canonical(s: &readonly [32u]u8): bool {
 @internal
 func ed_scalar_reduce_u64x8(n: &readonly [8u]u64): [32u]u8 {
     // Constant-time binary long division remainder: rem = n mod L
-    let r = @var([5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 });
-    let bit = @var(512u);
+    let r = var [5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 };
+    let bit = var 512u;
     while (*bit > 0u) {
         set bit = *bit - 1u;
         let in_bit = (*(n[*bit >> 6u]) >> (*bit & 63u)) & 1_u64;
@@ -327,7 +327,7 @@ func ed_scalar_reduce_u64x8(n: &readonly [8u]u64): [32u]u8 {
         set r[4u] = (d4 & m) | (*(r[4u]) & inv);
     }
 
-    let out = @var_uninit([32u]u8);
+    let out = var @uninit([32u]u8);
     store_le_u64(out[0u], *(r[0u]));
     store_le_u64(out[8u], *(r[1u]));
     store_le_u64(out[16u], *(r[2u]));
@@ -338,8 +338,8 @@ func ed_scalar_reduce_u64x8(n: &readonly [8u]u64): [32u]u8 {
 
 @internal
 func ed_scalar_reduce64(in64: &readonly [64u]u8): [32u]u8 {
-    let words = @var_uninit([8u]u64);
-    let i = @var(0u);
+    let words = var @uninit([8u]u64);
+    let i = var 0u;
     while (*i < 8u) {
         set words[*i] = load_le_u64(@offset(in64[0u], @itoi(isize, *i * 8u)));
         set i = *i + 1u;
@@ -352,9 +352,9 @@ func ed_scalar_reduce64(in64: &readonly [64u]u8): [32u]u8 {
 @internal
 func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [32u]u8): [32u]u8 {
     // Compute exact 512-bit integer (a * b + c) using Intrinsics::mul_high_u64, then reduce mod L
-    let aw = @var([4u]u64{ load_le_u64(a[0u]), load_le_u64(a[8u]), load_le_u64(a[16u]), load_le_u64(a[24u]) });
-    let bw = @var([4u]u64{ load_le_u64(b[0u]), load_le_u64(b[8u]), load_le_u64(b[16u]), load_le_u64(b[24u]) });
-    let prod = @var([8u]u64{
+    let aw = var [4u]u64{ load_le_u64(a[0u]), load_le_u64(a[8u]), load_le_u64(a[16u]), load_le_u64(a[24u]) };
+    let bw = var [4u]u64{ load_le_u64(b[0u]), load_le_u64(b[8u]), load_le_u64(b[16u]), load_le_u64(b[24u]) };
+    let prod = var [8u]u64{
         load_le_u64(c[0u]),
         load_le_u64(c[8u]),
         load_le_u64(c[16u]),
@@ -363,12 +363,12 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
         0_u64,
         0_u64,
         0_u64,
-    });
+    };
 
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 4u) {
-        let carry = @var(0_u64);
-        let j = @var(0u);
+        let carry = var 0_u64;
+        let j = var 0u;
         while (*j < 4u) {
             let p_lo = *(aw[*i]) * *(bw[*j]);
             let p_hi = Intrinsics::mul_high_u64(*(aw[*i]), *(bw[*j]));
@@ -394,7 +394,7 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
 
 @internal
 func ed_expand_seed(seed: &readonly [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
-    let h = @var(Sha512::hash(View$[u8]::from_array$[32u](seed)));
+    let h = var Sha512::hash(View$[u8]::from_array$[32u](seed));
     Memory::copy_bytes(out_scalar[0u], h[0u], 32u);
     Memory::copy_bytes(out_prefix[0u], h[32u], 32u);
     set out_scalar[0u] = *(out_scalar[0u]) & 248_u8;
@@ -409,8 +409,8 @@ func ed_expand_seed(seed: &readonly [32u]u8, out_scalar: &[32u]u8, out_prefix: &
 /// 从 32 字节私钥种子引用派生对应的 Ed25519 压缩公钥。
 @public
 func Ed25519::public_from_seed(seed: &readonly [32u]u8): [32u]u8 {
-    let s = @var_uninit([32u]u8);
-    let prefix = @var_uninit([32u]u8);
+    let s = var @uninit([32u]u8);
+    let prefix = var @uninit([32u]u8);
     ed_expand_seed(seed, s, prefix);
     let a_pt = ed_point_scalarmult(s, ed_basepoint());
     let pub_bytes = ed_point_to_bytes(a_pt);
@@ -422,7 +422,7 @@ func Ed25519::public_from_seed(seed: &readonly [32u]u8): [32u]u8 {
 /// 使用密码学安全随机源 `rng` 生成一对 Ed25519 密钥对。
 @public
 func Ed25519::generate_keypair(rng: &Random): Ed25519Keypair {
-    let seed = @var_uninit([32u]u8);
+    let seed = var @uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](seed));
     let kp = Ed25519::keypair_from_seed(seed);
     secure_zero$[[32u]u8](seed);
@@ -441,33 +441,33 @@ func Ed25519::keypair_from_seed(seed: &readonly [32u]u8): Ed25519Keypair {
 /// 使用 Ed25519 密钥对为消息 `message` 生成确定性 64 字节签名（RFC 8032 §5.1.6，常量时间）。
 @public
 func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
-    let s = @var_uninit([32u]u8);
-    let prefix = @var_uninit([32u]u8);
+    let s = var @uninit([32u]u8);
+    let prefix = var @uninit([32u]u8);
     ed_expand_seed(kp.seed, s, prefix);
 
     // r = SHA-512(prefix || message) mod L
-    let rh = @var(Sha512::make());
+    let rh = var Sha512::make();
     Sha512::update(rh, View$[u8]::from_array$[32u](prefix));
     Sha512::update(rh, message);
-    let r_hash = @var(Sha512::finish(rh));
-    let r = @var(ed_scalar_reduce64(r_hash));
+    let r_hash = var Sha512::finish(rh);
+    let r = var ed_scalar_reduce64(r_hash);
 
     // R = r * B
     let r_pt = ed_point_scalarmult(r, ed_basepoint());
-    let r_bytes = @var(ed_point_to_bytes(r_pt));
+    let r_bytes = var ed_point_to_bytes(r_pt);
 
     // k = SHA-512(R || A || message) mod L
-    let kh = @var(Sha512::make());
+    let kh = var Sha512::make();
     Sha512::update(kh, View$[u8]::from_array$[32u](r_bytes));
     Sha512::update(kh, View$[u8]::from_array$[32u](kp.public));
     Sha512::update(kh, message);
-    let k_hash = @var(Sha512::finish(kh));
-    let k = @var(ed_scalar_reduce64(k_hash));
+    let k_hash = var Sha512::finish(kh);
+    let k = var ed_scalar_reduce64(k_hash);
 
     // S = (r + k * s) mod L
-    let sig_s = @var(ed_scalar_muladd(k, s, r));
+    let sig_s = var ed_scalar_muladd(k, s, r);
 
-    let sig = @var_uninit([64u]u8);
+    let sig = var @uninit([64u]u8);
     Memory::copy_bytes(sig[0u], r_bytes[0u], 32u);
     Memory::copy_bytes(sig[32u], sig_s[0u], 32u);
 
@@ -483,16 +483,16 @@ func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
 /// 校验通过返回 `Ok`，签名无效返回 `ERR_INVALID_SIGNATURE`，公钥非法返回 `ERR_INVALID_PUBLIC_KEY`。
 @public
 func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8): Status {
-    let pub_buf = @var(public_key);
+    let pub_buf = var public_key;
     let a_opt = ed_point_from_bytes(pub_buf);
     if (a_opt is ::None) {
         return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     let a_pt = a_opt as ::Some;
 
-    let sig_buf = @var(signature);
-    let r_bytes = @var_uninit([32u]u8);
-    let s_bytes = @var_uninit([32u]u8);
+    let sig_buf = var signature;
+    let r_bytes = var @uninit([32u]u8);
+    let s_bytes = var @uninit([32u]u8);
     Memory::copy_bytes(r_bytes[0u], sig_buf[0u], 32u);
     Memory::copy_bytes(s_bytes[0u], sig_buf[32u], 32u);
 
@@ -505,20 +505,20 @@ func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8
     }
     let r_pt = r_opt as ::Some;
 
-    let kh = @var(Sha512::make());
+    let kh = var Sha512::make();
     Sha512::update(kh, View$[u8]::from_array$[32u](r_bytes));
     Sha512::update(kh, View$[u8]::from_array$[32u](pub_buf));
     Sha512::update(kh, message);
-    let k_hash = @var(Sha512::finish(kh));
-    let k = @var(ed_scalar_reduce64(k_hash));
+    let k_hash = var Sha512::finish(kh);
+    let k = var ed_scalar_reduce64(k_hash);
 
     // Verify S * B == R + k * A
     let lhs = ed_point_scalarmult(s_bytes, ed_basepoint());
     let ka = ed_point_scalarmult(k, a_pt);
     let rhs = ed_point_add(r_pt, ka);
 
-    let lhs_bytes = @var(ed_point_to_bytes(lhs));
-    let rhs_bytes = @var(ed_point_to_bytes(rhs));
+    let lhs_bytes = var ed_point_to_bytes(lhs);
+    let rhs_bytes = var ed_point_to_bytes(rhs);
     if (!ct_equal(View$[u8]::from_array$[32u](lhs_bytes), View$[u8]::from_array$[32u](rhs_bytes))) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }

@@ -244,28 +244,28 @@ func k1_point_ct_select_mask(m: u64, a: K1Point, b: K1Point): K1Point {
 // Renes-Costello-Batina 2015 Algorithm 7: complete projective addition for a = 0 (y^2 = x^3 + b).
 @internal
 func k1_point_add(p1: K1Point, p2: K1Point): K1Point {
-    let t0 = @var(k1_fe_mul(p1.x, p2.x));
-    let t1 = @var(k1_fe_mul(p1.y, p2.y));
-    let t2 = @var(k1_fe_mul(p1.z, p2.z));
-    let t3 = @var(k1_fe_add(p1.x, p1.y));
-    let t4 = @var(k1_fe_add(p2.x, p2.y));
+    let t0 = var k1_fe_mul(p1.x, p2.x);
+    let t1 = var k1_fe_mul(p1.y, p2.y);
+    let t2 = var k1_fe_mul(p1.z, p2.z);
+    let t3 = var k1_fe_add(p1.x, p1.y);
+    let t4 = var k1_fe_add(p2.x, p2.y);
     set t3 = k1_fe_mul(*t3, *t4);
     set t4 = k1_fe_add(*t0, *t1);
     set t3 = k1_fe_sub(*t3, *t4);
     set t4 = k1_fe_add(p1.y, p1.z);
-    let x3 = @var(k1_fe_add(p2.y, p2.z));
+    let x3 = var k1_fe_add(p2.y, p2.z);
     set t4 = k1_fe_mul(*t4, *x3);
     set x3 = k1_fe_add(*t1, *t2);
     set t4 = k1_fe_sub(*t4, *x3);
     set x3 = k1_fe_add(p1.x, p1.z);
-    let y3 = @var(k1_fe_add(p2.x, p2.z));
+    let y3 = var k1_fe_add(p2.x, p2.z);
     set x3 = k1_fe_mul(*x3, *y3);
     set y3 = k1_fe_add(*t0, *t2);
     set y3 = k1_fe_sub(*x3, *y3);
     set x3 = k1_fe_add(*t0, *t0);
     set t0 = k1_fe_add(*x3, *t0);
     set t2 = k1_fe_mul(SECP256K1_B3_MONT, *t2);
-    let z3 = @var(k1_fe_add(*t1, *t2));
+    let z3 = var k1_fe_add(*t1, *t2);
     set t1 = k1_fe_sub(*t1, *t2);
     set y3 = k1_fe_mul(SECP256K1_B3_MONT, *y3);
     set x3 = k1_fe_mul(*t4, *y3);
@@ -283,15 +283,15 @@ func k1_point_add(p1: K1Point, p2: K1Point): K1Point {
 // Renes-Costello-Batina 2015 Algorithm 9: complete projective doubling for a = 0.
 @internal
 func k1_point_double(p: K1Point): K1Point {
-    let t0 = @var(k1_fe_sq(p.y));
-    let z3 = @var(k1_fe_add(*t0, *t0));
+    let t0 = var k1_fe_sq(p.y);
+    let z3 = var k1_fe_add(*t0, *t0);
     set z3 = k1_fe_add(*z3, *z3);
     set z3 = k1_fe_add(*z3, *z3);
-    let t1 = @var(k1_fe_mul(p.y, p.z));
-    let t2 = @var(k1_fe_sq(p.z));
+    let t1 = var k1_fe_mul(p.y, p.z);
+    let t2 = var k1_fe_sq(p.z);
     set t2 = k1_fe_mul(SECP256K1_B3_MONT, *t2);
-    let x3 = @var(k1_fe_mul(*t2, *z3));
-    let y3 = @var(k1_fe_add(*t0, *t2));
+    let x3 = var k1_fe_mul(*t2, *z3);
+    let y3 = var k1_fe_add(*t0, *t2);
     set z3 = k1_fe_mul(*t1, *z3);
     set t1 = k1_fe_add(*t2, *t2);
     set t2 = k1_fe_add(*t1, *t2);
@@ -307,17 +307,17 @@ func k1_point_double(p: K1Point): K1Point {
 // Constant-time 4-bit fixed-window scalar multiplication: returns k * P.
 @internal
 func k1_point_mul(p: K1Point, k: U256): K1Point {
-    let tbl = @var_uninit([16u]K1Point);
+    let tbl = var @uninit([16u]K1Point);
     set tbl[0u] = k1_point_identity();
     set tbl[1u] = p;
-    let i = @var(2u);
+    let i = var 2u;
     while (*i < 16u) {
         set tbl[*i] = k1_point_add(*(tbl[*i - 1u]), p);
         set i = *i + 1u;
     }
 
-    let acc = @var(k1_point_identity());
-    let win = @var(64u);
+    let acc = var k1_point_identity();
+    let win = var 64u;
     while (*win > 0u) {
         set win = *win - 1u;
         set acc = k1_point_double(*acc);
@@ -329,8 +329,8 @@ func k1_point_mul(p: K1Point, k: U256): K1Point {
         let shift = (*win & 15u) << 2u;
         let nibble = @itoi(usize, (k.l[limb_idx] >> shift) & 15_u64);
 
-        let picked = @var(*(tbl[0u]));
-        let j = @var(1u);
+        let picked = var *(tbl[0u]);
+        let j = var 1u;
         while (*j < 16u) {
             set picked = k1_point_ct_select_mask(ct_eq_usize_mask_u64(*j, nibble), *(tbl[*j]), *picked);
             set j = *j + 1u;
@@ -355,9 +355,9 @@ func k1_point_to_affine_bytes(p: K1Point, x_out: &[32u]u8, y_out: &[32u]u8): boo
 
 @internal
 func k1_point_to_uncompressed(p: K1Point): [65u]u8 {
-    let out = @var_uninit([65u]u8);
-    let xb = @var_uninit([32u]u8);
-    let yb = @var_uninit([32u]u8);
+    let out = var @uninit([65u]u8);
+    let xb = var @uninit([32u]u8);
+    let yb = var @uninit([32u]u8);
     let _ok = k1_point_to_affine_bytes(p, xb, yb);
     set out[0u] = 0x04_u8;
     Memory::copy_bytes(out[1u], xb[0u], 32u);
@@ -367,9 +367,9 @@ func k1_point_to_uncompressed(p: K1Point): [65u]u8 {
 
 @internal
 func k1_point_to_compressed(p: K1Point): [33u]u8 {
-    let out = @var_uninit([33u]u8);
-    let xb = @var_uninit([32u]u8);
-    let yb = @var_uninit([32u]u8);
+    let out = var @uninit([33u]u8);
+    let xb = var @uninit([32u]u8);
+    let yb = var @uninit([32u]u8);
     let _ok = k1_point_to_affine_bytes(p, xb, yb);
     set out[0u] = 0x02_u8 | (*(yb[31u]) & 1_u8);
     Memory::copy_bytes(out[1u], xb[0u], 32u);
@@ -402,8 +402,8 @@ func k1_parse_public_point(pub_bytes: View$[u8]): Result$[K1Point] {
         if (prefix != 0x04_u8) {
             return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        let xb = @var_uninit([32u]u8);
-        let yb = @var_uninit([32u]u8);
+        let xb = var @uninit([32u]u8);
+        let yb = var @uninit([32u]u8);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
         Memory::copy_bytes(yb[0u], @offset(pub_bytes.data, 33i), 32u);
         let x = u256_from_be_bytes(xb);
@@ -425,7 +425,7 @@ func k1_parse_public_point(pub_bytes: View$[u8]): Result$[K1Point] {
         if (prefix != 0x02_u8 && prefix != 0x03_u8) {
             return Result$[K1Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        let xb = @var_uninit([32u]u8);
+        let xb = var @uninit([32u]u8);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
         return k1_lift_x(xb, (prefix & 1_u8) != 0_u8);
     }
@@ -438,17 +438,17 @@ func k1_sign_ecdsa_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$
     if (!u256_is_valid_scalar(d, SECP256K1_N)) {
         return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let db = @var(digest);
+    let db = var digest;
     let z = u256_reduce_once(u256_from_be_bytes(db), SECP256K1_N);
-    let drbg = @var(rfc6979_sha256_init(secret, digest, SECP256K1_N, extra));
+    let drbg = var rfc6979_sha256_init(secret, digest, SECP256K1_N, extra);
     let dm = k1_sc_to_mont(d);
     let zm = k1_sc_to_mont(z);
 
     while (true) {
         let k = rfc6979_sha256_next_k(drbg, SECP256K1_N);
         let pt = k1_point_mul(k1_point_generator(), k);
-        let rx_b = @var_uninit([32u]u8);
-        let ry_b = @var_uninit([32u]u8);
+        let rx_b = var @uninit([32u]u8);
+        let ry_b = var @uninit([32u]u8);
         if (!k1_point_to_affine_bytes(pt, rx_b, ry_b)) {
             continue;
         }
@@ -468,9 +468,9 @@ func k1_sign_ecdsa_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$
         let is_high = !u256_gte(SECP256K1_N_HALF, s_raw);
         let s = u256_ct_select(is_high, u256_neg_mod(s_raw, SECP256K1_N), s_raw);
 
-        let sig = @var_uninit([64u]u8);
-        let rb = @var_uninit([32u]u8);
-        let sb_out = @var_uninit([32u]u8);
+        let sig = var @uninit([64u]u8);
+        let rb = var @uninit([32u]u8);
+        let sb_out = var @uninit([32u]u8);
         u256_to_be_bytes(r, rb);
         u256_to_be_bytes(s, sb_out);
         Memory::copy_bytes(sig[0u], rb[0u], 32u);
@@ -483,8 +483,8 @@ func k1_sign_ecdsa_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$
 
 @internal
 func bip340_tagged_hash_init(tag: String): Sha256 {
-    let tag_hash = @var(Sha256::hash(String::as_view(tag)));
-    let h = @var(Sha256::make());
+    let tag_hash = var Sha256::hash(String::as_view(tag));
+    let h = var Sha256::make();
     Sha256::update(h, View$[u8]::from_array$[32u](tag_hash));
     Sha256::update(h, View$[u8]::from_array$[32u](tag_hash));
     return *h;
@@ -536,7 +536,7 @@ let Secp256k1::SIGNATURE_SIZE: usize = 64u;
 /// 使用 `rng` 拒绝采样生成一对合法的 `secp256k1` 密钥对。
 @public
 func Secp256k1::generate_keypair(rng: &Random): Secp256k1Keypair {
-    let secret = @var(u256_sample_scalar(rng, SECP256K1_N));
+    let secret = var u256_sample_scalar(rng, SECP256K1_N);
     let d = u256_from_be_bytes(secret);
     let pt = k1_point_mul(k1_point_generator(), d);
     let kp = Secp256k1Keypair{
@@ -577,8 +577,8 @@ func Secp256k1::xonly_public_from_secret(secret: &readonly [32u]u8): Result$[[32
         return Result$[[32u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = k1_point_mul(k1_point_generator(), d);
-    let xb = @var_uninit([32u]u8);
-    let yb = @var_uninit([32u]u8);
+    let xb = var @uninit([32u]u8);
+    let yb = var @uninit([32u]u8);
     let _ok = k1_point_to_affine_bytes(pt, xb, yb);
     return Result$[[32u]u8]::Value{ *xb };
 }
@@ -586,7 +586,7 @@ func Secp256k1::xonly_public_from_secret(secret: &readonly [32u]u8): Result$[[32
 /// 从预计算的 `Secp256k1Keypair` 零开销提取 32 字节 BIP-340 x-only 公钥（无需标量乘法）。
 @public
 func Secp256k1::xonly_public_from_keypair(kp: &readonly Secp256k1Keypair): [32u]u8 {
-    let out = @var_uninit([32u]u8);
+    let out = var @uninit([32u]u8);
     Memory::copy_bytes(out[0u], kp.public[1u], 32u);
     return *out;
 }
@@ -638,8 +638,8 @@ func Secp256k1::diffie_hellman(secret: &readonly [32u]u8, peer_public: View$[u8]
         return Result$[[32u]u8]::Error{ (pt_res as ::Error) };
     }
     let shared_pt = k1_point_mul((pt_res as ::Value), d);
-    let x_out = @var_uninit([32u]u8);
-    let y_out = @var_uninit([32u]u8);
+    let x_out = var @uninit([32u]u8);
+    let y_out = var @uninit([32u]u8);
     if (!k1_point_to_affine_bytes(shared_pt, x_out, y_out)) {
         return Result$[[32u]u8]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
@@ -665,7 +665,7 @@ func Secp256k1::sign_prehashed(secret: &readonly [32u]u8, digest: [32u]u8): Resu
 /// 使用 SHA-256 与 RFC 6979 §3.6 混合随机熵对 `message` 生成低 S 规范化 ECDSA 签名。
 @public
 func Secp256k1::sign_with_random(secret: &readonly [32u]u8, message: View$[u8], rng: &Random): Result$[[64u]u8] {
-    let extra = @var_uninit([32u]u8);
+    let extra = var @uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](extra));
     let digest = Sha256::hash(message);
     let res = k1_sign_ecdsa_core(secret, digest, View$[u8]::from_array$[32u](extra));
@@ -682,9 +682,9 @@ func Secp256k1::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signatu
     }
     let q_pt = (pt_res as ::Value);
 
-    let sig_buf = @var(signature);
-    let rb = @var_uninit([32u]u8);
-    let sb = @var_uninit([32u]u8);
+    let sig_buf = var signature;
+    let rb = var @uninit([32u]u8);
+    let sb = var @uninit([32u]u8);
     Memory::copy_bytes(rb[0u], sig_buf[0u], 32u);
     Memory::copy_bytes(sb[0u], sig_buf[32u], 32u);
     let r = u256_from_be_bytes(rb);
@@ -693,15 +693,15 @@ func Secp256k1::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signatu
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
-    let db = @var(digest);
+    let db = var digest;
     let z = u256_reduce_once(u256_from_be_bytes(db), SECP256K1_N);
     let w = k1_sc_inv(k1_sc_to_mont(s));
     let u1 = k1_sc_from_mont(k1_sc_mul(k1_sc_to_mont(z), w));
     let u2 = k1_sc_from_mont(k1_sc_mul(k1_sc_to_mont(r), w));
 
     let sum_pt = k1_point_add(k1_point_mul(k1_point_generator(), u1), k1_point_mul(q_pt, u2));
-    let x_out = @var_uninit([32u]u8);
-    let y_out = @var_uninit([32u]u8);
+    let x_out = var @uninit([32u]u8);
+    let y_out = var @uninit([32u]u8);
     if (!k1_point_to_affine_bytes(sum_pt, x_out, y_out)) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
@@ -733,27 +733,27 @@ func k1_schnorr_sign_core(
 ): Result$[[64u]u8] {
     let d = u256_ct_select(d_odd, u256_neg_mod(d0, SECP256K1_N), d0);
 
-    let d_bytes = @var_uninit([32u]u8);
+    let d_bytes = var @uninit([32u]u8);
     u256_to_be_bytes(d, d_bytes);
 
-    let h_aux = @var(bip340_tagged_hash_init("BIP0340/aux"));
+    let h_aux = var bip340_tagged_hash_init("BIP0340/aux");
     Sha256::update(h_aux, View$[u8]::from_array$[32u](aux_rand));
-    let aux_hash = @var(Sha256::finish(h_aux));
+    let aux_hash = var Sha256::finish(h_aux);
     secure_zero$[Sha256](h_aux);
 
-    let t = @var_uninit([32u]u8);
-    let i = @var(0u);
+    let t = var @uninit([32u]u8);
+    let i = var 0u;
     while (*i < 32u) {
         set t[*i] = *(d_bytes[*i]) ^ *(aux_hash[*i]);
         set i = *i + 1u;
     }
     secure_zero$[[32u]u8](aux_hash);
 
-    let h_nonce = @var(bip340_tagged_hash_init("BIP0340/nonce"));
+    let h_nonce = var bip340_tagged_hash_init("BIP0340/nonce");
     Sha256::update(h_nonce, View$[u8]::from_array$[32u](t));
     Sha256::update(h_nonce, View$[u8]::from_array$[32u](px));
     Sha256::update(h_nonce, message);
-    let rand_bytes = @var(Sha256::finish(h_nonce));
+    let rand_bytes = var Sha256::finish(h_nonce);
     secure_zero$[Sha256](h_nonce);
     secure_zero$[[32u]u8](d_bytes);
     secure_zero$[[32u]u8](t);
@@ -765,25 +765,25 @@ func k1_schnorr_sign_core(
     }
 
     let r_pt = k1_point_mul(k1_point_generator(), k0);
-    let rx = @var_uninit([32u]u8);
-    let ry = @var_uninit([32u]u8);
+    let rx = var @uninit([32u]u8);
+    let ry = var @uninit([32u]u8);
     let _ok2 = k1_point_to_affine_bytes(r_pt, rx, ry);
     let r_odd = (*(ry[31u]) & 1_u8) != 0_u8;
     let k = u256_ct_select(r_odd, u256_neg_mod(k0, SECP256K1_N), k0);
 
-    let h_chal = @var(bip340_tagged_hash_init("BIP0340/challenge"));
+    let h_chal = var bip340_tagged_hash_init("BIP0340/challenge");
     Sha256::update(h_chal, View$[u8]::from_array$[32u](rx));
     Sha256::update(h_chal, View$[u8]::from_array$[32u](px));
     Sha256::update(h_chal, message);
-    let e_bytes = @var(Sha256::finish(h_chal));
+    let e_bytes = var Sha256::finish(h_chal);
     let e = u256_reduce_once(u256_from_be_bytes(e_bytes), SECP256K1_N);
 
     let ed = k1_sc_from_mont(k1_sc_mul(k1_sc_to_mont(e), k1_sc_to_mont(d)));
     let s = k1_sc_add(k, ed);
-    let s_bytes = @var_uninit([32u]u8);
+    let s_bytes = var @uninit([32u]u8);
     u256_to_be_bytes(s, s_bytes);
 
-    let sig = @var_uninit([64u]u8);
+    let sig = var @uninit([64u]u8);
     Memory::copy_bytes(sig[0u], rx[0u], 32u);
     Memory::copy_bytes(sig[32u], s_bytes[0u], 32u);
     return Result$[[64u]u8]::Value{ *sig };
@@ -805,7 +805,7 @@ func Secp256k1::schnorr_sign_keypair_with_aux(
     if (*(kp.public[0u]) != 0x04_u8) {
         return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
-    let px = @var_uninit([32u]u8);
+    let px = var @uninit([32u]u8);
     Memory::copy_bytes(px[0u], kp.public[1u], 32u);
     let d_odd = (*(kp.public[64u]) & 1_u8) != 0_u8;
     return k1_schnorr_sign_core(d0, px, d_odd, message, aux_rand);
@@ -817,7 +817,7 @@ func Secp256k1::schnorr_sign_keypair(
     kp: &readonly Secp256k1Keypair,
     message: View$[u8]
 ): Result$[[64u]u8] {
-    let zeros = @var(@zeroed([32u]u8));
+    let zeros = var @zeroed([32u]u8);
     return Secp256k1::schnorr_sign_keypair_with_aux(kp, message, zeros);
 }
 
@@ -828,7 +828,7 @@ func Secp256k1::schnorr_sign_keypair_with_random(
     message: View$[u8],
     rng: &Random
 ): Result$[[64u]u8] {
-    let aux = @var_uninit([32u]u8);
+    let aux = var @uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](aux));
     let res = Secp256k1::schnorr_sign_keypair_with_aux(kp, message, aux);
     secure_zero$[[32u]u8](aux);
@@ -850,8 +850,8 @@ func Secp256k1::schnorr_sign_with_aux(
     }
 
     let p_pt = k1_point_mul(k1_point_generator(), d0);
-    let px = @var_uninit([32u]u8);
-    let py = @var_uninit([32u]u8);
+    let px = var @uninit([32u]u8);
+    let py = var @uninit([32u]u8);
     let _ok1 = k1_point_to_affine_bytes(p_pt, px, py);
     let d_odd = (*(py[31u]) & 1_u8) != 0_u8;
     return k1_schnorr_sign_core(d0, px, d_odd, message, aux_rand);
@@ -860,7 +860,7 @@ func Secp256k1::schnorr_sign_with_aux(
 /// 生成确定性 BIP-340 Schnorr 签名（`aux_rand` 固定为全零 32 字节）。
 @public
 func Secp256k1::schnorr_sign(secret: &readonly [32u]u8, message: View$[u8]): Result$[[64u]u8] {
-    let zeros = @var(@zeroed([32u]u8));
+    let zeros = var @zeroed([32u]u8);
     return Secp256k1::schnorr_sign_with_aux(secret, message, zeros);
 }
 
@@ -871,7 +871,7 @@ func Secp256k1::schnorr_sign_with_random(
     message: View$[u8],
     rng: &Random
 ): Result$[[64u]u8] {
-    let aux = @var_uninit([32u]u8);
+    let aux = var @uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](aux));
     let res = Secp256k1::schnorr_sign_with_aux(secret, message, aux);
     secure_zero$[[32u]u8](aux);
@@ -885,16 +885,16 @@ func Secp256k1::schnorr_verify(
     message: View$[u8],
     signature: [64u]u8
 ): Status {
-    let pk_buf = @var(xonly_public);
+    let pk_buf = var xonly_public;
     let p_res = k1_lift_x(pk_buf, false);
     if ((p_res is ::Error)) {
         return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     let p_pt = (p_res as ::Value);
 
-    let sig_buf = @var(signature);
-    let rb = @var_uninit([32u]u8);
-    let sb = @var_uninit([32u]u8);
+    let sig_buf = var signature;
+    let rb = var @uninit([32u]u8);
+    let sb = var @uninit([32u]u8);
     Memory::copy_bytes(rb[0u], sig_buf[0u], 32u);
     Memory::copy_bytes(sb[0u], sig_buf[32u], 32u);
     let r = u256_from_be_bytes(rb);
@@ -903,17 +903,17 @@ func Secp256k1::schnorr_verify(
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
-    let h_chal = @var(bip340_tagged_hash_init("BIP0340/challenge"));
+    let h_chal = var bip340_tagged_hash_init("BIP0340/challenge");
     Sha256::update(h_chal, View$[u8]::from_array$[32u](rb));
     Sha256::update(h_chal, View$[u8]::from_array$[32u](pk_buf));
     Sha256::update(h_chal, message);
-    let e_bytes = @var(Sha256::finish(h_chal));
+    let e_bytes = var Sha256::finish(h_chal);
     let e = u256_reduce_once(u256_from_be_bytes(e_bytes), SECP256K1_N);
     let neg_e = u256_neg_mod(e, SECP256K1_N);
 
     let r_pt = k1_point_add(k1_point_mul(k1_point_generator(), s), k1_point_mul(p_pt, neg_e));
-    let rx = @var_uninit([32u]u8);
-    let ry = @var_uninit([32u]u8);
+    let rx = var @uninit([32u]u8);
+    let ry = var @uninit([32u]u8);
     if (!k1_point_to_affine_bytes(r_pt, rx, ry)) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }

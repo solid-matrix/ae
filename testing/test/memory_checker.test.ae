@@ -11,8 +11,8 @@ func memory_checker_options_and_violation_mode_contracts() {
     assert_eq_fmt$[ViolationMode](ViolationMode::Fail, ViolationMode::Fail, @location());
     assert_eq_fmt$[ViolationMode](ViolationMode::Record, ViolationMode::Record, @location());
 
-    let buf = @var_uninit([32u]u8);
-    let w = @var(Writer::from_array$[32u](buf));
+    let buf = var @uninit([32u]u8);
+    let w = var Writer::from_array$[32u](buf);
     assert_status_ok(ViolationMode::format(w, ViolationMode::Abort, ""), @location());
     assert_str_eq(Writer::buffered_string(w), "Abort", @location());
     assert_status_err_kind(
@@ -30,9 +30,9 @@ func memory_checker_options_and_violation_mode_contracts() {
 
 @test
 func memory_checker_basic_lifecycle_stats_and_poison() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
-    let mc = @var(MemoryChecker::new(FixedArena::as_allocator(arena)));
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
+    let mc = var MemoryChecker::new(FixedArena::as_allocator(arena));
     defer {
         MemoryChecker::destroy(mc);
     }
@@ -115,7 +115,7 @@ func memory_checker_basic_lifecycle_stats_and_poison() {
 
 @test
 func memory_checker_poison_disabled() {
-    let mem = @var([128u]u8{
+    let mem = var [128u]u8{
         0x11_u8,
         0x11_u8,
         0x11_u8,
@@ -244,11 +244,11 @@ func memory_checker_poison_disabled() {
         0x11_u8,
         0x11_u8,
         0x11_u8,
-    });
-    let arena = @var(FixedArena::from_array$[128u](mem));
-    let opts = @var(MemoryCheckerOptions::make_default());
+    };
+    let arena = var FixedArena::from_array$[128u](mem);
+    let opts = var MemoryCheckerOptions::make_default();
     set opts.poison = false;
-    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    let mc = var MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts);
     defer {
         MemoryChecker::destroy(mc);
     }
@@ -265,15 +265,15 @@ func memory_checker_poison_disabled() {
 @test
 func memory_checker_inline_compaction_and_spilled_table() {
     // 1. 200 sequential alloc/free cycles on a tiny 64-byte arena must NEVER spill metadata.
-    let tiny_mem = @var(@zeroed([64u]u8));
-    let tiny_arena = @var(FixedArena::from_array$[64u](tiny_mem));
-    let tiny_mc = @var(MemoryChecker::new(FixedArena::as_allocator(tiny_arena)));
+    let tiny_mem = var @zeroed([64u]u8);
+    let tiny_arena = var FixedArena::from_array$[64u](tiny_mem);
+    let tiny_mc = var MemoryChecker::new(FixedArena::as_allocator(tiny_arena));
     defer {
         MemoryChecker::destroy(tiny_mc);
     }
     let tiny_alloc = MemoryChecker::as_allocator(tiny_mc);
 
-    let round = @var(0u);
+    let round = var 0u;
     while (*round < 200u) {
         let p = assert_ok$[&u8](Allocator::alloc_raw(tiny_alloc, 32u, 8u), @location());
         Allocator::free_raw(tiny_alloc, p, 32u, 8u);
@@ -286,25 +286,23 @@ func memory_checker_inline_compaction_and_spilled_table() {
 
     // 2. 160 simultaneous live blocks: forces 64 -> 128 -> 256 -> 512 hash table growth.
     //    Use an outer MemoryChecker as meta_allocator to prove inner.destroy leaks zero metadata!
-    let big_mem = @var_uninit([65536u]u8);
-    let big_arena = @var(FixedArena::from_array$[65536u](big_mem));
-    let meta_mem = @var_uninit([65536u]u8);
-    let meta_arena = @var(FixedArena::from_array$[65536u](meta_mem));
+    let big_mem = var @uninit([65536u]u8);
+    let big_arena = var FixedArena::from_array$[65536u](big_mem);
+    let meta_mem = var @uninit([65536u]u8);
+    let meta_arena = var FixedArena::from_array$[65536u](meta_mem);
 
-    let meta_mc = @var(MemoryChecker::new(FixedArena::as_allocator(meta_arena)));
+    let meta_mc = var MemoryChecker::new(FixedArena::as_allocator(meta_arena));
     defer {
         MemoryChecker::destroy(meta_mc);
     }
-    let opts = @var(MemoryCheckerOptions::make_default());
+    let opts = var MemoryCheckerOptions::make_default();
     set opts.meta_allocator = Option$[Allocator]::Some{ MemoryChecker::as_allocator(meta_mc) };
 
-    let inner_mc = @var(
-        MemoryChecker::new_with_options(FixedArena::as_allocator(big_arena), *opts)
-    );
+    let inner_mc = var MemoryChecker::new_with_options(FixedArena::as_allocator(big_arena), *opts);
     let inner_alloc = MemoryChecker::as_allocator(inner_mc);
 
-    let ptrs = @var_uninit([160u]&u8);
-    let i = @var(0u);
+    let ptrs = var @uninit([160u]&u8);
+    let i = var 0u;
     while (*i < 160u) {
         let len = 16u + (*i % 7u) * 8u;
         let p = assert_ok$[&u8](Allocator::alloc_raw(inner_alloc, len, 8u), @location());
@@ -337,11 +335,11 @@ func memory_checker_inline_compaction_and_spilled_table() {
 
 @test
 func memory_checker_violations_recorded() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
-    let opts = @var(MemoryCheckerOptions::make_default());
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
+    let opts = var MemoryCheckerOptions::make_default();
     set opts.violation_mode = ViolationMode::Record;
-    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    let mc = var MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts);
     defer {
         MemoryChecker::destroy(mc);
     }
@@ -359,7 +357,7 @@ func memory_checker_violations_recorded() {
     assert_eq_fmt$[usize](MemoryChecker::double_free_count(mc), 2u, @location("resize UAF"));
 
     // 3. Invalid / foreign pointer free & resize (never allocated by mc)
-    let foreign = @var([16u]u8{
+    let foreign = var [16u]u8{
         1_u8,
         2_u8,
         3_u8,
@@ -376,7 +374,7 @@ func memory_checker_violations_recorded() {
         14_u8,
         15_u8,
         16_u8,
-    });
+    };
     Allocator::free_raw(alloc, foreign[0u], 16u, 8u);
     assert(!Allocator::resize_raw(alloc, foreign[0u], 16u, 32u, 8u), @location("resize foreign"));
     assert_eq_fmt$[usize](MemoryChecker::invalid_free_count(mc), 2u, @location("invalid ptrs"));
@@ -411,12 +409,12 @@ func memory_checker_violations_recorded() {
 
 @test
 func memory_checker_guard_redzones_and_overruns() {
-    let mem = @var(@zeroed([8192u]u8));
-    let arena = @var(FixedArena::from_array$[8192u](mem));
-    let opts = @var(MemoryCheckerOptions::make_default());
+    let mem = var @zeroed([8192u]u8);
+    let arena = var FixedArena::from_array$[8192u](mem);
+    let opts = var MemoryCheckerOptions::make_default();
     set opts.guard = true;
     set opts.violation_mode = ViolationMode::Record;
-    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    let mc = var MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts);
     defer {
         MemoryChecker::destroy(mc);
     }
@@ -467,9 +465,9 @@ func memory_checker_guard_redzones_and_overruns() {
 
 @test
 func memory_checker_oom_fault_injection() {
-    let mem = @var(@zeroed([4096u]u8));
-    let arena = @var(FixedArena::from_array$[4096u](mem));
-    let mc = @var(MemoryChecker::new(FixedArena::as_allocator(arena)));
+    let mem = var @zeroed([4096u]u8);
+    let arena = var FixedArena::from_array$[4096u](mem);
+    let mc = var MemoryChecker::new(FixedArena::as_allocator(arena));
     defer {
         MemoryChecker::destroy(mc);
     }
@@ -509,14 +507,14 @@ func memory_checker_oom_fault_injection() {
     MemoryChecker::clear_max_bytes(mc);
 
     // 4. Exhaustive OOM sweep on core::Buffer: zero leaks at every single failure point
-    let limit = @var(0u);
-    let succeeded = @var(false);
+    let limit = var 0u;
+    let succeeded = var false;
     while (!(*succeeded) && *limit < 16u) {
         FixedArena::reset(arena);
         MemoryChecker::set_fail_after(mc, *limit);
-        let buf = @var(Buffer::new(alloc));
+        let buf = var Buffer::new(alloc);
         let st1 = Buffer::push_string(buf, "hello world from memory checker!");
-        let st2 = @var(st1);
+        let st2 = var st1;
         if (st1 is ::Success) {
             set st2 = Buffer::push_string(buf, " extra payload forcing growth beyond initial cap");
         }
@@ -543,12 +541,12 @@ func memory_checker_relocating_realloc_quota_and_fail_after() {
     // Relocating OP_REMAP must charge ONLY net delta against set_max_bytes (zero transient
     // double-accounting OOM), decrement fail_after at most once on grow, allow shrink-reloc at
     // fail_after == 0, preserve guards/poison, and catch double-free on the relocated-from pointer.
-    let mem = @var_uninit([8192u]u8);
-    let arena = @var(FixedArena::from_array$[8192u](mem));
-    let opts = @var(MemoryCheckerOptions::make_default());
+    let mem = var @uninit([8192u]u8);
+    let arena = var FixedArena::from_array$[8192u](mem);
+    let opts = var MemoryCheckerOptions::make_default();
     set opts.guard = true;
     set opts.violation_mode = ViolationMode::Record;
-    let mc = @var(MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts));
+    let mc = var MemoryChecker::new_with_options(FixedArena::as_allocator(arena), *opts);
     defer {
         MemoryChecker::destroy(mc);
     }

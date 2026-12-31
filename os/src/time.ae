@@ -83,8 +83,8 @@ func Instant::elapsed(earlier: Instant): Duration {
 
 @public
 func Instant::checked_add(t: Instant, d: Duration): Result$[Instant] {
-    let n = @var(t.nanos_val + Duration::subsecond_nanoseconds(d));
-    let carry = @var(0_u64);
+    let n = var t.nanos_val + Duration::subsecond_nanoseconds(d);
+    let carry = var 0_u64;
     if (*n >= INSTANT_NANOS_PER_SEC_U32) {
         set n = *n - INSTANT_NANOS_PER_SEC_U32;
         set carry = 1_u64;
@@ -109,8 +109,8 @@ func Instant::checked_add(t: Instant, d: Duration): Result$[Instant] {
 func Instant::checked_sub(t: Instant, d: Duration): Result$[Instant] {
     let d_secs = Duration::seconds(d);
     let d_nanos = Duration::subsecond_nanoseconds(d);
-    let n = @var(0_u32);
-    let borrow = @var(0_u64);
+    let n = var 0_u32;
+    let borrow = var 0_u64;
     if (t.nanos_val >= d_nanos) {
         set n = t.nanos_val - d_nanos;
     } else {

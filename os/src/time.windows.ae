@@ -1,7 +1,7 @@
 // Windows backend for Clock (GetSystemTimePreciseAsFileTime) and Instant (QPC).
 
-@internal
-let g_qpc_freq: &u64 = @static(0_u64);
+@internal @static
+let g_qpc_freq: &u64 = var 0_u64;
 
 @internal
 let WIN_EPOCH_DIFF_SECS: i64 = 11_644_473_600_i64;
@@ -22,7 +22,7 @@ func os_qpc_frequency(): u64 {
     if (cached != 0_u64) {
         return cached;
     }
-    let raw_freq = @var(0_i64);
+    let raw_freq = var 0_i64;
     let ok = windows::QueryPerformanceFrequency(raw_freq);
     if (ok == 0_i32) {
         trap_error("Instant::now", windows::last_error());
@@ -43,9 +43,9 @@ func os_qpc_rem_to_nanos(rem: u64, freq: u64): u32 {
     // Exact 128-bit division of (rem * 1e9) by freq when freq > 18.4 GHz (rem < freq).
     let hi = Intrinsics::mul_high_u64(rem, WIN_NANOS_PER_SEC_U64);
     let lo = rem * WIN_NANOS_PER_SEC_U64;
-    let q = @var(0_u64);
-    let r = @var(hi);
-    let bit = @var(64u);
+    let q = var 0_u64;
+    let r = var hi;
+    let bit = var 64u;
     while (*bit > 0u) {
         set bit = *bit - 1u;
         let cur = (lo >> *bit) & 1_u64;
@@ -61,7 +61,7 @@ func os_qpc_rem_to_nanos(rem: u64, freq: u64): u32 {
 
 @internal
 func os_clock_now(): Time {
-    let ft = @var(@zeroed(windows::FileTime));
+    let ft = var @zeroed(windows::FileTime);
     windows::GetSystemTimePreciseAsFileTime(ft);
     let ticks = (@itoi(u64, *(ft.high_date_time)) << 32u) | @itoi(u64, *(ft.low_date_time));
     let total_secs = ticks / WIN_TICKS_PER_SEC;
@@ -73,7 +73,7 @@ func os_clock_now(): Time {
 @internal
 func os_instant_now(): Instant {
     let freq = os_qpc_frequency();
-    let raw_cnt = @var(0_i64);
+    let raw_cnt = var 0_i64;
     let ok = windows::QueryPerformanceCounter(raw_cnt);
     if (ok == 0_i32) {
         trap_error("Instant::now", windows::last_error());

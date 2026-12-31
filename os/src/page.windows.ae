@@ -1,10 +1,10 @@
 // Windows Win32 VirtualAlloc / VirtualFree / VirtualProtect backend for Page and VirtualRegion.
 
-@internal
-let g_cached_page_size: &usize = @static(0u);
+@internal @static
+let g_cached_page_size: &usize = var 0u;
 
-@internal
-let g_cached_page_granularity: &usize = @static(0u);
+@internal @static
+let g_cached_page_granularity: &usize = var 0u;
 
 @internal
 func win32_page_protect(prot: PageProtect): u32 {
@@ -22,10 +22,10 @@ func win32_page_protect(prot: PageProtect): u32 {
 
 @internal
 func os_init_page_info() {
-    let info = @var(@zeroed(windows::SystemInfo));
+    let info = var @zeroed(windows::SystemInfo);
     windows::GetSystemInfo(info);
-    let ps = @var(@itoi(usize, *(info.page_size)));
-    let ag = @var(@itoi(usize, *(info.allocation_granularity)));
+    let ps = var @itoi(usize, *(info.page_size));
+    let ag = var @itoi(usize, *(info.allocation_granularity));
     if (*ps == 0u || !usize::is_power_of_two(*ps)) {
         set ps = 4096u;
     }
@@ -107,7 +107,7 @@ func os_region_decommit(addr: &u8, len: usize): Status {
 
 @internal
 func os_region_protect(addr: &u8, len: usize, protect: PageProtect): Status {
-    let old_prot = @var(0_u32);
+    let old_prot = var 0_u32;
     let ok = windows::VirtualProtect(
         @bitcast(&Opaque, addr),
         len,
@@ -128,7 +128,7 @@ func os_page_alloc_overaligned(aligned_len: usize, align: usize): &u8 {
     }
     let probe_len = probe_res as ::Value;
 
-    let attempt = @var(0u);
+    let attempt = var 0u;
     while (*attempt < 16u) {
         let probe = windows::VirtualAlloc(
             @null(&Opaque),

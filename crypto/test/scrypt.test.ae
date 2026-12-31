@@ -1,15 +1,15 @@
 // RFC 7914 test vectors for Scrypt (with FixedArena leak & OOM checks).
 
-@internal
-let SCRYPT_TEST_HEAP: &[1100000u]u8 = @static(@zeroed([1100000u]u8));
+@internal @static
+let SCRYPT_TEST_HEAP: &[1100000u]u8 = var @zeroed([1100000u]u8);
 
 @test
 func test_scrypt_rfc7914_vectors() {
-    let arena = @var(FixedArena::from_array$[1100000u](SCRYPT_TEST_HEAP));
+    let arena = var FixedArena::from_array$[1100000u](SCRYPT_TEST_HEAP);
     let alloc = FixedArena::as_allocator(arena);
 
     // RFC 7914 Vector 1: "", "", N=16, r=1, p=1
-    let o64 = @var_uninit([64u]u8);
+    let o64 = var @uninit([64u]u8);
     let st1 = Scrypt::derive(
         alloc,
         String::as_view(""),
@@ -26,7 +26,7 @@ func test_scrypt_rfc7914_vectors() {
     testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "scrypt v1 arena freed");
 
     // Vector 3: "pleaseletmein", "SodiumChloride", N=128, r=8, p=2
-    let o32 = @var_uninit([32u]u8);
+    let o32 = var @uninit([32u]u8);
     let st3 = Scrypt::derive(
         alloc,
         String::as_view("pleaseletmein"),

@@ -2,12 +2,12 @@
 
 @test
 func test_macos_error_code_formatting_and_fallback() {
-    let raw = @var_uninit([128u]u8);
+    let raw = var @uninit([128u]u8);
     let slice = Slice$[u8]::from_array$[128u](raw);
 
     let err_noent = macos::error_from_code(macos::ENOENT);
     testing::assert_error_kind(err_noent, ErrorKind::NotFound, @location());
-    let w = @var(Writer::from_slice(slice));
+    let w = var Writer::from_slice(slice);
     testing::assert_status_ok(Error::format(w, err_noent, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: not found: ENOENT", @location());
 
@@ -33,13 +33,13 @@ func test_macos_error_code_formatting_and_fallback() {
 
 @test
 func test_macos_dir_cloexec_and_file_sync() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -49,7 +49,7 @@ func test_macos_dir_cloexec_and_file_sync() {
     }
 
     // 1. Verify Dir::open sets FD_CLOEXEC atomically via open(O_DIRECTORY | O_CLOEXEC) + fdopendir.
-    let dir = @var(testing::assert_ok$[Dir](Dir::open(root), @location()));
+    let dir = var testing::assert_ok$[Dir](Dir::open(root), @location());
     defer {
         let _cd = Dir::close(dir);
     }
@@ -60,16 +60,16 @@ func test_macos_dir_cloexec_and_file_sync() {
     testing::assert((fd_flags & macos::FD_CLOEXEC) != 0_i32, @location());
 
     // 2. Verify File::sync / File::sync_data (F_FULLFSYNC with fsync fallback).
-    let path_buf = @var(Buffer::new(alloc));
+    let path_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(path_buf);
     }
     testing::assert_status_ok(Buffer::push_string(path_buf, root), @location());
     testing::assert_status_ok(Buffer::push_string(path_buf, "/sync.bin"), @location());
-    let f = @var(testing::assert_ok$[File](
+    let f = var testing::assert_ok$[File](
         File::open(Buffer::as_string(path_buf), FileAccess::ReadWrite, FileCreate::CreateTruncate),
         @location()
-    ));
+    );
     defer {
         let _cf = File::close(f);
     }

@@ -2,7 +2,7 @@
 
 @internal
 func os_clock_now(): Time {
-    let ts = @var(@zeroed(macos::Timespec));
+    let ts = var @zeroed(macos::Timespec);
     let rc = macos::clock_gettime(macos::CLOCK_REALTIME, ts);
     if (rc != 0_i32) {
         trap_error("Clock::now", macos::last_error());
@@ -12,7 +12,7 @@ func os_clock_now(): Time {
 
 @internal
 func os_instant_now(): Instant {
-    let ts = @var(@zeroed(macos::Timespec));
+    let ts = var @zeroed(macos::Timespec);
     let rc = macos::clock_gettime(macos::CLOCK_MONOTONIC, ts);
     if (rc != 0_i32) {
         trap_error("Instant::now", macos::last_error());

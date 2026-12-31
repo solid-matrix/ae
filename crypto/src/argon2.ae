@@ -60,10 +60,10 @@ func argon2_f_mul_vec(a: Simd$[u64, 4u], b: Simd$[u64, 4u]): Simd$[u64, 4u] {
 
 @internal
 func argon2_perm_p_ptr(v: &u64) {
-    let r0 = @var(Simd$[u64, 4u]::unaligned_load(v));
-    let r1 = @var(Simd$[u64, 4u]::unaligned_load(@offset(v, 4i)));
-    let r2 = @var(Simd$[u64, 4u]::unaligned_load(@offset(v, 8i)));
-    let r3 = @var(Simd$[u64, 4u]::unaligned_load(@offset(v, 12i)));
+    let r0 = var Simd$[u64, 4u]::unaligned_load(v);
+    let r1 = var Simd$[u64, 4u]::unaligned_load(@offset(v, 4i));
+    let r2 = var Simd$[u64, 4u]::unaligned_load(@offset(v, 8i));
+    let r3 = var Simd$[u64, 4u]::unaligned_load(@offset(v, 12i));
 
     // Column GB (all 4 columns in parallel)
     set r0 = argon2_f_mul_vec(*r0, *r1);
@@ -103,9 +103,9 @@ func argon2_perm_p_ptr(v: &u64) {
 
 @internal
 func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_xor: bool) {
-    let r = @var_uninit([128u]u64);
-    let q = @var_uninit([128u]u64);
-    let i = @var(0u);
+    let r = var @uninit([128u]u64);
+    let q = var @uninit([128u]u64);
+    let i = var 0u;
     while (*i < 128u) {
         let off = @itoi(isize, *i);
         let rv = Simd$[u64, 4u]::bit_xor(
@@ -118,17 +118,17 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
     }
 
     // Apply P row-wise directly in place (8 rows of 16 u64s)
-    let row = @var(0u);
+    let row = var 0u;
     while (*row < 8u) {
         argon2_perm_p_ptr(q[*row * 16u]);
         set row = *row + 1u;
     }
 
     // Apply P column-wise (8 columns of 8 pairs of u64s)
-    let tmp = @var_uninit([16u]u64);
-    let col = @var(0u);
+    let tmp = var @uninit([16u]u64);
+    let col = var 0u;
     while (*col < 8u) {
-        let k = @var(0u);
+        let k = var 0u;
         while (*k < 8u) {
             let idx = *k * 16u + *col * 2u;
             set tmp[*k * 2u] = *(q[idx]);
@@ -172,12 +172,12 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
 
 @internal
 func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
-    let le_len = @var_uninit([4u]u8);
+    let le_len = var @uninit([4u]u8);
     store_le_u32(le_len[0u], @itoi(u32, dst.len));
 
     if (dst.len <= 64u) {
         let res = Blake2b::with_len(dst.len, View$[u8]::empty());
-        let h = @var(res as ::Value);
+        let h = var res as ::Value;
         Blake2b::update(h, View$[u8]::from_array$[4u](le_len));
         Blake2b::update(h, input);
         let _ = Blake2b::finish_to(h, dst);
@@ -185,15 +185,15 @@ func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
         return;
     }
 
-    let v = @var_uninit([64u]u8);
-    let h0 = @var(Blake2b::make());
+    let v = var @uninit([64u]u8);
+    let h0 = var Blake2b::make();
     Blake2b::update(h0, View$[u8]::from_array$[4u](le_len));
     Blake2b::update(h0, input);
     set v = Blake2b::finish(h0);
     secure_zero$[Blake2b](h0);
 
     Memory::copy_bytes(dst.data, v[0u], 32u);
-    let offset = @var(32u);
+    let offset = var 32u;
     while (dst.len - *offset > 64u) {
         set v = Blake2b::hash(View$[u8]::from_array$[64u](v));
         Memory::copy_bytes(@offset(dst.data, @itoi(isize, *offset)), v[0u], 32u);
@@ -210,7 +210,7 @@ func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
 
 @internal
 func argon2_blake2b_update_u32(h: &Blake2b, v: u32) {
-    let tmp = @var_uninit([4u]u8);
+    let tmp = var @uninit([4u]u8);
     store_le_u32(tmp[0u], v);
     Blake2b::update(h, View$[u8]::from_array$[4u](tmp));
 }
@@ -226,9 +226,9 @@ func argon2_gen_addr_block(
     mode_val: u32,
     counter: u64
 ) {
-    let zero_blk = @var(@zeroed([128u]u64));
-    let in_blk = @var(@zeroed([128u]u64));
-    let mid_blk = @var(@zeroed([128u]u64));
+    let zero_blk = var @zeroed([128u]u64);
+    let in_blk = var @zeroed([128u]u64);
+    let mid_blk = var @zeroed([128u]u64);
     set in_blk[0u] = @itoi(u64, pass);
     set in_blk[1u] = @itoi(u64, lane);
     set in_blk[2u] = @itoi(u64, slice);
@@ -250,14 +250,14 @@ func argon2_index_alpha(
     same_lane: bool,
     j1: u32
 ): u32 {
-    let ref_area = @var(0_u32);
+    let ref_area = var 0_u32;
     if (pass == 0_u32) {
         if (slice == 0_u32) {
             set ref_area = index - 1_u32;
         } else if (same_lane) {
             set ref_area = slice * seg_len + index - 1_u32;
         } else {
-            let adj = @var(0_u32);
+            let adj = var 0_u32;
             if (index == 0_u32) {
                 set adj = 1_u32;
             }
@@ -266,7 +266,7 @@ func argon2_index_alpha(
     } else if (same_lane) {
         set ref_area = lane_len - seg_len + index - 1_u32;
     } else {
-        let adj = @var(0_u32);
+        let adj = var 0_u32;
         if (index == 0_u32) {
             set adj = 1_u32;
         }
@@ -278,7 +278,7 @@ func argon2_index_alpha(
     let y = (@itoi(u64, *ref_area) * x) >> 32u;
     let rel_pos = *ref_area - 1_u32 - @itoi(u32, y);
 
-    let start_pos = @var(0_u32);
+    let start_pos = var 0_u32;
     if (pass != 0_u32 && slice != 3_u32) {
         set start_pos = (slice + 1_u32) * seg_len;
     }
@@ -336,7 +336,7 @@ func Argon2::derive(
 
     // Step 1: Compute H_0 (64 bytes)
     let mode_val = @etoi(params.mode);
-    let h0_ctx = @var(Blake2b::make());
+    let h0_ctx = var Blake2b::make();
     argon2_blake2b_update_u32(h0_ctx, p);
     argon2_blake2b_update_u32(h0_ctx, @itoi(u32, dst.len));
     argon2_blake2b_update_u32(h0_ctx, params.memory_kib);
@@ -351,23 +351,23 @@ func Argon2::derive(
     Blake2b::update(h0_ctx, params.secret);
     argon2_blake2b_update_u32(h0_ctx, @itoi(u32, params.ad.len));
     Blake2b::update(h0_ctx, params.ad);
-    let h0 = @var(Blake2b::finish(h0_ctx));
+    let h0 = var Blake2b::finish(h0_ctx);
     secure_zero$[Blake2b](h0_ctx);
 
     // Step 2: Initialize B[i][0] and B[i][1] for each lane
-    let seed_in = @var_uninit([72u]u8);
+    let seed_in = var @uninit([72u]u8);
     Memory::copy_bytes(seed_in[0u], h0[0u], 64u);
-    let blk_bytes = @var_uninit([1024u]u8);
+    let blk_bytes = var @uninit([1024u]u8);
 
-    let lane = @var(0_u32);
+    let lane = var 0_u32;
     while (*lane < p) {
-        let init_j = @var(0_u32);
+        let init_j = var 0_u32;
         while (*init_j < 2_u32) {
             store_le_u32(seed_in[64u], *init_j);
             store_le_u32(seed_in[68u], *lane);
             argon2_h_prime(View$[u8]::from_array$[72u](seed_in), Slice$[u8]::from_array$[1024u](blk_bytes));
             let blk_off = (@itoi(usize, *lane) * @itoi(usize, lane_len) + @itoi(usize, *init_j)) * 128u;
-            let k = @var(0u);
+            let k = var 0u;
             while (*k < 128u) {
                 set @offset(blocks, @itoi(isize, blk_off + *k)) = load_le_u64(@offset(blk_bytes[0u], @itoi(isize, *k * 8u)));
                 set k = *k + 1u;
@@ -380,32 +380,32 @@ func Argon2::derive(
     secure_zero$[[72u]u8](seed_in);
 
     // Step 3: Fill segments across passes and slices
-    let addr_blk = @var(@zeroed([128u]u64));
-    let pass = @var(0_u32);
+    let addr_blk = var @zeroed([128u]u64);
+    let pass = var 0_u32;
     while (*pass < params.iterations) {
-        let slice = @var(0_u32);
+        let slice = var 0_u32;
         while (*slice < 4_u32) {
             let data_indep = (params.mode == Argon2Mode::Argon2i)
                 || (params.mode == Argon2Mode::Argon2id && *pass == 0_u32 && *slice < 2_u32);
 
             set lane = 0_u32;
             while (*lane < p) {
-                let start_idx = @var(0_u32);
+                let start_idx = var 0_u32;
                 if (*pass == 0_u32 && *slice == 0_u32) {
                     set start_idx = 2_u32;
                 }
-                let addr_counter = @var(0_u64);
-                let addr_pos = @var(128u);
+                let addr_counter = var 0_u64;
+                let addr_pos = var 128u;
                 if (data_indep) {
                     set addr_counter = 1_u64;
                     argon2_gen_addr_block(addr_blk, *pass, *lane, *slice, total_blocks, params.iterations, mode_val, *addr_counter);
                     set addr_pos = @itoi(usize, *start_idx);
                 }
 
-                let idx = @var(*start_idx);
+                let idx = var *start_idx;
                 while (*idx < seg_len) {
                     let cur_col = *slice * seg_len + *idx;
-                    let prev_col = @var(cur_col - 1_u32);
+                    let prev_col = var cur_col - 1_u32;
                     if (cur_col == 0_u32) {
                         set prev_col = lane_len - 1_u32;
                     }
@@ -413,7 +413,7 @@ func Argon2::derive(
                     let prev_ptr = @offset(blocks, @itoi(isize, (lane_base + @itoi(usize, *prev_col)) * 128u));
                     let cur_ptr = @offset(blocks, @itoi(isize, (lane_base + @itoi(usize, cur_col)) * 128u));
 
-                    let pseudo = @var(0_u64);
+                    let pseudo = var 0_u64;
                     if (data_indep) {
                         if (*addr_pos == 128u) {
                             set addr_counter = *addr_counter + 1_u64;
@@ -428,7 +428,7 @@ func Argon2::derive(
 
                     let j1 = @itoi(u32, *pseudo);
                     let j2 = @itoi(u32, *pseudo >> 32u);
-                    let ref_lane = @var(j2 % p);
+                    let ref_lane = var j2 % p;
                     if (*pass == 0_u32 && *slice == 0_u32) {
                         set ref_lane = *lane;
                     }
@@ -447,18 +447,18 @@ func Argon2::derive(
     secure_zero$[[128u]u64](addr_blk);
 
     // Step 4: Final XOR of last block of each lane -> H'_T
-    let final_blk = @var(@zeroed([128u]u64));
+    let final_blk = var @zeroed([128u]u64);
     set lane = 0_u32;
     while (*lane < p) {
         let last_ptr = @offset(blocks, @itoi(isize, (@itoi(usize, *lane) * @itoi(usize, lane_len) + @itoi(usize, lane_len - 1_u32)) * 128u));
-        let k = @var(0u);
+        let k = var 0u;
         while (*k < 128u) {
             set final_blk[*k] = *(final_blk[*k]) ^ *@offset(last_ptr, @itoi(isize, *k));
             set k = *k + 1u;
         }
         set lane = *lane + 1_u32;
     }
-    let k = @var(0u);
+    let k = var 0u;
     while (*k < 128u) {
         store_le_u64(@offset(blk_bytes[0u], @itoi(isize, *k * 8u)), *(final_blk[*k]));
         set k = *k + 1u;

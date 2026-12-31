@@ -13,7 +13,7 @@ func sinh_f64(x: f64): f64 {
         // |x| < 2^-28
         return x;
     }
-    let res = @var(0.0_f64);
+    let res = var 0.0_f64;
     if (ax < 22.0_f64) {
         let t = expm1_f64(ax);
         if (ax < 1.0_f64) {
@@ -83,7 +83,7 @@ func tanh_f64(x: f64): f64 {
     if (u < 0x3E30_0000_0000_0000_u64) {
         return x;
     }
-    let z = @var(1.0_f64);
+    let z = var 1.0_f64;
     if (ax < 22.0_f64) {
         if (ax >= 1.0_f64) {
             let t = expm1_f64(2.0_f64 * ax);
@@ -107,7 +107,7 @@ func asinh_f64(x: f64): f64 {
     if (u < 0x3E30_0000_0000_0000_u64) {
         return x;
     }
-    let w = @var(0.0_f64);
+    let w = var 0.0_f64;
     if (u > 0x41B0_0000_0000_0000_u64) {
         // |x| > 2^28
         set w = ln_f64(ax) + LN_2_F64;
@@ -163,7 +163,7 @@ func atanh_f64(x: f64): f64 {
     if (u < 0x3E30_0000_0000_0000_u64) {
         return x;
     }
-    let w = @var(0.0_f64);
+    let w = var 0.0_f64;
     if (ax < 0.5_f64) {
         let t = ax + ax;
         set w = 0.5_f64 * log1p_f64(t + (t * ax) / (1.0_f64 - ax));

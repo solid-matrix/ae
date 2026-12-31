@@ -1,8 +1,8 @@
 // Constant-time bitsliced AES-128, AES-192, and AES-256 block ciphers (FIPS 197).
 // Zero secret-dependent table lookups — immune to cache-timing side-channel attacks.
 
-@internal
-let AES_RCON: &readonly [10u]u8 = @const([10u]u8{
+@internal @const
+let AES_RCON: &readonly [10u]u8 = var [10u]u8{
     0x01_u8,
     0x02_u8,
     0x04_u8,
@@ -13,7 +13,7 @@ let AES_RCON: &readonly [10u]u8 = @const([10u]u8{
     0x80_u8,
     0x1B_u8,
     0x36_u8,
-});
+};
 
 // =========================================================================
 // Bitsliced GF(2^8) constant-time S-box and InvS-box (16 bytes in parallel)
@@ -39,12 +39,12 @@ func aes_bs_sq(a: &readonly [8u]u16): [8u]u16 {
 
 @internal
 func aes_bs_mul(a: &readonly [8u]u16, b: &readonly [8u]u16): [8u]u16 {
-    let r = @var(@zeroed([8u]u16));
-    let aa = @var(*a);
-    let i = @var(0u);
+    let r = var @zeroed([8u]u16);
+    let aa = var *a;
+    let i = var 0u;
     while (*i < 8u) {
         let bi = *(b[*i]);
-        let j = @var(0u);
+        let j = var 0u;
         while (*j < 8u) {
             set r[*j] = *(r[*j]) ^ (*(aa[*j]) & bi);
             set j = *j + 1u;
@@ -66,29 +66,29 @@ func aes_bs_mul(a: &readonly [8u]u16, b: &readonly [8u]u16): [8u]u16 {
 @internal
 func aes_bs_inv(a: &readonly [8u]u16): [8u]u16 {
     // Fermat inversion x^254 = x^(2+4+8+16+32+64+128) in GF(2^8)
-    let a2 = @var(aes_bs_sq(a));
-    let a4 = @var(aes_bs_sq(a2));
-    let a8 = @var(aes_bs_sq(a4));
-    let a16 = @var(aes_bs_sq(a8));
-    let a32 = @var(aes_bs_sq(a16));
-    let a64 = @var(aes_bs_sq(a32));
-    let a128 = @var(aes_bs_sq(a64));
+    let a2 = var aes_bs_sq(a);
+    let a4 = var aes_bs_sq(a2);
+    let a8 = var aes_bs_sq(a4);
+    let a16 = var aes_bs_sq(a8);
+    let a32 = var aes_bs_sq(a16);
+    let a64 = var aes_bs_sq(a32);
+    let a128 = var aes_bs_sq(a64);
 
-    let t0 = @var(aes_bs_mul(a2, a4));
-    let t1 = @var(aes_bs_mul(a8, a16));
-    let t2 = @var(aes_bs_mul(a32, a64));
-    let p0 = @var(aes_bs_mul(t0, t1));
-    let p1 = @var(aes_bs_mul(t2, a128));
+    let t0 = var aes_bs_mul(a2, a4);
+    let t1 = var aes_bs_mul(a8, a16);
+    let t2 = var aes_bs_mul(a32, a64);
+    let p0 = var aes_bs_mul(t0, t1);
+    let p1 = var aes_bs_mul(t2, a128);
     return aes_bs_mul(p0, p1);
 }
 
 @internal
 func aes_pack_16(bytes: &readonly [16u]u8): [8u]u16 {
-    let planes = @var(@zeroed([8u]u16));
-    let lane = @var(0u);
+    let planes = var @zeroed([8u]u16);
+    let lane = var 0u;
     while (*lane < 16u) {
         let v = *(bytes[*lane]);
-        let b = @var(0u);
+        let b = var 0u;
         while (*b < 8u) {
             let bit = @itoi(u16, (v >> *b) & 1_u8);
             set planes[*b] = *(planes[*b]) | (bit << *lane);
@@ -101,10 +101,10 @@ func aes_pack_16(bytes: &readonly [16u]u8): [8u]u16 {
 
 @internal
 func aes_unpack_16(planes: &readonly [8u]u16, dst: &[16u]u8) {
-    let lane = @var(0u);
+    let lane = var 0u;
     while (*lane < 16u) {
-        let v = @var(0_u8);
-        let b = @var(0u);
+        let v = var 0_u8;
+        let b = var 0u;
         while (*b < 8u) {
             let bit = @itoi(u8, (*(planes[*b]) >> *lane) & 1_u16);
             set v = *v | (bit << *b);
@@ -117,9 +117,9 @@ func aes_unpack_16(planes: &readonly [8u]u16, dst: &[16u]u8) {
 
 @internal
 func aes_sub_bytes(state: &[16u]u8) {
-    let p = @var(aes_pack_16(state));
-    let inv = @var(aes_bs_inv(p));
-    let out = @var([8u]u16{
+    let p = var aes_pack_16(state);
+    let inv = var aes_bs_inv(p);
+    let out = var [8u]u16{
         *(inv[0u]) ^ *(inv[4u]) ^ *(inv[5u]) ^ *(inv[6u]) ^ *(inv[7u]) ^ 0xFFFF_u16,
         *(inv[1u]) ^ *(inv[5u]) ^ *(inv[6u]) ^ *(inv[7u]) ^ *(inv[0u]) ^ 0xFFFF_u16,
         *(inv[2u]) ^ *(inv[6u]) ^ *(inv[7u]) ^ *(inv[0u]) ^ *(inv[1u]),
@@ -128,7 +128,7 @@ func aes_sub_bytes(state: &[16u]u8) {
         *(inv[5u]) ^ *(inv[1u]) ^ *(inv[2u]) ^ *(inv[3u]) ^ *(inv[4u]) ^ 0xFFFF_u16,
         *(inv[6u]) ^ *(inv[2u]) ^ *(inv[3u]) ^ *(inv[4u]) ^ *(inv[5u]) ^ 0xFFFF_u16,
         *(inv[7u]) ^ *(inv[3u]) ^ *(inv[4u]) ^ *(inv[5u]) ^ *(inv[6u]),
-    });
+    };
     aes_unpack_16(out, state);
     secure_zero$[[8u]u16](p);
     secure_zero$[[8u]u16](inv);
@@ -137,8 +137,8 @@ func aes_sub_bytes(state: &[16u]u8) {
 
 @internal
 func aes_inv_sub_bytes(state: &[16u]u8) {
-    let p = @var(aes_pack_16(state));
-    let aff = @var([8u]u16{
+    let p = var aes_pack_16(state);
+    let aff = var [8u]u16{
         *(p[2u]) ^ *(p[5u]) ^ *(p[7u]) ^ 0xFFFF_u16,
         *(p[3u]) ^ *(p[6u]) ^ *(p[0u]),
         *(p[4u]) ^ *(p[7u]) ^ *(p[1u]) ^ 0xFFFF_u16,
@@ -147,8 +147,8 @@ func aes_inv_sub_bytes(state: &[16u]u8) {
         *(p[7u]) ^ *(p[2u]) ^ *(p[4u]),
         *(p[0u]) ^ *(p[3u]) ^ *(p[5u]),
         *(p[1u]) ^ *(p[4u]) ^ *(p[6u]),
-    });
-    let out = @var(aes_bs_inv(aff));
+    };
+    let out = var aes_bs_inv(aff);
     aes_unpack_16(out, state);
     secure_zero$[[8u]u16](p);
     secure_zero$[[8u]u16](aff);
@@ -157,7 +157,7 @@ func aes_inv_sub_bytes(state: &[16u]u8) {
 
 @internal
 func aes_sub_word(w: u32): u32 {
-    let tmp = @var(@zeroed([16u]u8));
+    let tmp = var @zeroed([16u]u8);
     store_be_u32(tmp[0u], w);
     aes_sub_bytes(tmp);
     let out = load_be_u32(tmp[0u]);
@@ -178,10 +178,10 @@ func aes_xtime(x: u8): u8 {
 
 @internal
 func aes_gf_mul(a: u8, b: u8): u8 {
-    let p = @var(0_u8);
-    let aa = @var(a);
-    let bb = @var(b);
-    let i = @var(0u);
+    let p = var 0_u8;
+    let aa = var a;
+    let bb = var b;
+    let i = var 0u;
     while (*i < 8u) {
         let m = 0_u8 - ct_barrier_u8(*bb & 1_u8);
         set p = *p ^ (*aa & m);
@@ -238,7 +238,7 @@ func aes_inv_shift_rows(s: &[16u]u8) {
 
 @internal
 func aes_mix_columns(s: &[16u]u8) {
-    let c = @var(0u);
+    let c = var 0u;
     while (*c < 4u) {
         let i = *c * 4u;
         let a0 = *(s[i]);
@@ -256,7 +256,7 @@ func aes_mix_columns(s: &[16u]u8) {
 
 @internal
 func aes_inv_mix_columns(s: &[16u]u8) {
-    let c = @var(0u);
+    let c = var 0u;
     while (*c < 4u) {
         let i = *c * 4u;
         let a0 = *(s[i]);
@@ -274,7 +274,7 @@ func aes_inv_mix_columns(s: &[16u]u8) {
 @internal
 func aes_add_round_key(s: &[16u]u8, rk: &readonly [60u]u32, round: usize) {
     let base = round * 4u;
-    let c = @var(0u);
+    let c = var 0u;
     while (*c < 4u) {
         let w = *(rk[base + *c]);
         let i = *c * 4u;
@@ -288,15 +288,15 @@ func aes_add_round_key(s: &[16u]u8, rk: &readonly [60u]u32, round: usize) {
 
 @internal
 func aes_expand_key(key: View$[u8], nk: usize, nr: usize): [60u]u32 {
-    let rk = @var(@zeroed([60u]u32));
-    let i = @var(0u);
+    let rk = var @zeroed([60u]u32);
+    let i = var 0u;
     while (*i < nk) {
         set rk[*i] = load_be_u32(@offset(key.data, @itoi(isize, *i * 4u)));
         set i = *i + 1u;
     }
     let total = 4u * (nr + 1u);
     while (*i < total) {
-        let temp = @var(*(rk[*i - 1u]));
+        let temp = var *(rk[*i - 1u]);
         if (*i % nk == 0u) {
             let rot = u32::rotate_left(*temp, 8u);
             let rcon = @itoi(u32, *(AES_RCON[*i / nk - 1u])) << 24u;
@@ -312,9 +312,9 @@ func aes_expand_key(key: View$[u8], nk: usize, nr: usize): [60u]u32 {
 
 @internal
 func aes_encrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): [16u]u8 {
-    let st = @var(block);
+    let st = var block;
     aes_add_round_key(st, rk, 0u);
-    let r = @var(1u);
+    let r = var 1u;
     while (*r < nr) {
         aes_sub_bytes(st);
         aes_shift_rows(st);
@@ -332,9 +332,9 @@ func aes_encrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): 
 
 @internal
 func aes_decrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): [16u]u8 {
-    let st = @var(block);
+    let st = var block;
     aes_add_round_key(st, rk, nr);
-    let r = @var(nr - 1u);
+    let r = var nr - 1u;
     while (*r > 0u) {
         aes_inv_shift_rows(st);
         aes_inv_sub_bytes(st);
@@ -373,7 +373,7 @@ let Aes128::BLOCK_SIZE: usize = 16u;
 /// 使用 16 字节密钥构造 AES-128 分组密码器。
 @public
 func Aes128::make(key: [16u]u8): Aes128 {
-    let kb = @var(key);
+    let kb = var key;
     let rk = aes_expand_key(View$[u8]::from_array$[16u](kb), 4u, 10u);
     secure_zero$[[16u]u8](kb);
     return Aes128{ rk = rk };
