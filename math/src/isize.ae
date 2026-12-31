@@ -3,9 +3,9 @@
 /// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出或下溢时返回 `ErrorKind::Overflow` / `Underflow`。
 @public
 func checked_pow_isize(base: isize, exp: u32): Result$[isize] {
-    let acc = @var(1i);
-    let b = @var(base);
-    let e = @var(exp);
+    let acc = var 1i;
+    let b = var base;
+    let e = var exp;
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = isize::checked_mul(*acc, *b);

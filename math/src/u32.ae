@@ -10,8 +10,8 @@ func gcd_u32(a: u32, b: u32): u32 {
         return a;
     }
     let shift = @itoi(usize, u32::trailing_zeros(a | b));
-    let u = @var(a >> @itoi(usize, u32::trailing_zeros(a)));
-    let v = @var(b);
+    let u = var a >> @itoi(usize, u32::trailing_zeros(a));
+    let v = var b;
     while (*v != 0_u32) {
         set v = *v >> @itoi(usize, u32::trailing_zeros(*v));
         if (*u > *v) {
@@ -54,8 +54,8 @@ func ilog10_u32(n: u32): Result$[u32] {
     if (n == 0_u32) {
         return Result$[u32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    let p = @var(0_u32);
-    let v = @var(n);
+    let p = var 0_u32;
+    let v = var n;
     if (*v >= 10000_u32) {
         set v = *v / 10000_u32;
         set p = *p + 4_u32;
@@ -80,8 +80,8 @@ func ilog_u32(n: u32, base: u32): Result$[u32] {
     if (n == 0_u32 || base < 2_u32) {
         return Result$[u32]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    let acc = @var(0_u32);
-    let v = @var(n);
+    let acc = var 0_u32;
+    let v = var n;
     while (*v >= base) {
         set v = *v / base;
         set acc = *acc + 1_u32;
@@ -92,9 +92,9 @@ func ilog_u32(n: u32, base: u32): Result$[u32] {
 /// 计算 `base` 的 `exp` 次整数幂（`0^0 == Ok{ 1 }`）；溢出时返回 `ErrorKind::Overflow`。
 @public
 func checked_pow_u32(base: u32, exp: u32): Result$[u32] {
-    let acc = @var(1_u32);
-    let b = @var(base);
-    let e = @var(exp);
+    let acc = var 1_u32;
+    let b = var base;
+    let e = var exp;
     while (*e > 0_u32) {
         if ((*e & 1_u32) != 0_u32) {
             let next = u32::checked_mul(*acc, *b);
@@ -131,7 +131,7 @@ func div_ceil_u32(lhs: u32, rhs: u32): u32 {
 /// 无溢出计算 `a` 与 `b` 的中点（当 `a + b` 为奇数时向 `a` 方向取整）。
 @public
 func midpoint_u32(a: u32, b: u32): u32 {
-    let carry = @var(0_u32);
+    let carry = var 0_u32;
     if (a > b) {
         set carry = (a ^ b) & 1_u32;
     }

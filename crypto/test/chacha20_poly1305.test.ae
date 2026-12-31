@@ -3,9 +3,9 @@
 @test
 func test_chacha20_poly1305_rfc8439_vectors() {
     // RFC 8439 Section 2.8.2
-    let key = @var_uninit([32u]u8);
-    let nonce = @var_uninit([12u]u8);
-    let ad = @var_uninit([12u]u8);
+    let key = var @uninit([32u]u8);
+    let nonce = var @uninit([12u]u8);
+    let ad = var @uninit([12u]u8);
     hex_decode_into("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", Slice$[u8]::from_array$[32u](key));
     hex_decode_into("070000004041424344454647", Slice$[u8]::from_array$[12u](nonce));
     hex_decode_into("50515253c0c1c2c3c4c5c6c7", Slice$[u8]::from_array$[12u](ad));
@@ -13,11 +13,11 @@ func test_chacha20_poly1305_rfc8439_vectors() {
     let plain = String::as_view("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
     let ad_s = View$[u8]::from_array$[12u](ad);
 
-    let aead = @var(ChaCha20Poly1305::make(key));
-    let buf = @var_uninit([114u]u8);
+    let aead = var ChaCha20Poly1305::make(key);
+    let buf = var @uninit([114u]u8);
     Slice$[u8]::copy_from_view(Slice$[u8]::from_array$[114u](buf), plain);
 
-    let tag = @var(ChaCha20Poly1305::seal_in_place(aead, *nonce, ad_s, Slice$[u8]::from_array$[114u](buf)));
+    let tag = var ChaCha20Poly1305::seal_in_place(aead, *nonce, ad_s, Slice$[u8]::from_array$[114u](buf));
     assert_hex_eq(
         View$[u8]::from_array$[114u](buf),
         "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116",
@@ -26,7 +26,7 @@ func test_chacha20_poly1305_rfc8439_vectors() {
     assert_hex_eq(View$[u8]::from_array$[16u](tag), "1ae10b594f09e26a7e902ecbd0600691", "chacha20-poly1305 tag");
 
     // Tampered tag rejected without mutating buffer
-    let bad_tag = @var(*tag);
+    let bad_tag = var *tag;
     set bad_tag[15u] = *(bad_tag[15u]) ^ 1_u8;
     let err = testing::assert_status_err(
         ChaCha20Poly1305::open_in_place(aead, *nonce, ad_s, Slice$[u8]::from_array$[114u](buf), *bad_tag),
@@ -45,9 +45,9 @@ func test_chacha20_poly1305_rfc8439_vectors() {
 @test
 func test_xchacha20_poly1305_draft_vectors() {
     // draft-irtf-cfrg-xchacha Appendix A.3.1
-    let key = @var_uninit([32u]u8);
-    let nonce = @var_uninit([24u]u8);
-    let ad = @var_uninit([12u]u8);
+    let key = var @uninit([32u]u8);
+    let nonce = var @uninit([24u]u8);
+    let ad = var @uninit([12u]u8);
     hex_decode_into("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", Slice$[u8]::from_array$[32u](key));
     hex_decode_into("404142434445464748494a4b4c4d4e4f5051525354555657", Slice$[u8]::from_array$[24u](nonce));
     hex_decode_into("50515253c0c1c2c3c4c5c6c7", Slice$[u8]::from_array$[12u](ad));
@@ -55,8 +55,8 @@ func test_xchacha20_poly1305_draft_vectors() {
     let plain = String::as_view("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
     let ad_s = View$[u8]::from_array$[12u](ad);
 
-    let aead = @var(XChaCha20Poly1305::make(key));
-    let sealed = @var_uninit([130u]u8);
+    let aead = var XChaCha20Poly1305::make(key);
+    let sealed = var @uninit([130u]u8);
     testing::assert_status_ok(
         XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, Slice$[u8]::from_array$[130u](sealed)),
         "xchacha seal"
@@ -72,7 +72,7 @@ func test_xchacha20_poly1305_draft_vectors() {
         "xchacha20-poly1305 tag"
     );
 
-    let opened = @var_uninit([114u]u8);
+    let opened = var @uninit([114u]u8);
     testing::assert_status_ok(
         XChaCha20Poly1305::open(aead, *nonce, ad_s, View$[u8]::from_array$[130u](sealed), Slice$[u8]::from_array$[114u](opened)),
         "xchacha open"
@@ -80,10 +80,10 @@ func test_xchacha20_poly1305_draft_vectors() {
     testing::assert(ct_equal(View$[u8]::from_array$[114u](opened), plain), "xchacha open matches");
 
     // STD-06 regressions: dst shorter -> BufferTooSmall, dst longer -> InvalidLength
-    let small_seal = @var_uninit([129u]u8);
-    let big_seal = @var_uninit([131u]u8);
-    let small_open = @var_uninit([113u]u8);
-    let big_open = @var_uninit([115u]u8);
+    let small_seal = var @uninit([129u]u8);
+    let big_seal = var @uninit([131u]u8);
+    let small_open = var @uninit([113u]u8);
+    let big_open = var @uninit([115u]u8);
     testing::assert(
         testing::assert_status_err(XChaCha20Poly1305::seal(aead, *nonce, ad_s, plain, Slice$[u8]::from_array$[129u](small_seal)), "xchacha small seal").kind == ErrorKind::BufferTooSmall,
         "xchacha small seal kind"

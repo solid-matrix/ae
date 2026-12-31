@@ -419,7 +419,7 @@ func format_error(w: &Writer, kind: ErrorKind, code: u32): Status {
 
 @public
 func error_from_code(code: i32): Error {
-    let raw = @var(0_u32);
+    let raw = var 0_u32;
     if (code > 0_i32) {
         set raw = @itoi(u32, code);
     }

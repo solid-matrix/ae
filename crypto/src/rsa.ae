@@ -135,16 +135,16 @@ func rsa_hash_len(h: RsaHash): usize {
 @internal
 func rsa_hash_bytes(h: RsaHash, data: View$[u8], dst: &[64u]u8): usize {
     if (h == RsaHash::Sha256) {
-        let d = @var(Sha256::hash(data));
+        let d = var Sha256::hash(data);
         Memory::copy_bytes(dst[0u], d[0u], 32u);
         return 32u;
     }
     if (h == RsaHash::Sha384) {
-        let d = @var(Sha384::hash(data));
+        let d = var Sha384::hash(data);
         Memory::copy_bytes(dst[0u], d[0u], 48u);
         return 48u;
     }
-    let d = @var(Sha512::hash(data));
+    let d = var Sha512::hash(data);
     Memory::copy_bytes(dst[0u], d[0u], 64u);
     return 64u;
 }
@@ -153,34 +153,34 @@ func rsa_hash_bytes(h: RsaHash, data: View$[u8], dst: &[64u]u8): usize {
 @internal
 func rsa_mgf1_xor(h: RsaHash, seed: View$[u8], dst: Slice$[u8]) {
     let h_len = rsa_hash_len(h);
-    let ctr = @var(0_u32);
-    let off = @var(0u);
-    let cbuf = @var_uninit([4u]u8);
-    let block = @var_uninit([64u]u8);
+    let ctr = var 0_u32;
+    let off = var 0u;
+    let cbuf = var @uninit([4u]u8);
+    let block = var @uninit([64u]u8);
 
     while (*off < dst.len) {
         store_be_u32(cbuf[0u], *ctr);
         if (h == RsaHash::Sha256) {
-            let st = @var(Sha256::make());
+            let st = var Sha256::make();
             Sha256::update(st, seed);
             Sha256::update(st, View$[u8]::from_array$[4u](cbuf));
-            let d = @var(Sha256::finish(st));
+            let d = var Sha256::finish(st);
             Memory::copy_bytes(block[0u], d[0u], 32u);
         } else if (h == RsaHash::Sha384) {
-            let st = @var(Sha384::make());
+            let st = var Sha384::make();
             Sha384::update(st, seed);
             Sha384::update(st, View$[u8]::from_array$[4u](cbuf));
-            let d = @var(Sha384::finish(st));
+            let d = var Sha384::finish(st);
             Memory::copy_bytes(block[0u], d[0u], 48u);
         } else {
-            let st = @var(Sha512::make());
+            let st = var Sha512::make();
             Sha512::update(st, seed);
             Sha512::update(st, View$[u8]::from_array$[4u](cbuf));
-            let d = @var(Sha512::finish(st));
+            let d = var Sha512::finish(st);
             Memory::copy_bytes(block[0u], d[0u], 64u);
         }
         let take = usize::min(h_len, dst.len - *off);
-        let j = @var(0u);
+        let j = var 0u;
         while (*j < take) {
             let p = @offset(dst.data, @itoi(isize, *off + *j));
             set p = *p ^ *(block[*j]);
@@ -199,11 +199,11 @@ func rsa_public_op(pub_key: &readonly RsaPublicKey, input: View$[u8], out: Slice
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let n_limbs = *(pub_key.n_ctx.m.n);
-    let x = @var(bn_zero(n_limbs));
+    let x = var bn_zero(n_limbs);
     if (!bn_from_be_bytes(input, n_limbs, x) || bn_gte(x, pub_key.n_ctx.m)) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    let y = @var(bn_zero(n_limbs));
+    let y = var bn_zero(n_limbs);
     bn_mod_pow_u64(x, *(pub_key.e), pub_key.n_ctx, y);
     bn_to_be_bytes(y, Slice$[u8]{ data = out.data, len = k });
     return Status::Success;
@@ -212,18 +212,18 @@ func rsa_public_op(pub_key: &readonly RsaPublicKey, input: View$[u8], out: Slice
 // Derive a deterministic key-dependent blinding PRNG when the caller does not pass an external RNG.
 @internal
 func rsa_derive_blinding_rng(priv: &readonly RsaPrivateKey, input: View$[u8]): ChaCha20Rng {
-    let h = @var(Sha256::make());
+    let h = var Sha256::make();
     Sha256::update(h, String::as_view("ae-crypto-rsa-blind-v1"));
-    let d_bytes = @var_uninit([64u]u8);
+    let d_bytes = var @uninit([64u]u8);
     let d_limbs = usize::min(*(priv.d.n), 8u);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < d_limbs) {
         store_le_u64(@offset(d_bytes[0u], @itoi(isize, *i * 8u)), *(priv.d.l[*i]));
         set i = *i + 1u;
     }
     Sha256::update(h, View$[u8]{ data = d_bytes[0u], len = d_limbs * 8u });
     Sha256::update(h, input);
-    let seed = @var(Sha256::finish(h));
+    let seed = var Sha256::finish(h);
     let rng = ChaCha20Rng::make(seed);
     secure_zero$[[64u]u8](d_bytes);
     secure_zero$[[32u]u8](seed);
@@ -242,14 +242,14 @@ func rsa_sample_blinding_pair(
     let n_limbs = *(pub_key.n_ctx.m.n);
     let k = *(pub_key.mod_bytes);
     let top_bits = *(pub_key.mod_bits) & 7u;
-    let top_mask = @var(0xFF_u8);
+    let top_mask = var 0xFF_u8;
     if (top_bits != 0u) {
         set top_mask = @itoi(u8, (1_u32 << top_bits) - 1_u32);
     }
 
-    let r_buf = @var_uninit([512u]u8);
-    let r = @var(bn_zero(n_limbs));
-    let two = @var(bn_from_u64(2_u64, n_limbs));
+    let r_buf = var @uninit([512u]u8);
+    let r = var bn_zero(n_limbs);
+    let two = var bn_from_u64(2_u64, n_limbs);
 
     while (true) {
         Random::fill(rng, Slice$[u8]{ data = r_buf[0u], len = k });
@@ -285,47 +285,47 @@ func rsa_private_op_with_rng(
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let n_limbs = *(priv.pub_key.n_ctx.m.n);
-    let x = @var(bn_zero(n_limbs));
+    let x = var bn_zero(n_limbs);
     if (!bn_from_be_bytes(input, n_limbs, x) || bn_gte(x, priv.pub_key.n_ctx.m)) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
 
     // Apply Kocher base blinding before secret exponentiation.
-    let r_e = @var(bn_zero(n_limbs));
-    let r_inv = @var(bn_zero(n_limbs));
+    let r_e = var bn_zero(n_limbs);
+    let r_inv = var bn_zero(n_limbs);
     rsa_sample_blinding_pair(priv.pub_key, rng, r_e, r_inv);
 
-    let x_m = @var(bn_zero(n_limbs));
-    let re_m = @var(bn_zero(n_limbs));
-    let xb_m = @var(bn_zero(n_limbs));
-    let x_blind = @var(bn_zero(n_limbs));
+    let x_m = var bn_zero(n_limbs);
+    let re_m = var bn_zero(n_limbs);
+    let xb_m = var bn_zero(n_limbs);
+    let x_blind = var bn_zero(n_limbs);
     bn_to_mont(x, priv.pub_key.n_ctx, x_m);
     bn_to_mont(r_e, priv.pub_key.n_ctx, re_m);
     bn_mont_mul(x_m, re_m, priv.pub_key.n_ctx, xb_m);
     bn_from_mont(xb_m, priv.pub_key.n_ctx, x_blind);
 
-    let y_blind = @var(bn_zero(n_limbs));
-    let faulted = @var(false);
+    let y_blind = var bn_zero(n_limbs);
+    let faulted = var false;
 
     if (*(priv.has_crt)) {
         let half = *(priv.p_ctx.m.n);
-        let xp = @var(bn_zero(half));
-        let xq = @var(bn_zero(half));
+        let xp = var bn_zero(half);
+        let xq = var bn_zero(half);
         bn_mod_wide(x_blind, priv.p_ctx, xp);
         bn_mod_wide(x_blind, priv.q_ctx, xq);
 
-        let m1 = @var(bn_zero(half));
-        let m2 = @var(bn_zero(half));
+        let m1 = var bn_zero(half);
+        let m2 = var bn_zero(half);
         bn_mod_pow_ct(xp, priv.dp, priv.p_ctx, m1);
         bn_mod_pow_ct(xq, priv.dq, priv.q_ctx, m2);
 
         // Since p > q is enforced on construction, m2 < q < p.
-        let diff = @var(bn_zero(half));
+        let diff = var bn_zero(half);
         bn_sub_mod(m1, m2, priv.p_ctx.m, diff);
-        let diff_m = @var(bn_zero(half));
-        let qinv_m = @var(bn_zero(half));
-        let h_m = @var(bn_zero(half));
-        let h = @var(bn_zero(half));
+        let diff_m = var bn_zero(half);
+        let qinv_m = var bn_zero(half);
+        let h_m = var bn_zero(half);
+        let h = var bn_zero(half);
         bn_to_mont(diff, priv.p_ctx, diff_m);
         bn_to_mont(priv.qinv, priv.p_ctx, qinv_m);
         bn_mont_mul(diff_m, qinv_m, priv.p_ctx, h_m);
@@ -347,7 +347,7 @@ func rsa_private_op_with_rng(
         secure_zero$[BigUint](h);
 
         // Bellcore fault-attack countermeasure: verify y_blind^e == x_blind (mod n).
-        let check = @var(bn_zero(n_limbs));
+        let check = var bn_zero(n_limbs);
         bn_mod_pow_u64(y_blind, *(priv.pub_key.e), priv.pub_key.n_ctx, check);
         if (!bn_equal(check, x_blind)) {
             set faulted = true;
@@ -358,11 +358,11 @@ func rsa_private_op_with_rng(
     }
 
     // Unblind: y = y_blind * r^-1 (mod n).
-    let y = @var(bn_zero(n_limbs));
+    let y = var bn_zero(n_limbs);
     if (!(*faulted)) {
-        let yb_m = @var(bn_zero(n_limbs));
-        let rinv_m = @var(bn_zero(n_limbs));
-        let y_m = @var(bn_zero(n_limbs));
+        let yb_m = var bn_zero(n_limbs);
+        let rinv_m = var bn_zero(n_limbs);
+        let y_m = var bn_zero(n_limbs);
         bn_to_mont(y_blind, priv.pub_key.n_ctx, yb_m);
         bn_to_mont(r_inv, priv.pub_key.n_ctx, rinv_m);
         bn_mont_mul(yb_m, rinv_m, priv.pub_key.n_ctx, y_m);
@@ -394,8 +394,8 @@ func rsa_private_op_with_rng(
 // RSADP / RSASP1 with deterministic key-dependent base blinding (used when caller provides no external RNG).
 @internal
 func rsa_private_op(priv: &readonly RsaPrivateKey, input: View$[u8], out: Slice$[u8]): Status {
-    let det_rng = @var(rsa_derive_blinding_rng(priv, input));
-    let rng = @var(ChaCha20Rng::as_random(det_rng));
+    let det_rng = var rsa_derive_blinding_rng(priv, input);
+    let rng = var ChaCha20Rng::as_random(det_rng);
     let st = rsa_private_op_with_rng(priv, input, rng, out);
     secure_zero$[ChaCha20Rng](det_rng);
     return st;
@@ -413,7 +413,7 @@ func RsaPublicKey::make(n_be: View$[u8], e: u64): Result$[RsaPublicKey] {
     if (e < 3_u64 || (e & 1_u64) == 0_u64) {
         return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let start = @var(0u);
+    let start = var 0u;
     while (*start < n_be.len && *@offset(n_be.data, @itoi(isize, *start)) == 0_u8) {
         set start = *start + 1u;
     }
@@ -422,7 +422,7 @@ func RsaPublicKey::make(n_be: View$[u8], e: u64): Result$[RsaPublicKey] {
         return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
     let limbs = (eff_len + 7u) >> 3u;
-    let m = @var(bn_zero(limbs));
+    let m = var bn_zero(limbs);
     if (!bn_from_be_bytes(n_be, limbs, m)) {
         return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
@@ -430,7 +430,7 @@ func RsaPublicKey::make(n_be: View$[u8], e: u64): Result$[RsaPublicKey] {
     if (bits < 512u || bits > 4096u || (*(m.l[0u]) & 1_u64) == 0_u64) {
         return Result$[RsaPublicKey]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
-    let ctx = @var_uninit(MontCtx);
+    let ctx = var @uninit(MontCtx);
     bn_mont_ctx_init(m, ctx);
     return Result$[RsaPublicKey]::Value{
         RsaPublicKey{
@@ -480,8 +480,8 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
         return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     // Enforce p > q internally so m2 < q < p always holds in CRT recombination.
-    let p = @var(*p_in);
-    let q = @var(*q_in);
+    let p = var *p_in;
+    let q = var *q_in;
     if (!bn_gte(p, q)) {
         set p = *q_in;
         set q = *p_in;
@@ -491,7 +491,7 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
         return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
 
-    let n_bn = @var(bn_zero(half * 2u));
+    let n_bn = var bn_zero(half * 2u);
     bn_mul_full(p, q, n_bn);
     let bits = bn_bit_len(n_bn);
     if (bits < 512u || bits > 4096u) {
@@ -500,36 +500,36 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
     let n_limbs = (bits + 63u) >> 6u;
     set n_bn.n = n_limbs;
 
-    let pm1 = @var(bn_zero(half));
-    let qm1 = @var(bn_zero(half));
+    let pm1 = var bn_zero(half);
+    let qm1 = var bn_zero(half);
     bn_sub_u64(p, 1_u64, pm1);
     bn_sub_u64(q, 1_u64, qm1);
 
-    let dp = @var(bn_zero(half));
-    let dq = @var(bn_zero(half));
+    let dp = var bn_zero(half);
+    let dq = var bn_zero(half);
     if (!bn_inv_u64_mod(e, pm1, dp) || !bn_inv_u64_mod(e, qm1, dq)) {
         return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
-    let phi = @var(bn_zero(half * 2u));
+    let phi = var bn_zero(half * 2u);
     bn_mul_full(pm1, qm1, phi);
     set phi.n = n_limbs;
-    let d = @var(bn_zero(n_limbs));
+    let d = var bn_zero(n_limbs);
     if (!bn_inv_u64_mod(e, phi, d)) {
         return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
-    let n_ctx = @var_uninit(MontCtx);
-    let p_ctx = @var_uninit(MontCtx);
-    let q_ctx = @var_uninit(MontCtx);
+    let n_ctx = var @uninit(MontCtx);
+    let p_ctx = var @uninit(MontCtx);
+    let q_ctx = var @uninit(MontCtx);
     bn_mont_ctx_init(n_bn, n_ctx);
     bn_mont_ctx_init(p, p_ctx);
     bn_mont_ctx_init(q, q_ctx);
 
     // qinv = q^(p - 2) mod p (constant-time Fermat inverse, valid since p is prime and q < p)
-    let pm2 = @var(bn_zero(half));
+    let pm2 = var bn_zero(half);
     bn_sub_u64(p, 2_u64, pm2);
-    let qinv = @var(bn_zero(half));
+    let qinv = var bn_zero(half);
     bn_mod_pow_ct(q, pm2, p_ctx, qinv);
 
     let pub_key = RsaPublicKey{
@@ -566,11 +566,11 @@ func rsa_private_from_bn_primes(p_in: &readonly BigUint, q_in: &readonly BigUint
 /// 从一对大素数 `p_be`、`q_be`（大端编码）与公钥指数 `e` 构造带 CRT 加速的 RSA 私钥。
 @public
 func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Result$[RsaPrivateKey] {
-    let p_start = @var(0u);
+    let p_start = var 0u;
     while (*p_start < p_be.len && *@offset(p_be.data, @itoi(isize, *p_start)) == 0_u8) {
         set p_start = *p_start + 1u;
     }
-    let q_start = @var(0u);
+    let q_start = var 0u;
     while (*q_start < q_be.len && *@offset(q_be.data, @itoi(isize, *q_start)) == 0_u8) {
         set q_start = *q_start + 1u;
     }
@@ -579,8 +579,8 @@ func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Resul
     if (half < 4u || half > 32u) {
         return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_KEY_LEN, ErrorKind::InvalidLength) };
     }
-    let p = @var(bn_zero(half));
-    let q = @var(bn_zero(half));
+    let p = var bn_zero(half);
+    let q = var bn_zero(half);
     if (!bn_from_be_bytes_exact(View$[u8]::sub(p_be, *p_start, p_be.len - *p_start), half, p)
         || !bn_from_be_bytes_exact(View$[u8]::sub(q_be, *q_start, q_be.len - *q_start), half, q)) {
         secure_zero$[BigUint](p);
@@ -600,9 +600,9 @@ func RsaPrivateKey::from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): R
     if ((pub_res is ::Error)) {
         return Result$[RsaPrivateKey]::Error{ (pub_res as ::Error) };
     }
-    let pub_key = @var((pub_res as ::Value));
+    let pub_key = var (pub_res as ::Value);
     let n_limbs = *(pub_key.n_ctx.m.n);
-    let d = @var(bn_zero(n_limbs));
+    let d = var bn_zero(n_limbs);
     if (!bn_from_be_bytes_exact(d_be, n_limbs, d) || bn_is_zero(d) || bn_gte(d, pub_key.n_ctx.m)) {
         secure_zero$[BigUint](d);
         return Result$[RsaPrivateKey]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
@@ -631,8 +631,8 @@ func RsaPrivateKey::generate(rng: &Random, bits: usize): Result$[RsaPrivateKey] 
     }
     let prime_bits = bits >> 1u;
     let half = prime_bits >> 6u;
-    let p = @var(bn_zero(half));
-    let q = @var(bn_zero(half));
+    let p = var bn_zero(half);
+    let q = var bn_zero(half);
 
     bn_generate_prime(rng, prime_bits, Rsa::DEFAULT_EXPONENT, p);
     while (true) {
@@ -673,7 +673,7 @@ func RsaPrivateKey::modulus_bits(priv: &readonly RsaPrivateKey): usize {
 
 @internal
 func rsa_emsa_pkcs1v15_encode(h: RsaHash, message: View$[u8], em: Slice$[u8]): Status {
-    let digest = @var_uninit([64u]u8);
+    let digest = var @uninit([64u]u8);
     let h_len = rsa_hash_bytes(h, message, digest);
     let t_len = 19u + h_len;
     if (em.len < t_len + 11u) {
@@ -687,13 +687,13 @@ func rsa_emsa_pkcs1v15_encode(h: RsaHash, message: View$[u8], em: Slice$[u8]): S
 
     let prefix_dst = @offset(em.data, @itoi(isize, 3u + ps_len));
     if (h == RsaHash::Sha256) {
-        let p = @var(RSA_DIGEST_INFO_SHA256);
+        let p = var RSA_DIGEST_INFO_SHA256;
         Memory::copy_bytes(prefix_dst, p[0u], 19u);
     } else if (h == RsaHash::Sha384) {
-        let p = @var(RSA_DIGEST_INFO_SHA384);
+        let p = var RSA_DIGEST_INFO_SHA384;
         Memory::copy_bytes(prefix_dst, p[0u], 19u);
     } else {
-        let p = @var(RSA_DIGEST_INFO_SHA512);
+        let p = var RSA_DIGEST_INFO_SHA512;
         Memory::copy_bytes(prefix_dst, p[0u], 19u);
     }
     Memory::copy_bytes(@offset(prefix_dst, 19i), digest[0u], h_len);
@@ -714,7 +714,7 @@ func Rsa::sign_pkcs1v15(
     if (sig_out.len < k) {
         return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
-    let em = @var_uninit([512u]u8);
+    let em = var @uninit([512u]u8);
     let em_slice = Slice$[u8]{ data = em[0u], len = k };
     let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
     if ((st_enc is ::Error)) {
@@ -741,7 +741,7 @@ func Rsa::sign_pkcs1v15_with_random(
     if (sig_out.len < k) {
         return Result$[usize]::Error{ crypto_err(ERR_BUFFER_TOO_SMALL, ErrorKind::BufferTooSmall) };
     }
-    let em = @var_uninit([512u]u8);
+    let em = var @uninit([512u]u8);
     let em_slice = Slice$[u8]{ data = em[0u], len = k };
     let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
     if ((st_enc is ::Error)) {
@@ -767,8 +767,8 @@ func Rsa::verify_pkcs1v15(
     if (signature.len != k) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    let actual_em = @var_uninit([512u]u8);
-    let expected_em = @var_uninit([512u]u8);
+    let actual_em = var @uninit([512u]u8);
+    let expected_em = var @uninit([512u]u8);
     let st_op = rsa_public_op(pub_key, signature, Slice$[u8]{ data = actual_em[0u], len = k });
     if ((st_op is ::Error)) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
@@ -789,30 +789,30 @@ func Rsa::verify_pkcs1v15(
 
 @internal
 func rsa_pss_mprime_hash(h: RsaHash, m_hash: View$[u8], salt: View$[u8], dst: &[64u]u8): usize {
-    let z8 = @var(@zeroed([8u]u8));
+    let z8 = var @zeroed([8u]u8);
     if (h == RsaHash::Sha256) {
-        let st = @var(Sha256::make());
+        let st = var Sha256::make();
         Sha256::update(st, View$[u8]::from_array$[8u](z8));
         Sha256::update(st, m_hash);
         Sha256::update(st, salt);
-        let d = @var(Sha256::finish(st));
+        let d = var Sha256::finish(st);
         Memory::copy_bytes(dst[0u], d[0u], 32u);
         return 32u;
     }
     if (h == RsaHash::Sha384) {
-        let st = @var(Sha384::make());
+        let st = var Sha384::make();
         Sha384::update(st, View$[u8]::from_array$[8u](z8));
         Sha384::update(st, m_hash);
         Sha384::update(st, salt);
-        let d = @var(Sha384::finish(st));
+        let d = var Sha384::finish(st);
         Memory::copy_bytes(dst[0u], d[0u], 48u);
         return 48u;
     }
-    let st = @var(Sha512::make());
+    let st = var Sha512::make();
     Sha512::update(st, View$[u8]::from_array$[8u](z8));
     Sha512::update(st, m_hash);
     Sha512::update(st, salt);
-    let d = @var(Sha512::finish(st));
+    let d = var Sha512::finish(st);
     Memory::copy_bytes(dst[0u], d[0u], 64u);
     return 64u;
 }
@@ -837,13 +837,13 @@ func rsa_sign_pss_core(
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
-    let m_hash = @var_uninit([64u]u8);
+    let m_hash = var @uninit([64u]u8);
     let _hl = rsa_hash_bytes(hash, message, m_hash);
-    let h_val = @var_uninit([64u]u8);
+    let h_val = var @uninit([64u]u8);
     let _hl2 = rsa_pss_mprime_hash(hash, View$[u8]{ data = m_hash[0u], len = h_len }, salt, h_val);
 
     let db_len = em_len - h_len - 1u;
-    let em = @var(@zeroed([512u]u8));
+    let em = var @zeroed([512u]u8);
     let ps_len = db_len - salt.len - 1u;
     // DB = PS (zeros) || 0x01 || salt, placed at em[0..db_len]
     set em[ps_len] = 0x01_u8;
@@ -864,9 +864,9 @@ func rsa_sign_pss_core(
     set em[em_len - 1u] = 0xBC_u8;
 
     // Right-align em_len bytes into k bytes if em_len < k
-    let in_buf = @var(@zeroed([512u]u8));
+    let in_buf = var @zeroed([512u]u8);
     Memory::copy_bytes(in_buf[k - em_len], em[0u], em_len);
-    let st_op = @var(Status::Success);
+    let st_op = var Status::Success;
     if (rng_opt is ::Some) {
         set st_op = rsa_private_op_with_rng(
             priv,
@@ -907,7 +907,7 @@ func Rsa::sign_pss(
     sig_out: Slice$[u8]
 ): Result$[usize] {
     let h_len = rsa_hash_len(hash);
-    let salt = @var_uninit([64u]u8);
+    let salt = var @uninit([64u]u8);
     Random::fill(rng, Slice$[u8]{ data = salt[0u], len = h_len });
     let res = rsa_sign_pss_core(
         priv,
@@ -941,14 +941,14 @@ func Rsa::verify_pss(
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
-    let raw_em = @var_uninit([512u]u8);
+    let raw_em = var @uninit([512u]u8);
     let st_op = rsa_public_op(pub_key, signature, Slice$[u8]{ data = raw_em[0u], len = k });
     if ((st_op is ::Error)) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
     // If em_len < k, leading byte(s) must be zero.
     let pad_lead = k - em_len;
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < pad_lead) {
         if (*(raw_em[*i]) != 0_u8) {
             return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
@@ -956,7 +956,7 @@ func Rsa::verify_pss(
         set i = *i + 1u;
     }
 
-    let em = @var_uninit([512u]u8);
+    let em = var @uninit([512u]u8);
     Memory::copy_bytes(em[0u], raw_em[pad_lead], em_len);
     if (*(em[em_len - 1u]) != 0xBC_u8) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
@@ -969,7 +969,7 @@ func Rsa::verify_pss(
 
     let db_len = em_len - h_len - 1u;
     let h_ptr = em[db_len];
-    let db = @var_uninit([512u]u8);
+    let db = var @uninit([512u]u8);
     Memory::copy_bytes(db[0u], em[0u], db_len);
     rsa_mgf1_xor(
         hash,
@@ -990,9 +990,9 @@ func Rsa::verify_pss(
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
-    let m_hash = @var_uninit([64u]u8);
+    let m_hash = var @uninit([64u]u8);
     let _hl = rsa_hash_bytes(hash, message, m_hash);
-    let h_prime = @var_uninit([64u]u8);
+    let h_prime = var @uninit([64u]u8);
     let _hl2 = rsa_pss_mprime_hash(
         hash,
         View$[u8]{ data = m_hash[0u], len = h_len },
@@ -1031,11 +1031,11 @@ func Rsa::encrypt_oaep_with_seed(
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
 
-    let l_hash = @var_uninit([64u]u8);
+    let l_hash = var @uninit([64u]u8);
     let _hl = rsa_hash_bytes(hash, label, l_hash);
 
     let db_len = k - h_len - 1u;
-    let em = @var(@zeroed([512u]u8));
+    let em = var @zeroed([512u]u8);
     // em[0] = 0x00, em[1..1+h_len] = maskedSeed, em[1+h_len..k] = maskedDB
     Memory::copy_bytes(em[1u], seed.data, h_len);
     Memory::copy_bytes(em[1u + h_len], l_hash[0u], h_len);
@@ -1073,7 +1073,7 @@ func Rsa::encrypt_oaep(
     ct_out: Slice$[u8]
 ): Result$[usize] {
     let h_len = rsa_hash_len(hash);
-    let seed = @var_uninit([64u]u8);
+    let seed = var @uninit([64u]u8);
     Random::fill(rng, Slice$[u8]{ data = seed[0u], len = h_len });
     let res = Rsa::encrypt_oaep_with_seed(
         pub_key,
@@ -1102,8 +1102,8 @@ func rsa_decrypt_oaep_core(
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
 
-    let em = @var_uninit([512u]u8);
-    let st_op = @var(Status::Success);
+    let em = var @uninit([512u]u8);
+    let st_op = var Status::Success;
     if (rng_opt is ::Some) {
         set st_op = rsa_private_op_with_rng(
             priv,
@@ -1120,8 +1120,8 @@ func rsa_decrypt_oaep_core(
     }
 
     let db_len = k - h_len - 1u;
-    let seed = @var_uninit([64u]u8);
-    let db = @var_uninit([512u]u8);
+    let seed = var @uninit([64u]u8);
+    let db = var @uninit([512u]u8);
     Memory::copy_bytes(seed[0u], em[1u], h_len);
     Memory::copy_bytes(db[0u], em[1u + h_len], db_len);
 
@@ -1138,16 +1138,16 @@ func rsa_decrypt_oaep_core(
         Slice$[u8]{ data = db[0u], len = db_len }
     );
 
-    let l_hash = @var_uninit([64u]u8);
+    let l_hash = var @uninit([64u]u8);
     let _hl = rsa_hash_bytes(hash, label, l_hash);
     let y_ok = ct_eq_u8_bit(*(em[0u]), 0_u8);
     let lhash_ok = @bitcast(u8, ct_equal(View$[u8]{ data = db[0u], len = h_len }, View$[u8]{ data = l_hash[0u], len = h_len }));
 
     // Constant-time full scan of DB[h_len..db_len] for PS (0x00*) || 0x01 || M
-    let seen_one = @var(0_u8);
-    let bad_pad = @var(0_u8);
-    let one_idx = @var(0_u64);
-    let i = @var(h_len);
+    let seen_one = var 0_u8;
+    let bad_pad = var 0_u8;
+    let one_idx = var 0_u64;
+    let i = var h_len;
     while (*i < db_len) {
         let b = *(db[*i]);
         let is_zero = ct_eq_u8_bit(b, 0x00_u8);
@@ -1244,12 +1244,12 @@ func Rsa::encrypt_pkcs1v15(
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ps_len = k - plaintext.len - 3u;
-    let em = @var_uninit([512u]u8);
+    let em = var @uninit([512u]u8);
     set em[0u] = 0x00_u8;
     set em[1u] = 0x02_u8;
 
     // Fill PS with strictly non-zero random bytes
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < ps_len) {
         let b = u8::random(rng);
         if (b != 0_u8) {
@@ -1281,8 +1281,8 @@ func rsa_decrypt_pkcs1v15_core(
     if (ciphertext.len != k || k < 11u) {
         return Result$[usize]::Error{ crypto_err(ERR_INVALID_PADDING, ErrorKind::InvalidData) };
     }
-    let em = @var_uninit([512u]u8);
-    let st_op = @var(Status::Success);
+    let em = var @uninit([512u]u8);
+    let st_op = var Status::Success;
     if (rng_opt is ::Some) {
         set st_op = rsa_private_op_with_rng(
             priv,
@@ -1299,9 +1299,9 @@ func rsa_decrypt_pkcs1v15_core(
     }
 
     let hdr_ok = ct_eq_u8_bit(*(em[0u]), 0x00_u8) & ct_eq_u8_bit(*(em[1u]), 0x02_u8);
-    let seen_zero = @var(0_u8);
-    let zero_idx = @var(0_u64);
-    let i = @var(2u);
+    let seen_zero = var 0_u8;
+    let zero_idx = var 0_u64;
+    let i = var 2u;
     while (*i < k) {
         let is_zero = ct_eq_u8_bit(*(em[*i]), 0x00_u8);
         let first_zero = (1_u8 - *seen_zero) & is_zero;

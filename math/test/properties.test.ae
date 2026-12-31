@@ -3,7 +3,7 @@
 @test
 func test_property_trig_and_hyperbolic_identities() {
     // Sweep x across [-20, 20] + huge scales for trig identities
-    let i = @var(-200_i32);
+    let i = var -200_i32;
     while (*i <= 200_i32) {
         let x = @itof(f64, *i) * 0.1_f64;
         let sc = sincos_f64(x);
@@ -21,7 +21,7 @@ func test_property_trig_and_hyperbolic_identities() {
     }
 
     // Hyperbolic identities on [-6, 6]
-    let j = @var(-120_i32);
+    let j = var -120_i32;
     while (*j <= 120_i32) {
         let x = @itof(f64, *j) * 0.05_f64;
         let sh = sinh_f64(x);
@@ -40,7 +40,7 @@ func test_property_trig_and_hyperbolic_identities() {
     }
 
     // Inverse trig round-trips on [-0.99, 0.99]
-    let k = @var(-99_i32);
+    let k = var -99_i32;
     while (*k <= 99_i32) {
         let x = @itof(f64, *k) * 0.01_f64;
         testing::assert_near_f64(sin_f64(asin_f64(x)), x, 1.0e-14_f64, "sin(asin(x)) == x");
@@ -54,7 +54,7 @@ func test_property_trig_and_hyperbolic_identities() {
 @test
 func test_property_exp_log_power_special_identities() {
     // Exp/log round-trips across wide dynamic range
-    let e = @var(-200_i32);
+    let e = var -200_i32;
     while (*e <= 200_i32) {
         let x = ldexp_f64(1.37_f64, *e);
         testing::assert(approx_eq_f64(exp_f64(ln_f64(x)), x, 0.0_f64, 1.0e-13_f64), "exp(ln(x)) == x");
@@ -72,7 +72,7 @@ func test_property_exp_log_power_special_identities() {
     }
 
     // expm1(log1p(x)) == x near zero
-    let m = @var(-50_i32);
+    let m = var -50_i32;
     while (*m <= 50_i32) {
         let x = @itof(f64, *m) * 0.015_f64;
         testing::assert_near_f64(expm1_f64(log1p_f64(x)), x, 1.0e-14_f64, "expm1(log1p(x)) == x");
@@ -80,7 +80,7 @@ func test_property_exp_log_power_special_identities() {
     }
 
     // Special function functional equations: erf + erfc == 1, Gamma(x+1) == x*Gamma(x), lgamma(x+1) - lgamma(x) == ln(x)
-    let g = @var(1_i32);
+    let g = var 1_i32;
     while (*g <= 160_i32) {
         let x = @itof(f64, *g) * 0.05_f64;
         if (x <= 5.5_f64) {
@@ -97,9 +97,9 @@ func test_property_exp_log_power_special_identities() {
 @test
 func test_property_integer_invariants() {
     // Euclidean division & remainder invariant across [-40, 40] x ([-15, 15] \ {0})
-    let a = @var(-40_i64);
+    let a = var -40_i64;
     while (*a <= 40_i64) {
-        let b = @var(-15_i64);
+        let b = var -15_i64;
         while (*b <= 15_i64) {
             if (*b != 0_i64) {
                 let q = div_euclid_i64(*a, *b);
@@ -118,13 +118,13 @@ func test_property_integer_invariants() {
     }
 
     // isqrt invariant: r^2 <= n < (r + 1)^2
-    let n = @var(0_u64);
+    let n = var 0_u64;
     while (*n <= 500_u64) {
         let r = isqrt_u64(*n);
         testing::assert(r * r <= *n && (r + 1_u64) * (r + 1_u64) > *n, "isqrt small invariant");
         set n = *n + 1_u64;
     }
-    let big = @var(1_u64);
+    let big = var 1_u64;
     while (*big < 1000000000_u64) {
         let sq = *big * *big;
         testing::assert(isqrt_u64(sq) == *big, "isqrt(k^2) == k");
@@ -133,16 +133,16 @@ func test_property_integer_invariants() {
     }
 
     // gcd(u, v) * lcm(u, v) == u * v & ilog invariant
-    let u = @var(1_u64);
+    let u = var 1_u64;
     while (*u <= 40_u64) {
-        let v = @var(1_u64);
+        let v = var 1_u64;
         while (*v <= 40_u64) {
             let g = gcd_u64(*u, *v);
             let l = testing::assert_ok$[u64](lcm_u64(*u, *v), "lcm small");
             testing::assert(g * l == *u * *v, "gcd * lcm == u * v");
             set v = *v + 1_u64;
         }
-        let base = @var(2_u64);
+        let base = var 2_u64;
         while (*base <= 10_u64) {
             let p = testing::assert_ok$[u32](ilog_u64(*u * 1000_u64, *base), "ilog");
             let lo = testing::assert_ok$[u64](checked_pow_u64(*base, p), "base^p");

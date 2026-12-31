@@ -34,7 +34,7 @@ func format_ntstatus_error(w: &Writer, kind: ErrorKind, code: u32): Status {
 @internal
 func error_from_ntstatus(status: i32): Error {
     let code = @bitcast(u32, status);
-    let kind = @var(ErrorKind::Unavailable);
+    let kind = var ErrorKind::Unavailable;
     if (code == NTSTATUS_INVALID_PARAMETER) {
         set kind = ErrorKind::InvalidArgument;
     } else if (code == NTSTATUS_NO_MEMORY) {
@@ -47,7 +47,7 @@ func error_from_ntstatus(status: i32): Error {
 
 @internal
 func os_entropy_fill(dst: Slice$[u8]): Status {
-    let offset = @var(0u);
+    let offset = var 0u;
     while (*offset < dst.len) {
         let rem = dst.len - *offset;
         let chunk = usize::min(rem, WIN_ENTROPY_MAX_CHUNK);

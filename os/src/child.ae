@@ -178,7 +178,7 @@ func child_validate_options(options: ChildOptions): Status {
     if (Memory::find_byte(options.program.data, options.program.len, b'\0') is ::Some) {
         return Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
     }
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < options.args.len) {
         let arg = *View$[String]::at(options.args, *i);
         if (arg.len > 0u && Memory::find_byte(arg.data, arg.len, b'\0') is ::Some) {
@@ -194,7 +194,7 @@ func child_validate_options(options: ChildOptions): Status {
     }
     if (options.env is ::Some) {
         let entries = options.env as ::Some;
-        let j = @var(0u);
+        let j = var 0u;
         while (*j < entries.len) {
             let e = *View$[EnvEntry]::at(entries, *j);
             if (!env_name_valid(e.name) || !env_value_valid(e.value)) {

@@ -18,7 +18,7 @@ func os_process_id(): u32 {
 
 @internal
 func os_process_exe_path(dst: &Buffer): Status {
-    let stack_w = @var_uninit([512u]u16);
+    let stack_w = var @uninit([512u]u16);
     let n = windows::GetModuleFileNameW(
         @null(&Opaque),
         stack_w[0u],
@@ -31,7 +31,7 @@ func os_process_exe_path(dst: &Buffer): Status {
         return win_utf16_append_to_buffer(stack_w[0u], @itoi(usize, n), dst);
     }
 
-    let cap = @var(2048u);
+    let cap = var 2048u;
     while (*cap <= WIN_EXE_MAX_CAP) {
         let cur_cap = *cap;
         let alloc_res = Allocator::alloc$[u16](Page::allocator(), cur_cap);

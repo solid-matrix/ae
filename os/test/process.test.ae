@@ -7,11 +7,11 @@ func test_process_id_and_exe_path() {
     testing::assert(pid1 > 0_u32, @location());
     testing::assert_eq_fmt$[u32](pid1, pid2, @location());
 
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
-    let buf = @var(Buffer::new(Heap::as_allocator(heap)));
+    let buf = var Buffer::new(Heap::as_allocator(heap));
     defer {
         Buffer::destroy(buf);
     }

@@ -1,7 +1,7 @@
 // Linux mmap / munmap / mprotect / madvise / mremap backend for Page and VirtualRegion.
 
-@internal
-let g_cached_page_size: &usize = @static(0u);
+@internal @static
+let g_cached_page_size: &usize = var 0u;
 
 @internal
 func linux_page_protect(prot: PageProtect): i32 {
@@ -24,7 +24,7 @@ func os_page_size(): usize {
         return v;
     }
     let raw = linux::sysconf(linux::_SC_PAGESIZE);
-    let ps = @var(4096u);
+    let ps = var 4096u;
     if (raw > 0i) {
         let cand = @itoi(usize, raw);
         if (usize::is_power_of_two(cand)) {

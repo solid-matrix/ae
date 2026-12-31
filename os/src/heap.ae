@@ -151,7 +151,7 @@ func heap_class_for(h: &readonly Heap, len: usize, align: usize): Option$[usize]
     if (req > HEAP_MAX_CLASS_SLOT) {
         return Option$[usize]::None;
     }
-    let cls = @var(0u);
+    let cls = var 0u;
     if (req > 16u) {
         let m = req - 1u;
         let bits = @sizeof(usize) * 8u;
@@ -247,8 +247,8 @@ func heap_refill_class(h: &Heap, cls: usize): bool {
         return false;
     }
 
-    let page = @var(*(h.cached_empty));
-    let is_fresh_zeroed = @var(false);
+    let page = var *(h.cached_empty);
+    let is_fresh_zeroed = var false;
     if (*page != @null(&HeapPage)) {
         let popped = *page;
         set h.cached_empty = *(popped.next);
@@ -286,8 +286,8 @@ func heap_slab_alloc_slot(h: &Heap, cls: usize, len: usize, zeroed: bool): &u8 {
         }
     }
     let page = *(h.active[cls]);
-    let ptr = @var(@null(&u8));
-    let need_zero = @var(false);
+    let ptr = var @null(&u8);
+    let need_zero = var false;
     let fh = *(page.free_head);
     if (fh != @null(&HeapFreeNode)) {
         set page.free_head = *(fh.next);
@@ -357,7 +357,7 @@ func heap_slab_free_slot(h: &Heap, old_ref: &u8, cls: usize) {
 
 @internal
 func heap_ptr_hash(ptr: &u8): usize {
-    let x = @var(@itoi(u64, @bitcast(usize, ptr)));
+    let x = var @itoi(u64, @bitcast(usize, ptr));
     set x = (*x ^ (*x >> 30u)) * 0xBF58_476D_1CE4_E5B9_u64;
     set x = (*x ^ (*x >> 27u)) * 0x94D0_49BB_1331_11EB_u64;
     set x = *x ^ (*x >> 31u);
@@ -379,7 +379,7 @@ func heap_large_table_raw_insert(
     node: &HeapLargeNode
 ) {
     let mask = cap - 1u;
-    let idx = @var(heap_ptr_hash(*(node.ptr)) & mask);
+    let idx = var heap_ptr_hash(*(node.ptr)) & mask;
     while (true) {
         let slot = @offset(slots, *idx);
         if (*slot == @null(&HeapLargeNode)) {
@@ -408,7 +408,7 @@ func heap_large_table_ensure_slot(h: &Heap): bool {
     let new_slots = new_res as ::Value;
     let old_slots = heap_large_table_ptr(h);
 
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < cap) {
         let entry = *@offset(old_slots, *i);
         if (entry != @null(&HeapLargeNode)) {
@@ -434,8 +434,8 @@ func heap_large_table_find_index(
     ptr: &u8
 ): Option$[usize] {
     let mask = cap - 1u;
-    let idx = @var(heap_ptr_hash(ptr) & mask);
-    let step = @var(0u);
+    let idx = var heap_ptr_hash(ptr) & mask;
+    let step = var 0u;
     while (*step < cap) {
         let cand = *@offset(slots, *idx);
         if (cand == @null(&HeapLargeNode)) {
@@ -453,8 +453,8 @@ func heap_large_table_find_index(
 @internal
 func heap_large_table_remove_at(slots: & &HeapLargeNode, cap: usize, idx: usize) {
     let mask = cap - 1u;
-    let hole = @var(idx);
-    let scan = @var((idx + 1u) & mask);
+    let hole = var idx;
+    let scan = var (idx + 1u) & mask;
     while (true) {
         let scan_slot = @offset(slots, *scan);
         let cand = *scan_slot;
@@ -510,7 +510,7 @@ func heap_large_alloc(h: &Heap, align: usize, len: usize, zeroed: bool): &u8 {
         return @null(&u8);
     }
 
-    let res = @var(Result$[&u8]::Error{ Error::from_kind(ErrorKind::OutOfMemory) });
+    let res = var Result$[&u8]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     if (zeroed) {
         set res = Allocator::alloc_raw_zeroed(*(h.backing_alloc), len, align);
     } else {
@@ -743,7 +743,7 @@ func heap_proc(
 
 @internal
 func heap_free_page_list(backing: Allocator, head: &HeapPage, slab_bytes: usize) {
-    let cur = @var(head);
+    let cur = var head;
     while (*cur != @null(&HeapPage)) {
         let p = *cur;
         let nxt = *(p.next);
@@ -754,8 +754,8 @@ func heap_free_page_list(backing: Allocator, head: &HeapPage, slab_bytes: usize)
 
 @internal
 func heap_is_page_allocator(alloc: Allocator): bool {
-    let a = @var(alloc);
-    let p = @var(Page::allocator());
+    let a = var alloc;
+    let p = var Page::allocator();
     return Memory::equal_bytes(
         @bitcast(&readonly u8, a),
         @bitcast(&readonly u8, p),
@@ -765,8 +765,8 @@ func heap_is_page_allocator(alloc: Allocator): bool {
 
 @internal
 func heap_init(alloc: Allocator, slab_size: usize, max_cached_empty: usize): Heap {
-    let enabled = @var(0u);
-    let cls = @var(0u);
+    let enabled = var 0u;
+    let cls = var 0u;
     while (*cls < HEAP_NUM_CLASSES) {
         let slot = heap_slot_size(*cls);
         let sa = heap_slot_align(*cls);
@@ -859,7 +859,7 @@ func Heap::destroy(h: &Heap) {
     let backing = *(h.backing_alloc);
 
     // 1. FIRST traverse `large_head` while slabs owning `HeapLargeNode` are still alive.
-    let cur_l = @var(*(h.large_head));
+    let cur_l = var *(h.large_head);
     while (*cur_l != @null(&HeapLargeNode)) {
         let node = *cur_l;
         let nxt = *(node.next);
@@ -878,7 +878,7 @@ func Heap::destroy(h: &Heap) {
 
     // 3. FINALLY free all active, full, and cached empty slabs (reclaims all external nodes).
     let slab_bytes = *(h.slab_bytes);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < HEAP_NUM_CLASSES) {
         heap_free_page_list(backing, *(h.active[*i]), slab_bytes);
         heap_free_page_list(backing, *(h.full[*i]), slab_bytes);
@@ -912,10 +912,10 @@ func Heap::as_allocator(h: &Heap): Allocator {
 @public
 func Heap::reclaim(h: &Heap) {
     let backing = *(h.backing_alloc);
-    let cur = @var(*(h.cached_empty));
+    let cur = var *(h.cached_empty);
     if (*cur != @null(&HeapPage)) {
         let slab_bytes = *(h.slab_bytes);
-        let freed = @var(0u);
+        let freed = var 0u;
         while (*cur != @null(&HeapPage)) {
             let p = *cur;
             let nxt = *(p.next);

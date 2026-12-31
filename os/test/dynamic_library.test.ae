@@ -19,7 +19,7 @@ func test_dynamic_library_constants_and_validation() {
         ErrorKind::InvalidArgument,
         @location()
     );
-    let nul_arr = @var([3u]u8{ 97_u8, 0_u8, 98_u8 });
+    let nul_arr = var [3u]u8{ 97_u8, 0_u8, 98_u8 };
     let nul_path = String::from_view(View$[u8]::from_array$[3u](nul_arr));
     let _e2 = testing::assert_err_kind$[DynamicLibrary](
         DynamicLibrary::open(nul_path),
@@ -55,8 +55,8 @@ func test_dynamic_library_open_symbol_call_and_close() {
         return;
     }
 
-    let lib_name = @var("libc.so.6");
-    let sym_name = @var("getpid");
+    let lib_name = var "libc.so.6";
+    let sym_name = var "getpid";
     if (@target_os("windows")) {
         set lib_name = "kernel32.dll";
         set sym_name = "GetCurrentProcessId";
@@ -65,10 +65,10 @@ func test_dynamic_library_open_symbol_call_and_close() {
         set sym_name = "getpid";
     }
 
-    let lib = @var(testing::assert_ok$[DynamicLibrary](
+    let lib = var testing::assert_ok$[DynamicLibrary](
         DynamicLibrary::open(*lib_name),
         @location()
-    ));
+    );
     defer {
         let _st = DynamicLibrary::close(lib);
     }

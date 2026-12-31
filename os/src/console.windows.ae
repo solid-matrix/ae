@@ -5,14 +5,14 @@ let WIN_CONSOLE_CHUNK_CAP: usize = 512u;
 
 // 6-byte zero-initialized .bss slot used ONLY when Windows interactive ReadConsoleW
 // produces up to 6 UTF-8 bytes (e.g. unpaired surrogate + BMP char) into a small caller slice (< 6B).
-@internal
-let g_win_stdin_pending: &[6u]u8 = @static([6u]u8{ 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8 });
+@internal @static
+let g_win_stdin_pending: &[6u]u8 = var [6u]u8{ 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8 };
 
-@internal
-let g_win_stdin_pending_len: &u8 = @static(0_u8);
+@internal @static
+let g_win_stdin_pending_len: &u8 = var 0_u8;
 
-@internal
-let g_win_stdin_mutex: &Mutex = @static(Mutex::INIT);
+@internal @static
+let g_win_stdin_mutex: &Mutex = var Mutex::INIT;
 
 @internal
 func win_std_handle(stream: Console): &Opaque {
@@ -41,7 +41,7 @@ func win_handle_is_terminal(h: &Opaque): bool {
     if (windows::GetFileType(h) != windows::FILE_TYPE_CHAR) {
         return false;
     }
-    let mode = @var(0_u32);
+    let mode = var 0_u32;
     return windows::GetConsoleMode(h, mode) != 0_i32;
 }
 
@@ -56,11 +56,11 @@ func os_console_enable_vt(stream: Console): Status {
     if (!win_handle_is_terminal(h)) {
         return Status::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
-    let mode = @var(0_u32);
+    let mode = var 0_u32;
     if (windows::GetConsoleMode(h, mode) == 0_i32) {
         return Status::Error{ windows::last_error() };
     }
-    let flag = @var(windows::ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    let flag = var windows::ENABLE_VIRTUAL_TERMINAL_PROCESSING;
     if (stream is ::Stdin) {
         set flag = windows::ENABLE_VIRTUAL_TERMINAL_INPUT;
     }
@@ -76,7 +76,7 @@ func os_console_size(stream: Console): Result$[ConsoleSize] {
     if (!win_handle_is_terminal(h)) {
         return Result$[ConsoleSize]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
-    let info = @var(@zeroed(windows::ConsoleScreenBufferInfo));
+    let info = var @zeroed(windows::ConsoleScreenBufferInfo);
     if (windows::GetConsoleScreenBufferInfo(h, info) == 0_i32) {
         return Result$[ConsoleSize]::Error{ windows::last_error() };
     }
@@ -104,14 +104,14 @@ func win_utf8_complete_prefix(data: View$[u8]): usize {
     if (last < 0x80_u8) {
         return data.len;
     }
-    let back = @var(1u);
+    let back = var 1u;
     let max_back = usize::min(data.len, 4u);
     while (*back < max_back && (*View$[u8]::at(data, data.len - *back) & 0xC0_u8) == 0x80_u8) {
         set back = *back + 1u;
     }
     let start = data.len - *back;
     let lead = *View$[u8]::at(data, start);
-    let expected = @var(1u);
+    let expected = var 1u;
     if ((lead & 0xE0_u8) == 0xC0_u8) {
         set expected = 2u;
     } else if ((lead & 0xF0_u8) == 0xE0_u8) {
@@ -127,10 +127,10 @@ func win_utf8_complete_prefix(data: View$[u8]): usize {
 
 @internal
 func win_write_raw_all(h: &Opaque, data: View$[u8]): Status {
-    let off = @var(0u);
+    let off = var 0u;
     while (*off < data.len) {
         let chunk = usize::min(data.len - *off, WIN_MAX_IO_CHUNK);
-        let written = @var(0_u32);
+        let written = var 0_u32;
         let ok = windows::WriteFile(
             h,
             @offset(data.data, *off),
@@ -151,11 +151,11 @@ func win_write_raw_all(h: &Opaque, data: View$[u8]): Status {
 
 @internal
 func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status {
-    let wide = @var_uninit([512u]u16);
-    let off = @var(0u);
+    let wide = var @uninit([512u]u16);
+    let off = var 0u;
     while (*off < data.len) {
         let rem = data.len - *off;
-        let step = @var(usize::min(rem, WIN_CONSOLE_CHUNK_CAP));
+        let step = var usize::min(rem, WIN_CONSOLE_CHUNK_CAP);
         if (*step < rem) {
             let cut = win_utf8_complete_prefix(View$[u8]::sub(data, *off, *step));
             if (cut > 0u) {
@@ -175,9 +175,9 @@ func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status {
             return Status::Error{ windows::last_error() };
         }
         let wtotal = @itoi(usize, wlen);
-        let woff = @var(0u);
+        let woff = var 0u;
         while (*woff < wtotal) {
-            let written = @var(0_u32);
+            let written = var 0_u32;
             let ok = windows::WriteConsoleW(
                 h,
                 @offset(wide[0u], *woff),
@@ -250,7 +250,7 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
         return Status::Success;
     }
 
-    let rem_data = @var(data);
+    let rem_data = var data;
     if (pending.len > 0u) {
         let complete = win_utf8_complete_prefix(pending);
         if (complete > 0u) {
@@ -263,7 +263,7 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
         let tail = Writer::buffered(w);
         if (tail.len > 0u) {
             let lead = *View$[u8]::at(tail, 0u);
-            let need = @var(1u);
+            let need = var 1u;
             if ((lead & 0xE0_u8) == 0xC0_u8) {
                 set need = 2u;
             } else if ((lead & 0xF0_u8) == 0xE0_u8) {
@@ -279,7 +279,7 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
                 }
             }
             let take = usize::min(missing, (*rem_data).len);
-            let seq = @var_uninit([4u]u8);
+            let seq = var @uninit([4u]u8);
             Memory::copy_bytes(seq[0u], tail.data, tail.len);
             Memory::copy_bytes(@offset(seq[0u], tail.len), (*rem_data).data, take);
             let st = win_write_console_utf8(
@@ -367,7 +367,7 @@ func os_console_read(dst: Slice$[u8]): Result$[usize] {
     }
     if (!win_handle_is_terminal(h)) {
         let chunk = usize::min(dst.len, WIN_MAX_IO_CHUNK);
-        let got = @var(0_u32);
+        let got = var 0_u32;
         let ok = windows::ReadFile(
             h,
             dst.data,
@@ -388,9 +388,9 @@ func os_console_read(dst: Slice$[u8]): Result$[usize] {
     // Interactive Windows Console UTF-16 -> UTF-8 read (zero heap, handles surrogate pairs).
     // Worst-case expansion is 3 UTF-8 bytes per UTF-16 unit (unpaired surrogate or BMP -> 3B; pair -> 4B < 6B).
     if (dst.len >= 6u) {
-        let wide = @var_uninit([257u]u16);
+        let wide = var @uninit([257u]u16);
         let max_units = usize::min((dst.len - 3u) / 3u, 256u);
-        let got_units = @var(0_u32);
+        let got_units = var 0_u32;
         let ok = windows::ReadConsoleW(
             h,
             wide[0u],
@@ -404,10 +404,10 @@ func os_console_read(dst: Slice$[u8]): Result$[usize] {
         if (*got_units == 0_u32) {
             return Result$[usize]::Value{ 0u };
         }
-        let units = @var(@itoi(usize, *got_units));
+        let units = var @itoi(usize, *got_units);
         let last_u = *(wide[*units - 1u]);
         if (last_u >= 0xD800_u16 && last_u <= 0xDBFF_u16) {
-            let lo_got = @var(0_u32);
+            let lo_got = var 0_u32;
             if (windows::ReadConsoleW(h, wide[*units], 1_u32, lo_got, @null(&Opaque)) != 0_i32 && *lo_got == 1_u32) {
                 set units = *units + 1u;
             }
@@ -429,23 +429,23 @@ func os_console_read(dst: Slice$[u8]): Result$[usize] {
     }
 
     // Small caller slice (< 6 bytes): read 1 UTF-16 char (or surrogate pair), spill remainder to 6B slot.
-    let pair = @var_uninit([2u]u16);
-    let got1 = @var(0_u32);
+    let pair = var @uninit([2u]u16);
+    let got1 = var 0_u32;
     if (windows::ReadConsoleW(h, pair[0u], 1_u32, got1, @null(&Opaque)) == 0_i32) {
         return Result$[usize]::Error{ windows::last_error() };
     }
     if (*got1 == 0_u32) {
         return Result$[usize]::Value{ 0u };
     }
-    let units = @var(1_i32);
+    let units = var 1_i32;
     let first_u = *(pair[0u]);
     if (first_u >= 0xD800_u16 && first_u <= 0xDBFF_u16) {
-        let got2 = @var(0_u32);
+        let got2 = var 0_u32;
         if (windows::ReadConsoleW(h, pair[1u], 1_u32, got2, @null(&Opaque)) != 0_i32 && *got2 == 1_u32) {
             set units = 2_i32;
         }
     }
-    let tmp = @var_uninit([6u]u8);
+    let tmp = var @uninit([6u]u8);
     let n_utf8 = windows::WideCharToMultiByte(
         windows::CP_UTF8,
         0_u32,

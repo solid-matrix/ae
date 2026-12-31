@@ -2,7 +2,7 @@
 
 @test
 func test_pipe_io_shutdown_and_eof() {
-    let pipe = @var(testing::assert_ok$[Pipe](Pipe::open(), @location()));
+    let pipe = var testing::assert_ok$[Pipe](Pipe::open(), @location());
     defer {
         let _st = Pipe::close(pipe);
     }
@@ -28,7 +28,7 @@ func test_pipe_io_shutdown_and_eof() {
         Pipe::write_all(pipe, String::as_view("hello-pipe")),
         @location()
     );
-    let exact_buf = @var_uninit([10u]u8);
+    let exact_buf = var @uninit([10u]u8);
     testing::assert_status_ok(
         Pipe::read_exact(pipe, Slice$[u8]::from_array$[10u](exact_buf)),
         @location()
@@ -57,11 +57,11 @@ func test_pipe_io_shutdown_and_eof() {
         @location()
     );
 
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
-    let dst = @var(Buffer::new(Heap::as_allocator(heap)));
+    let dst = var Buffer::new(Heap::as_allocator(heap));
     defer {
         Buffer::destroy(dst);
     }
@@ -71,7 +71,7 @@ func test_pipe_io_shutdown_and_eof() {
     testing::assert_str_eq(Buffer::as_string(dst), "pre:tail-payload-123", @location());
 
     // At EOF: read returns 0, read_exact returns UnexpectedEnd.
-    let one = @var_uninit([1u]u8);
+    let one = var @uninit([1u]u8);
     testing::assert_eq_fmt$[usize](
         testing::assert_ok$[usize](
             Pipe::read(pipe, Slice$[u8]::from_array$[1u](one)),
@@ -101,31 +101,31 @@ func test_pipe_io_shutdown_and_eof() {
 
 @test
 func test_pipe_as_reader_and_as_writer() {
-    let pipe = @var(testing::assert_ok$[Pipe](Pipe::open(), @location()));
+    let pipe = var testing::assert_ok$[Pipe](Pipe::open(), @location());
     defer {
         let _st = Pipe::close(pipe);
     }
 
-    let wbuf = @var_uninit([16u]u8);
-    let w = @var(Pipe::as_writer(pipe, Slice$[u8]::from_array$[16u](wbuf)));
+    let wbuf = var @uninit([16u]u8);
+    let w = var Pipe::as_writer(pipe, Slice$[u8]::from_array$[16u](wbuf));
     testing::assert_status_ok(Writer::write_string(w, "line-one\n"), @location());
     testing::assert_status_ok(Writer::write_string(w, "line-two\n"), @location());
     testing::assert_status_ok(Writer::flush(w), @location());
     testing::assert_status_ok(Pipe::shutdown_write(pipe), @location());
 
-    let rbuf = @var_uninit([8u]u8);
-    let r = @var(Pipe::as_reader(pipe, Slice$[u8]::from_array$[8u](rbuf)));
+    let rbuf = var @uninit([8u]u8);
+    let r = var Pipe::as_reader(pipe, Slice$[u8]::from_array$[8u](rbuf));
 
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
-    let out = @var(Buffer::new(Heap::as_allocator(heap)));
+    let out = var Buffer::new(Heap::as_allocator(heap));
     defer {
         Buffer::destroy(out);
     }
 
-    let tmp = @var_uninit([7u]u8);
+    let tmp = var @uninit([7u]u8);
     let tmp_slice = Slice$[u8]::from_array$[7u](tmp);
     while (true) {
         let n = testing::assert_ok$[usize](Reader::read(r, tmp_slice), @location());
@@ -142,7 +142,7 @@ func test_pipe_as_reader_and_as_writer() {
 
 @test
 func test_pipe_broken_pipe_write_returns_error_not_crash() {
-    let pipe = @var(testing::assert_ok$[Pipe](Pipe::open(), @location()));
+    let pipe = var testing::assert_ok$[Pipe](Pipe::open(), @location());
     defer {
         let _st = Pipe::close(pipe);
     }

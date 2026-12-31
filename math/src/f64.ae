@@ -210,8 +210,8 @@ func frexp_f64(x: f64): FrexpF64 {
 /// 精确计算 `x * 2^exp`（等价于 IEEE 754 `scalbn`，无中间次正规双重舍入）。
 @public
 func ldexp_f64(x: f64, exp: i32): f64 {
-    let xv = @var(x);
-    let nv = @var(exp);
+    let xv = var x;
+    let nv = var exp;
     if (*nv > 1023_i32) {
         set xv = *xv * @bitcast(f64, 0x7FE0_0000_0000_0000_u64);
         set nv = *nv - 1023_i32;
@@ -279,8 +279,8 @@ func pack_norm_f64(sig: u64, exp_biased: i32, sign_bit: u64): f64 {
     }
     let lz = @itoi(i32, u64::leading_zeros(sig));
     let shift = lz - 11_i32;
-    let m = @var(sig);
-    let e = @var(exp_biased);
+    let m = var sig;
+    let e = var exp_biased;
     if (shift > 0_i32) {
         set m = *m << @itoi(usize, shift);
         set e = *e - shift;
@@ -317,10 +317,10 @@ func fmod_f64(x: f64, y: f64): f64 {
         return x;
     }
 
-    let ex = @var(@itoi(i32, ax >> 52u));
-    let ey = @var(@itoi(i32, ay >> 52u));
-    let ux = @var(ax & 0x000F_FFFF_FFFF_FFFF_u64);
-    let uy = @var(ay & 0x000F_FFFF_FFFF_FFFF_u64);
+    let ex = var @itoi(i32, ax >> 52u);
+    let ey = var @itoi(i32, ay >> 52u);
+    let ux = var ax & 0x000F_FFFF_FFFF_FFFF_u64;
+    let uy = var ay & 0x000F_FFFF_FFFF_FFFF_u64;
 
     if (*ex == 0_i32) {
         let lz = @itoi(i32, u64::leading_zeros(*ux));
@@ -363,7 +363,7 @@ func fmod_f64(x: f64, y: f64): f64 {
 func remainder_f64(x: f64, y: f64): f64 {
     let uxi = @bitcast(u64, x);
     let uyi = @bitcast(u64, y);
-    let sign = @var(uxi & 0x8000_0000_0000_0000_u64);
+    let sign = var uxi & 0x8000_0000_0000_0000_u64;
     let ax = uxi & 0x7FFF_FFFF_FFFF_FFFF_u64;
     let ay = uyi & 0x7FFF_FFFF_FFFF_FFFF_u64;
     if (ay == 0_u64 || f64::is_nan(y) || ax >= 0x7FF0_0000_0000_0000_u64) {
@@ -376,10 +376,10 @@ func remainder_f64(x: f64, y: f64): f64 {
         return @bitcast(f64, *sign);
     }
 
-    let ex = @var(@itoi(i32, ax >> 52u));
-    let ey = @var(@itoi(i32, ay >> 52u));
-    let ux = @var(ax & 0x000F_FFFF_FFFF_FFFF_u64);
-    let uy = @var(ay & 0x000F_FFFF_FFFF_FFFF_u64);
+    let ex = var @itoi(i32, ax >> 52u);
+    let ey = var @itoi(i32, ay >> 52u);
+    let ux = var ax & 0x000F_FFFF_FFFF_FFFF_u64;
+    let uy = var ay & 0x000F_FFFF_FFFF_FFFF_u64;
 
     if (*ex == 0_i32) {
         let lz = @itoi(i32, u64::leading_zeros(*ux));
@@ -422,7 +422,7 @@ func remainder_f64(x: f64, y: f64): f64 {
         set ex = *ex - 1_i32;
     }
 
-    let q_odd = @var(false);
+    let q_odd = var false;
     if (*ux >= *uy) {
         set ux = *ux - *uy;
         set q_odd = true;

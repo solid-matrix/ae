@@ -1,7 +1,7 @@
 // Bcrypt password hashing (2b / OpenBSD Eksblowfish, zero heap allocation).
 
-@internal
-let BCRYPT_INIT_P: &readonly [18u]u32 = @const([18u]u32{
+@internal @const
+let BCRYPT_INIT_P: &readonly [18u]u32 = var [18u]u32{
     0x243F_6A88_u32,
     0x85A3_08D3_u32,
     0x1319_8A2E_u32,
@@ -20,10 +20,10 @@ let BCRYPT_INIT_P: &readonly [18u]u32 = @const([18u]u32{
     0xB547_0917_u32,
     0x9216_D5D9_u32,
     0x8979_FB1B_u32,
-});
+};
 
-@internal
-let BCRYPT_INIT_S: &readonly [1024u]u32 = @const([1024u]u32{
+@internal @const
+let BCRYPT_INIT_S: &readonly [1024u]u32 = var [1024u]u32{
     0xD131_0BA6_u32,
     0x98DF_B5AC_u32,
     0x2FFD_72DB_u32,
@@ -1048,7 +1048,7 @@ let BCRYPT_INIT_S: &readonly [1024u]u32 = @const([1024u]u32{
     0xCE77_E25B_u32,
     0x578F_DFE3_u32,
     0x3AC3_72E6_u32,
-});
+};
 
 @internal
 let BCRYPT_B64_ENC: String = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -1094,10 +1094,10 @@ func bf_f(st: &readonly BlowfishState, x: u32): u32 {
 
 @internal
 func bf_encipher(st: &readonly BlowfishState, xl: &u32, xr: &u32) {
-    let l = @var(*xl);
-    let r = @var(*xr);
+    let l = var *xl;
+    let r = var *xr;
     set l = *l ^ *(st.p[0u]);
-    let i = @var(1u);
+    let i = var 1u;
     while (*i < 17u) {
         set r = *r ^ (bf_f(st, *l) ^ *(st.p[*i]));
         set l = *l ^ (bf_f(st, *r) ^ *(st.p[*i + 1u]));
@@ -1110,8 +1110,8 @@ func bf_encipher(st: &readonly BlowfishState, xl: &u32, xr: &u32) {
 
 @internal
 func bf_next_key_word(key: View$[u8], pos: &usize): u32 {
-    let w = @var(0_u32);
-    let k = @var(0u);
+    let w = var 0_u32;
+    let k = var 0u;
     while (*k < 4u) {
         let b = *@offset(key.data, @itoi(isize, *pos));
         set w = (*w << 8u) | @itoi(u32, b);
@@ -1126,16 +1126,16 @@ func bf_next_key_word(key: View$[u8], pos: &usize): u32 {
 
 @internal
 func bf_expand_key(st: &BlowfishState, salt: View$[u8], key: View$[u8]) {
-    let kpos = @var(0u);
-    let i = @var(0u);
+    let kpos = var 0u;
+    let i = var 0u;
     while (*i < 18u) {
         set st.p[*i] = *(st.p[*i]) ^ bf_next_key_word(key, kpos);
         set i = *i + 1u;
     }
 
-    let l = @var(0_u32);
-    let r = @var(0_u32);
-    let spos = @var(0u);
+    let l = var 0_u32;
+    let r = var 0_u32;
+    let spos = var 0u;
     set i = 0u;
     while (*i < 18u) {
         set l = *l ^ bf_next_key_word(salt, spos);
@@ -1159,15 +1159,15 @@ func bf_expand_key(st: &BlowfishState, salt: View$[u8], key: View$[u8]) {
 
 @internal
 func bf_expand_key_no_salt(st: &BlowfishState, key: View$[u8]) {
-    let kpos = @var(0u);
-    let i = @var(0u);
+    let kpos = var 0u;
+    let i = var 0u;
     while (*i < 18u) {
         set st.p[*i] = *(st.p[*i]) ^ bf_next_key_word(key, kpos);
         set i = *i + 1u;
     }
 
-    let l = @var(0_u32);
-    let r = @var(0_u32);
+    let l = var 0_u32;
+    let r = var 0_u32;
     set i = 0u;
     while (*i < 18u) {
         bf_encipher(st, l, r);
@@ -1211,8 +1211,8 @@ func bcrypt_b64_val(ch: u8): Option$[u8] {
 
 @internal
 func bcrypt_b64_encode(src: View$[u8], dst: &writeonly u8) {
-    let si = @var(0u);
-    let di = @var(0u);
+    let si = var 0u;
+    let di = var 0u;
     while (*si < src.len) {
         let b0 = *@offset(src.data, @itoi(isize, *si));
         set si = *si + 1u;
@@ -1247,8 +1247,8 @@ func bcrypt_b64_encode(src: View$[u8], dst: &writeonly u8) {
 
 @internal
 func bcrypt_b64_decode_16(src: &readonly u8, dst: &[16u]u8): bool {
-    let vals = @var_uninit([22u]u8);
-    let i = @var(0u);
+    let vals = var @uninit([22u]u8);
+    let i = var 0u;
     while (*i < 22u) {
         let v_opt = bcrypt_b64_val(*@offset(src, @itoi(isize, *i)));
         if (v_opt is ::None) {
@@ -1261,8 +1261,8 @@ func bcrypt_b64_decode_16(src: &readonly u8, dst: &[16u]u8): bool {
     if ((*(vals[21u]) & 0x0F_u8) != 0_u8) {
         return false;
     }
-    let si = @var(0u);
-    let di = @var(0u);
+    let si = var 0u;
+    let di = var 0u;
     while (*di < 15u) {
         let c0 = *(vals[*si]);
         let c1 = *(vals[*si + 1u]);
@@ -1280,8 +1280,8 @@ func bcrypt_b64_decode_16(src: &readonly u8, dst: &[16u]u8): bool {
 
 @internal
 func bcrypt_b64_validate_hash_31(src: &readonly u8): bool {
-    let i = @var(0u);
-    let last_val = @var(0_u8);
+    let i = var 0u;
+    let last_val = var 0_u8;
     while (*i < 31u) {
         let v_opt = bcrypt_b64_val(*@offset(src, @itoi(isize, *i)));
         if (v_opt is ::None) {
@@ -1304,23 +1304,23 @@ func Bcrypt::hash_raw(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[2
         return Result$[[23u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
-    let key_buf = @var(@zeroed([73u]u8));
+    let key_buf = var @zeroed([73u]u8);
     let copy_len = usize::min(password.len, 72u);
     if (copy_len > 0u) {
         Memory::copy_bytes(key_buf[0u], password.data, copy_len);
     }
     let key_slice = View$[u8]{ data = key_buf[0u], len = copy_len + 1u };
-    let salt_buf = @var(salt);
+    let salt_buf = var salt;
     let salt_slice = View$[u8]::from_array$[16u](salt_buf);
 
-    let st = @var(BlowfishState{
+    let st = var BlowfishState{
         p = *BCRYPT_INIT_P,
         s = *BCRYPT_INIT_S,
-    });
+    };
     bf_expand_key(st, salt_slice, key_slice);
 
     let rounds = 1_u64 << @itoi(usize, cost);
-    let r = @var(0_u64);
+    let r = var 0_u64;
     while (*r < rounds) {
         bf_expand_key_no_salt(st, key_slice);
         bf_expand_key_no_salt(st, salt_slice);
@@ -1328,15 +1328,15 @@ func Bcrypt::hash_raw(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[2
     }
 
     // Encrypt "OrpheanBeholderScryDoubt" (24 bytes = 6 x u32 BE) 64 times in ECB mode
-    let cdata = @var([6u]u32{
+    let cdata = var [6u]u32{
         0x4F72_7068_u32,
         0x6561_6E42_u32,
         0x6568_6F6C_u32,
         0x6465_7253_u32,
         0x6372_7944_u32,
         0x6F75_6274_u32,
-    });
-    let i = @var(0u);
+    };
+    let i = var 0u;
     while (*i < 64u) {
         bf_encipher(st, cdata[0u], cdata[1u]);
         bf_encipher(st, cdata[2u], cdata[3u]);
@@ -1344,13 +1344,13 @@ func Bcrypt::hash_raw(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[2
         set i = *i + 1u;
     }
 
-    let raw24 = @var_uninit([24u]u8);
+    let raw24 = var @uninit([24u]u8);
     set i = 0u;
     while (*i < 6u) {
         store_be_u32(@offset(raw24[0u], @itoi(isize, *i * 4u)), *(cdata[*i]));
         set i = *i + 1u;
     }
-    let out = @var_uninit([23u]u8);
+    let out = var @uninit([23u]u8);
     Memory::copy_bytes(out[0u], raw24[0u], 23u);
 
     secure_zero$[BlowfishState](st);
@@ -1368,9 +1368,9 @@ func Bcrypt::hash_mcf(password: View$[u8], salt: [16u]u8, cost: u32): Result$[[6
     if (raw_res is ::Error) {
         return Result$[[60u]u8]::Error{ raw_res as ::Error };
     }
-    let raw = @var(raw_res as ::Value);
-    let salt_buf = @var(salt);
-    let out = @var_uninit([60u]u8);
+    let raw = var raw_res as ::Value;
+    let salt_buf = var salt;
+    let out = var @uninit([60u]u8);
     set out[0u] = 36_u8; // '$'
     set out[1u] = 50_u8; // '2'
     set out[2u] = 98_u8; // 'b'
@@ -1416,7 +1416,7 @@ func Bcrypt::verify_mcf(password: View$[u8], mcf: String): Result$[bool] {
         return Result$[bool]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
     }
 
-    let salt = @var_uninit([16u]u8);
+    let salt = var @uninit([16u]u8);
     if (!bcrypt_b64_decode_16(@offset(b.data, 7i), salt)) {
         return Result$[bool]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidFormat) };
     }
@@ -1428,7 +1428,7 @@ func Bcrypt::verify_mcf(password: View$[u8], mcf: String): Result$[bool] {
     if (recomputed_res is ::Error) {
         return Result$[bool]::Error{ recomputed_res as ::Error };
     }
-    let recomputed = @var(recomputed_res as ::Value);
+    let recomputed = var recomputed_res as ::Value;
     // Compare the 53-byte salt+hash suffix (or full 60 bytes after matching prefix version)
     set recomputed[2u] = p2;
     let ok = ct_equal(View$[u8]::from_array$[60u](recomputed), b);

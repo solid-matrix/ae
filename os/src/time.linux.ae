@@ -2,7 +2,7 @@
 
 @internal
 func os_clock_now(): Time {
-    let ts = @var(@zeroed(linux::Timespec));
+    let ts = var @zeroed(linux::Timespec);
     let rc = linux::clock_gettime(linux::CLOCK_REALTIME, ts);
     if (rc != 0_i32) {
         trap_error("Clock::now", linux::last_error());
@@ -12,7 +12,7 @@ func os_clock_now(): Time {
 
 @internal
 func os_instant_now(): Instant {
-    let ts = @var(@zeroed(linux::Timespec));
+    let ts = var @zeroed(linux::Timespec);
     let rc = linux::clock_gettime(linux::CLOCK_BOOTTIME, ts);
     if (rc != 0_i32) {
         trap_error("Instant::now", linux::last_error());

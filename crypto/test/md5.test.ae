@@ -2,43 +2,43 @@
 
 @test
 func test_md5_rfc1321_vectors() {
-    let d0 = @var(Md5::hash(String::as_view("")));
+    let d0 = var Md5::hash(String::as_view(""));
     assert_hex_eq(View$[u8]::from_array$[16u](d0), "d41d8cd98f00b204e9800998ecf8427e", "md5 empty");
 
-    let d1 = @var(Md5::hash(String::as_view("a")));
+    let d1 = var Md5::hash(String::as_view("a"));
     assert_hex_eq(View$[u8]::from_array$[16u](d1), "0cc175b9c0f1b6a831c399e269772661", "md5 a");
 
-    let d2 = @var(Md5::hash(String::as_view("abc")));
+    let d2 = var Md5::hash(String::as_view("abc"));
     assert_hex_eq(View$[u8]::from_array$[16u](d2), "900150983cd24fb0d6963f7d28e17f72", "md5 abc");
 
-    let d3 = @var(Md5::hash(String::as_view("message digest")));
+    let d3 = var Md5::hash(String::as_view("message digest"));
     assert_hex_eq(View$[u8]::from_array$[16u](d3), "f96b697d7cb7938d525a2f31aaf161d0", "md5 message digest");
 
-    let d4 = @var(Md5::hash(String::as_view("abcdefghijklmnopqrstuvwxyz")));
+    let d4 = var Md5::hash(String::as_view("abcdefghijklmnopqrstuvwxyz"));
     assert_hex_eq(View$[u8]::from_array$[16u](d4), "c3fcd3d76192e4007dfb496cca67e13b", "md5 a-z");
 
-    let d5 = @var(Md5::hash(String::as_view("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")));
+    let d5 = var Md5::hash(String::as_view("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"));
     assert_hex_eq(View$[u8]::from_array$[16u](d5), "d174ab98d277d9f5a5611c2c9f419d9f", "md5 alnum (62 bytes, crosses 56B pad boundary)");
 
-    let d6 = @var(Md5::hash(String::as_view("12345678901234567890123456789012345678901234567890123456789012345678901234567890")));
+    let d6 = var Md5::hash(String::as_view("12345678901234567890123456789012345678901234567890123456789012345678901234567890"));
     assert_hex_eq(View$[u8]::from_array$[16u](d6), "57edf4a22be3c955ac49da2e2107b67a", "md5 80 digits");
 }
 
 @test
 func test_md5_streaming_and_writer() {
-    let h = @var(Md5::make());
+    let h = var Md5::make();
     Md5::update(h, String::as_view("message "));
-    let mid = @var(Md5::finish(h));
+    let mid = var Md5::finish(h);
     Md5::update(h, String::as_view("digest"));
-    let full = @var(Md5::finish(h));
+    let full = var Md5::finish(h);
     assert_hex_eq(View$[u8]::from_array$[16u](full), "f96b697d7cb7938d525a2f31aaf161d0", "md5 streaming non-destructive finish");
-    let expected_mid = @var(Md5::hash(String::as_view("message ")));
+    let expected_mid = var Md5::hash(String::as_view("message "));
     testing::assert(ct_equal(View$[u8]::from_array$[16u](mid), View$[u8]::from_array$[16u](expected_mid)), "md5 mid snapshot");
 
     Md5::reset(h);
-    let w = @var(Md5::as_writer(h));
+    let w = var Md5::as_writer(h);
     testing::assert_status_ok(Writer::write_string(w, "abcdefghijklmnopqrstuvwxyz"), "md5 writer write");
     testing::assert_status_ok(Writer::flush(w), "md5 writer flush");
-    let wd = @var(Md5::finish(h));
+    let wd = var Md5::finish(h);
     assert_hex_eq(View$[u8]::from_array$[16u](wd), "c3fcd3d76192e4007dfb496cca67e13b", "md5 via core::Writer");
 }

@@ -2,7 +2,7 @@
 
 @internal
 func hash_instant(t: Instant): u64 {
-    let h = @var(Hasher::make_default());
+    let h = var Hasher::make_default();
     Instant::hash(h, t);
     return Hasher::finish(h);
 }

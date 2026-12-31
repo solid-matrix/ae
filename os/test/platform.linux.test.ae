@@ -2,12 +2,12 @@
 
 @test
 func test_linux_error_code_formatting_and_fallback() {
-    let raw = @var_uninit([128u]u8);
+    let raw = var @uninit([128u]u8);
     let slice = Slice$[u8]::from_array$[128u](raw);
 
     let err_noent = linux::error_from_code(linux::ENOENT);
     testing::assert_error_kind(err_noent, ErrorKind::NotFound, @location());
-    let w = @var(Writer::from_slice(slice));
+    let w = var Writer::from_slice(slice);
     testing::assert_status_ok(Error::format(w, err_noent, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "linux: not found: ENOENT", @location());
 
@@ -33,13 +33,13 @@ func test_linux_error_code_formatting_and_fallback() {
 
 @test
 func test_linux_fstatat_fallback_and_dir_cloexec() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -48,7 +48,7 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
         let _rm = FileSystem::remove_dir_all(root);
     }
 
-    let path_buf = @var(Buffer::new(alloc));
+    let path_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(path_buf);
     }
@@ -63,14 +63,14 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
     );
 
     // 1. Compare direct statx against linux_fstatat_to_statx fallback (path mode).
-    let cp = @var_uninit(LinuxCPath);
+    let cp = var @uninit(LinuxCPath);
     testing::assert_status_ok(linux_cpath_init(cp, file_path), @location());
     defer {
         linux_cpath_destroy(cp);
     }
 
-    let stx_direct = @var(@zeroed(linux::Statx));
-    let stx_fb = @var(@zeroed(linux::Statx));
+    let stx_direct = var @zeroed(linux::Statx);
+    let stx_fb = var @zeroed(linux::Statx);
     testing::assert_status_ok(
         linux_statx_at(
             linux::AT_FDCWD,
@@ -107,14 +107,14 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
     testing::assert(fb_meta.created is ::None, @location());
 
     // 2. Compare AT_EMPTY_PATH fd-based fstatat fallback against os_file_statx.
-    let f = @var(testing::assert_ok$[File](
+    let f = var testing::assert_ok$[File](
         File::open(file_path, FileAccess::Read, FileCreate::OpenExisting),
         @location()
-    ));
+    );
     defer {
         let _c = File::close(f);
     }
-    let stx_fd = @var(@zeroed(linux::Statx));
+    let stx_fd = var @zeroed(linux::Statx);
     testing::assert_status_ok(
         linux_fstatat_to_statx(*(f.inner.fd), LINUX_EMPTY_CSTR[0u], linux::AT_EMPTY_PATH, stx_fd),
         @location()
@@ -124,7 +124,7 @@ func test_linux_fstatat_fallback_and_dir_cloexec() {
     testing::assert_eq_fmt$[u16](*(stx_fd.stx_mode), *(stx_direct.stx_mode), @location());
 
     // 3. Verify Dir::open sets FD_CLOEXEC atomically via open(O_DIRECTORY | O_CLOEXEC) + fdopendir.
-    let dir = @var(testing::assert_ok$[Dir](Dir::open(root), @location()));
+    let dir = var testing::assert_ok$[Dir](Dir::open(root), @location());
     defer {
         let _cd = Dir::close(dir);
     }

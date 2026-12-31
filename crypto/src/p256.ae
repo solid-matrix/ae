@@ -224,25 +224,25 @@ func p256_point_ct_select_mask(m: u64, a: P256Point, b: P256Point): P256Point {
 // Renes-Costello-Batina 2015 Algorithm 4: complete projective addition for a = -3.
 @internal
 func p256_point_add(p1: P256Point, p2: P256Point): P256Point {
-    let t0 = @var(p256_fe_mul(p1.x, p2.x));
-    let t1 = @var(p256_fe_mul(p1.y, p2.y));
-    let t2 = @var(p256_fe_mul(p1.z, p2.z));
-    let t3 = @var(p256_fe_add(p1.x, p1.y));
-    let t4 = @var(p256_fe_add(p2.x, p2.y));
+    let t0 = var p256_fe_mul(p1.x, p2.x);
+    let t1 = var p256_fe_mul(p1.y, p2.y);
+    let t2 = var p256_fe_mul(p1.z, p2.z);
+    let t3 = var p256_fe_add(p1.x, p1.y);
+    let t4 = var p256_fe_add(p2.x, p2.y);
     set t3 = p256_fe_mul(*t3, *t4);
     set t4 = p256_fe_add(*t0, *t1);
     set t3 = p256_fe_sub(*t3, *t4);
     set t4 = p256_fe_add(p1.y, p1.z);
-    let x3 = @var(p256_fe_add(p2.y, p2.z));
+    let x3 = var p256_fe_add(p2.y, p2.z);
     set t4 = p256_fe_mul(*t4, *x3);
     set x3 = p256_fe_add(*t1, *t2);
     set t4 = p256_fe_sub(*t4, *x3);
     set x3 = p256_fe_add(p1.x, p1.z);
-    let y3 = @var(p256_fe_add(p2.x, p2.z));
+    let y3 = var p256_fe_add(p2.x, p2.z);
     set x3 = p256_fe_mul(*x3, *y3);
     set y3 = p256_fe_add(*t0, *t2);
     set y3 = p256_fe_sub(*x3, *y3);
-    let z3 = @var(p256_fe_mul(P256_B_MONT, *t2));
+    let z3 = var p256_fe_mul(P256_B_MONT, *t2);
     set x3 = p256_fe_sub(*y3, *z3);
     set z3 = p256_fe_add(*x3, *x3);
     set x3 = p256_fe_add(*x3, *z3);
@@ -273,16 +273,16 @@ func p256_point_add(p1: P256Point, p2: P256Point): P256Point {
 // Renes-Costello-Batina 2015 Algorithm 6: complete projective doubling for a = -3.
 @internal
 func p256_point_double(p: P256Point): P256Point {
-    let t0 = @var(p256_fe_sq(p.x));
-    let t1 = @var(p256_fe_sq(p.y));
-    let t2 = @var(p256_fe_sq(p.z));
-    let t3 = @var(p256_fe_mul(p.x, p.y));
+    let t0 = var p256_fe_sq(p.x);
+    let t1 = var p256_fe_sq(p.y);
+    let t2 = var p256_fe_sq(p.z);
+    let t3 = var p256_fe_mul(p.x, p.y);
     set t3 = p256_fe_add(*t3, *t3);
-    let z3 = @var(p256_fe_mul(p.x, p.z));
+    let z3 = var p256_fe_mul(p.x, p.z);
     set z3 = p256_fe_add(*z3, *z3);
-    let y3 = @var(p256_fe_mul(P256_B_MONT, *t2));
+    let y3 = var p256_fe_mul(P256_B_MONT, *t2);
     set y3 = p256_fe_sub(*y3, *z3);
-    let x3 = @var(p256_fe_add(*y3, *y3));
+    let x3 = var p256_fe_add(*y3, *y3);
     set y3 = p256_fe_add(*x3, *y3);
     set x3 = p256_fe_sub(*t1, *y3);
     set y3 = p256_fe_add(*t1, *y3);
@@ -313,17 +313,17 @@ func p256_point_double(p: P256Point): P256Point {
 // Constant-time 4-bit fixed-window scalar multiplication: returns k * P.
 @internal
 func p256_point_mul(p: P256Point, k: U256): P256Point {
-    let tbl = @var_uninit([16u]P256Point);
+    let tbl = var @uninit([16u]P256Point);
     set tbl[0u] = p256_point_identity();
     set tbl[1u] = p;
-    let i = @var(2u);
+    let i = var 2u;
     while (*i < 16u) {
         set tbl[*i] = p256_point_add(*(tbl[*i - 1u]), p);
         set i = *i + 1u;
     }
 
-    let acc = @var(p256_point_identity());
-    let win = @var(64u);
+    let acc = var p256_point_identity();
+    let win = var 64u;
     while (*win > 0u) {
         set win = *win - 1u;
         set acc = p256_point_double(*acc);
@@ -335,8 +335,8 @@ func p256_point_mul(p: P256Point, k: U256): P256Point {
         let shift = (*win & 15u) << 2u;
         let nibble = @itoi(usize, (k.l[limb_idx] >> shift) & 15_u64);
 
-        let picked = @var(*(tbl[0u]));
-        let j = @var(1u);
+        let picked = var *(tbl[0u]);
+        let j = var 1u;
         while (*j < 16u) {
             set picked = p256_point_ct_select_mask(ct_eq_usize_mask_u64(*j, nibble), *(tbl[*j]), *picked);
             set j = *j + 1u;
@@ -361,9 +361,9 @@ func p256_point_to_affine_bytes(p: P256Point, x_out: &[32u]u8, y_out: &[32u]u8):
 
 @internal
 func p256_point_to_uncompressed(p: P256Point): [65u]u8 {
-    let out = @var_uninit([65u]u8);
-    let xb = @var_uninit([32u]u8);
-    let yb = @var_uninit([32u]u8);
+    let out = var @uninit([65u]u8);
+    let xb = var @uninit([32u]u8);
+    let yb = var @uninit([32u]u8);
     let _ok = p256_point_to_affine_bytes(p, xb, yb);
     set out[0u] = 0x04_u8;
     Memory::copy_bytes(out[1u], xb[0u], 32u);
@@ -373,9 +373,9 @@ func p256_point_to_uncompressed(p: P256Point): [65u]u8 {
 
 @internal
 func p256_point_to_compressed(p: P256Point): [33u]u8 {
-    let out = @var_uninit([33u]u8);
-    let xb = @var_uninit([32u]u8);
-    let yb = @var_uninit([32u]u8);
+    let out = var @uninit([33u]u8);
+    let xb = var @uninit([32u]u8);
+    let yb = var @uninit([32u]u8);
     let _ok = p256_point_to_affine_bytes(p, xb, yb);
     set out[0u] = 0x02_u8 | (*(yb[31u]) & 1_u8);
     Memory::copy_bytes(out[1u], xb[0u], 32u);
@@ -390,8 +390,8 @@ func p256_parse_public_point(pub_bytes: View$[u8]): Result$[P256Point] {
         if (prefix != 0x04_u8) {
             return Result$[P256Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        let xb = @var_uninit([32u]u8);
-        let yb = @var_uninit([32u]u8);
+        let xb = var @uninit([32u]u8);
+        let yb = var @uninit([32u]u8);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
         Memory::copy_bytes(yb[0u], @offset(pub_bytes.data, 33i), 32u);
         let x = u256_from_be_bytes(xb);
@@ -416,7 +416,7 @@ func p256_parse_public_point(pub_bytes: View$[u8]): Result$[P256Point] {
         if (prefix != 0x02_u8 && prefix != 0x03_u8) {
             return Result$[P256Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        let xb = @var_uninit([32u]u8);
+        let xb = var @uninit([32u]u8);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
         let x = u256_from_be_bytes(xb);
         if (u256_gte(x, P256_P)) {
@@ -446,17 +446,17 @@ func p256_sign_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]
     if (!u256_is_valid_scalar(d, P256_N)) {
         return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let db = @var(digest);
+    let db = var digest;
     let z = u256_reduce_once(u256_from_be_bytes(db), P256_N);
-    let drbg = @var(rfc6979_sha256_init(secret, digest, P256_N, extra));
+    let drbg = var rfc6979_sha256_init(secret, digest, P256_N, extra);
     let dm = p256_sc_to_mont(d);
     let zm = p256_sc_to_mont(z);
 
     while (true) {
         let k = rfc6979_sha256_next_k(drbg, P256_N);
         let pt = p256_point_mul(p256_point_generator(), k);
-        let rx_b = @var_uninit([32u]u8);
-        let ry_b = @var_uninit([32u]u8);
+        let rx_b = var @uninit([32u]u8);
+        let ry_b = var @uninit([32u]u8);
         if (!p256_point_to_affine_bytes(pt, rx_b, ry_b)) {
             continue;
         }
@@ -472,9 +472,9 @@ func p256_sign_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]
         if (u256_is_zero(s)) {
             continue;
         }
-        let sig = @var_uninit([64u]u8);
-        let rb = @var_uninit([32u]u8);
-        let sb_out = @var_uninit([32u]u8);
+        let sig = var @uninit([64u]u8);
+        let rb = var @uninit([32u]u8);
+        let sb_out = var @uninit([32u]u8);
         u256_to_be_bytes(r, rb);
         u256_to_be_bytes(s, sb_out);
         Memory::copy_bytes(sig[0u], rb[0u], 32u);
@@ -527,7 +527,7 @@ let P256::SIGNATURE_SIZE: usize = 64u;
 /// 使用 `rng` 拒绝采样生成一对合法的 P-256 密钥对（生产环境请使用密码学安全随机源）。
 @public
 func P256::generate_keypair(rng: &Random): P256Keypair {
-    let secret = @var(u256_sample_scalar(rng, P256_N));
+    let secret = var u256_sample_scalar(rng, P256_N);
     let d = u256_from_be_bytes(secret);
     let pt = p256_point_mul(p256_point_generator(), d);
     let kp = P256Keypair{
@@ -607,8 +607,8 @@ func P256::diffie_hellman(secret: &readonly [32u]u8, peer_public: View$[u8]): Re
         return Result$[[32u]u8]::Error{ (pt_res as ::Error) };
     }
     let shared_pt = p256_point_mul((pt_res as ::Value), d);
-    let x_out = @var_uninit([32u]u8);
-    let y_out = @var_uninit([32u]u8);
+    let x_out = var @uninit([32u]u8);
+    let y_out = var @uninit([32u]u8);
     if (!p256_point_to_affine_bytes(shared_pt, x_out, y_out)) {
         return Result$[[32u]u8]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
@@ -634,7 +634,7 @@ func P256::sign_prehashed(secret: &readonly [32u]u8, digest: [32u]u8): Result$[[
 /// 使用 SHA-256 与 RFC 6979 §3.6 混合随机熵（Hedged Nonce）对 `message` 生成 P-256 ECDSA 签名。
 @public
 func P256::sign_with_random(secret: &readonly [32u]u8, message: View$[u8], rng: &Random): Result$[[64u]u8] {
-    let extra = @var_uninit([32u]u8);
+    let extra = var @uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](extra));
     let digest = Sha256::hash(message);
     let res = p256_sign_core(secret, digest, View$[u8]::from_array$[32u](extra));
@@ -651,9 +651,9 @@ func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [
     }
     let q_pt = (pt_res as ::Value);
 
-    let sig_buf = @var(signature);
-    let rb = @var_uninit([32u]u8);
-    let sb = @var_uninit([32u]u8);
+    let sig_buf = var signature;
+    let rb = var @uninit([32u]u8);
+    let sb = var @uninit([32u]u8);
     Memory::copy_bytes(rb[0u], sig_buf[0u], 32u);
     Memory::copy_bytes(sb[0u], sig_buf[32u], 32u);
     let r = u256_from_be_bytes(rb);
@@ -662,7 +662,7 @@ func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
 
-    let db = @var(digest);
+    let db = var digest;
     let z = u256_reduce_once(u256_from_be_bytes(db), P256_N);
     let w = p256_sc_inv(p256_sc_to_mont(s));
     let u1 = p256_sc_from_mont(p256_sc_mul(p256_sc_to_mont(z), w));
@@ -672,8 +672,8 @@ func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [
     let p2 = p256_point_mul(q_pt, u2);
     let sum_pt = p256_point_add(p1, p2);
 
-    let x_out = @var_uninit([32u]u8);
-    let y_out = @var_uninit([32u]u8);
+    let x_out = var @uninit([32u]u8);
+    let y_out = var @uninit([32u]u8);
     if (!p256_point_to_affine_bytes(sum_pt, x_out, y_out)) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }

@@ -211,14 +211,14 @@ struct MemoryChecker {
 
 @internal
 func mc_lock(mc: &MemoryChecker) {
-    let backoff = @var(1u);
+    let backoff = var 1u;
     while (true) {
         if (Atomic::load_relaxed$[u32](mc.lock) == 0_u32) {
             if (Atomic::cas_weak_acquire_relaxed$[u32](mc.lock, 0_u32, 1_u32) is ::Success) {
                 return;
             }
         }
-        let i = @var(0u);
+        let i = var 0u;
         while (*i < *backoff) {
             Atomic::spin_loop();
             set i = *i + 1u;
@@ -257,9 +257,9 @@ func mc_write_hex_usize(w: &Writer, value: usize) {
         w_str(w, "0");
         return;
     }
-    let buf = @var_uninit([16u]u8);
-    let pos = @var(16u);
-    let v = @var(value);
+    let buf = var @uninit([16u]u8);
+    let pos = var 16u;
+    let v = var value;
     while (*v != 0u) {
         set pos = *pos - 1u;
         let nib = @itoi(isize, *v & 0xFu);
@@ -274,7 +274,7 @@ func mc_write_hex_u8(w: &Writer, value: u8) {
     let digits = "0123456789abcdef";
     let hi = @itoi(usize, (value >> 4u) & 0x0F_u8);
     let lo = @itoi(usize, value & 0x0F_u8);
-    let out = @var([4u]u8{ b'0', b'x', *@offset(digits.data, hi), *@offset(digits.data, lo) });
+    let out = var [4u]u8{ b'0', b'x', *@offset(digits.data, hi), *@offset(digits.data, lo) };
     Writer::write(w, View$[u8]::from_array$[4u](out));
 }
 
@@ -294,7 +294,7 @@ func mc_emit_violation(mode: ViolationMode, msg: String) {
 
 @internal
 func mc_hash_ptr(ptr: usize): usize {
-    let x = @var(@itoi(u64, ptr));
+    let x = var @itoi(u64, ptr);
     set x = (*x ^ (*x >> 30u)) * 0xBF58_476D_1CE4_E5B9_u64;
     set x = (*x ^ (*x >> 27u)) * 0x94D0_49BB_1331_11EB_u64;
     set x = *x ^ (*x >> 31u);
@@ -312,7 +312,7 @@ func mc_table_mut(mc: &MemoryChecker): &McRecord {
 @internal
 func mc_raw_insert(slots: &McRecord, cap: usize, rec: McRecord) {
     let mask = cap - 1u;
-    let idx = @var(mc_hash_ptr(rec.ptr) & mask);
+    let idx = var mc_hash_ptr(rec.ptr) & mask;
     while (true) {
         let slot = @offset(slots, *idx);
         if (*(slot.state) != MC_SLOT_LIVE) {
@@ -325,9 +325,9 @@ func mc_raw_insert(slots: &McRecord, cap: usize, rec: McRecord) {
 
 @internal
 func mc_compact_inline(mc: &MemoryChecker) {
-    let tmp = @var(@zeroed([64u]McRecord));
-    let count = @var(0u);
-    let i = @var(0u);
+    let tmp = var @zeroed([64u]McRecord);
+    let count = var 0u;
+    let i = var 0u;
     while (*i < MC_INLINE_CAP) {
         let rec = *(mc.inline_slots[*i]);
         if (rec.state == MC_SLOT_LIVE) {
@@ -337,7 +337,7 @@ func mc_compact_inline(mc: &MemoryChecker) {
         set i = *i + 1u;
     }
     Memory::zero$[McRecord](mc.inline_slots[0u], MC_INLINE_CAP);
-    let j = @var(0u);
+    let j = var 0u;
     while (*j < *count) {
         mc_raw_insert(mc.inline_slots[0u], MC_INLINE_CAP, *(tmp[*j]));
         set j = *j + 1u;
@@ -361,7 +361,7 @@ func mc_ensure_slot(mc: &MemoryChecker): bool {
     }
 
     // Choose next table capacity: keep current capacity when tombstones caused rehash, else 2x.
-    let new_cap = @var(cap);
+    let new_cap = var cap;
     if ((live + 1u) * 10u > cap * 5u || *(mc.spill_slots) == @null(&McRecord)) {
         let doubled = usize::checked_mul(cap, 2u);
         if (doubled is ::Error) {
@@ -376,7 +376,7 @@ func mc_ensure_slot(mc: &MemoryChecker): bool {
     }
     let new_slots = alloc_res as ::Value;
     let old_slots = mc_table_mut(mc);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < cap) {
         let rec = *@offset(old_slots, *i);
         if (rec.state == MC_SLOT_LIVE) {
@@ -397,8 +397,8 @@ func mc_ensure_slot(mc: &MemoryChecker): bool {
 func mc_insert_record(mc: &MemoryChecker, rec: McRecord) {
     let slots = mc_table_mut(mc);
     let mask = *(mc.table_cap) - 1u;
-    let idx = @var(mc_hash_ptr(rec.ptr) & mask);
-    let first_tombstone = @var(Option$[usize]::None);
+    let idx = var mc_hash_ptr(rec.ptr) & mask;
+    let first_tombstone = var Option$[usize]::None;
     while (true) {
         let slot = @offset(slots, *idx);
         let st = *(slot.state);
@@ -423,8 +423,8 @@ func mc_insert_record(mc: &MemoryChecker, rec: McRecord) {
 func mc_find_slot(mc: &MemoryChecker, ptr: usize): Option$[usize] {
     let slots = mc_table_mut(mc);
     let mask = *(mc.table_cap) - 1u;
-    let idx = @var(mc_hash_ptr(ptr) & mask);
-    let probed = @var(0u);
+    let idx = var mc_hash_ptr(ptr) & mask;
+    let probed = var 0u;
     while (*probed < *(mc.table_cap)) {
         let slot = @offset(slots, *idx);
         let st = *(slot.state);
@@ -456,7 +456,7 @@ func mc_record_freed(mc: &MemoryChecker, rec: McRecord) {
 @internal
 func mc_find_freed(mc: &readonly MemoryChecker, ptr: usize): Option$[McFreedRecord] {
     let cur = *(mc.freed_cursor);
-    let step = @var(0u);
+    let step = var 0u;
     while (*step < MC_FREED_RING_CAP) {
         let idx = (cur + MC_FREED_RING_CAP - 1u - *step) & (MC_FREED_RING_CAP - 1u);
         let entry = *(mc.freed_ring[idx]);
@@ -503,7 +503,7 @@ func mc_check_block_guards(rec: McRecord): McGuardCheck {
     }
     let user_ptr = @bitcast(&u8, rec.ptr);
     let front = @offset(user_ptr, -@itoi(isize, MC_GUARD_BYTES));
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < MC_GUARD_BYTES) {
         let b = *@offset(front, *i);
         if (b != MC_GUARD_FRONT_BYTE) {
@@ -618,9 +618,9 @@ func mc_handle_alloc(
     }
 
     let use_guard = *(mc.guard);
-    let prefix_len = @var(0u);
-    let raw_len = @var(len);
-    let raw_align = @var(align);
+    let prefix_len = var 0u;
+    let raw_len = var len;
+    let raw_align = var align;
     if (use_guard) {
         set prefix_len = mc_guard_prefix(align);
         if (*prefix_len > max_isize) {
@@ -642,7 +642,7 @@ func mc_handle_alloc(
     }
 
     let backing = *(mc.backing);
-    let res = @var(Result$[&u8]::Error{ Error::from_kind(ErrorKind::OutOfMemory) });
+    let res = var Result$[&u8]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     if (zeroed) {
         set res = Allocator::alloc_raw_zeroed(backing, *raw_len, *raw_align);
     } else {
@@ -654,7 +654,7 @@ func mc_handle_alloc(
     }
 
     let raw_ptr = *res as ::Value;
-    let user_ptr = @var(raw_ptr);
+    let user_ptr = var raw_ptr;
     if (use_guard) {
         set user_ptr = @offset(raw_ptr, *prefix_len);
         // Write 32B redzones before publishing slot so concurrent check_guards never sees uninit guards.
@@ -668,7 +668,7 @@ func mc_handle_alloc(
 
     let id = *(mc.next_id);
     set mc.next_id = id + 1_u64;
-    let guarded_flag = @var(0_u8);
+    let guarded_flag = var 0_u8;
     if (use_guard) {
         set guarded_flag = 1_u8;
     }
@@ -714,14 +714,14 @@ func mc_handle_resize_or_remap(
     has_violation: &bool,
     post: &McPostWork
 ): &u8 {
-    let op_label = @var("resize");
+    let op_label = var "resize";
     if (is_remap) {
         set op_label = "realloc";
     }
     let addr = @bitcast(usize, old_ref);
     let slot_opt = mc_find_slot(mc, addr);
     if (slot_opt is ::None) {
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
         let freed_opt = mc_find_freed(mc, addr);
         if (freed_opt is ::Some) {
             let fr = freed_opt as ::Some;
@@ -760,7 +760,7 @@ func mc_handle_resize_or_remap(
 
     if (old_len != rec.len || align != rec.align) {
         mc_stat_inc_locked(mc.mismatch_violations);
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
         w_str(w, "MemoryChecker violation: ");
         w_str(w, *op_label);
         if (old_len != rec.len) {
@@ -793,7 +793,7 @@ func mc_handle_resize_or_remap(
     let gchk = mc_check_block_guards(rec);
     if (!gchk.ok) {
         mc_stat_inc_locked(mc.guard_violations);
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
         mc_format_guard_violation(w, *op_label, rec, gchk, "");
         set diag_len = Writer::buffered_string(w).len;
         set has_violation = true;
@@ -836,11 +836,11 @@ func mc_handle_resize_or_remap(
         }
     }
 
-    let prefix_len = @var(0u);
-    let raw_ptr = @var(old_ref);
-    let old_raw_len = @var(old_len);
-    let new_raw_len = @var(new_len);
-    let raw_align = @var(align);
+    let prefix_len = var 0u;
+    let raw_ptr = var old_ref;
+    let old_raw_len = var old_len;
+    let new_raw_len = var new_len;
+    let raw_align = var align;
     if (rec.guarded != 0_u8) {
         set prefix_len = mc_guard_prefix(align);
         set raw_ptr = @offset(old_ref, -@itoi(isize, *prefix_len));
@@ -910,7 +910,7 @@ func mc_handle_resize_or_remap(
     }
 
     let new_raw_ptr = new_raw_res as ::Value;
-    let new_user_ptr = @var(new_raw_ptr);
+    let new_user_ptr = var new_raw_ptr;
     if (rec.guarded != 0_u8) {
         set new_user_ptr = @offset(new_raw_ptr, *prefix_len);
         mc_write_guards(*new_user_ptr, new_len);
@@ -976,7 +976,7 @@ func mc_handle_free(
     let addr = @bitcast(usize, old_ref);
     let slot_opt = mc_find_slot(mc, addr);
     if (slot_opt is ::None) {
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
         let freed_opt = mc_find_freed(mc, addr);
         if (freed_opt is ::Some) {
             let fr = freed_opt as ::Some;
@@ -1011,7 +1011,7 @@ func mc_handle_free(
 
     if (old_len != rec.len || align != rec.align) {
         mc_stat_inc_locked(mc.mismatch_violations);
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+        let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
         if (old_len != rec.len) {
             w_str(w, "MemoryChecker violation: free size mismatch on alloc #");
             w_fmt$[u64](w, rec.id);
@@ -1050,9 +1050,9 @@ func mc_handle_free(
     mc_stat_store_locked(mc.live_bytes_val, mc_stat_load_locked(mc.live_bytes_val) - rec.len);
     mc_stat_inc_locked(mc.total_frees);
 
-    let raw_ptr = @var(old_ref);
-    let raw_len = @var(rec.len);
-    let raw_align = @var(rec.align);
+    let raw_ptr = var old_ref;
+    let raw_len = var rec.len;
+    let raw_align = var rec.align;
     if (rec.guarded != 0_u8) {
         let prefix_len = mc_guard_prefix(rec.align);
         set raw_ptr = @offset(old_ref, -@itoi(isize, prefix_len));
@@ -1083,11 +1083,11 @@ func mc_proc(
     align: usize
 ): &u8 {
     let mc = @bitcast(&MemoryChecker, ctx);
-    let diag_buf = @var_uninit([1024u]u8);
-    let diag_len = @var(0u);
-    let has_violation = @var(false);
-    let result = @var(@null(&u8));
-    let post = @var(mc_post_work_empty());
+    let diag_buf = var @uninit([1024u]u8);
+    let diag_len = var 0u;
+    let has_violation = var false;
+    let result = var @null(&u8);
+    let post = var mc_post_work_empty();
 
     mc_lock(mc);
     let mode = *(mc.violation_mode);
@@ -1153,7 +1153,7 @@ func mc_proc(
         );
         mc_unlock(mc);
     } else if (*(post.is_deferred_free)) {
-        let skip_backing_free = @var(false);
+        let skip_backing_free = var false;
         let rec = *(post.free_rec);
         if (rec.guarded != 0_u8) {
             let gchk = mc_check_block_guards(rec);
@@ -1162,7 +1162,7 @@ func mc_proc(
                 mc_stat_inc_locked(mc.guard_violations);
                 mc_unlock(mc);
                 if (!(*has_violation)) {
-                    let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+                    let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
                     mc_format_guard_violation(w, "free", rec, gchk, "");
                     set diag_len = Writer::buffered_string(w).len;
                     set has_violation = true;
@@ -1209,7 +1209,7 @@ func MemoryChecker::new_with_options(
     backing: Allocator,
     options: MemoryCheckerOptions
 ): MemoryChecker {
-    let meta = @var(backing);
+    let meta = var backing;
     if (options.meta_allocator is ::Some) {
         set meta = options.meta_allocator as ::Some;
     }
@@ -1319,14 +1319,14 @@ func mc_scan_guards_impl(
     emit_mode: ViolationMode,
     msg: String
 ): bool {
-    let diag_buf = @var_uninit([1024u]u8);
-    let diag_len = @var(0u);
-    let failed = @var(false);
+    let diag_buf = var @uninit([1024u]u8);
+    let diag_len = var 0u;
+    let failed = var false;
 
     mc_lock(mc);
     let slots = mc_table_mut(mc);
     let cap = *(mc.table_cap);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < cap) {
         let rec = *@offset(slots, *i);
         if (rec.state == MC_SLOT_LIVE && rec.guarded != 0_u8) {
@@ -1334,7 +1334,7 @@ func mc_scan_guards_impl(
             if (!chk.ok) {
                 mc_stat_inc_locked(mc.guard_violations);
                 if (!(*failed)) {
-                    let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf)));
+                    let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
                     mc_format_guard_violation(w, "check_guards", rec, chk, msg);
                     set diag_len = Writer::buffered_string(w).len;
                     set failed = true;
@@ -1363,14 +1363,14 @@ func MemoryChecker::check_guards(mc: &MemoryChecker): bool {
 
 @internal
 func mc_check_leaks_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: String) {
-    let buf = @var_uninit([1024u]u8);
-    let out_len = @var(0u);
-    let has_leaks = @var(false);
+    let buf = var @uninit([1024u]u8);
+    let out_len = var 0u;
+    let has_leaks = var false;
 
     mc_lock(mc);
     let leaks = mc_stat_load_locked(mc.live_allocs);
     if (leaks > 0u) {
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[1024u](buf)));
+        let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](buf));
         w_str(w, label);
         w_str(w, " failed: leaked ");
         w_fmt$[usize](w, leaks);
@@ -1380,8 +1380,8 @@ func mc_check_leaks_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: St
 
         let slots = mc_table_mut(mc);
         let cap = *(mc.table_cap);
-        let shown = @var(0u);
-        let i = @var(0u);
+        let shown = var 0u;
+        let i = var 0u;
         while (*i < cap && *shown < MC_MAX_REPORTED_LEAKS) {
             let rec = *@offset(slots, *i);
             if (rec.state == MC_SLOT_LIVE) {
@@ -1423,7 +1423,7 @@ func mc_check_leaks_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: St
 
 @internal
 func mc_check_clean_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: String) {
-    let guard_mode = @var(ViolationMode::Fail);
+    let guard_mode = var ViolationMode::Fail;
     if (fatal) {
         set guard_mode = ViolationMode::Abort;
     }
@@ -1438,8 +1438,8 @@ func mc_check_clean_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: St
 
     let total_v = df + inf + mm + gv;
     if (total_v > 0u) {
-        let buf = @var_uninit([768u]u8);
-        let w = @var(Writer::truncating(Slice$[u8]::from_array$[768u](buf)));
+        let buf = var @uninit([768u]u8);
+        let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
         w_str(w, label);
         w_str(w, " failed: ");
         w_fmt$[usize](w, total_v);

@@ -1,8 +1,8 @@
 // Precomputed slice-by-8 lookup tables for Crc32 (IEEE), Crc32c (Castagnoli),
 // Crc64 (ECMA-182/XZ), and Crc64Iso (ISO-3309).
 
-@internal
-let CRC32_IEEE_T8: &readonly [8u][256u]u32 = @const([8u][256u]u32{
+@internal @const
+let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
     [256u]u32{
         0x0000_0000_u32,
         0x7707_3096_u32,
@@ -2067,10 +2067,10 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = @const([8u][256u]u32{
         0xEAE1_0678_u32,
         0x264B_06E6_u32,
     },
-});
+};
 
-@internal
-let CRC32_CAST_T8: &readonly [8u][256u]u32 = @const([8u][256u]u32{
+@internal @const
+let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
     [256u]u32{
         0x0000_0000_u32,
         0xF26B_8303_u32,
@@ -4135,10 +4135,10 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = @const([8u][256u]u32{
         0x5629_4D82_u32,
         0x1F15_30A5_u32,
     },
-});
+};
 
-@internal
-let CRC64_ECMA_T8: &readonly [8u][256u]u64 = @const([8u][256u]u64{
+@internal @const
+let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
     [256u]u64{
         0x0000_0000_0000_0000_u64,
         0xB32E_4CBE_03A7_5F6F_u64,
@@ -6203,10 +6203,10 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = @const([8u][256u]u64{
         0x8D71_E202_6952_B624_u64,
         0x57CF_77AD_AED5_E964_u64,
     },
-});
+};
 
-@internal
-let CRC64_ISO_T8: &readonly [8u][256u]u64 = @const([8u][256u]u64{
+@internal @const
+let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
     [256u]u64{
         0x0000_0000_0000_0000_u64,
         0x01B0_0000_0000_0000_u64,
@@ -8271,4 +8271,4 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = @const([8u][256u]u64{
         0x3600_0000_0000_0091_u64,
         0xC300_0000_0000_0090_u64,
     },
-});
+};

@@ -25,15 +25,15 @@ func bn_zero(n: usize): BigUint {
 
 @internal
 func bn_from_u64(v: u64, n: usize): BigUint {
-    let r = @var(bn_zero(n));
+    let r = var bn_zero(n);
     set r.l[0u] = v;
     return *r;
 }
 
 @internal
 func bn_is_zero(a: &readonly BigUint): bool {
-    let acc = @var(0_u64);
-    let i = @var(0u);
+    let acc = var 0_u64;
+    let i = var 0u;
     while (*i < *(a.n)) {
         set acc = *acc | *(a.l[*i]);
         set i = *i + 1u;
@@ -46,8 +46,8 @@ func bn_equal(a: &readonly BigUint, b: &readonly BigUint): bool {
     if (*(a.n) != *(b.n)) {
         return false;
     }
-    let diff = @var(0_u64);
-    let i = @var(0u);
+    let diff = var 0_u64;
+    let i = var 0u;
     while (*i < *(a.n)) {
         set diff = *diff | (*(a.l[*i]) ^ *(b.l[*i]));
         set i = *i + 1u;
@@ -60,7 +60,7 @@ func bn_ct_select_mask_into(m: u64, when_true: &readonly BigUint, when_false: &r
     let inv = ~m;
     let n = *(when_true.n);
     set out.n = n;
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < n) {
         set out.l[*i] = (*(when_true.l[*i]) & m) | (*(when_false.l[*i]) & inv);
         set i = *i + 1u;
@@ -75,8 +75,8 @@ func bn_ct_select_into(cond: bool, when_true: &readonly BigUint, when_false: &re
 @internal
 func bn_gte(a: &readonly BigUint, b: &readonly BigUint): bool {
     let n = *(a.n);
-    let brw = @var(0_u64);
-    let i = @var(0u);
+    let brw = var 0_u64;
+    let i = var 0u;
     while (*i < n) {
         let ai = *(a.l[*i]);
         let bi = *(b.l[*i]);
@@ -91,7 +91,7 @@ func bn_gte(a: &readonly BigUint, b: &readonly BigUint): bool {
 
 @internal
 func bn_bit_len(a: &readonly BigUint): usize {
-    let i = @var(*(a.n));
+    let i = var *(a.n);
     while (*i > 0u) {
         set i = *i - 1u;
         let w = *(a.l[*i]);
@@ -105,7 +105,7 @@ func bn_bit_len(a: &readonly BigUint): usize {
 @internal
 func bn_from_be_bytes(src: View$[u8], n: usize, out: &BigUint): bool {
     // Strip leading zeros to verify value fits in n limbs
-    let start = @var(0u);
+    let start = var 0u;
     while (*start < src.len && *@offset(src.data, @itoi(isize, *start)) == 0_u8) {
         set start = *start + 1u;
     }
@@ -115,7 +115,7 @@ func bn_from_be_bytes(src: View$[u8], n: usize, out: &BigUint): bool {
     }
     set out.l = @zeroed([64u]u64);
     set out.n = n;
-    let idx = @var(0u);
+    let idx = var 0u;
     while (*idx < eff_len) {
         let byte_val = *@offset(src.data, @itoi(isize, src.len - 1u - *idx));
         let limb = *idx >> 3u;
@@ -131,8 +131,8 @@ func bn_from_be_bytes_exact(src: View$[u8], n: usize, out: &BigUint): bool {
     set out.l = @zeroed([64u]u64);
     set out.n = n;
     let cap_bytes = n * 8u;
-    let overflow = @var(0_u8);
-    let idx = @var(0u);
+    let overflow = var 0_u8;
+    let idx = var 0u;
     while (*idx < src.len) {
         let byte_val = *@offset(src.data, @itoi(isize, src.len - 1u - *idx));
         if (*idx < cap_bytes) {
@@ -149,7 +149,7 @@ func bn_from_be_bytes_exact(src: View$[u8], n: usize, out: &BigUint): bool {
 
 @internal
 func bn_to_be_bytes(a: &readonly BigUint, dst: Slice$[u8]) {
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < dst.len) {
         let idx = dst.len - 1u - *i;
         let limb = idx >> 3u;
@@ -171,9 +171,9 @@ func if_limb_byte(a: &readonly BigUint, limb: usize, shift: usize): u8 {
 @internal
 func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
     let n = *(m.n);
-    let s = @var_uninit([64u]u64);
-    let c = @var(0_u64);
-    let i = @var(0u);
+    let s = var @uninit([64u]u64);
+    let c = var 0_u64;
+    let i = var 0u;
     while (*i < n) {
         let ai = *(a.l[*i]);
         let bi = *(b.l[*i]);
@@ -186,8 +186,8 @@ func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
         set i = *i + 1u;
     }
 
-    let d = @var_uninit([64u]u64);
-    let brw = @var(0_u64);
+    let d = var @uninit([64u]u64);
+    let brw = var 0_u64;
     set i = 0u;
     while (*i < n) {
         let si = *(s[*i]);
@@ -214,9 +214,9 @@ func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
 @internal
 func bn_sub_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
     let n = *(m.n);
-    let d = @var_uninit([64u]u64);
-    let brw = @var(0_u64);
-    let i = @var(0u);
+    let d = var @uninit([64u]u64);
+    let brw = var 0_u64;
+    let i = var 0u;
     while (*i < n) {
         let ai = *(a.l[*i]);
         let bi = *(b.l[*i]);
@@ -229,8 +229,8 @@ func bn_sub_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
         set i = *i + 1u;
     }
 
-    let adj = @var_uninit([64u]u64);
-    let c = @var(0_u64);
+    let adj = var @uninit([64u]u64);
+    let c = var 0_u64;
     set i = 0u;
     while (*i < n) {
         let di = *(d[*i]);
@@ -257,8 +257,8 @@ func bn_sub_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
 // Compute -m0^-1 mod 2^64 for odd m0 (6 Newton-Raphson rounds).
 @internal
 func bn_mont_inv64(m0: u64): u64 {
-    let inv = @var(1_u64);
-    let k = @var(0u);
+    let inv = var 1_u64;
+    let k = var 0u;
     while (*k < 6u) {
         set inv = *inv * (2_u64 - m0 * (*inv));
         set k = *k + 1u;
@@ -273,9 +273,9 @@ func bn_mont_ctx_init(m: &readonly BigUint, ctx: &MontCtx) {
     set ctx.m0_inv = bn_mont_inv64(*(m.l[0u]));
 
     // Compute R1 = 2^(64*n) mod m and R2 = 2^(128*n) mod m via modular doubling.
-    let acc = @var(bn_from_u64(1_u64, n));
+    let acc = var bn_from_u64(1_u64, n);
     let total_bits = n * 64u;
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < total_bits) {
         bn_add_mod(acc, acc, m, acc);
         set i = *i + 1u;
@@ -296,13 +296,13 @@ func bn_mont_ctx_init(m: &readonly BigUint, ctx: &MontCtx) {
 func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
     let n = *(ctx.m.n);
     let m0_inv = *(ctx.m0_inv);
-    let t = @var(@zeroed([65u]u64));
+    let t = var @zeroed([65u]u64);
 
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < n) {
         let ai = *(a.l[*i]);
-        let c = @var(0_u64);
-        let j = @var(0u);
+        let c = var 0_u64;
+        let j = var 0u;
         while (*j < n) {
             let bj = *(b.l[*j]);
             let p_lo = ai * bj;
@@ -348,8 +348,8 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         set i = *i + 1u;
     }
 
-    let d = @var_uninit([64u]u64);
-    let brw = @var(0_u64);
+    let d = var @uninit([64u]u64);
+    let brw = var 0_u64;
     set i = 0u;
     while (*i < n) {
         let ti = *(t[*i]);
@@ -380,7 +380,7 @@ func bn_to_mont(a: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
 
 @internal
 func bn_from_mont(a_mont: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
-    let one = @var(bn_from_u64(1_u64, *(ctx.m.n)));
+    let one = var bn_from_u64(1_u64, *(ctx.m.n));
     bn_mont_mul(a_mont, one, ctx, out);
 }
 
@@ -389,18 +389,18 @@ func bn_from_mont(a_mont: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUi
 @internal
 func bn_mod_pow_ct(base: &readonly BigUint, exp: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
     let n = *(ctx.m.n);
-    let tbl = @var_uninit([16u]BigUint);
+    let tbl = var @uninit([16u]BigUint);
     set tbl[0u] = *(ctx.r1);
     bn_to_mont(base, ctx, tbl[1u]);
-    let i = @var(2u);
+    let i = var 2u;
     while (*i < 16u) {
         bn_mont_mul(tbl[*i - 1u], tbl[1u], ctx, tbl[*i]);
         set i = *i + 1u;
     }
 
-    let acc = @var(*(ctx.r1));
-    let picked = @var(bn_zero(n));
-    let win = @var(*(exp.n) * 16u);
+    let acc = var *(ctx.r1);
+    let picked = var bn_zero(n);
+    let win = var *(exp.n) * 16u;
     while (*win > 0u) {
         set win = *win - 1u;
         bn_mont_mul(acc, acc, ctx, acc);
@@ -413,7 +413,7 @@ func bn_mod_pow_ct(base: &readonly BigUint, exp: &readonly BigUint, ctx: &readon
         let nibble = @itoi(usize, (*(exp.l[limb_idx]) >> shift) & 15_u64);
 
         set picked = *(tbl[0u]);
-        let j = @var(1u);
+        let j = var 1u;
         while (*j < 16u) {
             bn_ct_select_mask_into(ct_eq_usize_mask_u64(*j, nibble), tbl[*j], picked, picked);
             set j = *j + 1u;
@@ -430,11 +430,11 @@ func bn_mod_pow_ct(base: &readonly BigUint, exp: &readonly BigUint, ctx: &readon
 // Fast public-exponent modular exponentiation: out = base^e mod m (for public e, e.g. 65537).
 @internal
 func bn_mod_pow_u64(base: &readonly BigUint, e: u64, ctx: &readonly MontCtx, out: &BigUint) {
-    let base_m = @var(bn_zero(*(ctx.m.n)));
+    let base_m = var bn_zero(*(ctx.m.n));
     bn_to_mont(base, ctx, base_m);
-    let acc = @var(*(ctx.r1));
+    let acc = var *(ctx.r1);
     let bits = 64u - @itoi(usize, u64::leading_zeros(e));
-    let bit = @var(bits);
+    let bit = var bits;
     while (*bit > 0u) {
         set bit = *bit - 1u;
         bn_mont_mul(acc, acc, ctx, acc);
@@ -449,9 +449,9 @@ func bn_mod_pow_u64(base: &readonly BigUint, e: u64, ctx: &readonly MontCtx, out
 @internal
 func bn_mod_wide(c: &readonly BigUint, p_ctx: &readonly MontCtx, out: &BigUint) {
     let k = *(p_ctx.m.n);
-    let c_lo = @var(bn_zero(k));
-    let c_hi = @var(bn_zero(k));
-    let i = @var(0u);
+    let c_lo = var bn_zero(k);
+    let c_hi = var bn_zero(k);
+    let i = var 0u;
     while (*i < k) {
         if (*i < *(c.n)) {
             set c_lo.l[*i] = *(c.l[*i]);
@@ -461,8 +461,8 @@ func bn_mod_wide(c: &readonly BigUint, p_ctx: &readonly MontCtx, out: &BigUint) 
         }
         set i = *i + 1u;
     }
-    let lo_red = @var(bn_zero(k));
-    let hi_red = @var(bn_zero(k));
+    let lo_red = var bn_zero(k);
+    let hi_red = var bn_zero(k);
     bn_mont_mul(c_lo, p_ctx.r1, p_ctx, lo_red);
     bn_mont_mul(c_hi, p_ctx.r2, p_ctx, hi_red);
     bn_add_mod(lo_red, hi_red, p_ctx.m, out);
@@ -475,11 +475,11 @@ func bn_mul_full(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
     let nb = *(b.n);
     set out.l = @zeroed([64u]u64);
     set out.n = na + nb;
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < na) {
         let ai = *(a.l[*i]);
-        let c = @var(0_u64);
-        let j = @var(0u);
+        let c = var 0_u64;
+        let j = var 0u;
         while (*j < nb) {
             let bj = *(b.l[*j]);
             let p_lo = ai * bj;
@@ -500,8 +500,8 @@ func bn_mul_full(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
 // Add a smaller (k-limb) integer into a larger (2*k-limb) integer in place.
 @internal
 func bn_add_inplace(dst: &BigUint, addend: &readonly BigUint) {
-    let c = @var(0_u64);
-    let i = @var(0u);
+    let c = var 0_u64;
+    let i = var 0u;
     while (*i < *(dst.n)) {
         let bi = if_limb_val(addend, *i);
         let di = *(dst.l[*i]);
@@ -529,8 +529,8 @@ func bn_is_one(a: &readonly BigUint): bool {
     if (n == 0u) {
         return false;
     }
-    let acc = @var(*(a.l[0u]) ^ 1_u64);
-    let i = @var(1u);
+    let acc = var *(a.l[0u]) ^ 1_u64;
+    let i = var 1u;
     while (*i < n) {
         set acc = *acc | *(a.l[*i]);
         set i = *i + 1u;
@@ -542,8 +542,8 @@ func bn_is_one(a: &readonly BigUint): bool {
 func bn_sub_raw(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
     let n = *(a.n);
     set out.n = n;
-    let brw = @var(0_u64);
-    let i = @var(0u);
+    let brw = var 0_u64;
+    let i = var 0u;
     while (*i < n) {
         let ai = *(a.l[*i]);
         let bi = *(b.l[*i]);
@@ -563,9 +563,9 @@ func bn_sub_raw(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
 func bn_div2_mod(a: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
     let n = *(m.n);
     let is_odd = (*(a.l[0u]) & 1_u64) != 0_u64;
-    let carry = @var(0_u64);
-    let tmp = @var_uninit([64u]u64);
-    let i = @var(0u);
+    let carry = var 0_u64;
+    let tmp = var @uninit([64u]u64);
+    let i = var 0u;
     if (is_odd) {
         while (*i < n) {
             let ai = *(a.l[*i]);
@@ -585,7 +585,7 @@ func bn_div2_mod(a: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
         }
     }
     set out.n = n;
-    let top_carry = @var(*carry);
+    let top_carry = var *carry;
     set i = n;
     while (*i > 0u) {
         set i = *i - 1u;
@@ -603,12 +603,12 @@ func bn_mod_inv_odd(a: &readonly BigUint, m: &readonly BigUint, out: &BigUint): 
         return false;
     }
     let n = *(m.n);
-    let u = @var(*a);
-    let v = @var(*m);
-    let x1 = @var(bn_from_u64(1_u64, n));
-    let x2 = @var(bn_zero(n));
+    let u = var *a;
+    let v = var *m;
+    let x1 = var bn_from_u64(1_u64, n);
+    let x2 = var bn_zero(n);
 
-    let ok = @var(false);
+    let ok = var false;
     while (true) {
         if (bn_is_one(u)) {
             set out.l = *(x1.l);
@@ -655,8 +655,8 @@ func bn_mod_inv_odd(a: &readonly BigUint, m: &readonly BigUint, out: &BigUint): 
 @internal
 func bn_sub_u64(a: &readonly BigUint, v: u64, out: &BigUint) {
     set out.n = *(a.n);
-    let brw = @var(v);
-    let i = @var(0u);
+    let brw = var v;
+    let i = var 0u;
     while (*i < *(a.n)) {
         let ai = *(a.l[*i]);
         let diff = ai - *brw;
@@ -679,9 +679,9 @@ struct DivRemU64 {
 // Exact division of (hi * 2^64 + lo) by d, requiring hi < d and d >= 1.
 @internal
 func u128_div_rem_u64(hi: u64, lo: u64, d: u64): DivRemU64 {
-    let rem = @var(hi);
-    let quo = @var(0_u64);
-    let bit = @var(64u);
+    let rem = var hi;
+    let quo = var 0_u64;
+    let bit = var 64u;
     while (*bit > 0u) {
         set bit = *bit - 1u;
         let carry_out = (*rem >> 63u) != 0_u64;
@@ -697,8 +697,8 @@ func u128_div_rem_u64(hi: u64, lo: u64, d: u64): DivRemU64 {
 
 @internal
 func bn_mod_u64(a: &readonly BigUint, d: u64): u64 {
-    let rem = @var(0_u64);
-    let i = @var(*(a.n));
+    let rem = var 0_u64;
+    let i = var *(a.n);
     while (*i > 0u) {
         set i = *i - 1u;
         let qr = u128_div_rem_u64(*rem, *(a.l[*i]), d);
@@ -709,8 +709,8 @@ func bn_mod_u64(a: &readonly BigUint, d: u64): u64 {
 
 @internal
 func u64_gcd(a: u64, b: u64): u64 {
-    let x = @var(a);
-    let y = @var(b);
+    let x = var a;
+    let y = var b;
     while (*y != 0_u64) {
         let t = *x % *y;
         set x = *y;
@@ -726,11 +726,11 @@ func u64_mod_inv(r: u64, m: u64): u64 {
         return 0_u64;
     }
     // Unsigned extended Euclidean algorithm tracking parity of sign (t_neg).
-    let old_r = @var(m);
-    let cur_r = @var(r);
-    let old_t = @var(0_u64);
-    let cur_t = @var(1_u64);
-    let cur_neg = @var(false);
+    let old_r = var m;
+    let cur_r = var r;
+    let old_t = var 0_u64;
+    let cur_t = var 1_u64;
+    let cur_neg = var false;
 
     while (*cur_r != 0_u64) {
         let q = *old_r / *cur_r;
@@ -767,9 +767,9 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
     let n = *(m.n);
 
     // tmp = k * m + 1 in n + 1 limbs
-    let tmp = @var(@zeroed([65u]u64));
-    let c = @var(1_u64);
-    let i = @var(0u);
+    let tmp = var @zeroed([65u]u64);
+    let c = var 1_u64;
+    let i = var 0u;
     while (*i < n) {
         let mi = *(m.l[*i]);
         let p_lo = k * mi;
@@ -785,7 +785,7 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
     // Divide tmp[0..=n] by e -> exact quotient fits in n limbs
     set out.l = @zeroed([64u]u64);
     set out.n = n;
-    let rem = @var(*(tmp[n]));
+    let rem = var *(tmp[n]);
     set i = n;
     while (*i > 0u) {
         set i = *i - 1u;
@@ -871,8 +871,8 @@ let RSA_SMALL_PRIMES: [64u]u64 = [64u]u64{
 
 @internal
 func bn_shr1_inplace(a: &BigUint) {
-    let carry = @var(0_u64);
-    let i = @var(*(a.n));
+    let carry = var 0_u64;
+    let i = var *(a.n);
     while (*i > 0u) {
         set i = *i - 1u;
         let w = *(a.l[*i]);
@@ -884,15 +884,15 @@ func bn_shr1_inplace(a: &BigUint) {
 @internal
 func bn_miller_rabin_round(ctx: &readonly MontCtx, d: &readonly BigUint, s: usize, base: &readonly BigUint): bool {
     let n = *(ctx.m.n);
-    let neg_one = @var(bn_zero(n));
+    let neg_one = var bn_zero(n);
     bn_sub_mod(ctx.m, ctx.r1, ctx.m, neg_one);
 
     // x = base^d mod m (kept in Montgomery domain)
-    let base_m = @var(bn_zero(n));
+    let base_m = var bn_zero(n);
     bn_to_mont(base, ctx, base_m);
-    let x = @var(*(ctx.r1));
+    let x = var *(ctx.r1);
     let d_bits = bn_bit_len(d);
-    let bit = @var(d_bits);
+    let bit = var d_bits;
     while (*bit > 0u) {
         set bit = *bit - 1u;
         bn_mont_mul(x, x, ctx, x);
@@ -904,7 +904,7 @@ func bn_miller_rabin_round(ctx: &readonly MontCtx, d: &readonly BigUint, s: usiz
     if (bn_equal(x, ctx.r1) || bn_equal(x, neg_one)) {
         return true;
     }
-    let r = @var(1u);
+    let r = var 1u;
     while (*r < s) {
         bn_mont_mul(x, x, ctx, x);
         if (bn_equal(x, neg_one)) {
@@ -930,10 +930,10 @@ func bn_is_perfect_square(a: &readonly BigUint): bool {
     }
 
     let n = *(a.n);
-    let rem = @var(*a);
-    let res = @var(bn_zero(n));
-    let trial = @var(bn_zero(n));
-    let bit_pos = @var(((bits - 1u) >> 1u) << 1u);
+    let rem = var *a;
+    let res = var bn_zero(n);
+    let trial = var bn_zero(n);
+    let bit_pos = var ((bits - 1u) >> 1u) << 1u;
 
     while (true) {
         // trial = res + (1 << bit_pos)
@@ -941,8 +941,8 @@ func bn_is_perfect_square(a: &readonly BigUint): bool {
         set trial.n = n;
         let w_idx = *bit_pos >> 6u;
         let add_bit = 1_u64 << (*bit_pos & 63u);
-        let c = @var(add_bit);
-        let k = @var(w_idx);
+        let c = var add_bit;
+        let k = var w_idx;
         while (*k < n && *c != 0_u64) {
             let old = *(trial.l[*k]);
             let sum = old + *c;
@@ -968,9 +968,9 @@ func bn_is_perfect_square(a: &readonly BigUint): bool {
 // Compute Jacobi symbol (a / n) for odd n >= 1.
 @internal
 func u64_jacobi(a_in: u64, n_in: u64): i32 {
-    let a = @var(a_in % n_in);
-    let n = @var(n_in);
-    let res = @var(1_i32);
+    let a = var a_in % n_in;
+    let n = var n_in;
+    let res = var 1_i32;
     while (*a != 0_u64) {
         while ((*a & 1_u64) == 0_u64) {
             set a = *a >> 1u;
@@ -997,8 +997,8 @@ func u64_jacobi(a_in: u64, n_in: u64): i32 {
 @internal
 func bn_jacobi_i64(d_signed: i64, n: &readonly BigUint): i32 {
     let n_mod4 = *(n.l[0u]) & 3_u64;
-    let sign = @var(1_i32);
-    let a = @var(0_u64);
+    let sign = var 1_i32;
+    let a = var 0_u64;
     if (d_signed < 0_i64) {
         if (n_mod4 == 3_u64) {
             set sign = -1_i32;
@@ -1017,18 +1017,18 @@ func bn_jacobi_i64(d_signed: i64, n: &readonly BigUint): i32 {
 @internal
 func bn_signed_i64_to_mont(val: i64, ctx: &readonly MontCtx, out: &BigUint) {
     let n = *(ctx.m.n);
-    let mag = @var(0_u64);
+    let mag = var 0_u64;
     let neg = val < 0_i64;
     if (neg) {
         set mag = @itoi(u64, -val);
     } else {
         set mag = @itoi(u64, val);
     }
-    let raw = @var(bn_from_u64(*mag, n));
-    let tmp = @var(bn_zero(n));
+    let raw = var bn_from_u64(*mag, n);
+    let tmp = var bn_zero(n);
     bn_to_mont(raw, ctx, tmp);
     if (neg) {
-        let zero = @var(bn_zero(n));
+        let zero = var bn_zero(n);
         bn_sub_mod(zero, tmp, ctx.m, out);
     } else {
         set out.l = *(tmp.l);
@@ -1047,11 +1047,11 @@ func bn_strong_lucas_test(cand: &readonly BigUint, ctx: &readonly MontCtx): bool
     let bits = bn_bit_len(cand);
 
     // Selfridge Method A: first D in 5, -7, 9, -11, 13, -15, ... with Jacobi(D, n) == -1.
-    let d_val = @var(0_i64);
-    let k = @var(0_i64);
+    let d_val = var 0_i64;
+    let k = var 0_i64;
     while (*k < 1000_i64) {
         let mag = 2_i64 * (*k) + 5_i64;
-        let d_try = @var(mag);
+        let d_try = var mag;
         if ((*k & 1_i64) != 0_i64) {
             set d_try = -mag;
         }
@@ -1071,8 +1071,8 @@ func bn_strong_lucas_test(cand: &readonly BigUint, ctx: &readonly MontCtx): bool
     }
 
     let q_val = (1_i64 - *d_val) / 4_i64;
-    let d_m = @var(bn_zero(n));
-    let q_m = @var(bn_zero(n));
+    let d_m = var bn_zero(n);
+    let q_m = var bn_zero(n);
     bn_signed_i64_to_mont(*d_val, ctx, d_m);
     bn_signed_i64_to_mont(q_val, ctx, q_m);
     if (bn_is_zero(q_m)) {
@@ -1080,9 +1080,9 @@ func bn_strong_lucas_test(cand: &readonly BigUint, ctx: &readonly MontCtx): bool
     }
 
     // Factor delta = cand + 1 = d * 2^s with d odd (allow 1 extra limb if cand = 2^(64*n) - 1).
-    let delta = @var(bn_zero(n));
-    let c = @var(1_u64);
-    let i = @var(0u);
+    let delta = var bn_zero(n);
+    let c = var 1_u64;
+    let i = var 0u;
     while (*i < n) {
         let old = *(cand.l[*i]);
         let sum = old + *c;
@@ -1098,22 +1098,22 @@ func bn_strong_lucas_test(cand: &readonly BigUint, ctx: &readonly MontCtx): bool
         set delta.n = n + 1u;
     }
 
-    let s = @var(0u);
+    let s = var 0u;
     while ((*(delta.l[0u]) & 1_u64) == 0_u64) {
         bn_shr1_inplace(delta);
         set s = *s + 1u;
     }
 
     // Binary Lucas chain (P = 1) in Montgomery domain: compute U_d, V_d, Q^d (mod cand).
-    let u = @var(*(ctx.r1));
-    let v = @var(*(ctx.r1));
-    let qk = @var(*q_m);
-    let t1 = @var(bn_zero(n));
-    let t2 = @var(bn_zero(n));
-    let t3 = @var(bn_zero(n));
+    let u = var *(ctx.r1);
+    let v = var *(ctx.r1);
+    let qk = var *q_m;
+    let t1 = var bn_zero(n);
+    let t2 = var bn_zero(n);
+    let t3 = var bn_zero(n);
 
     let d_bits = bn_bit_len(delta);
-    let bit = @var(d_bits - 1u);
+    let bit = var d_bits - 1u;
     while (*bit > 0u) {
         set bit = *bit - 1u;
 
@@ -1143,7 +1143,7 @@ func bn_strong_lucas_test(cand: &readonly BigUint, ctx: &readonly MontCtx): bool
         return true;
     }
 
-    let r = @var(1u);
+    let r = var 1u;
     while (*r < *s) {
         // V_{2k} = V_k^2 - 2*Qk, Qk = Qk^2
         bn_mont_mul(v, v, ctx, t2);
@@ -1172,7 +1172,7 @@ func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize):
     }
 
     // Small prime trial division
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 64u) {
         let p = RSA_SMALL_PRIMES[*i];
         if (bits <= 10u && *(cand.l[0u]) == p) {
@@ -1188,19 +1188,19 @@ func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize):
     }
 
     let n = *(cand.n);
-    let d = @var(bn_zero(n));
+    let d = var bn_zero(n);
     bn_sub_u64(cand, 1_u64, d);
-    let s = @var(0u);
+    let s = var 0u;
     while ((*(d.l[0u]) & 1_u64) == 0_u64) {
         bn_shr1_inplace(d);
         set s = *s + 1u;
     }
 
-    let ctx = @var_uninit(MontCtx);
+    let ctx = var @uninit(MontCtx);
     bn_mont_ctx_init(cand, ctx);
 
     // 1. Baillie-PSW: base-2 Miller-Rabin followed by Strong Lucas probable prime test.
-    let base = @var(bn_from_u64(2_u64, n));
+    let base = var bn_from_u64(2_u64, n);
     if (!bn_miller_rabin_round(ctx, d, *s, base)) {
         return false;
     }
@@ -1209,14 +1209,14 @@ func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize):
     }
 
     // 2. Additional random Miller-Rabin bases for cryptographic prime generation.
-    let max_a = @var(0xFFFF_FFFF_FFFF_FFFF_u64);
+    let max_a = var 0xFFFF_FFFF_FFFF_FFFF_u64;
     if (bits <= 64u && *(cand.l[0u]) <= *max_a) {
         set max_a = *(cand.l[0u]) - 1_u64;
     }
     if (*max_a <= 3_u64) {
         return true;
     }
-    let r = @var(1u);
+    let r = var 1u;
     while (*r < rounds) {
         let a_val = u64::random_range(rng, 3_u64, *max_a);
         set base = bn_from_u64(a_val, n);
@@ -1232,8 +1232,8 @@ func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize):
 func bn_generate_prime(rng: &Random, prime_bits: usize, e: u64, out: &BigUint) {
     let k = (prime_bits + 63u) >> 6u;
     let byte_len = prime_bits >> 3u;
-    let buf = @var_uninit([256u]u8);
-    let cand = @var(bn_zero(k));
+    let buf = var @uninit([256u]u8);
+    let cand = var bn_zero(k);
 
     while (true) {
         Random::fill(rng, Slice$[u8]{ data = buf[0u], len = byte_len });
@@ -1243,7 +1243,7 @@ func bn_generate_prime(rng: &Random, prime_bits: usize, e: u64, out: &BigUint) {
         let _ok = bn_from_be_bytes(View$[u8]{ data = buf[0u], len = byte_len }, k, cand);
 
         // Quick check gcd(e, p - 1) == 1 before primality testing
-        let pm1 = @var(bn_zero(k));
+        let pm1 = var bn_zero(k);
         bn_sub_u64(cand, 1_u64, pm1);
         if (u64_gcd(bn_mod_u64(pm1, e), e) != 1_u64) {
             continue;

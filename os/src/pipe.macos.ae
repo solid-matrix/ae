@@ -26,7 +26,7 @@ func os_pipe_is_writable(inner: &readonly OsPipe): bool {
 
 @internal
 func os_pipe_open(): Result$[OsPipe] {
-    let fds = @var([2u]i32{ -1_i32, -1_i32 });
+    let fds = var [2u]i32{ -1_i32, -1_i32 };
     if (macos::pipe(fds) != 0_i32) {
         return Result$[OsPipe]::Error{ macos::last_error() };
     }
@@ -83,7 +83,7 @@ func os_pipe_shutdown_write(inner: &OsPipe): Status {
 
 @internal
 func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize] {
-    let chunk = @var(dst.len);
+    let chunk = var dst.len;
     if (*chunk > MACOS_MAX_IO_CHUNK) {
         set chunk = MACOS_MAX_IO_CHUNK;
     }
@@ -104,7 +104,7 @@ func os_pipe_read(inner: &OsPipe, dst: Slice$[u8]): Result$[usize] {
 
 @internal
 func os_pipe_write(inner: &OsPipe, src: View$[u8]): Result$[usize] {
-    let chunk = @var(src.len);
+    let chunk = var src.len;
     if (*chunk > MACOS_MAX_IO_CHUNK) {
         set chunk = MACOS_MAX_IO_CHUNK;
     }

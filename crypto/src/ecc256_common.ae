@@ -68,8 +68,8 @@ func u256_to_be_bytes(a: U256, dst: &[32u]u8) {
 
 @internal
 func u256_gte(a: U256, b: U256): bool {
-    let brw = @var(0_u64);
-    let i = @var(0u);
+    let brw = var 0_u64;
+    let i = var 0u;
     while (*i < 4u) {
         let ai = a.l[*i];
         let bi = b.l[*i];
@@ -84,9 +84,9 @@ func u256_gte(a: U256, b: U256): bool {
 
 @internal
 func u256_add_mod(a: U256, b: U256, m: U256): U256 {
-    let s = @var_uninit([4u]u64);
-    let c = @var(0_u64);
-    let i = @var(0u);
+    let s = var @uninit([4u]u64);
+    let c = var 0_u64;
+    let i = var 0u;
     while (*i < 4u) {
         let ai = a.l[*i];
         let bi = b.l[*i];
@@ -99,8 +99,8 @@ func u256_add_mod(a: U256, b: U256, m: U256): U256 {
         set i = *i + 1u;
     }
 
-    let d = @var_uninit([4u]u64);
-    let brw = @var(0_u64);
+    let d = var @uninit([4u]u64);
+    let brw = var 0_u64;
     set i = 0u;
     while (*i < 4u) {
         let si = *(s[*i]);
@@ -120,9 +120,9 @@ func u256_add_mod(a: U256, b: U256, m: U256): U256 {
 
 @internal
 func u256_sub_mod(a: U256, b: U256, m: U256): U256 {
-    let d = @var_uninit([4u]u64);
-    let brw = @var(0_u64);
-    let i = @var(0u);
+    let d = var @uninit([4u]u64);
+    let brw = var 0_u64;
+    let i = var 0u;
     while (*i < 4u) {
         let ai = a.l[*i];
         let bi = b.l[*i];
@@ -135,8 +135,8 @@ func u256_sub_mod(a: U256, b: U256, m: U256): U256 {
         set i = *i + 1u;
     }
 
-    let adj = @var_uninit([4u]u64);
-    let c = @var(0_u64);
+    let adj = var @uninit([4u]u64);
+    let c = var 0_u64;
     set i = 0u;
     while (*i < 4u) {
         let di = *(d[*i]);
@@ -161,12 +161,12 @@ func u256_neg_mod(a: U256, m: U256): U256 {
 // Constant-time CIOS Montgomery multiplication: returns (a * b * R^-1) mod m, where R = 2^256.
 @internal
 func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
-    let t = @var([5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 });
-    let i = @var(0u);
+    let t = var [5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 };
+    let i = var 0u;
     while (*i < 4u) {
         let ai = a.l[*i];
-        let c = @var(0_u64);
-        let j = @var(0u);
+        let c = var 0_u64;
+        let j = var 0u;
         while (*j < 4u) {
             let p_lo = ai * b.l[*j];
             let p_hi = Intrinsics::mul_high_u64(ai, b.l[*j]);
@@ -209,8 +209,8 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
         set i = *i + 1u;
     }
 
-    let d = @var_uninit([4u]u64);
-    let brw = @var(0_u64);
+    let d = var @uninit([4u]u64);
+    let brw = var 0_u64;
     set i = 0u;
     while (*i < 4u) {
         let ti = *(t[*i]);
@@ -237,8 +237,8 @@ func u256_mont_sq(a: U256, m: U256, m0_inv: u64): U256 {
 // Constant-time modular exponentiation in Montgomery domain: base_mont^exp mod m.
 @internal
 func u256_mont_pow(base_mont: U256, exp: U256, r1: U256, m: U256, m0_inv: u64): U256 {
-    let acc = @var(r1);
-    let bit = @var(256u);
+    let acc = var r1;
+    let bit = var 256u;
     while (*bit > 0u) {
         set bit = *bit - 1u;
         set acc = u256_mont_sq(*acc, m, m0_inv);
@@ -251,9 +251,9 @@ func u256_mont_pow(base_mont: U256, exp: U256, r1: U256, m: U256, m0_inv: u64): 
 
 @internal
 func u256_reduce_once(a: U256, m: U256): U256 {
-    let d = @var_uninit([4u]u64);
-    let brw = @var(0_u64);
-    let i = @var(0u);
+    let d = var @uninit([4u]u64);
+    let brw = var 0_u64;
+    let i = var 0u;
     while (*i < 4u) {
         let ai = a.l[*i];
         let mi = m.l[*i];
@@ -275,7 +275,7 @@ func u256_is_valid_scalar(a: U256, n: U256): bool {
 
 @internal
 func u256_sample_scalar(rng: &Random, n: U256): [32u]u8 {
-    let buf = @var_uninit([32u]u8);
+    let buf = var @uninit([32u]u8);
     while (true) {
         Random::fill(rng, Slice$[u8]::from_array$[32u](buf));
         let s = u256_from_be_bytes(buf);
@@ -303,23 +303,23 @@ func rfc6979_sha256_init(
     order_n: U256,
     extra: View$[u8]
 ): Rfc6979Sha256 {
-    let d_buf = @var(digest);
+    let d_buf = var digest;
     let h_red = u256_reduce_once(u256_from_be_bytes(d_buf), order_n);
-    let bh = @var_uninit([32u]u8);
+    let bh = var @uninit([32u]u8);
     u256_to_be_bytes(h_red, bh);
 
-    let k = @var(@zeroed([32u]u8));
-    let v = @var(@zeroed([32u]u8));
-    let i = @var(0u);
+    let k = var @zeroed([32u]u8);
+    let v = var @zeroed([32u]u8);
+    let i = var 0u;
     while (*i < 32u) {
         set v[*i] = 0x01_u8;
         set i = *i + 1u;
     }
-    let sep0 = @var([1u]u8{ 0x00_u8 });
-    let sep1 = @var([1u]u8{ 0x01_u8 });
+    let sep0 = var [1u]u8{ 0x00_u8 };
+    let sep1 = var [1u]u8{ 0x01_u8 };
 
     // K = HMAC(K, V || 0x00 || bx || bh [|| extra])
-    let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](k)));
+    let hm = var HmacSha256::make(View$[u8]::from_array$[32u](k));
     HmacSha256::update(hm, View$[u8]::from_array$[32u](v));
     HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
     HmacSha256::update(hm, View$[u8]::from_array$[32u](secret));
@@ -352,14 +352,14 @@ func rfc6979_sha256_init(
 
 @internal
 func rfc6979_sha256_next_k(drbg: &Rfc6979Sha256, order_n: U256): U256 {
-    let sep0 = @var([1u]u8{ 0x00_u8 });
+    let sep0 = var [1u]u8{ 0x00_u8 };
     while (true) {
         set drbg.v = HmacSha256::mac(
             View$[u8]::from_array$[32u](drbg.k),
             View$[u8]::from_array$[32u](drbg.v)
         );
         let cand = u256_from_be_bytes(drbg.v);
-        let hm = @var(HmacSha256::make(View$[u8]::from_array$[32u](drbg.k)));
+        let hm = var HmacSha256::make(View$[u8]::from_array$[32u](drbg.k));
         HmacSha256::update(hm, View$[u8]::from_array$[32u](drbg.v));
         HmacSha256::update(hm, View$[u8]::from_array$[1u](sep0));
         set drbg.k = HmacSha256::finish(hm);

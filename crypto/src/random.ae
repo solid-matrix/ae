@@ -58,7 +58,7 @@ func chacha_rng_core_make(seed: &readonly [32u]u8, stream: u64, double_rounds: u
 
 @internal
 func chacha_rng_core_fill(c: &ChaChaRngCore, dst: Slice$[u8]) {
-    let offset = @var(0u);
+    let offset = var 0u;
     while (*offset < dst.len) {
         if (*(c.buf_pos) == 64u) {
             chacha_block_bytes(c.state, *(c.double_rounds), c.buf);
@@ -82,14 +82,14 @@ func chacha_rng_core_fill(c: &ChaChaRngCore, dst: Slice$[u8]) {
 
 @internal
 func chacha_rng_core_next_u32(c: &ChaChaRngCore): u32 {
-    let b = @var_uninit([4u]u8);
+    let b = var @uninit([4u]u8);
     chacha_rng_core_fill(c, Slice$[u8]::from_array$[4u](b));
     return load_le_u32(b[0u]);
 }
 
 @internal
 func chacha_rng_core_next_u64(c: &ChaChaRngCore): u64 {
-    let b = @var_uninit([8u]u8);
+    let b = var @uninit([8u]u8);
     chacha_rng_core_fill(c, Slice$[u8]::from_array$[8u](b));
     return load_le_u64(b[0u]);
 }
@@ -261,7 +261,7 @@ func SplitMix64::make(seed: u64): SplitMix64 {
 /// 生成下一个 64 位伪随机整数。
 @public
 func SplitMix64::next_u64(r: &SplitMix64): u64 {
-    let z = @var(*(r.state) + 0x9E37_79B9_7F4A_7C15_u64);
+    let z = var *(r.state) + 0x9E37_79B9_7F4A_7C15_u64;
     set r.state = *z;
     set z = (*z ^ (*z >> 30u)) * 0xBF58_476D_1CE4_E5B9_u64;
     set z = (*z ^ (*z >> 27u)) * 0x94D0_49BB_1331_11EB_u64;
@@ -271,8 +271,8 @@ func SplitMix64::next_u64(r: &SplitMix64): u64 {
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
 func SplitMix64::fill(r: &SplitMix64, dst: Slice$[u8]) {
-    let offset = @var(0u);
-    let tmp = @var_uninit([8u]u8);
+    let offset = var 0u;
+    let tmp = var @uninit([8u]u8);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], SplitMix64::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);
@@ -291,13 +291,13 @@ func SplitMix64::as_random(r: &SplitMix64): Random {
 // Xoshiro256++ & Xoshiro256** (Blackman & Vigna)
 // =========================================================================
 
-@internal
-let XOSHIRO256_JUMP: &readonly [4u]u64 = @const([4u]u64{
+@internal @const
+let XOSHIRO256_JUMP: &readonly [4u]u64 = var [4u]u64{
     0x180E_C6D3_3CFD_0ABA_u64,
     0xD5A6_1266_F0C9_392C_u64,
     0xA958_2618_E03F_C9AA_u64,
     0x39AB_DC45_29B1_661C_u64,
-});
+};
 
 @internal
 func xoshiro256_step(s: &[4u]u64) {
@@ -312,7 +312,7 @@ func xoshiro256_step(s: &[4u]u64) {
 
 @internal
 func xoshiro256_seed(seed: u64): [4u]u64 {
-    let sm = @var(SplitMix64::make(seed));
+    let sm = var SplitMix64::make(seed);
     return [4u]u64{
         SplitMix64::next_u64(sm),
         SplitMix64::next_u64(sm),
@@ -323,14 +323,14 @@ func xoshiro256_seed(seed: u64): [4u]u64 {
 
 @internal
 func xoshiro256_jump(s: &[4u]u64) {
-    let s0 = @var(0_u64);
-    let s1 = @var(0_u64);
-    let s2 = @var(0_u64);
-    let s3 = @var(0_u64);
-    let i = @var(0u);
+    let s0 = var 0_u64;
+    let s1 = var 0_u64;
+    let s2 = var 0_u64;
+    let s3 = var 0_u64;
+    let i = var 0u;
     while (*i < 4u) {
         let j = *(XOSHIRO256_JUMP[*i]);
-        let b = @var(0u);
+        let b = var 0u;
         while (*b < 64u) {
             if ((j & (1_u64 << *b)) != 0_u64) {
                 set s0 = *s0 ^ *(s[0u]);
@@ -387,8 +387,8 @@ func Xoshiro256PlusPlus::jump(r: &Xoshiro256PlusPlus) {
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
 func Xoshiro256PlusPlus::fill(r: &Xoshiro256PlusPlus, dst: Slice$[u8]) {
-    let offset = @var(0u);
-    let tmp = @var_uninit([8u]u8);
+    let offset = var 0u;
+    let tmp = var @uninit([8u]u8);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], Xoshiro256PlusPlus::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);
@@ -441,8 +441,8 @@ func Xoshiro256StarStar::jump(r: &Xoshiro256StarStar) {
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
 func Xoshiro256StarStar::fill(r: &Xoshiro256StarStar, dst: Slice$[u8]) {
-    let offset = @var(0u);
-    let tmp = @var_uninit([8u]u8);
+    let offset = var 0u;
+    let tmp = var @uninit([8u]u8);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], Xoshiro256StarStar::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);
@@ -476,10 +476,10 @@ func pcg32_step(r: &Pcg32) {
 /// 使用种子 `seed` 与流序号 `stream` 构造 PCG32（遵循官方 O'Neill 播种步骤）。
 @public
 func Pcg32::make(seed: u64, stream: u64): Pcg32 {
-    let r = @var(Pcg32{
+    let r = var Pcg32{
         state = 0_u64,
         inc = (stream << 1u) | 1_u64,
-    });
+    };
     pcg32_step(r);
     set r.state = *(r.state) + seed;
     pcg32_step(r);
@@ -499,8 +499,8 @@ func Pcg32::next_u32(r: &Pcg32): u32 {
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
 func Pcg32::fill(r: &Pcg32, dst: Slice$[u8]) {
-    let offset = @var(0u);
-    let tmp = @var_uninit([4u]u8);
+    let offset = var 0u;
+    let tmp = var @uninit([4u]u8);
     while (*offset < dst.len) {
         store_le_u32(tmp[0u], Pcg32::next_u32(r));
         let take = usize::min(4u, dst.len - *offset);
@@ -547,12 +547,12 @@ func pcg64_step(r: &Pcg64) {
 func Pcg64::with_stream(seed_hi: u64, seed_lo: u64, stream_hi: u64, stream_lo: u64): Pcg64 {
     let inc_hi = (stream_hi << 1u) | (stream_lo >> 63u);
     let inc_lo = (stream_lo << 1u) | 1_u64;
-    let r = @var(Pcg64{
+    let r = var Pcg64{
         state_hi = 0_u64,
         state_lo = 0_u64,
         inc_hi = inc_hi,
         inc_lo = inc_lo,
-    });
+    };
     pcg64_step(r);
     let add_lo = *(r.state_lo) + seed_lo;
     let carry = @itoi(u64, @bitcast(u8, add_lo < *(r.state_lo)));
@@ -565,7 +565,7 @@ func Pcg64::with_stream(seed_hi: u64, seed_lo: u64, stream_hi: u64, stream_lo: u
 /// 使用 64 位种子构造默认流 PCG64。
 @public
 func Pcg64::make(seed: u64): Pcg64 {
-    let sm = @var(SplitMix64::make(seed));
+    let sm = var SplitMix64::make(seed);
     let s_hi = SplitMix64::next_u64(sm);
     let s_lo = SplitMix64::next_u64(sm);
     return Pcg64::with_stream(s_hi, s_lo, 0_u64, 0_u64);
@@ -582,8 +582,8 @@ func Pcg64::next_u64(r: &Pcg64): u64 {
 /// 填充伪随机字节到 `dst`（实现 `core::Random` 契约）。
 @public
 func Pcg64::fill(r: &Pcg64, dst: Slice$[u8]) {
-    let offset = @var(0u);
-    let tmp = @var_uninit([8u]u8);
+    let offset = var 0u;
+    let tmp = var @uninit([8u]u8);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], Pcg64::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);

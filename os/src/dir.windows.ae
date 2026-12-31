@@ -23,7 +23,7 @@ func win_find_name_is_dots(name: &readonly [260u]u16): bool {
 func win_find_name_len(name: &readonly [260u]u16): usize {
     let ptr = name[0u];
     let z = Simd$[u16, 8u]::zero();
-    let i = @var(0u);
+    let i = var 0u;
     while (*i + 8u <= 260u) {
         let v = Simd$[u16, 8u]::unaligned_load(@offset(ptr, *i));
         let hit = SimdMask$[u16, 8u]::first_true(Simd$[u16, 8u]::lanes_equal(v, z));
@@ -46,13 +46,13 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 @internal
 func os_dir_open(path: String): Result$[OsDir] {
     // Verify path exists and is a directory so regular files reliably return NotDirectory.
-    let wp_check = @var_uninit(WinWidePath);
+    let wp_check = var @uninit(WinWidePath);
     let st_chk = win_wide_fs_path_init(wp_check, path, "");
     if (st_chk is ::Error) {
         return Result$[OsDir]::Error{ st_chk as ::Error };
     }
     let attrs = windows::GetFileAttributesW(win_wide_path_ptr(wp_check));
-    let chk_err = @var(0_u32);
+    let chk_err = var 0_u32;
     if (attrs == windows::INVALID_FILE_ATTRIBUTES) {
         set chk_err = windows::GetLastError();
     }
@@ -64,11 +64,11 @@ func os_dir_open(path: String): Result$[OsDir] {
         return Result$[OsDir]::Error{ Error::from_kind(ErrorKind::NotDirectory) };
     }
 
-    let suffix = @var("\\*");
+    let suffix = var "\\*";
     if (path.len > 0u && fs_is_path_sep(*String::at(path, path.len - 1u))) {
         set suffix = "*";
     }
-    let wp = @var_uninit(WinWidePath);
+    let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, *suffix);
     if (st is ::Error) {
         return Result$[OsDir]::Error{ st as ::Error };
@@ -77,7 +77,7 @@ func os_dir_open(path: String): Result$[OsDir] {
         win_wide_path_destroy(wp);
     }
 
-    let data = @var(@zeroed(windows::Win32FindDataW));
+    let data = var @zeroed(windows::Win32FindDataW);
     let h = windows::FindFirstFileW(win_wide_path_ptr(wp), data);
     if (h == windows::INVALID_HANDLE_VALUE) {
         let code = windows::GetLastError();

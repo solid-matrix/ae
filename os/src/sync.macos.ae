@@ -154,17 +154,17 @@ func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
 
 @internal
 func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status {
-    let secs = @var(Duration::seconds(timeout));
-    let nanos = @var(Duration::subsecond_nanoseconds(timeout));
+    let secs = var Duration::seconds(timeout);
+    let nanos = var Duration::subsecond_nanoseconds(timeout);
     let max_s = @itoi(u64, i64::MAX);
     if (*secs > max_s) {
         set secs = max_s;
         set nanos = 999_999_999_u32;
     }
-    let rel = @var(macos::Timespec{
+    let rel = var macos::Timespec{
         tv_sec = @itoi(i64, *secs),
         tv_nsec = @itoi(i64, *nanos),
-    });
+    };
     let rc = macos::pthread_cond_timedwait_relative_np(cv.raw, m.raw, rel);
     if (rc == 0_i32 || rc == macos::EINTR) {
         return Status::Success;

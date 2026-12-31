@@ -24,19 +24,19 @@ let X25519::KEY_SIZE: usize = 32u;
 /// > 安全提示：常规密钥交换请优先使用 `X25519::diffie_hellman`，它会自动拒绝导致全零共享密钥的低阶点。
 @public
 func X25519::scalarmult(scalar: &readonly [32u]u8, u_coord: [32u]u8): [32u]u8 {
-    let k = @var(*scalar);
+    let k = var *scalar;
     set k[0u] = *(k[0u]) & 248_u8;
     set k[31u] = (*(k[31u]) & 127_u8) | 64_u8;
 
-    let u_buf = @var(u_coord);
+    let u_buf = var u_coord;
     let x_1 = fe_from_bytes(u_buf);
-    let x_2 = @var(fe_one());
-    let z_2 = @var(fe_zero());
-    let x_3 = @var(x_1);
-    let z_3 = @var(fe_one());
-    let swap = @var(false);
+    let x_2 = var fe_one();
+    let z_2 = var fe_zero();
+    let x_3 = var x_1;
+    let z_3 = var fe_one();
+    let swap = var false;
 
-    let t = @var(255u);
+    let t = var 255u;
     while (*t > 0u) {
         set t = *t - 1u;
         let kt = ((*(k[*t >> 3u]) >> (*t & 7u)) & 1_u8) != 0_u8;
@@ -70,7 +70,7 @@ func X25519::scalarmult(scalar: &readonly [32u]u8, u_coord: [32u]u8): [32u]u8 {
 /// 从 32 字节私钥引用派生对应的 X25519 公钥（基点 `u = 9`）。
 @public
 func X25519::public_from_secret(secret: &readonly [32u]u8): [32u]u8 {
-    let base = @var(@zeroed([32u]u8));
+    let base = var @zeroed([32u]u8);
     set base[0u] = 9_u8;
     return X25519::scalarmult(secret, *base);
 }
@@ -78,7 +78,7 @@ func X25519::public_from_secret(secret: &readonly [32u]u8): [32u]u8 {
 /// 使用密码学安全随机源 `rng` 生成一对 X25519 密钥对。
 @public
 func X25519::generate_keypair(rng: &Random): X25519Keypair {
-    let secret = @var_uninit([32u]u8);
+    let secret = var @uninit([32u]u8);
     Random::fill(rng, Slice$[u8]::from_array$[32u](secret));
     let kp = X25519::keypair_from_secret(secret);
     secure_zero$[[32u]u8](secret);
@@ -97,7 +97,7 @@ func X25519::keypair_from_secret(secret: &readonly [32u]u8): X25519Keypair {
 /// 执行 X25519 Diffie-Hellman 密钥交换（按只读引用接收私钥）；若结果为全零低阶点则返回 `ERR_LOW_ORDER_POINT`。
 @public
 func X25519::diffie_hellman(secret: &readonly [32u]u8, peer_public: [32u]u8): Result$[[32u]u8] {
-    let shared = @var(X25519::scalarmult(secret, peer_public));
+    let shared = var X25519::scalarmult(secret, peer_public);
     if (ct_is_zero(View$[u8]::from_array$[32u](shared))) {
         return Result$[[32u]u8]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }

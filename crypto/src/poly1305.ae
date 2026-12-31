@@ -73,11 +73,11 @@ func poly1305_block(p: &Poly1305, block: &readonly u8, hibit: u64) {
     let d2 = poly_mul_add(poly_mul_add(poly_mul_add(PolyU128{ lo = 0_u64, hi = 0_u64 }, h0, r2), h1, r1), h2, r0);
 
     let c0 = (d0.lo >> 44u) | (d0.hi << 20u);
-    let nh0 = @var(d0.lo & 0x0FFF_FFFF_FFFF_u64);
+    let nh0 = var d0.lo & 0x0FFF_FFFF_FFFF_u64;
 
     let d1c = poly_add_u64(d1, c0);
     let c1 = (d1c.lo >> 44u) | (d1c.hi << 20u);
-    let nh1 = @var(d1c.lo & 0x0FFF_FFFF_FFFF_u64);
+    let nh1 = var d1c.lo & 0x0FFF_FFFF_FFFF_u64;
 
     let d2c = poly_add_u64(d2, c1);
     let c2 = (d2c.lo >> 42u) | (d2c.hi << 22u);
@@ -133,7 +133,7 @@ func Poly1305::update(p: &Poly1305, data: View$[u8]) {
         return;
     }
     let hibit = 1_u64 << 40u;
-    let offset = @var(0u);
+    let offset = var 0u;
     let cur = *(p.buf_len);
     if (cur > 0u) {
         let take = usize::min(16u - cur, data.len);
@@ -165,21 +165,21 @@ func Poly1305::as_writer(p: &Poly1305): Writer {
 /// 计算 16 字节 Poly1305 认证标签（不修改 `p` 的内部状态）。
 @public
 func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
-    let copy = @var(*p);
+    let copy = var *p;
     let rem = *(copy.buf_len);
     if (rem > 0u) {
-        let last = @var(@zeroed([16u]u8));
+        let last = var @zeroed([16u]u8);
         Memory::copy_bytes(last[0u], copy.buf[0u], rem);
         set last[rem] = 1_u8;
         poly1305_block(copy, last[0u], 0_u64);
     }
 
     // Full carry propagation
-    let h0 = @var(*(copy.h0));
-    let h1 = @var(*(copy.h1));
-    let h2 = @var(*(copy.h2));
+    let h0 = var *(copy.h0);
+    let h1 = var *(copy.h1);
+    let h2 = var *(copy.h2);
 
-    let c = @var(*h1 >> 44u);
+    let c = var *h1 >> 44u;
     set h1 = *h1 & 0x0FFF_FFFF_FFFF_u64;
     set h2 = *h2 + *c;
     set c = *h2 >> 42u;
@@ -199,10 +199,10 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
     set h1 = *h1 + *c;
 
     // Constant-time conditional subtraction of p = 2^130 - 5
-    let g0 = @var(*h0 + 5_u64);
+    let g0 = var *h0 + 5_u64;
     set c = *g0 >> 44u;
     set g0 = *g0 & 0x0FFF_FFFF_FFFF_u64;
-    let g1 = @var(*h1 + *c);
+    let g1 = var *h1 + *c;
     set c = *g1 >> 44u;
     set g1 = *g1 & 0x0FFF_FFFF_FFFF_u64;
     let g2 = (*h2 + *c) - (1_u64 << 42u);
@@ -219,7 +219,7 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
     let carry = @itoi(u64, @bitcast(u8, out0 < f0));
     let out1 = f1 + *(copy.pad1) + carry;
 
-    let out = @var_uninit([16u]u8);
+    let out = var @uninit([16u]u8);
     store_le_u64(out[0u], out0);
     store_le_u64(out[8u], out1);
     secure_zero$[Poly1305](copy);
@@ -229,7 +229,7 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
 /// 一次性计算 Poly1305 认证标签。
 @public
 func Poly1305::mac(key: &readonly [32u]u8, data: View$[u8]): [16u]u8 {
-    let p = @var(Poly1305::make(key));
+    let p = var Poly1305::make(key);
     Poly1305::update(p, data);
     let tag = Poly1305::finish(p);
     secure_zero$[Poly1305](p);
@@ -239,8 +239,8 @@ func Poly1305::mac(key: &readonly [32u]u8, data: View$[u8]): [16u]u8 {
 /// 以常量时间验证 `expected_tag` 是否与 `Poly1305::mac(key, data)` 一致。
 @public
 func Poly1305::verify(key: &readonly [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool {
-    let actual = @var(Poly1305::mac(key, data));
-    let exp = @var(expected_tag);
+    let actual = var Poly1305::mac(key, data);
+    let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[16u](actual), View$[u8]::from_array$[16u](exp));
     secure_zero$[[16u]u8](actual);
     return ok;

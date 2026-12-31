@@ -13,9 +13,9 @@ func make_test_root(dst: &Buffer, label: String): String {
     testing::assert_status_ok(Buffer::push_string(dst, label), @location());
     testing::assert_status_ok(Buffer::push_byte(dst, 95_u8), @location());
 
-    let rng = @var(Entropy::random());
+    let rng = var Entropy::random();
     let nonce = u64::random(rng);
-    let w = @var(Buffer::as_writer(dst));
+    let w = var Buffer::as_writer(dst);
     testing::assert_status_ok(u64::format(w, nonce, ""), @location());
 
     let root = Buffer::as_string(dst);
@@ -42,9 +42,9 @@ func test_file_kind_equal_and_format() {
     testing::assert(FileKind::equal(FileKind::File, FileKind::File), @location());
     testing::assert(!FileKind::equal(FileKind::File, FileKind::Directory), @location());
 
-    let raw = @var_uninit([32u]u8);
+    let raw = var @uninit([32u]u8);
     let slice = Slice$[u8]::from_array$[32u](raw);
-    let w = @var(Writer::from_slice(slice));
+    let w = var Writer::from_slice(slice);
 
     testing::assert_status_ok(FileKind::format(w, FileKind::File, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "file", @location());
@@ -70,13 +70,13 @@ func test_file_kind_equal_and_format() {
 
 @test
 func test_file_open_validation_and_closed_errors() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -85,7 +85,7 @@ func test_file_open_validation_and_closed_errors() {
         let _rm = FileSystem::remove_dir_all(root);
     }
 
-    let pbuf = @var(Buffer::new(alloc));
+    let pbuf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(pbuf);
     }
@@ -96,7 +96,7 @@ func test_file_open_validation_and_closed_errors() {
         ErrorKind::InvalidArgument,
         @location()
     );
-    let nul_arr = @var([3u]u8{ 97_u8, 0_u8, 98_u8 });
+    let nul_arr = var [3u]u8{ 97_u8, 0_u8, 98_u8 };
     let nul_str = String::from_view(View$[u8]::from_array$[3u](nul_arr));
     let _e2 = testing::assert_err_kind$[File](
         File::open(nul_str, FileAccess::Read, FileCreate::OpenExisting),
@@ -135,11 +135,9 @@ func test_file_open_validation_and_closed_errors() {
     );
 
     // CreateNew succeeds once, then AlreadyExists.
-    let f = @var(
-        testing::assert_ok$[File](
-            File::open(sample, FileAccess::ReadWrite, FileCreate::CreateNew),
-            @location()
-        )
+    let f = var testing::assert_ok$[File](
+        File::open(sample, FileAccess::ReadWrite, FileCreate::CreateNew),
+        @location()
     );
     testing::assert(File::is_valid(f), @location());
     let _e8 = testing::assert_err_kind$[File](
@@ -153,7 +151,7 @@ func test_file_open_validation_and_closed_errors() {
     testing::assert(!File::is_valid(f), @location());
     testing::assert_status_ok(File::close(f), @location());
 
-    let tmp = @var_uninit([8u]u8);
+    let tmp = var @uninit([8u]u8);
     let ts = Slice$[u8]::from_array$[8u](tmp);
     let _c1 = testing::assert_err_kind$[usize](File::read(f, ts), ErrorKind::Closed, @location());
     let _c2 = testing::assert_status_err_kind(
@@ -161,7 +159,7 @@ func test_file_open_validation_and_closed_errors() {
         ErrorKind::Closed,
         @location()
     );
-    let closed_buf = @var(Buffer::new(alloc));
+    let closed_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(closed_buf);
     }
@@ -199,13 +197,13 @@ func test_file_open_validation_and_closed_errors() {
 
 @test
 func test_file_io_seek_set_size_append_sync_and_meta() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -214,17 +212,15 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
         let _rm = FileSystem::remove_dir_all(root);
     }
 
-    let pbuf = @var(Buffer::new(alloc));
+    let pbuf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(pbuf);
     }
     let path = join_path(pbuf, root, "data.bin");
 
-    let f = @var(
-        testing::assert_ok$[File](
-            File::open(path, FileAccess::ReadWrite, FileCreate::CreateTruncate),
-            @location()
-        )
+    let f = var testing::assert_ok$[File](
+        File::open(path, FileAccess::ReadWrite, FileCreate::CreateTruncate),
+        @location()
     );
     defer {
         let _c = File::close(f);
@@ -253,7 +249,7 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
         3_u64,
         @location()
     );
-    let rbuf = @var_uninit([4u]u8);
+    let rbuf = var @uninit([4u]u8);
     testing::assert_status_ok(
         File::read_exact(f, Slice$[u8]::from_array$[4u](rbuf)),
         @location()
@@ -330,11 +326,9 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
     testing::assert_status_ok(File::close(f), @location());
 
     // ReadAppend: seeking to 0 before write still appends at EOF.
-    let fa = @var(
-        testing::assert_ok$[File](
-            File::open(path, FileAccess::ReadAppend, FileCreate::OpenExisting),
-            @location()
-        )
+    let fa = var testing::assert_ok$[File](
+        File::open(path, FileAccess::ReadAppend, FileCreate::OpenExisting),
+        @location()
     );
     defer {
         let _ca = File::close(fa);
@@ -342,7 +336,7 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
     let _s0 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
     testing::assert_status_ok(File::write_all(fa, String::as_view("ABCD")), @location());
     let _s1 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
-    let all10 = @var_uninit([10u]u8);
+    let all10 = var @uninit([10u]u8);
     testing::assert_status_ok(
         File::read_exact(fa, Slice$[u8]::from_array$[10u](all10)),
         @location()
@@ -355,7 +349,7 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
 
     // File::read_all reads remaining bytes from current seek offset and appends onto Buffer.
     let _s2 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 4_u64 }), @location());
-    let tail_buf = @var(Buffer::new(alloc));
+    let tail_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(tail_buf);
     }
@@ -367,13 +361,13 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
 
 @test
 func test_file_as_reader_and_as_writer() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -382,21 +376,19 @@ func test_file_as_reader_and_as_writer() {
         let _rm = FileSystem::remove_dir_all(root);
     }
 
-    let pbuf = @var(Buffer::new(alloc));
+    let pbuf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(pbuf);
     }
     let path = join_path(pbuf, root, "stream.txt");
 
     // Buffered Writer (small 16-byte buffer exercises both buffered and bypass writes).
-    let wf = @var(
-        testing::assert_ok$[File](
-            File::open(path, FileAccess::Write, FileCreate::CreateTruncate),
-            @location()
-        )
+    let wf = var testing::assert_ok$[File](
+        File::open(path, FileAccess::Write, FileCreate::CreateTruncate),
+        @location()
     );
-    let wraw = @var_uninit([16u]u8);
-    let w = @var(File::as_writer(wf, Slice$[u8]::from_array$[16u](wraw)));
+    let wraw = var @uninit([16u]u8);
+    let w = var File::as_writer(wf, Slice$[u8]::from_array$[16u](wraw));
     testing::assert_status_ok(Writer::write_line(w, "line-one"), @location());
     testing::assert_status_ok(
         Writer::write_line(w, "a-much-longer-second-line-exceeding-16-bytes"),
@@ -407,17 +399,15 @@ func test_file_as_reader_and_as_writer() {
     testing::assert_status_ok(File::close(wf), @location());
 
     // Buffered Reader reading lines and remainder.
-    let rf = @var(
-        testing::assert_ok$[File](
-            File::open(path, FileAccess::Read, FileCreate::OpenExisting),
-            @location()
-        )
+    let rf = var testing::assert_ok$[File](
+        File::open(path, FileAccess::Read, FileCreate::OpenExisting),
+        @location()
     );
     defer {
         let _c = File::close(rf);
     }
-    let rraw = @var_uninit([64u]u8);
-    let r = @var(File::as_reader(rf, Slice$[u8]::from_array$[64u](rraw)));
+    let rraw = var @uninit([64u]u8);
+    let r = var File::as_reader(rf, Slice$[u8]::from_array$[64u](rraw));
     let l1 = testing::assert_ok$[String](Reader::take_line(r), @location());
     testing::assert_str_eq(l1, "line-one", @location());
     let l2 = testing::assert_ok$[String](Reader::take_line(r), @location());
@@ -432,8 +422,8 @@ func test_file_as_reader_and_as_writer() {
 
     // Unbuffered Reader (empty buffer) read_all into Buffer.
     let _s0 = testing::assert_ok$[u64](File::seek(rf, SeekPos::Start{ 0_u64 }), @location());
-    let r_unbuf = @var(File::as_reader(rf, Slice$[u8]::empty()));
-    let content = @var(Buffer::new(alloc));
+    let r_unbuf = var File::as_reader(rf, Slice$[u8]::empty());
+    let content = var Buffer::new(alloc);
     defer {
         Buffer::destroy(content);
     }
@@ -448,13 +438,13 @@ func test_file_as_reader_and_as_writer() {
 
 @test
 func test_file_system_whole_file_copy_rename_and_unicode() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -463,9 +453,9 @@ func test_file_system_whole_file_copy_rename_and_unicode() {
         let _rm = FileSystem::remove_dir_all(root);
     }
 
-    let p1_buf = @var(Buffer::new(alloc));
-    let p2_buf = @var(Buffer::new(alloc));
-    let p3_buf = @var(Buffer::new(alloc));
+    let p1_buf = var Buffer::new(alloc);
+    let p2_buf = var Buffer::new(alloc);
+    let p3_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(p1_buf);
         Buffer::destroy(p2_buf);
@@ -491,7 +481,7 @@ func test_file_system_whole_file_copy_rename_and_unicode() {
     testing::assert_eq_fmt$[u64](m1.size, 12_u64, @location());
 
     // read_all appends onto existing Buffer contents, and rolls back cleanly on error.
-    let out = @var(Buffer::new(alloc));
+    let out = var Buffer::new(alloc);
     defer {
         Buffer::destroy(out);
     }
@@ -530,13 +520,13 @@ func test_file_system_whole_file_copy_rename_and_unicode() {
 
 @test
 func test_dir_iteration_create_remove_all_and_working_dir() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -545,7 +535,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
         let _rm = FileSystem::remove_dir_all(root);
     }
 
-    let pbuf = @var(Buffer::new(alloc));
+    let pbuf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(pbuf);
     }
@@ -578,16 +568,16 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     let _nf = testing::assert_err_kind$[Dir](Dir::open(missing), ErrorKind::NotFound, @location());
 
     // Dir::next appends into Buffer, skips "." and "..", reports exact FileKinds, ends with EndOfStream.
-    let dir = @var(testing::assert_ok$[Dir](Dir::open(root), @location()));
+    let dir = var testing::assert_ok$[Dir](Dir::open(root), @location());
     testing::assert(Dir::is_valid(dir), @location());
 
-    let name_buf = @var(Buffer::new(alloc));
+    let name_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(name_buf);
     }
-    let saw_alpha = @var(false);
-    let saw_dir_a = @var(false);
-    let count = @var(0u);
+    let saw_alpha = var false;
+    let saw_dir_a = var false;
+    let count = var 0u;
     while (true) {
         Buffer::clear(name_buf);
         testing::assert_status_ok(Buffer::push_string(name_buf, "pfx:"), @location());
@@ -644,7 +634,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     testing::assert(!FileSystem::exist(dir_a2), @location());
 
     // current_dir & set_current_dir round-trip (always restore original CWD).
-    let orig_cwd_buf = @var(Buffer::new(alloc));
+    let orig_cwd_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(orig_cwd_buf);
     }
@@ -661,7 +651,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
     testing::assert_status_ok(FileSystem::create_dir(sub_dir), @location());
     testing::assert_status_ok(Env::set_current_dir(sub_dir), @location());
 
-    let new_cwd_buf = @var(Buffer::new(alloc));
+    let new_cwd_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(new_cwd_buf);
     }
@@ -696,7 +686,7 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
         FileSystem::write_all(long_file, String::as_view("ok")),
         @location()
     );
-    let rbuf = @var(Buffer::new(alloc));
+    let rbuf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(rbuf);
     }
@@ -710,13 +700,13 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
 
 @test
 func test_long_path_create_io_dir_and_remove() {
-    let heap = @var(Heap::new());
+    let heap = var Heap::new();
     defer {
         Heap::destroy(heap);
     }
     let alloc = Heap::as_allocator(heap);
 
-    let root_buf = @var(Buffer::new(alloc));
+    let root_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(root_buf);
     }
@@ -726,12 +716,12 @@ func test_long_path_create_io_dir_and_remove() {
     }
 
     // Build 6 nested 50-char segments (> 320 chars total, exceeding Windows MAX_PATH = 260).
-    let deep_buf = @var(Buffer::new(alloc));
+    let deep_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(deep_buf);
     }
     testing::assert_status_ok(Buffer::push_string(deep_buf, root), @location());
-    let seg_i = @var(0u);
+    let seg_i = var 0u;
     while (*seg_i < 6u) {
         testing::assert_status_ok(
             Buffer::push_string(deep_buf, "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
@@ -746,9 +736,9 @@ func test_long_path_create_io_dir_and_remove() {
     let dm = testing::assert_ok$[FileMeta](FileSystem::meta(deep_dir), @location());
     testing::assert_eq_fmt$[FileKind](dm.kind, FileKind::Directory, @location());
 
-    let f1_buf = @var(Buffer::new(alloc));
-    let f2_buf = @var(Buffer::new(alloc));
-    let f3_buf = @var(Buffer::new(alloc));
+    let f1_buf = var Buffer::new(alloc);
+    let f2_buf = var Buffer::new(alloc);
+    let f3_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(f1_buf);
         Buffer::destroy(f2_buf);
@@ -762,7 +752,7 @@ func test_long_path_create_io_dir_and_remove() {
         FileSystem::write_all(f1, String::as_view("long-path-payload-ok")),
         @location()
     );
-    let rbuf = @var(Buffer::new(alloc));
+    let rbuf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(rbuf);
     }
@@ -778,16 +768,16 @@ func test_long_path_create_io_dir_and_remove() {
     testing::assert_status_ok(FileSystem::copy(f1, f2), @location());
     testing::assert_status_ok(FileSystem::rename(f2, f3), @location());
 
-    let dir = @var(testing::assert_ok$[Dir](Dir::open(deep_dir), @location()));
+    let dir = var testing::assert_ok$[Dir](Dir::open(deep_dir), @location());
     defer {
         let _dc = Dir::close(dir);
     }
-    let entry_buf = @var(Buffer::new(alloc));
+    let entry_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(entry_buf);
     }
-    let saw_f1 = @var(false);
-    let saw_f3 = @var(false);
+    let saw_f1 = var false;
+    let saw_f3 = var false;
     while (true) {
         Buffer::clear(entry_buf);
         let next_res = Dir::next(dir, entry_buf);

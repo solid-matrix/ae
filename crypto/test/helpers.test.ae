@@ -31,7 +31,7 @@ func hex_decode_into(hex: String, dst: Slice$[u8]): usize {
     if (out_len > dst.len) {
         trap(@location("hex_decode_into buffer too small"));
     }
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < out_len) {
         let hi = hex_nibble_val(*@offset(hex.data, @itoi(isize, *i * 2u)));
         let lo = hex_nibble_val(*@offset(hex.data, @itoi(isize, *i * 2u + 1u)));
@@ -46,8 +46,8 @@ func assert_hex_eq(actual: View$[u8], expected_hex: String, msg: String) {
     if (actual.len > 512u) {
         trap(@location("assert_hex_eq max 512 bytes"));
     }
-    let buf = @var_uninit([1024u]u8);
-    let i = @var(0u);
+    let buf = var @uninit([1024u]u8);
+    let i = var 0u;
     while (*i < actual.len) {
         let b = *@offset(actual.data, @itoi(isize, *i));
         set buf[*i * 2u] = hex_digit_lower(b >> 4u);

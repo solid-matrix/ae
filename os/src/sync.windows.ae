@@ -113,7 +113,7 @@ func win_duration_to_timeout_ms(d: Duration): u32 {
 @internal
 func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): Status {
     let deadline_opt = Instant::checked_add(Instant::now(), timeout);
-    let rem = @var(timeout);
+    let rem = var timeout;
 
     while (true) {
         let ms = win_duration_to_timeout_ms(*rem);

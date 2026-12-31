@@ -143,7 +143,7 @@ func List$[T]::destroy_with(l: &List$[T], elem_destroy: &func(&T)) {
         trap("List::destroy_with: invalid argument: elem_destroy is null");
     }
     let cur_len = *(l.item_len);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < cur_len) {
         elem_destroy(@offset(*(l.data), *i));
         set i = *i + 1u;
@@ -282,7 +282,7 @@ func List$[T]::reserve(l: &List$[T], additional: usize): Status {
     if (required <= cur_cap) {
         return Status::Success;
     }
-    let new_cap = @var(LIST_MIN_CAP);
+    let new_cap = var LIST_MIN_CAP;
     if (cur_cap > 0u) {
         match (usize::checked_mul(cur_cap, 2u))
         ::Value as d {
@@ -350,7 +350,7 @@ func List$[T]::clear_with(l: &List$[T], elem_destroy: &func(&T)) {
         trap("List::clear_with: invalid argument: elem_destroy is null");
     }
     let cur_len = *(l.item_len);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < cur_len) {
         elem_destroy(@offset(*(l.data), *i));
         set i = *i + 1u;
@@ -379,7 +379,7 @@ func List$[T]::truncate_with(l: &List$[T], new_len: usize, elem_destroy: &func(&
     if (new_len >= cur_len) {
         return;
     }
-    let i = @var(new_len);
+    let i = var new_len;
     while (*i < cur_len) {
         elem_destroy(@offset(*(l.data), *i));
         set i = *i + 1u;
@@ -464,8 +464,8 @@ func List$[T]::push_view(l: &List$[T], items: View$[T]): Status {
     let cur_cap = *(l.item_cap);
     let elem_size = @sizeof(T);
 
-    let is_self = @var(false);
-    let self_byte_off = @var(0u);
+    let is_self = var false;
+    let self_byte_off = var 0u;
     if (cur_cap > 0u) {
         let old_base = @bitcast(usize, *(l.data));
         let src_addr = @bitcast(usize, items.data);
@@ -481,7 +481,7 @@ func List$[T]::push_view(l: &List$[T], items: View$[T]): Status {
         return st;
     }
 
-    let src_ptr = @var(items.data);
+    let src_ptr = var items.data;
     if (*is_self) {
         set src_ptr = @bitcast(&readonly T, @bitcast(usize, *(l.data)) + *self_byte_off);
     }
@@ -548,8 +548,8 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status 
     let n = items.len;
     let cur_cap = *(l.item_cap);
     let elem_size = @sizeof(T);
-    let is_self = @var(false);
-    let src_start = @var(0u);
+    let is_self = var false;
+    let src_start = var 0u;
     if (cur_cap > 0u) {
         let old_base = @bitcast(usize, *(l.data));
         let src_addr = @bitcast(usize, items.data);
@@ -577,7 +577,7 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status 
     if (!(*is_self)) {
         Memory::copy$[T](@offset(base, index), items.data, n);
     } else {
-        let before_count = @var(0u);
+        let before_count = var 0u;
         if (*src_start < index) {
             set before_count = usize::min(n, index - *src_start);
         }

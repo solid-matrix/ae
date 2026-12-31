@@ -19,7 +19,7 @@ func os_file_open(
     access: FileAccess,
     create: FileCreate
 ): Result$[OsFile] {
-    let cp = @var_uninit(LinuxCPath);
+    let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
         return Result$[OsFile]::Error{ st as ::Error };
@@ -28,7 +28,7 @@ func os_file_open(
         linux_cpath_destroy(cp);
     }
 
-    let flags = @var(linux::O_CLOEXEC);
+    let flags = var linux::O_CLOEXEC;
     if (access == FileAccess::Read) {
         set flags = *flags | linux::O_RDONLY;
     } else if (access == FileAccess::Write) {
@@ -112,8 +112,8 @@ func os_file_write(inner: OsFile, data: View$[u8]): Result$[usize] {
 
 @internal
 func os_file_seek(inner: OsFile, pos: SeekPos): Result$[u64] {
-    let offset = @var(0_i64);
-    let whence = @var(linux::SEEK_SET);
+    let offset = var 0_i64;
+    let whence = var linux::SEEK_SET;
     match (pos)
     ::Start as off {
         set offset = @itoi(i64, off);
@@ -147,7 +147,7 @@ func os_file_statx(inner: OsFile, stx: &linux::Statx): Status {
 
 @internal
 func os_file_size(inner: OsFile): Result$[u64] {
-    let stx = @var(@zeroed(linux::Statx));
+    let stx = var @zeroed(linux::Statx);
     let st = os_file_statx(inner, stx);
     if (st is ::Error) {
         return Result$[u64]::Error{ st as ::Error };
@@ -202,7 +202,7 @@ func os_file_sync_data(inner: OsFile): Status {
 
 @internal
 func os_file_meta(inner: OsFile): Result$[FileMeta] {
-    let stx = @var(@zeroed(linux::Statx));
+    let stx = var @zeroed(linux::Statx);
     let st = os_file_statx(inner, stx);
     if (st is ::Error) {
         return Result$[FileMeta]::Error{ st as ::Error };

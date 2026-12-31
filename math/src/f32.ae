@@ -232,8 +232,8 @@ func frexp_f32(x: f32): FrexpF32 {
 /// 精确计算 `x * 2^exp`（等价于 IEEE 754 `scalbnf`，无中间次正规双重舍入）。
 @public
 func ldexp_f32(x: f32, exp: i32): f32 {
-    let xv = @var(x);
-    let nv = @var(exp);
+    let xv = var x;
+    let nv = var exp;
     if (*nv > 127_i32) {
         set xv = *xv * @bitcast(f32, 0x7F00_0000_u32);
         set nv = *nv - 127_i32;
@@ -301,8 +301,8 @@ func pack_norm_f32(sig: u32, exp_biased: i32, sign_bit: u32): f32 {
     }
     let lz = @itoi(i32, u32::leading_zeros(sig));
     let shift = lz - 8_i32;
-    let m = @var(sig);
-    let e = @var(exp_biased);
+    let m = var sig;
+    let e = var exp_biased;
     if (shift > 0_i32) {
         set m = *m << @itoi(usize, shift);
         set e = *e - shift;
@@ -339,10 +339,10 @@ func fmod_f32(x: f32, y: f32): f32 {
         return x;
     }
 
-    let ex = @var(@itoi(i32, ax >> 23u));
-    let ey = @var(@itoi(i32, ay >> 23u));
-    let ux = @var(ax & 0x007F_FFFF_u32);
-    let uy = @var(ay & 0x007F_FFFF_u32);
+    let ex = var @itoi(i32, ax >> 23u);
+    let ey = var @itoi(i32, ay >> 23u);
+    let ux = var ax & 0x007F_FFFF_u32;
+    let uy = var ay & 0x007F_FFFF_u32;
 
     if (*ex == 0_i32) {
         let lz = @itoi(i32, u32::leading_zeros(*ux));
@@ -385,7 +385,7 @@ func fmod_f32(x: f32, y: f32): f32 {
 func remainder_f32(x: f32, y: f32): f32 {
     let uxi = @bitcast(u32, x);
     let uyi = @bitcast(u32, y);
-    let sign = @var(uxi & 0x8000_0000_u32);
+    let sign = var uxi & 0x8000_0000_u32;
     let ax = uxi & 0x7FFF_FFFF_u32;
     let ay = uyi & 0x7FFF_FFFF_u32;
     if (ay == 0_u32 || f32::is_nan(y) || ax >= 0x7F80_0000_u32) {
@@ -398,10 +398,10 @@ func remainder_f32(x: f32, y: f32): f32 {
         return @bitcast(f32, *sign);
     }
 
-    let ex = @var(@itoi(i32, ax >> 23u));
-    let ey = @var(@itoi(i32, ay >> 23u));
-    let ux = @var(ax & 0x007F_FFFF_u32);
-    let uy = @var(ay & 0x007F_FFFF_u32);
+    let ex = var @itoi(i32, ax >> 23u);
+    let ey = var @itoi(i32, ay >> 23u);
+    let ux = var ax & 0x007F_FFFF_u32;
+    let uy = var ay & 0x007F_FFFF_u32;
 
     if (*ex == 0_i32) {
         let lz = @itoi(i32, u32::leading_zeros(*ux));
@@ -442,7 +442,7 @@ func remainder_f32(x: f32, y: f32): f32 {
         set ex = *ex - 1_i32;
     }
 
-    let q_odd = @var(false);
+    let q_odd = var false;
     if (*ux >= *uy) {
         set ux = *ux - *uy;
         set q_odd = true;

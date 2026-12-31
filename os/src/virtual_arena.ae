@@ -199,7 +199,7 @@ func VirtualArena::new_with_step(
     if (reg_res is ::Error) {
         return Result$[VirtualArena]::Error{ reg_res as ::Error };
     }
-    let reg = @var(reg_res as ::Value);
+    let reg = var reg_res as ::Value;
     let reserved = VirtualRegion::len(reg);
     let eff_step = usize::min(step_res as ::Value, reserved);
     return Result$[VirtualArena]::Value{

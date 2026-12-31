@@ -37,8 +37,8 @@ func string_and_view_checks() {
     assert_str_eq("aelang 0.1.5", "aelang 0.1.5", @location());
     expect_str_eq("", "", @location());
 
-    let a = @var([4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 });
-    let b = @var([4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 });
+    let a = var [4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 };
+    let b = var [4u]i32{ 10_i32, 20_i32, 30_i32, 40_i32 };
     assert_view_eq$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), @location());
     expect_view_eq$[i32](View$[i32]::empty(), View$[i32]::empty(), @location());
     assert_view_eq_fmt$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), @location());
@@ -95,7 +95,7 @@ func unwrap_variants_and_errors() {
 
 @test @expect_trap("View::at: out of range")
 func view_oob_expect_trap() {
-    let a = @var([2u]u8{ 1_u8, 2_u8 });
+    let a = var [2u]u8{ 1_u8, 2_u8 };
     let s = View$[u8]::from_array$[2u](a);
     let _p = View$[u8]::at(s, 5u);
 }

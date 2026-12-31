@@ -41,7 +41,7 @@ func macos_dylib_classify_open_error(
 
 @internal
 func os_dylib_open(path: String): Result$[OsDynamicLibrary] {
-    let cp = @var_uninit(MacosCPath);
+    let cp = var @uninit(MacosCPath);
     let cst = macos_cpath_init(cp, path);
     if (cst is ::Error) {
         return Result$[OsDynamicLibrary]::Error{ cst as ::Error };
@@ -82,7 +82,7 @@ func os_dylib_get_symbol_raw(
     inner: &readonly OsDynamicLibrary,
     name: String
 ): Result$[&Opaque] {
-    let cp = @var_uninit(MacosCPath);
+    let cp = var @uninit(MacosCPath);
     let cst = macos_cpath_init(cp, name);
     if (cst is ::Error) {
         return Result$[&Opaque]::Error{ cst as ::Error };

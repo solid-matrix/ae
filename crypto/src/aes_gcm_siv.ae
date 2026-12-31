@@ -3,8 +3,8 @@
 
 @internal
 func gcmsiv_bytes_rev_to_gf128(blk: &readonly [16u]u8): Gf128 {
-    let rev = @var_uninit([16u]u8);
-    let i = @var(0u);
+    let rev = var @uninit([16u]u8);
+    let i = var 0u;
     while (*i < 16u) {
         set rev[*i] = *(blk[15u - *i]);
         set i = *i + 1u;
@@ -17,11 +17,11 @@ func gcmsiv_bytes_rev_to_gf128(blk: &readonly [16u]u8): Gf128 {
 
 @internal
 func gcmsiv_gf128_to_bytes_rev(v: Gf128): [16u]u8 {
-    let be = @var_uninit([16u]u8);
+    let be = var @uninit([16u]u8);
     store_be_u64(be[0u], v.hi);
     store_be_u64(be[8u], v.lo);
-    let out = @var_uninit([16u]u8);
-    let i = @var(0u);
+    let out = var @uninit([16u]u8);
+    let i = var 0u;
     while (*i < 16u) {
         set out[*i] = *(be[15u - *i]);
         set i = *i + 1u;
@@ -42,8 +42,8 @@ let AES_GCMSIV_MAX_LEN: u64 = 1_u64 << 36u;
 
 @internal
 func polyval_update_padded(acc: &Gf128, h_ghash: Gf128, data: View$[u8]) {
-    let blk = @var_uninit([16u]u8);
-    let offset = @var(0u);
+    let blk = var @uninit([16u]u8);
+    let offset = var 0u;
     while (data.len - *offset >= 16u) {
         Memory::copy_bytes(blk[0u], @offset(data.data, @itoi(isize, *offset)), 16u);
         let x = gcmsiv_bytes_rev_to_gf128(blk);
@@ -70,19 +70,19 @@ func gcmsiv_compute_tag(
     plaintext: View$[u8]
 ): [16u]u8 {
     let h_ghash = gcmsiv_mulx_ghash(gcmsiv_bytes_rev_to_gf128(auth_key));
-    let acc = @var(Gf128{ hi = 0_u64, lo = 0_u64 });
+    let acc = var Gf128{ hi = 0_u64, lo = 0_u64 };
     polyval_update_padded(acc, h_ghash, ad);
     polyval_update_padded(acc, h_ghash, plaintext);
 
-    let len_blk = @var_uninit([16u]u8);
+    let len_blk = var @uninit([16u]u8);
     store_le_u64(len_blk[0u], @itoi(u64, ad.len) << 3u);
     store_le_u64(len_blk[8u], @itoi(u64, plaintext.len) << 3u);
     let lx = gcmsiv_bytes_rev_to_gf128(len_blk);
     set acc = ghash_mul(Gf128{ hi = *(acc.hi) ^ lx.hi, lo = *(acc.lo) ^ lx.lo }, h_ghash);
 
-    let s = @var(gcmsiv_gf128_to_bytes_rev(*acc));
-    let nb = @var(nonce);
-    let i = @var(0u);
+    let s = var gcmsiv_gf128_to_bytes_rev(*acc);
+    let nb = var nonce;
+    let i = var 0u;
     while (*i < 12u) {
         set s[*i] = *(s[*i]) ^ *(nb[*i]);
         set i = *i + 1u;
@@ -95,11 +95,11 @@ func gcmsiv_compute_tag(
 
 @internal
 func gcmsiv_ctr_apply(enc_rk: &readonly [60u]u32, nr: usize, tag: [16u]u8, buffer: Slice$[u8]) {
-    let ctr = @var(tag);
+    let ctr = var tag;
     set ctr[15u] = *(ctr[15u]) | 0x80_u8;
-    let offset = @var(0u);
+    let offset = var 0u;
     while (buffer.len - *offset >= 16u) {
-        let ks = @var(aes_encrypt_block_core(enc_rk, nr, *ctr));
+        let ks = var aes_encrypt_block_core(enc_rk, nr, *ctr);
         let c32 = load_le_u32(ctr[0u]) + 1_u32;
         store_le_u32(ctr[0u], c32);
         let dp = @offset(buffer.data, @itoi(isize, *offset));
@@ -113,8 +113,8 @@ func gcmsiv_ctr_apply(enc_rk: &readonly [60u]u32, nr: usize, tag: [16u]u8, buffe
     }
     let rem = buffer.len - *offset;
     if (rem > 0u) {
-        let ks = @var(aes_encrypt_block_core(enc_rk, nr, *ctr));
-        let i = @var(0u);
+        let ks = var aes_encrypt_block_core(enc_rk, nr, *ctr);
+        let i = var 0u;
         while (*i < rem) {
             let p = @offset(buffer.data, @itoi(isize, *offset + *i));
             set p = *p ^ *(ks[*i]);
@@ -133,19 +133,19 @@ func gcmsiv_derive_subkeys(
     out_auth_key: &[16u]u8,
     out_enc_rk: &[60u]u32
 ) {
-    let nb = @var(nonce);
-    let in_blk = @var(@zeroed([16u]u8));
+    let nb = var nonce;
+    let in_blk = var @zeroed([16u]u8);
     Memory::copy_bytes(in_blk[4u], nb[0u], 12u);
 
-    let enc_key = @var(@zeroed([32u]u8));
-    let blocks = @var(4u);
+    let enc_key = var @zeroed([32u]u8);
+    let blocks = var 4u;
     if (is_256) {
         set blocks = 6u;
     }
-    let c = @var(0u);
+    let c = var 0u;
     while (*c < *blocks) {
         store_le_u32(in_blk[0u], @itoi(u32, *c));
-        let out_blk = @var(aes_encrypt_block_core(base_rk, base_nr, *in_blk));
+        let out_blk = var aes_encrypt_block_core(base_rk, base_nr, *in_blk);
         if (*c < 2u) {
             Memory::copy_bytes(@offset(out_auth_key[0u], @itoi(isize, *c * 8u)), out_blk[0u], 8u);
         } else {
@@ -198,8 +198,8 @@ func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, a
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
         trap(@location("AES-GCM-SIV input exceeds RFC 8452 length limit"));
     }
-    let auth_key = @var_uninit([16u]u8);
-    let enc_rk = @var_uninit([60u]u32);
+    let auth_key = var @uninit([16u]u8);
+    let enc_rk = var @uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 10u, nonce, false, auth_key, enc_rk);
     let tag = gcmsiv_compute_tag(auth_key, enc_rk, 10u, nonce, ad, Slice$[u8]::as_view(buffer));
     gcmsiv_ctr_apply(enc_rk, 10u, tag, buffer);
@@ -220,12 +220,12 @@ func Aes128GcmSiv::open_in_place(
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    let auth_key = @var_uninit([16u]u8);
-    let enc_rk = @var_uninit([60u]u32);
+    let auth_key = var @uninit([16u]u8);
+    let enc_rk = var @uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 10u, nonce, false, auth_key, enc_rk);
     gcmsiv_ctr_apply(enc_rk, 10u, tag, buffer);
-    let expected = @var(gcmsiv_compute_tag(auth_key, enc_rk, 10u, nonce, ad, Slice$[u8]::as_view(buffer)));
-    let given = @var(tag);
+    let expected = var gcmsiv_compute_tag(auth_key, enc_rk, 10u, nonce, ad, Slice$[u8]::as_view(buffer));
+    let given = var tag;
     let ok = ct_equal(View$[u8]::from_array$[16u](expected), View$[u8]::from_array$[16u](given));
     secure_zero$[[16u]u8](expected);
     secure_zero$[[16u]u8](auth_key);
@@ -253,7 +253,7 @@ func Aes128GcmSiv::seal(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[
     if (plaintext.len > 0u) {
         Slice$[u8]::copy_from_view(ct_slice, plaintext);
     }
-    let tag = @var(Aes128GcmSiv::seal_in_place(aead, nonce, ad, ct_slice));
+    let tag = var Aes128GcmSiv::seal_in_place(aead, nonce, ad, ct_slice);
     Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
     return Status::Success;
 }
@@ -274,7 +274,7 @@ func Aes128GcmSiv::open(aead: &readonly Aes128GcmSiv, nonce: [12u]u8, ad: View$[
     if (ct_len > 0u) {
         Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));
     }
-    let tag = @var_uninit([16u]u8);
+    let tag = var @uninit([16u]u8);
     Memory::copy_bytes(tag[0u], @offset(ciphertext_and_tag.data, @itoi(isize, ct_len)), 16u);
     return Aes128GcmSiv::open_in_place(aead, nonce, ad, dst, *tag);
 }
@@ -311,8 +311,8 @@ func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, a
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
         trap(@location("AES-GCM-SIV input exceeds RFC 8452 length limit"));
     }
-    let auth_key = @var_uninit([16u]u8);
-    let enc_rk = @var_uninit([60u]u32);
+    let auth_key = var @uninit([16u]u8);
+    let enc_rk = var @uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 14u, nonce, true, auth_key, enc_rk);
     let tag = gcmsiv_compute_tag(auth_key, enc_rk, 14u, nonce, ad, Slice$[u8]::as_view(buffer));
     gcmsiv_ctr_apply(enc_rk, 14u, tag, buffer);
@@ -333,12 +333,12 @@ func Aes256GcmSiv::open_in_place(
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
-    let auth_key = @var_uninit([16u]u8);
-    let enc_rk = @var_uninit([60u]u32);
+    let auth_key = var @uninit([16u]u8);
+    let enc_rk = var @uninit([60u]u32);
     gcmsiv_derive_subkeys(aead.base.rk, 14u, nonce, true, auth_key, enc_rk);
     gcmsiv_ctr_apply(enc_rk, 14u, tag, buffer);
-    let expected = @var(gcmsiv_compute_tag(auth_key, enc_rk, 14u, nonce, ad, Slice$[u8]::as_view(buffer)));
-    let given = @var(tag);
+    let expected = var gcmsiv_compute_tag(auth_key, enc_rk, 14u, nonce, ad, Slice$[u8]::as_view(buffer));
+    let given = var tag;
     let ok = ct_equal(View$[u8]::from_array$[16u](expected), View$[u8]::from_array$[16u](given));
     secure_zero$[[16u]u8](expected);
     secure_zero$[[16u]u8](auth_key);
@@ -366,7 +366,7 @@ func Aes256GcmSiv::seal(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[
     if (plaintext.len > 0u) {
         Slice$[u8]::copy_from_view(ct_slice, plaintext);
     }
-    let tag = @var(Aes256GcmSiv::seal_in_place(aead, nonce, ad, ct_slice));
+    let tag = var Aes256GcmSiv::seal_in_place(aead, nonce, ad, ct_slice);
     Memory::copy_bytes(@offset(dst.data, @itoi(isize, plaintext.len)), tag[0u], 16u);
     return Status::Success;
 }
@@ -387,7 +387,7 @@ func Aes256GcmSiv::open(aead: &readonly Aes256GcmSiv, nonce: [12u]u8, ad: View$[
     if (ct_len > 0u) {
         Slice$[u8]::copy_from_view(dst, View$[u8]::sub(ciphertext_and_tag, 0u, ct_len));
     }
-    let tag = @var_uninit([16u]u8);
+    let tag = var @uninit([16u]u8);
     Memory::copy_bytes(tag[0u], @offset(ciphertext_and_tag.data, @itoi(isize, ct_len)), 16u);
     return Aes256GcmSiv::open_in_place(aead, nonce, ad, dst, *tag);
 }

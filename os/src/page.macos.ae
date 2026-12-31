@@ -1,7 +1,7 @@
 // macOS (Darwin) mmap / munmap / mprotect backend for Page and VirtualRegion.
 
-@internal
-let g_cached_page_size: &usize = @static(0u);
+@internal @static
+let g_cached_page_size: &usize = var 0u;
 
 @internal
 func macos_page_protect(prot: PageProtect): i32 {
@@ -24,7 +24,7 @@ func os_page_size(): usize {
         return v;
     }
     let raw = macos::sysconf(macos::_SC_PAGESIZE);
-    let ps = @var(16384u);
+    let ps = var 16384u;
     if (raw > 0i) {
         let cand = @itoi(usize, raw);
         if (usize::is_power_of_two(cand)) {

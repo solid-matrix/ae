@@ -33,7 +33,7 @@ func os_console_size(stream: Console): Result$[ConsoleSize] {
     if (macos::isatty(fd) == 0_i32) {
         return Result$[ConsoleSize]::Error{ Error::from_kind(ErrorKind::Unsupported) };
     }
-    let ws = @var(@zeroed(macos::Winsize));
+    let ws = var @zeroed(macos::Winsize);
     if (macos::ioctl(fd, macos::TIOCGWINSZ, @bitcast(&Opaque, ws)) != 0_i32) {
         return Result$[ConsoleSize]::Error{ macos::last_error() };
     }
@@ -68,7 +68,7 @@ func macos_console_write_once(fd: i32, data: View$[u8]): Result$[usize] {
 @internal
 func os_console_write_all(stream: Console, data: View$[u8]): Status {
     let fd = macos_std_fd(stream);
-    let off = @var(0u);
+    let off = var 0u;
     while (*off < data.len) {
         let rem = View$[u8]::sub(data, *off, data.len - *off);
         let res = macos_console_write_once(fd, rem);

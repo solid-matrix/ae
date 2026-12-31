@@ -12,7 +12,7 @@ func os_dir_is_valid(inner: &readonly OsDir): bool {
 
 @internal
 func os_dir_open(path: String): Result$[OsDir] {
-    let cp = @var_uninit(LinuxCPath);
+    let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
         return Result$[OsDir]::Error{ st as ::Error };
@@ -23,7 +23,7 @@ func os_dir_open(path: String): Result$[OsDir] {
 
     // Open with atomic O_DIRECTORY | O_CLOEXEC before wrapping with fdopendir to avoid
     // any FD_CLOEXEC race window under concurrent Child::spawn.
-    let fd = @var(-1_i32);
+    let fd = var -1_i32;
     while (true) {
         let opened = linux::open(
             linux_cpath_ptr(cp),
@@ -69,7 +69,7 @@ func linux_dirent_kind(dirp: &Opaque, ent: &readonly linux::Dirent): FileKind {
     if (dfd < 0_i32) {
         return FileKind::Other;
     }
-    let stx = @var(@zeroed(linux::Statx));
+    let stx = var @zeroed(linux::Statx);
     let st = linux_statx_at(
         dfd,
         ent.d_name[0u],

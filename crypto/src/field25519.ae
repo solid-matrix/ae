@@ -43,11 +43,11 @@ func fe_one(): Fe25519 {
 
 @internal
 func fe_carry_weak(a: Fe25519): Fe25519 {
-    let v0 = @var(a.v[0u]);
-    let v1 = @var(a.v[1u]);
-    let v2 = @var(a.v[2u]);
-    let v3 = @var(a.v[3u]);
-    let v4 = @var(a.v[4u]);
+    let v0 = var a.v[0u];
+    let v1 = var a.v[1u];
+    let v2 = var a.v[2u];
+    let v3 = var a.v[3u];
+    let v4 = var a.v[4u];
 
     let c0 = *v0 >> 51u;
     set v0 = *v0 & FE_MASK51;
@@ -99,19 +99,19 @@ func fe_to_bytes(a: Fe25519): [32u]u8 {
     let h4 = h.v[4u];
 
     // Constant-time conditional subtraction of p = 2^255 - 19
-    let g0 = @var(h0 + 19_u64);
-    let c = @var(*g0 >> 51u);
+    let g0 = var h0 + 19_u64;
+    let c = var *g0 >> 51u;
     set g0 = *g0 & FE_MASK51;
-    let g1 = @var(h1 + *c);
+    let g1 = var h1 + *c;
     set c = *g1 >> 51u;
     set g1 = *g1 & FE_MASK51;
-    let g2 = @var(h2 + *c);
+    let g2 = var h2 + *c;
     set c = *g2 >> 51u;
     set g2 = *g2 & FE_MASK51;
-    let g3 = @var(h3 + *c);
+    let g3 = var h3 + *c;
     set c = *g3 >> 51u;
     set g3 = *g3 & FE_MASK51;
-    let g4 = @var(h4 + *c);
+    let g4 = var h4 + *c;
     let carry_out = *g4 >> 51u;
     set g4 = *g4 & FE_MASK51;
 
@@ -123,7 +123,7 @@ func fe_to_bytes(a: Fe25519): [32u]u8 {
     let r3 = (*g3 & m) | (h3 & inv);
     let r4 = (*g4 & m) | (h4 & inv);
 
-    let out = @var_uninit([32u]u8);
+    let out = var @uninit([32u]u8);
     store_le_u64(out[0u], r0 | (r1 << 51u));
     store_le_u64(out[8u], (r1 >> 13u) | (r2 << 38u));
     store_le_u64(out[16u], (r2 >> 26u) | (r3 << 25u));
@@ -189,11 +189,11 @@ func fe_mul(a: Fe25519, b: Fe25519): Fe25519 {
     let t3 = fe_madd(fe_madd(fe_madd(fe_madd(fe_madd(z, a0, b3), a1, b2), a2, b1), a3, b0), a4, b4_19);
     let t4 = fe_madd(fe_madd(fe_madd(fe_madd(fe_madd(z, a0, b4), a1, b3), a2, b2), a3, b1), a4, b0);
 
-    let r0 = @var(t0.lo & FE_MASK51);
+    let r0 = var t0.lo & FE_MASK51;
     let c0 = (t0.lo >> 51u) | (t0.hi << 13u);
 
     let s1 = fe_add_u64(t1, c0);
-    let r1 = @var(s1.lo & FE_MASK51);
+    let r1 = var s1.lo & FE_MASK51;
     let c1 = (s1.lo >> 51u) | (s1.hi << 13u);
 
     let s2 = fe_add_u64(t2, c1);
@@ -223,8 +223,8 @@ func fe_sq(a: Fe25519): Fe25519 {
 
 @internal
 func fe_sq_n(a: Fe25519, count: usize): Fe25519 {
-    let r = @var(a);
-    let i = @var(0u);
+    let r = var a;
+    let i = var 0u;
     while (*i < count) {
         set r = fe_sq(*r);
         set i = *i + 1u;
@@ -240,10 +240,10 @@ func fe_mul_121665(a: Fe25519): Fe25519 {
     let t3 = fe_madd(FeU128{ lo = 0_u64, hi = 0_u64 }, a.v[3u], 121665_u64);
     let t4 = fe_madd(FeU128{ lo = 0_u64, hi = 0_u64 }, a.v[4u], 121665_u64);
 
-    let r0 = @var(t0.lo & FE_MASK51);
+    let r0 = var t0.lo & FE_MASK51;
     let c0 = (t0.lo >> 51u) | (t0.hi << 13u);
     let s1 = fe_add_u64(t1, c0);
-    let r1 = @var(s1.lo & FE_MASK51);
+    let r1 = var s1.lo & FE_MASK51;
     let c1 = (s1.lo >> 51u) | (s1.hi << 13u);
     let s2 = fe_add_u64(t2, c1);
     let r2 = s2.lo & FE_MASK51;
@@ -265,7 +265,7 @@ func fe_mul_121665(a: Fe25519): Fe25519 {
 @internal
 func fe_cswap(a: &Fe25519, b: &Fe25519, swap: bool) {
     let m = ct_mask_u64(swap);
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 5u) {
         let x = (*(a.v[*i]) ^ *(b.v[*i])) & m;
         set a.v[*i] = *(a.v[*i]) ^ x;
@@ -277,7 +277,7 @@ func fe_cswap(a: &Fe25519, b: &Fe25519, swap: bool) {
 @internal
 func fe_cmov_mask(dst: &Fe25519, src: Fe25519, m: u64) {
     let inv = ~m;
-    let i = @var(0u);
+    let i = var 0u;
     while (*i < 5u) {
         set dst.v[*i] = (src.v[*i] & m) | (*(dst.v[*i]) & inv);
         set i = *i + 1u;
@@ -345,13 +345,13 @@ func fe_pow22523(z: Fe25519): Fe25519 {
 
 @internal
 func fe_is_negative(a: Fe25519): bool {
-    let b = @var(fe_to_bytes(a));
+    let b = var fe_to_bytes(a);
     return (*(b[0u]) & 1_u8) != 0_u8;
 }
 
 @internal
 func fe_equal(a: Fe25519, b: Fe25519): bool {
-    let ba = @var(fe_to_bytes(a));
-    let bb = @var(fe_to_bytes(b));
+    let ba = var fe_to_bytes(a);
+    let bb = var fe_to_bytes(b);
     return ct_equal(View$[u8]::from_array$[32u](ba), View$[u8]::from_array$[32u](bb));
 }

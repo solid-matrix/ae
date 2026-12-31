@@ -3,14 +3,14 @@
 @test
 func test_chacha20_rfc8439_vectors() {
     // RFC 8439 Section 2.4.2
-    let key = @var_uninit([32u]u8);
-    let nonce = @var_uninit([12u]u8);
+    let key = var @uninit([32u]u8);
+    let nonce = var @uninit([12u]u8);
     hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", Slice$[u8]::from_array$[32u](key));
     hex_decode_into("000000000000004a00000000", Slice$[u8]::from_array$[12u](nonce));
 
     let plain = String::as_view("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
-    let ct = @var_uninit([114u]u8);
-    let c = @var(ChaCha20::make(key, *nonce, 1_u32));
+    let ct = var @uninit([114u]u8);
+    let c = var ChaCha20::make(key, *nonce, 1_u32);
     ChaCha20::xor_bytes(c, plain, Slice$[u8]::from_array$[114u](ct));
     assert_hex_eq(
         View$[u8]::from_array$[114u](ct),
@@ -29,14 +29,14 @@ func test_chacha20_rfc8439_vectors() {
 @test
 func test_xchacha20_draft_vectors() {
     // draft-irtf-cfrg-xchacha Section 2.3.1
-    let key = @var_uninit([32u]u8);
-    let nonce = @var_uninit([24u]u8);
+    let key = var @uninit([32u]u8);
+    let nonce = var @uninit([24u]u8);
     hex_decode_into("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", Slice$[u8]::from_array$[32u](key));
     hex_decode_into("404142434445464748494a4b4c4d4e4f5051525354555657", Slice$[u8]::from_array$[24u](nonce));
 
     let plain = String::as_view("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
-    let ct = @var_uninit([114u]u8);
-    let c = @var(XChaCha20::make(key, *nonce, 1_u32));
+    let ct = var @uninit([114u]u8);
+    let c = var XChaCha20::make(key, *nonce, 1_u32);
     XChaCha20::xor_bytes(c, plain, Slice$[u8]::from_array$[114u](ct));
     assert_hex_eq(
         View$[u8]::from_array$[114u](ct),
@@ -49,19 +49,19 @@ func test_xchacha20_draft_vectors() {
     testing::assert(ct_equal(View$[u8]::from_array$[114u](ct), plain), "xchacha20 decrypt roundtrip");
 
     // Multi-block 64B SIMD bulk XOR matches 17B streaming chunks
-    let a = @var(@zeroed([263u]u8));
-    let b = @var(@zeroed([263u]u8));
-    let i = @var(0u);
+    let a = var @zeroed([263u]u8);
+    let b = var @zeroed([263u]u8);
+    let i = var 0u;
     while (*i < 263u) {
         set a[*i] = @itoi(u8, *i);
         set b[*i] = @itoi(u8, *i);
         set i = *i + 1u;
     }
-    let c1 = @var(XChaCha20::make(key, *nonce, 1_u32));
+    let c1 = var XChaCha20::make(key, *nonce, 1_u32);
     XChaCha20::apply_keystream(c1, Slice$[u8]::from_array$[263u](a));
-    let c2 = @var(XChaCha20::make(key, *nonce, 1_u32));
+    let c2 = var XChaCha20::make(key, *nonce, 1_u32);
     let bs = Slice$[u8]::from_array$[263u](b);
-    let off = @var(0u);
+    let off = var 0u;
     while (*off < 263u) {
         let step = usize::min(17u, 263u - *off);
         XChaCha20::apply_keystream(c2, Slice$[u8]::sub(bs, *off, step));
@@ -72,10 +72,10 @@ func test_xchacha20_draft_vectors() {
 
 @test @expect_trap
 func test_chacha20_counter_overflow_traps() {
-    let key = @var(@zeroed([32u]u8));
+    let key = var @zeroed([32u]u8);
     let nonce = @zeroed([12u]u8);
-    let c = @var(ChaCha20::make(key, nonce, 0xFFFF_FFFF_u32));
-    let blk = @var(@zeroed([65u]u8));
+    let c = var ChaCha20::make(key, nonce, 0xFFFF_FFFF_u32);
+    let blk = var @zeroed([65u]u8);
     // Block 0xFFFF_FFFF succeeds (64B), 65th byte overflows 32-bit block counter and must trap.
     ChaCha20::apply_keystream(c, Slice$[u8]::from_array$[65u](blk));
 }

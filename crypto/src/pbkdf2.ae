@@ -22,21 +22,21 @@ func Pbkdf2Sha1::derive(
     if (dst.len == 0u) {
         return Status::Success;
     }
-    let base = @var(HmacSha1::make(password));
-    let u = @var_uninit([20u]u8);
-    let t = @var_uninit([20u]u8);
-    let be_blk = @var_uninit([4u]u8);
-    let offset = @var(0u);
-    let blk = @var(1_u32);
+    let base = var HmacSha1::make(password);
+    let u = var @uninit([20u]u8);
+    let t = var @uninit([20u]u8);
+    let be_blk = var @uninit([4u]u8);
+    let offset = var 0u;
+    let blk = var 1_u32;
 
     while (*offset < dst.len) {
         store_be_u32(be_blk[0u], *blk);
-        let m = @var(*base);
+        let m = var *base;
         HmacSha1::update(m, salt);
         HmacSha1::update(m, View$[u8]::from_array$[4u](be_blk));
         set u = HmacSha1::finish(m);
         set t = *u;
-        let it = @var(1_u32);
+        let it = var 1_u32;
         while (*it < iterations) {
             set m = *base;
             HmacSha1::update(m, View$[u8]::from_array$[20u](u));
@@ -83,21 +83,21 @@ func Pbkdf2Sha256::derive(
     if (dst.len == 0u) {
         return Status::Success;
     }
-    let base = @var(HmacSha256::make(password));
-    let u = @var_uninit([32u]u8);
-    let t = @var_uninit([32u]u8);
-    let be_blk = @var_uninit([4u]u8);
-    let offset = @var(0u);
-    let blk = @var(1_u32);
+    let base = var HmacSha256::make(password);
+    let u = var @uninit([32u]u8);
+    let t = var @uninit([32u]u8);
+    let be_blk = var @uninit([4u]u8);
+    let offset = var 0u;
+    let blk = var 1_u32;
 
     while (*offset < dst.len) {
         store_be_u32(be_blk[0u], *blk);
-        let m = @var(*base);
+        let m = var *base;
         HmacSha256::update(m, salt);
         HmacSha256::update(m, View$[u8]::from_array$[4u](be_blk));
         set u = HmacSha256::finish(m);
         set t = *u;
-        let it = @var(1_u32);
+        let it = var 1_u32;
         while (*it < iterations) {
             set m = *base;
             HmacSha256::update(m, View$[u8]::from_array$[32u](u));
@@ -145,26 +145,26 @@ func Pbkdf2Sha512::derive(
     if (dst.len == 0u) {
         return Status::Success;
     }
-    let base = @var(HmacSha512::make(password));
-    let u = @var_uninit([64u]u8);
-    let t = @var_uninit([64u]u8);
-    let be_blk = @var_uninit([4u]u8);
-    let offset = @var(0u);
-    let blk = @var(1_u32);
+    let base = var HmacSha512::make(password);
+    let u = var @uninit([64u]u8);
+    let t = var @uninit([64u]u8);
+    let be_blk = var @uninit([4u]u8);
+    let offset = var 0u;
+    let blk = var 1_u32;
 
     while (*offset < dst.len) {
         store_be_u32(be_blk[0u], *blk);
-        let m = @var(*base);
+        let m = var *base;
         HmacSha512::update(m, salt);
         HmacSha512::update(m, View$[u8]::from_array$[4u](be_blk));
         set u = HmacSha512::finish(m);
         set t = *u;
-        let it = @var(1_u32);
+        let it = var 1_u32;
         while (*it < iterations) {
             set m = *base;
             HmacSha512::update(m, View$[u8]::from_array$[64u](u));
             set u = HmacSha512::finish(m);
-            let k = @var(0u);
+            let k = var 0u;
             while (*k < 64u) {
                 let tp = @offset(t[0u], @itoi(isize, *k));
                 let up = @offset(u[0u], @itoi(isize, *k));

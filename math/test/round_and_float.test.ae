@@ -12,7 +12,7 @@ func test_ulp_diff_f64(actual: f64, expected_bits: u64): u64 {
     let b_ord = @bitcast(i64, expected_bits);
     let ak = a_ord ^ @bitcast(i64, @bitcast(u64, a_ord >> 63u) >> 1u);
     let bk = b_ord ^ @bitcast(i64, @bitcast(u64, b_ord >> 63u) >> 1u);
-    let diff = @var(0_u64);
+    let diff = var 0_u64;
     if (ak >= bk) {
         set diff = @bitcast(u64, ak) - @bitcast(u64, bk);
     } else {

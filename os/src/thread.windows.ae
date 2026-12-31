@@ -33,16 +33,16 @@ func os_thread_spawn(
     entry: &func(&Opaque),
     ctx: &Opaque
 ): Result$[OsThread] {
-    let start = @var(ThreadStart{
+    let start = var ThreadStart{
         entry = entry,
         ctx = ctx,
         ready = 0_u32,
-    });
-    let flags = @var(0_u32);
+    };
+    let flags = var 0_u32;
     if (stack_size > 0u) {
         set flags = windows::STACK_SIZE_PARAM_IS_A_RESERVATION;
     }
-    let tid = @var(0_u32);
+    let tid = var 0_u32;
     let h = windows::CreateThread(
         @null(&readonly windows::SecurityAttributes),
         stack_size,
@@ -76,7 +76,7 @@ func os_thread_join(inner: &OsThread): Status {
 
 @internal
 func os_thread_sleep(duration: Duration) {
-    let secs = @var(Duration::seconds(duration));
+    let secs = var Duration::seconds(duration);
     let nanos = Duration::subsecond_nanoseconds(duration);
 
     while (*secs >= WIN_SLEEP_CHUNK_SECS) {
@@ -108,7 +108,7 @@ func os_thread_cpu_count(): usize {
     if (active > 0_u32) {
         return @itoi(usize, active);
     }
-    let si = @var(@zeroed(windows::SystemInfo));
+    let si = var @zeroed(windows::SystemInfo);
     windows::GetSystemInfo(si);
     let n = @itoi(usize, *(si.number_of_processors));
     if (n == 0u) {
