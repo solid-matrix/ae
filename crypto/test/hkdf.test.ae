@@ -2,11 +2,11 @@
 
 @test
 func test_hkdf_rfc5869_vectors() {
-    let ikm = var @uninit([22u]u8);
+    let ikm = var @uninit(Array$[u8, 22u]);
     Slice$[u8]::fill(Slice$[u8]::from_array$[22u](ikm), 0x0B_u8);
-    let salt = var @uninit([13u]u8);
+    let salt = var @uninit(Array$[u8, 13u]);
     hex_decode_into("000102030405060708090a0b0c", Slice$[u8]::from_array$[13u](salt));
-    let info = var @uninit([10u]u8);
+    let info = var @uninit(Array$[u8, 10u]);
     hex_decode_into("f0f1f2f3f4f5f6f7f8f9", Slice$[u8]::from_array$[10u](info));
 
     let ikm_s = View$[u8]::from_array$[22u](ikm);
@@ -16,7 +16,7 @@ func test_hkdf_rfc5869_vectors() {
     let prk256 = var HkdfSha256::extract(salt_s, ikm_s);
     assert_hex_eq(View$[u8]::from_array$[32u](prk256), "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5", "hkdf256 prk");
 
-    let okm256 = var @uninit([42u]u8);
+    let okm256 = var @uninit(Array$[u8, 42u]);
     testing::assert_status_ok(HkdfSha256::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[42u](okm256)), "hkdf256 derive");
     assert_hex_eq(
         View$[u8]::from_array$[42u](okm256),
@@ -24,7 +24,7 @@ func test_hkdf_rfc5869_vectors() {
         "hkdf256 okm"
     );
 
-    let okm256_empty = var @uninit([42u]u8);
+    let okm256_empty = var @uninit(Array$[u8, 42u]);
     testing::assert_status_ok(
         HkdfSha256::derive(View$[u8]::empty(), ikm_s, View$[u8]::empty(), Slice$[u8]::from_array$[42u](okm256_empty)),
         "hkdf256 empty salt/info"
@@ -35,7 +35,7 @@ func test_hkdf_rfc5869_vectors() {
         "hkdf256 empty okm"
     );
 
-    let okm384 = var @uninit([64u]u8);
+    let okm384 = var @uninit(Array$[u8, 64u]);
     testing::assert_status_ok(HkdfSha384::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[64u](okm384)), "hkdf384 derive");
     assert_hex_eq(
         View$[u8]::from_array$[64u](okm384),
@@ -43,7 +43,7 @@ func test_hkdf_rfc5869_vectors() {
         "hkdf384 okm"
     );
 
-    let okm512 = var @uninit([80u]u8);
+    let okm512 = var @uninit(Array$[u8, 80u]);
     testing::assert_status_ok(HkdfSha512::derive(salt_s, ikm_s, info_s, Slice$[u8]::from_array$[80u](okm512)), "hkdf512 derive");
     assert_hex_eq(
         View$[u8]::from_array$[80u](okm512),

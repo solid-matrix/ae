@@ -6,7 +6,7 @@
 let MLKEM_Q: u32 = 3329_u32;
 
 @internal @const
-let MLKEM_ZETAS: &readonly [128u]u16 = var [128u]u16{
+let MLKEM_ZETAS: &readonly Array$[u16, 128u] = var Array$[u16, 128u]{
     1_u16,
     1729_u16,
     2580_u16,
@@ -138,7 +138,7 @@ let MLKEM_ZETAS: &readonly [128u]u16 = var [128u]u16{
 };
 
 @internal @const
-let MLKEM_GAMMAS: &readonly [128u]u16 = var [128u]u16{
+let MLKEM_GAMMAS: &readonly Array$[u16, 128u] = var Array$[u16, 128u]{
     17_u16,
     3312_u16,
     2761_u16,
@@ -271,7 +271,7 @@ let MLKEM_GAMMAS: &readonly [128u]u16 = var [128u]u16{
 
 @internal
 struct MlKemPoly {
-    c: [256u]u16,
+    c: Array$[u16, 256u],
 }
 
 @internal
@@ -343,7 +343,7 @@ func mlkem_decompress(y: u16, d: usize): u16 {
 
 @internal
 func mlkem_poly_zero(): MlKemPoly {
-    return MlKemPoly{ c = @zeroed([256u]u16) };
+    return MlKemPoly{ c = @zeroed(Array$[u16, 256u]) };
 }
 
 // Vectorized constant-time Z_3329 helpers (all inputs & outputs canonical in [0, 3328]).
@@ -493,13 +493,13 @@ func mlkem_ntt(f: &MlKemPoly) {
     while (*s4 < 256u) {
         let vz = Simd$[u32, 4u]::splat(@itoi(u32, *(MLKEM_ZETAS[*idx])));
         set idx = *idx + 1u;
-        let lo_v = Simd$[u32, 4u]::from_array([4u]u32{
+        let lo_v = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             @itoi(u32, *(f.c[*s4])),
             @itoi(u32, *(f.c[*s4 + 1u])),
             @itoi(u32, *(f.c[*s4 + 2u])),
             @itoi(u32, *(f.c[*s4 + 3u])),
         });
-        let hi_v = Simd$[u32, 4u]::from_array([4u]u32{
+        let hi_v = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             @itoi(u32, *(f.c[*s4 + 4u])),
             @itoi(u32, *(f.c[*s4 + 5u])),
             @itoi(u32, *(f.c[*s4 + 6u])),
@@ -563,13 +563,13 @@ func mlkem_inv_ntt(f: &MlKemPoly) {
     while (*s4 < 256u) {
         let vz = Simd$[u32, 4u]::splat(@itoi(u32, *(MLKEM_ZETAS[*idx])));
         set idx = *idx - 1u;
-        let lo_v = Simd$[u32, 4u]::from_array([4u]u32{
+        let lo_v = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             @itoi(u32, *(f.c[*s4])),
             @itoi(u32, *(f.c[*s4 + 1u])),
             @itoi(u32, *(f.c[*s4 + 2u])),
             @itoi(u32, *(f.c[*s4 + 3u])),
         });
-        let hi_v = Simd$[u32, 4u]::from_array([4u]u32{
+        let hi_v = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             @itoi(u32, *(f.c[*s4 + 4u])),
             @itoi(u32, *(f.c[*s4 + 5u])),
             @itoi(u32, *(f.c[*s4 + 6u])),
@@ -661,15 +661,15 @@ func mlkem_mul_ntt_acc(acc: &MlKemPoly, a: &readonly MlKemPoly, b: &readonly MlK
 
 // Algorithm 7: SampleNTT(rho || j || i)
 @internal
-func mlkem_sample_ntt(rho: &readonly [32u]u8, b0: u8, b1: u8, out: &MlKemPoly) {
+func mlkem_sample_ntt(rho: &readonly Array$[u8, 32u], b0: u8, b1: u8, out: &MlKemPoly) {
     let xof = var Shake128::make();
-    let seed = var @uninit([34u]u8);
+    let seed = var @uninit(Array$[u8, 34u]);
     Memory::copy_bytes(seed[0u], rho[0u], 32u);
     set seed[32u] = b0;
     set seed[33u] = b1;
     Shake128::update(xof, View$[u8]::from_array$[34u](seed));
 
-    let buf = var @uninit([168u]u8);
+    let buf = var @uninit(Array$[u8, 168u]);
     let j = var 0u;
     while (*j < 256u) {
         Shake128::squeeze(xof, Slice$[u8]::from_array$[168u](buf));
@@ -695,18 +695,18 @@ func mlkem_sample_ntt(rho: &readonly [32u]u8, b0: u8, b1: u8, out: &MlKemPoly) {
 
 // Algorithm 8: SamplePolyCBD_eta(PRF_eta(sigma, nonce)) for eta in {2, 3}.
 @internal
-func mlkem_sample_cbd(sigma: &readonly [32u]u8, nonce: u8, eta: usize, out: &MlKemPoly) {
-    let seed = var @uninit([33u]u8);
+func mlkem_sample_cbd(sigma: &readonly Array$[u8, 32u], nonce: u8, eta: usize, out: &MlKemPoly) {
+    let seed = var @uninit(Array$[u8, 33u]);
     Memory::copy_bytes(seed[0u], sigma[0u], 32u);
     set seed[32u] = nonce;
 
-    let buf = var @uninit([192u]u8);
+    let buf = var @uninit(Array$[u8, 192u]);
     let byte_len = 64u * eta;
     Shake256::hash(
         View$[u8]::from_array$[33u](seed),
         Slice$[u8]{ data = buf[0u], len = byte_len }
     );
-    secure_zero$[[33u]u8](seed);
+    secure_zero$[Array$[u8, 33u]](seed);
 
     let i = var 0u;
     if (eta == 2u) {
@@ -734,7 +734,7 @@ func mlkem_sample_cbd(sigma: &readonly [32u]u8, nonce: u8, eta: usize, out: &MlK
             set i = *i + 1u;
         }
     }
-    secure_zero$[[192u]u8](buf);
+    secure_zero$[Array$[u8, 192u]](buf);
 }
 
 // Algorithm 5: ByteEncode_d (d in {1, 4, 5, 10, 11, 12}) -> writes 32 * d bytes into dst.
@@ -814,23 +814,23 @@ func mlkem_poly_decode_decompress(src: &readonly u8, d: usize, out: &MlKemPoly) 
 // =========================================================================
 
 @internal
-func mlkem_kpke_keygen(params: MlKemParams, d: &readonly [32u]u8, ek_pke: &u8, dk_pke: &u8) {
+func mlkem_kpke_keygen(params: MlKemParams, d: &readonly Array$[u8, 32u], ek_pke: &u8, dk_pke: &u8) {
     let k = params.k;
     // (rho, sigma) = G(d || k)  [FIPS 203 Final domain separation]
-    let g_in = var @uninit([33u]u8);
+    let g_in = var @uninit(Array$[u8, 33u]);
     Memory::copy_bytes(g_in[0u], d[0u], 32u);
     set g_in[32u] = @itoi(u8, k);
     let g_out = var Sha3_512::hash(View$[u8]::from_array$[33u](g_in));
-    secure_zero$[[33u]u8](g_in);
+    secure_zero$[Array$[u8, 33u]](g_in);
 
-    let rho = var @uninit([32u]u8);
-    let sigma = var @uninit([32u]u8);
+    let rho = var @uninit(Array$[u8, 32u]);
+    let sigma = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(rho[0u], g_out[0u], 32u);
     Memory::copy_bytes(sigma[0u], g_out[32u], 32u);
-    secure_zero$[[64u]u8](g_out);
+    secure_zero$[Array$[u8, 64u]](g_out);
 
-    let s_hat = var @uninit([4u]MlKemPoly);
-    let e_hat = var @uninit([4u]MlKemPoly);
+    let s_hat = var @uninit(Array$[MlKemPoly, 4u]);
+    let e_hat = var @uninit(Array$[MlKemPoly, 4u]);
     let nonce = var 0_u8;
     let i = var 0u;
     while (*i < k) {
@@ -846,7 +846,7 @@ func mlkem_kpke_keygen(params: MlKemParams, d: &readonly [32u]u8, ek_pke: &u8, d
         set nonce = *nonce + 1_u8;
         set i = *i + 1u;
     }
-    secure_zero$[[32u]u8](sigma);
+    secure_zero$[Array$[u8, 32u]](sigma);
 
     // t_hat[i] = sum_j A_hat[i][j] o s_hat[j] + e_hat[i], encode ek_pke and dk_pke
     let a_ij = var mlkem_poly_zero();
@@ -867,20 +867,20 @@ func mlkem_kpke_keygen(params: MlKemParams, d: &readonly [32u]u8, ek_pke: &u8, d
     }
     Memory::copy_bytes(@offset(ek_pke, @itoi(isize, k * 384u)), rho[0u], 32u);
 
-    secure_zero$[[4u]MlKemPoly](s_hat);
-    secure_zero$[[4u]MlKemPoly](e_hat);
+    secure_zero$[Array$[MlKemPoly, 4u]](s_hat);
+    secure_zero$[Array$[MlKemPoly, 4u]](e_hat);
 }
 
 @internal
 func mlkem_kpke_encrypt(
     params: MlKemParams,
     ek_pke: &readonly u8,
-    m: &readonly [32u]u8,
-    r: &readonly [32u]u8,
+    m: &readonly Array$[u8, 32u],
+    r: &readonly Array$[u8, 32u],
     ct_out: &u8
 ): bool {
     let k = params.k;
-    let t_hat = var @uninit([4u]MlKemPoly);
+    let t_hat = var @uninit(Array$[MlKemPoly, 4u]);
     let i = var 0u;
     while (*i < k) {
         if (!mlkem_byte_decode(@offset(ek_pke, @itoi(isize, *i * 384u)), 12u, true, t_hat[*i])) {
@@ -888,11 +888,11 @@ func mlkem_kpke_encrypt(
         }
         set i = *i + 1u;
     }
-    let rho = var @uninit([32u]u8);
+    let rho = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(rho[0u], @offset(ek_pke, @itoi(isize, k * 384u)), 32u);
 
-    let y_hat = var @uninit([4u]MlKemPoly);
-    let e1 = var @uninit([4u]MlKemPoly);
+    let y_hat = var @uninit(Array$[MlKemPoly, 4u]);
+    let e1 = var @uninit(Array$[MlKemPoly, 4u]);
     let e2 = var mlkem_poly_zero();
     let nonce = var 0_u8;
 
@@ -946,8 +946,8 @@ func mlkem_kpke_encrypt(
     mlkem_poly_add(v, mu, v);
     mlkem_poly_compress_encode(v, params.dv, @offset(ct_out, @itoi(isize, k * c1_stride)));
 
-    secure_zero$[[4u]MlKemPoly](y_hat);
-    secure_zero$[[4u]MlKemPoly](e1);
+    secure_zero$[Array$[MlKemPoly, 4u]](y_hat);
+    secure_zero$[Array$[MlKemPoly, 4u]](e1);
     secure_zero$[MlKemPoly](e2);
     secure_zero$[MlKemPoly](u_i);
     secure_zero$[MlKemPoly](v);
@@ -960,7 +960,7 @@ func mlkem_kpke_decrypt(
     params: MlKemParams,
     dk_pke: &readonly u8,
     ct: &readonly u8,
-    m_out: &[32u]u8
+    m_out: &Array$[u8, 32u]
 ) {
     let k = params.k;
     let c1_stride = 32u * params.du;
@@ -989,11 +989,11 @@ func mlkem_kpke_decrypt(
 }
 
 @internal
-func mlkem_keygen_core(params: MlKemParams, seed: &readonly [64u]u8, ek_out: &u8, dk_out: &u8) {
+func mlkem_keygen_core(params: MlKemParams, seed: &readonly Array$[u8, 64u], ek_out: &u8, dk_out: &u8) {
     let k = params.k;
     let ek_len = 384u * k + 32u;
-    let d = var @uninit([32u]u8);
-    let z = var @uninit([32u]u8);
+    let d = var @uninit(Array$[u8, 32u]);
+    let z = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(d[0u], seed[0u], 32u);
     Memory::copy_bytes(z[0u], seed[32u], 32u);
 
@@ -1004,38 +1004,38 @@ func mlkem_keygen_core(params: MlKemParams, seed: &readonly [64u]u8, ek_out: &u8
     Memory::copy_bytes(@offset(dk_out, @itoi(isize, 384u * k + ek_len)), h_ek[0u], 32u);
     Memory::copy_bytes(@offset(dk_out, @itoi(isize, 384u * k + ek_len + 32u)), z[0u], 32u);
 
-    secure_zero$[[32u]u8](d);
-    secure_zero$[[32u]u8](z);
+    secure_zero$[Array$[u8, 32u]](d);
+    secure_zero$[Array$[u8, 32u]](z);
 }
 
 @internal
 func mlkem_encaps_core(
     params: MlKemParams,
     ek: &readonly u8,
-    m: &readonly [32u]u8,
+    m: &readonly Array$[u8, 32u],
     ct_out: &u8,
-    ss_out: &[32u]u8
+    ss_out: &Array$[u8, 32u]
 ): Status {
     let k = params.k;
     let ek_len = 384u * k + 32u;
     let h_ek = var Sha3_256::hash(View$[u8]{ data = ek, len = ek_len });
 
-    let g_in = var @uninit([64u]u8);
+    let g_in = var @uninit(Array$[u8, 64u]);
     Memory::copy_bytes(g_in[0u], m[0u], 32u);
     Memory::copy_bytes(g_in[32u], h_ek[0u], 32u);
     let g_out = var Sha3_512::hash(View$[u8]::from_array$[64u](g_in));
-    secure_zero$[[64u]u8](g_in);
+    secure_zero$[Array$[u8, 64u]](g_in);
 
-    let r = var @uninit([32u]u8);
+    let r = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(r[0u], g_out[32u], 32u);
     if (!mlkem_kpke_encrypt(params, ek, m, r, ct_out)) {
-        secure_zero$[[64u]u8](g_out);
-        secure_zero$[[32u]u8](r);
+        secure_zero$[Array$[u8, 64u]](g_out);
+        secure_zero$[Array$[u8, 32u]](r);
         return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
     Memory::copy_bytes(ss_out[0u], g_out[0u], 32u);
-    secure_zero$[[64u]u8](g_out);
-    secure_zero$[[32u]u8](r);
+    secure_zero$[Array$[u8, 64u]](g_out);
+    secure_zero$[Array$[u8, 32u]](r);
     return Status::Success;
 }
 
@@ -1044,7 +1044,7 @@ func mlkem_decaps_core(
     params: MlKemParams,
     dk: &readonly u8,
     ct: &readonly u8,
-    ss_out: &[32u]u8
+    ss_out: &Array$[u8, 32u]
 ): Status {
     let k = params.k;
     let dk_pke_len = 384u * k;
@@ -1061,47 +1061,47 @@ func mlkem_decaps_core(
         return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
 
-    let m_prime = var @uninit([32u]u8);
+    let m_prime = var @uninit(Array$[u8, 32u]);
     mlkem_kpke_decrypt(params, dk, ct, m_prime);
 
-    let g_in = var @uninit([64u]u8);
+    let g_in = var @uninit(Array$[u8, 64u]);
     Memory::copy_bytes(g_in[0u], m_prime[0u], 32u);
     Memory::copy_bytes(g_in[32u], h_stored, 32u);
     let g_out = var Sha3_512::hash(View$[u8]::from_array$[64u](g_in));
-    secure_zero$[[64u]u8](g_in);
+    secure_zero$[Array$[u8, 64u]](g_in);
 
-    let k_prime = var @uninit([32u]u8);
-    let r_prime = var @uninit([32u]u8);
+    let k_prime = var @uninit(Array$[u8, 32u]);
+    let r_prime = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(k_prime[0u], g_out[0u], 32u);
     Memory::copy_bytes(r_prime[0u], g_out[32u], 32u);
-    secure_zero$[[64u]u8](g_out);
+    secure_zero$[Array$[u8, 64u]](g_out);
 
     // K_bar = J(z || c) = SHAKE256(z || c, 32)
     let j_xof = var Shake256::make();
     Shake256::update(j_xof, View$[u8]{ data = z_ptr, len = 32u });
     Shake256::update(j_xof, View$[u8]{ data = ct, len = ct_len });
-    let k_bar = var @uninit([32u]u8);
+    let k_bar = var @uninit(Array$[u8, 32u]);
     Shake256::squeeze(j_xof, Slice$[u8]::from_array$[32u](k_bar));
     secure_zero$[Shake256](j_xof);
 
     // Re-encrypt and perform constant-time implicit rejection
-    let ct_prime = var @uninit([1568u]u8);
+    let ct_prime = var @uninit(Array$[u8, 1568u]);
     if (!mlkem_kpke_encrypt(params, ek_pke, m_prime, r_prime, ct_prime[0u])) {
-        secure_zero$[[32u]u8](m_prime);
-        secure_zero$[[32u]u8](k_prime);
-        secure_zero$[[32u]u8](r_prime);
-        secure_zero$[[32u]u8](k_bar);
+        secure_zero$[Array$[u8, 32u]](m_prime);
+        secure_zero$[Array$[u8, 32u]](k_prime);
+        secure_zero$[Array$[u8, 32u]](r_prime);
+        secure_zero$[Array$[u8, 32u]](k_bar);
         return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let eq = ct_equal(View$[u8]{ data = ct, len = ct_len }, View$[u8]{ data = ct_prime[0u], len = ct_len });
     Memory::copy_bytes(ss_out[0u], k_bar[0u], 32u);
     ct_copy_if(eq, Slice$[u8]::from_array$[32u](ss_out), View$[u8]::from_array$[32u](k_prime));
 
-    secure_zero$[[32u]u8](m_prime);
-    secure_zero$[[32u]u8](k_prime);
-    secure_zero$[[32u]u8](r_prime);
-    secure_zero$[[32u]u8](k_bar);
-    secure_zero$[[1568u]u8](ct_prime);
+    secure_zero$[Array$[u8, 32u]](m_prime);
+    secure_zero$[Array$[u8, 32u]](k_prime);
+    secure_zero$[Array$[u8, 32u]](r_prime);
+    secure_zero$[Array$[u8, 32u]](k_bar);
+    secure_zero$[Array$[u8, 1568u]](ct_prime);
     return Status::Success;
 }
 
@@ -1116,8 +1116,8 @@ func mlkem_decaps_core(
 /// - `dk`: 1632 字节解封装私钥（Decapsulation Key，销毁前请调用 `secure_zero`）。
 @public
 struct MlKem512Keypair {
-    ek: [800u]u8,
-    dk: [1632u]u8,
+    ek: Array$[u8, 800u],
+    dk: Array$[u8, 1632u],
 }
 
 /// ML-KEM-512 封装结果（密文与 32 字节共享密钥）。
@@ -1127,8 +1127,8 @@ struct MlKem512Keypair {
 /// - `shared_secret`: 32 字节共享密钥。
 @public
 struct MlKem512Encaps {
-    ciphertext: [768u]u8,
-    shared_secret: [32u]u8,
+    ciphertext: Array$[u8, 768u],
+    shared_secret: Array$[u8, 32u],
 }
 
 /// 后量子密钥封装算法 ML-KEM-512（NIST FIPS 203，原 Kyber-512）。
@@ -1157,7 +1157,7 @@ let MlKem512::SHARED_SIZE: usize = 32u;
 
 /// 从 64 字节种子引用 `d || z` 确定性派生 ML-KEM-512 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
 @public
-func MlKem512::keypair_from_seed(seed: &readonly [64u]u8): MlKem512Keypair {
+func MlKem512::keypair_from_seed(seed: &readonly Array$[u8, 64u]): MlKem512Keypair {
     let kp = var @uninit(MlKem512Keypair);
     mlkem_keygen_core(MLKEM_512_PARAMS, seed, kp.ek[0u], kp.dk[0u]);
     return *kp;
@@ -1166,10 +1166,10 @@ func MlKem512::keypair_from_seed(seed: &readonly [64u]u8): MlKem512Keypair {
 /// 使用 `rng` 生成 ML-KEM-512 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
 @public
 func MlKem512::generate_keypair(rng: &Random): MlKem512Keypair {
-    let seed = var @uninit([64u]u8);
+    let seed = var @uninit(Array$[u8, 64u]);
     Random::fill(rng, Slice$[u8]::from_array$[64u](seed));
     let kp = MlKem512::keypair_from_seed(seed);
-    secure_zero$[[64u]u8](seed);
+    secure_zero$[Array$[u8, 64u]](seed);
     return kp;
 }
 
@@ -1178,8 +1178,8 @@ func MlKem512::generate_keypair(rng: &Random): MlKem512Keypair {
 /// 若 `ek` 未通过 FIPS 203 §7.2 模数校验则返回 `ERR_INVALID_PUBLIC_KEY`。
 @public
 func MlKem512::encapsulate_deterministic(
-    ek: &readonly [800u]u8,
-    randomness: &readonly [32u]u8
+    ek: &readonly Array$[u8, 800u],
+    randomness: &readonly Array$[u8, 32u]
 ): Result$[MlKem512Encaps] {
     let out = var @uninit(MlKem512Encaps);
     let st = mlkem_encaps_core(MLKEM_512_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
@@ -1191,11 +1191,11 @@ func MlKem512::encapsulate_deterministic(
 
 /// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
 @public
-func MlKem512::encapsulate(ek: &readonly [800u]u8, rng: &Random): Result$[MlKem512Encaps] {
-    let m = var @uninit([32u]u8);
+func MlKem512::encapsulate(ek: &readonly Array$[u8, 800u], rng: &Random): Result$[MlKem512Encaps] {
+    let m = var @uninit(Array$[u8, 32u]);
     Random::fill(rng, Slice$[u8]::from_array$[32u](m));
     let res = MlKem512::encapsulate_deterministic(ek, m);
-    secure_zero$[[32u]u8](m);
+    secure_zero$[Array$[u8, 32u]](m);
     return res;
 }
 
@@ -1204,15 +1204,15 @@ func MlKem512::encapsulate(ek: &readonly [800u]u8, rng: &Random): Result$[MlKem5
 /// 若 `dk` 未通过 FIPS 203 §7.3 完整性校验则返回 `ERR_INVALID_PARAM`。
 @public
 func MlKem512::decapsulate(
-    dk: &readonly [1632u]u8,
-    ciphertext: &readonly [768u]u8
-): Result$[[32u]u8] {
-    let ss = var @uninit([32u]u8);
+    dk: &readonly Array$[u8, 1632u],
+    ciphertext: &readonly Array$[u8, 768u]
+): Result$[Array$[u8, 32u]] {
+    let ss = var @uninit(Array$[u8, 32u]);
     let st = mlkem_decaps_core(MLKEM_512_PARAMS, dk[0u], ciphertext[0u], ss);
     if ((st is ::Error)) {
-        return Result$[[32u]u8]::Error{ (st as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ (st as ::Error) };
     }
-    return Result$[[32u]u8]::Value{ *ss };
+    return Result$[Array$[u8, 32u]]::Value{ *ss };
 }
 
 // =========================================================================
@@ -1226,8 +1226,8 @@ func MlKem512::decapsulate(
 /// - `dk`: 2400 字节解封装私钥（Decapsulation Key，销毁前请调用 `secure_zero`）。
 @public
 struct MlKem768Keypair {
-    ek: [1184u]u8,
-    dk: [2400u]u8,
+    ek: Array$[u8, 1184u],
+    dk: Array$[u8, 2400u],
 }
 
 /// ML-KEM-768 封装结果（密文与 32 字节共享密钥）。
@@ -1237,8 +1237,8 @@ struct MlKem768Keypair {
 /// - `shared_secret`: 32 字节共享密钥。
 @public
 struct MlKem768Encaps {
-    ciphertext: [1088u]u8,
-    shared_secret: [32u]u8,
+    ciphertext: Array$[u8, 1088u],
+    shared_secret: Array$[u8, 32u],
 }
 
 /// 后量子密钥封装算法 ML-KEM-768（NIST FIPS 203，原 Kyber-768）。
@@ -1267,7 +1267,7 @@ let MlKem768::SHARED_SIZE: usize = 32u;
 
 /// 从 64 字节种子引用 `d || z` 确定性派生 ML-KEM-768 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
 @public
-func MlKem768::keypair_from_seed(seed: &readonly [64u]u8): MlKem768Keypair {
+func MlKem768::keypair_from_seed(seed: &readonly Array$[u8, 64u]): MlKem768Keypair {
     let kp = var @uninit(MlKem768Keypair);
     mlkem_keygen_core(MLKEM_768_PARAMS, seed, kp.ek[0u], kp.dk[0u]);
     return *kp;
@@ -1276,18 +1276,18 @@ func MlKem768::keypair_from_seed(seed: &readonly [64u]u8): MlKem768Keypair {
 /// 使用 `rng` 生成 ML-KEM-768 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
 @public
 func MlKem768::generate_keypair(rng: &Random): MlKem768Keypair {
-    let seed = var @uninit([64u]u8);
+    let seed = var @uninit(Array$[u8, 64u]);
     Random::fill(rng, Slice$[u8]::from_array$[64u](seed));
     let kp = MlKem768::keypair_from_seed(seed);
-    secure_zero$[[64u]u8](seed);
+    secure_zero$[Array$[u8, 64u]](seed);
     return kp;
 }
 
 /// 使用显式 32 字节随机源引用 `randomness` 对封装公钥 `ek` 执行确定性封装（FIPS 203 `ML-KEM.Encaps_internal`）。
 @public
 func MlKem768::encapsulate_deterministic(
-    ek: &readonly [1184u]u8,
-    randomness: &readonly [32u]u8
+    ek: &readonly Array$[u8, 1184u],
+    randomness: &readonly Array$[u8, 32u]
 ): Result$[MlKem768Encaps] {
     let out = var @uninit(MlKem768Encaps);
     let st = mlkem_encaps_core(MLKEM_768_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
@@ -1299,26 +1299,26 @@ func MlKem768::encapsulate_deterministic(
 
 /// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
 @public
-func MlKem768::encapsulate(ek: &readonly [1184u]u8, rng: &Random): Result$[MlKem768Encaps] {
-    let m = var @uninit([32u]u8);
+func MlKem768::encapsulate(ek: &readonly Array$[u8, 1184u], rng: &Random): Result$[MlKem768Encaps] {
+    let m = var @uninit(Array$[u8, 32u]);
     Random::fill(rng, Slice$[u8]::from_array$[32u](m));
     let res = MlKem768::encapsulate_deterministic(ek, m);
-    secure_zero$[[32u]u8](m);
+    secure_zero$[Array$[u8, 32u]](m);
     return res;
 }
 
 /// 使用解封装私钥 `dk` 解封装密文 `ciphertext`（FIPS 203 `ML-KEM.Decaps`，密文篡改时恒定时间隐式拒绝）。
 @public
 func MlKem768::decapsulate(
-    dk: &readonly [2400u]u8,
-    ciphertext: &readonly [1088u]u8
-): Result$[[32u]u8] {
-    let ss = var @uninit([32u]u8);
+    dk: &readonly Array$[u8, 2400u],
+    ciphertext: &readonly Array$[u8, 1088u]
+): Result$[Array$[u8, 32u]] {
+    let ss = var @uninit(Array$[u8, 32u]);
     let st = mlkem_decaps_core(MLKEM_768_PARAMS, dk[0u], ciphertext[0u], ss);
     if ((st is ::Error)) {
-        return Result$[[32u]u8]::Error{ (st as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ (st as ::Error) };
     }
-    return Result$[[32u]u8]::Value{ *ss };
+    return Result$[Array$[u8, 32u]]::Value{ *ss };
 }
 
 // =========================================================================
@@ -1332,8 +1332,8 @@ func MlKem768::decapsulate(
 /// - `dk`: 3168 字节解封装私钥（Decapsulation Key，销毁前请调用 `secure_zero`）。
 @public
 struct MlKem1024Keypair {
-    ek: [1568u]u8,
-    dk: [3168u]u8,
+    ek: Array$[u8, 1568u],
+    dk: Array$[u8, 3168u],
 }
 
 /// ML-KEM-1024 封装结果（密文与 32 字节共享密钥）。
@@ -1343,8 +1343,8 @@ struct MlKem1024Keypair {
 /// - `shared_secret`: 32 字节共享密钥。
 @public
 struct MlKem1024Encaps {
-    ciphertext: [1568u]u8,
-    shared_secret: [32u]u8,
+    ciphertext: Array$[u8, 1568u],
+    shared_secret: Array$[u8, 32u],
 }
 
 /// 后量子密钥封装算法 ML-KEM-1024（NIST FIPS 203，原 Kyber-1024）。
@@ -1373,7 +1373,7 @@ let MlKem1024::SHARED_SIZE: usize = 32u;
 
 /// 从 64 字节种子引用 `d || z` 确定性派生 ML-KEM-1024 密钥对（FIPS 203 `ML-KEM.KeyGen_internal`）。
 @public
-func MlKem1024::keypair_from_seed(seed: &readonly [64u]u8): MlKem1024Keypair {
+func MlKem1024::keypair_from_seed(seed: &readonly Array$[u8, 64u]): MlKem1024Keypair {
     let kp = var @uninit(MlKem1024Keypair);
     mlkem_keygen_core(MLKEM_1024_PARAMS, seed, kp.ek[0u], kp.dk[0u]);
     return *kp;
@@ -1382,18 +1382,18 @@ func MlKem1024::keypair_from_seed(seed: &readonly [64u]u8): MlKem1024Keypair {
 /// 使用 `rng` 生成 ML-KEM-1024 密钥对（FIPS 203 `ML-KEM.KeyGen`）。
 @public
 func MlKem1024::generate_keypair(rng: &Random): MlKem1024Keypair {
-    let seed = var @uninit([64u]u8);
+    let seed = var @uninit(Array$[u8, 64u]);
     Random::fill(rng, Slice$[u8]::from_array$[64u](seed));
     let kp = MlKem1024::keypair_from_seed(seed);
-    secure_zero$[[64u]u8](seed);
+    secure_zero$[Array$[u8, 64u]](seed);
     return kp;
 }
 
 /// 使用显式 32 字节随机源引用 `randomness` 对封装公钥 `ek` 执行确定性封装（FIPS 203 `ML-KEM.Encaps_internal`）。
 @public
 func MlKem1024::encapsulate_deterministic(
-    ek: &readonly [1568u]u8,
-    randomness: &readonly [32u]u8
+    ek: &readonly Array$[u8, 1568u],
+    randomness: &readonly Array$[u8, 32u]
 ): Result$[MlKem1024Encaps] {
     let out = var @uninit(MlKem1024Encaps);
     let st = mlkem_encaps_core(MLKEM_1024_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
@@ -1405,24 +1405,24 @@ func MlKem1024::encapsulate_deterministic(
 
 /// 使用 `rng` 对封装公钥 `ek` 执行封装（FIPS 203 `ML-KEM.Encaps`），返回密文与 32 字节共享密钥。
 @public
-func MlKem1024::encapsulate(ek: &readonly [1568u]u8, rng: &Random): Result$[MlKem1024Encaps] {
-    let m = var @uninit([32u]u8);
+func MlKem1024::encapsulate(ek: &readonly Array$[u8, 1568u], rng: &Random): Result$[MlKem1024Encaps] {
+    let m = var @uninit(Array$[u8, 32u]);
     Random::fill(rng, Slice$[u8]::from_array$[32u](m));
     let res = MlKem1024::encapsulate_deterministic(ek, m);
-    secure_zero$[[32u]u8](m);
+    secure_zero$[Array$[u8, 32u]](m);
     return res;
 }
 
 /// 使用解封装私钥 `dk` 解封装密文 `ciphertext`（FIPS 203 `ML-KEM.Decaps`，密文篡改时恒定时间隐式拒绝）。
 @public
 func MlKem1024::decapsulate(
-    dk: &readonly [3168u]u8,
-    ciphertext: &readonly [1568u]u8
-): Result$[[32u]u8] {
-    let ss = var @uninit([32u]u8);
+    dk: &readonly Array$[u8, 3168u],
+    ciphertext: &readonly Array$[u8, 1568u]
+): Result$[Array$[u8, 32u]] {
+    let ss = var @uninit(Array$[u8, 32u]);
     let st = mlkem_decaps_core(MLKEM_1024_PARAMS, dk[0u], ciphertext[0u], ss);
     if ((st is ::Error)) {
-        return Result$[[32u]u8]::Error{ (st as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ (st as ::Error) };
     }
-    return Result$[[32u]u8]::Value{ *ss };
+    return Result$[Array$[u8, 32u]]::Value{ *ss };
 }

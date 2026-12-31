@@ -6,7 +6,7 @@ func test_entropy_fill_empty_uniqueness_and_large() {
     testing::assert_status_ok(Entropy::fill(Slice$[u8]::empty()), @location());
 
     // Two independent 32-byte fills must not be all-zero and must differ.
-    let a = var [32u]u8{
+    let a = var Array$[u8, 32u]{
         0_u8,
         0_u8,
         0_u8,
@@ -63,11 +63,11 @@ func test_entropy_fill_empty_uniqueness_and_large() {
     );
 
     // Large fill (4096 B, well beyond 256 B kernel fast threshold) has high byte diversity.
-    let big = var @uninit([4096u]u8);
+    let big = var @uninit(Array$[u8, 4096u]);
     let sbig = Slice$[u8]::from_array$[4096u](big);
     testing::assert_status_ok(Entropy::fill(sbig), @location());
 
-    let seen = var @zeroed([256u]u8);
+    let seen = var @zeroed(Array$[u8, 256u]);
     let j = var 0u;
     while (*j < 4096u) {
         let byte_idx = @itoi(usize, *Slice$[u8]::at(sbig, *j));
@@ -112,7 +112,7 @@ func test_entropy_random_interface() {
     testing::assert(Random::chance(rng, 10_u64, 10_u64), @location());
 
     // Shuffle preserves exact multiset sum and XOR.
-    let arr = var [8u]u32{ 1_u32, 2_u32, 3_u32, 4_u32, 5_u32, 6_u32, 7_u32, 8_u32 };
+    let arr = var Array$[u32, 8u]{ 1_u32, 2_u32, 3_u32, 4_u32, 5_u32, 6_u32, 7_u32, 8_u32 };
     let s = Slice$[u32]::from_array$[8u](arr);
     Random::shuffle$[u32](rng, s);
     let sum = var 0_u32;

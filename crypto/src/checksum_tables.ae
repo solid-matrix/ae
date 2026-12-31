@@ -2,8 +2,8 @@
 // Crc64 (ECMA-182/XZ), and Crc64Iso (ISO-3309).
 
 @internal @const
-let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
-    [256u]u32{
+let CRC32_IEEE_T8: &readonly Array$[Array$[u32, 256u], 8u] = var Array$[Array$[u32, 256u], 8u]{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x7707_3096_u32,
         0xEE0E_612C_u32,
@@ -261,7 +261,7 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x5A05_DF1B_u32,
         0x2D02_EF8D_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x191B_3141_u32,
         0x3236_6282_u32,
@@ -519,7 +519,7 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x8A3F_CC33_u32,
         0x9324_FD72_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x01C2_6A37_u32,
         0x0384_D46E_u32,
@@ -777,7 +777,7 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0xBF5A_5EDA_u32,
         0xBE98_34ED_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xB8BC_6765_u32,
         0xAA09_C88B_u32,
@@ -1035,7 +1035,7 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x66B9_6194_u32,
         0xDE05_06F1_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x3D60_29B0_u32,
         0x7AC0_5360_u32,
@@ -1293,7 +1293,7 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0xF704_EE3C_u32,
         0xCA64_C78C_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xCB5C_D3A5_u32,
         0x4DC8_A10B_u32,
@@ -1551,7 +1551,7 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x2F98_7869_u32,
         0xE4C4_ABCC_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xA677_0BB4_u32,
         0x979F_1129_u32,
@@ -1809,7 +1809,7 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x3441_4184_u32,
         0x9236_4A30_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xCCAA_009E_u32,
         0x4225_077D_u32,
@@ -2070,8 +2070,8 @@ let CRC32_IEEE_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
 };
 
 @internal @const
-let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
-    [256u]u32{
+let CRC32_CAST_T8: &readonly Array$[Array$[u32, 256u], 8u] = var Array$[Array$[u32, 256u], 8u]{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xF26B_8303_u32,
         0xE13B_70F7_u32,
@@ -2329,7 +2329,7 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x5F16_D052_u32,
         0xAD7D_5351_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x13A2_9877_u32,
         0x2745_30EE_u32,
@@ -2587,7 +2587,7 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0xB041_BCF4_u32,
         0xA3E3_2483_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xA541_927E_u32,
         0x4F6F_520D_u32,
@@ -2845,7 +2845,7 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x3444_B9D6_u32,
         0x9105_2BA8_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xDD45_AAB8_u32,
         0xBF67_2381_u32,
@@ -3103,7 +3103,7 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0xF546_42FA_u32,
         0x2803_E842_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x3811_6FAC_u32,
         0x7022_DF58_u32,
@@ -3361,7 +3361,7 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x9879_010F_u32,
         0xA068_6EA3_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0xEF30_6B19_u32,
         0xDB8C_A0C3_u32,
@@ -3619,7 +3619,7 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x5E8B_4525_u32,
         0xB1BB_2E3C_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x6803_2CC8_u32,
         0xD006_5990_u32,
@@ -3877,7 +3877,7 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
         0x1512_1187_u32,
         0x7D11_3D4F_u32,
     },
-    [256u]u32{
+    Array$[u32, 256u]{
         0x0000_0000_u32,
         0x493C_7D27_u32,
         0x9278_FA4E_u32,
@@ -4138,8 +4138,8 @@ let CRC32_CAST_T8: &readonly [8u][256u]u32 = var [8u][256u]u32{
 };
 
 @internal @const
-let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
-    [256u]u64{
+let CRC64_ECMA_T8: &readonly Array$[Array$[u64, 256u], 8u] = var Array$[Array$[u64, 256u], 8u]{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0xB32E_4CBE_03A7_5F6F_u64,
         0xF484_3657_A840_A05B_u64,
@@ -4397,7 +4397,7 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x5383_EDCD_67C0_6036_u64,
         0xE0AD_A173_6467_3F59_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x54E9_7992_5CD0_F10D_u64,
         0xA9D2_F324_B9A1_E21A_u64,
@@ -4655,7 +4655,7 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x09AB_9576_69FD_94D3_u64,
         0x5D42_ECE4_352D_65DE_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x3F0B_E14A_916A_6DCB_u64,
         0x7E17_C295_22D4_DB96_u64,
@@ -4913,7 +4913,7 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x97E2_0C1B_B0F9_EC0A_u64,
         0xA8E9_ED51_2193_81C1_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x1DEE_8A5E_222C_A1DC_u64,
         0x3BDD_14BC_4459_43B8_u64,
@@ -5171,7 +5171,7 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x03B2_5352_4CEE_E5D1_u64,
         0x1E5C_D90C_6EC2_440D_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x5C2D_7760_33C4_205E_u64,
         0xB85A_EEC0_6788_40BC_u64,
@@ -5429,7 +5429,7 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x636C_238A_3C9C_5F20_u64,
         0x3F41_54EA_0F58_7F7E_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x6184_D55F_7212_67C6_u64,
         0xC309_AABE_E424_CF8C_u64,
@@ -5687,7 +5687,7 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0xFB54_2E53_285A_50CD_u64,
         0x9AD0_FB0C_5A48_370B_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x22EF_0D59_34F9_64EC_u64,
         0x45DE_1AB2_69F2_C9D8_u64,
@@ -5945,7 +5945,7 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x927E_2042_6C5A_6F89_u64,
         0xB091_2D1B_58A3_0B65_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0xDABE_95AF_C787_5F40_u64,
         0x27A5_8474_2000_A005_u64,
@@ -6206,8 +6206,8 @@ let CRC64_ECMA_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
 };
 
 @internal @const
-let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
-    [256u]u64{
+let CRC64_ISO_T8: &readonly Array$[Array$[u64, 256u], 8u] = var Array$[Array$[u64, 256u], 8u]{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x01B0_0000_0000_0000_u64,
         0x0360_0000_0000_0000_u64,
@@ -6465,7 +6465,7 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x9120_0000_0000_0000_u64,
         0x9090_0000_0000_0000_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x0001_B000_0000_0000_u64,
         0x0003_6000_0000_0000_u64,
@@ -6723,7 +6723,7 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x0091_2000_0000_0000_u64,
         0x0090_9000_0000_0000_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x0000_01B0_0000_0000_u64,
         0x0000_0360_0000_0000_u64,
@@ -6981,7 +6981,7 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x0000_9120_0000_0000_u64,
         0x0000_9090_0000_0000_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x0000_0001_B000_0000_u64,
         0x0000_0003_6000_0000_u64,
@@ -7239,7 +7239,7 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x0000_0091_2000_0000_u64,
         0x0000_0090_9000_0000_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x0000_0000_01B0_0000_u64,
         0x0000_0000_0360_0000_u64,
@@ -7497,7 +7497,7 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x0000_0000_9120_0000_u64,
         0x0000_0000_9090_0000_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x0000_0000_0001_B000_u64,
         0x0000_0000_0003_6000_u64,
@@ -7755,7 +7755,7 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x0000_0000_0091_2000_u64,
         0x0000_0000_0090_9000_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0x0000_0000_0000_01B0_u64,
         0x0000_0000_0000_0360_u64,
@@ -8013,7 +8013,7 @@ let CRC64_ISO_T8: &readonly [8u][256u]u64 = var [8u][256u]u64{
         0x0000_0000_0000_9120_u64,
         0x0000_0000_0000_9090_u64,
     },
-    [256u]u64{
+    Array$[u64, 256u]{
         0x0000_0000_0000_0000_u64,
         0xF500_0000_0000_0001_u64,
         0x5A00_0000_0000_0003_u64,

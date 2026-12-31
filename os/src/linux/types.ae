@@ -16,7 +16,7 @@ struct Statx {
     stx_uid: u32,
     stx_gid: u32,
     stx_mode: u16,
-    spare0: [1u]u16,
+    spare0: Array$[u16, 1u],
     stx_ino: u64,
     stx_size: u64,
     stx_blocks: u64,
@@ -32,7 +32,7 @@ struct Statx {
     stx_mnt_id: u64,
     stx_dio_mem_align: u32,
     stx_dio_offset_align: u32,
-    spare3: [12u]u64,
+    spare3: Array$[u64, 12u],
 }
 
 // 64-bit directory entry layout (matches native readdir on 64-bit & musl, and readdir64 on x86-gnu).
@@ -42,7 +42,7 @@ struct Dirent {
     d_off: i64,
     d_reclen: u16,
     d_type: u8,
-    d_name: [256u]u8,
+    d_name: Array$[u8, 256u],
 }
 
 @public
@@ -56,5 +56,5 @@ struct Winsize {
 // Covers pthread_condattr_t across glibc and musl on x86_64, aarch64, and x86 (4 bytes, align 4).
 @public
 struct PthreadCondAttr {
-    raw: [4u]u32,
+    raw: Array$[u32, 4u],
 }

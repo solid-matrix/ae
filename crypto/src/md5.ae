@@ -2,7 +2,7 @@
 // Legacy compatibility only — NOT collision-resistant or suitable for security purposes.
 
 @internal @const
-let MD5_K: &readonly [64u]u32 = var [64u]u32{
+let MD5_K: &readonly Array$[u32, 64u] = var Array$[u32, 64u]{
     0xD76A_A478_u32,
     0xE8C7_B756_u32,
     0x2420_70DB_u32,
@@ -70,7 +70,7 @@ let MD5_K: &readonly [64u]u32 = var [64u]u32{
 };
 
 @internal @const
-let MD5_S: &readonly [64u]u8 = var [64u]u8{
+let MD5_S: &readonly Array$[u8, 64u] = var Array$[u8, 64u]{
     7_u8,
     12_u8,
     17_u8,
@@ -142,8 +142,8 @@ let MD5_S: &readonly [64u]u8 = var [64u]u8{
 /// > 警告：MD5 已被密码学攻破，仅用于兼容旧协议或非安全校验，切勿用于签名、口令或完整性保护。
 @public
 struct Md5 {
-    @internal state: [4u]u32,
-    @internal buf: [64u]u8,
+    @internal state: Array$[u32, 4u],
+    @internal buf: Array$[u8, 64u],
     @internal buf_len: usize,
     @internal total_len: u64,
 }
@@ -157,8 +157,8 @@ let Md5::DIGEST_SIZE: usize = 16u;
 let Md5::BLOCK_SIZE: usize = 64u;
 
 @internal
-func md5_compress(state: &[4u]u32, block: &readonly u8) {
-    let m = var @uninit([16u]u32);
+func md5_compress(state: &Array$[u32, 4u], block: &readonly u8) {
+    let m = var @uninit(Array$[u32, 16u]);
     let i = var 0u;
     while (*i < 16u) {
         set m[*i] = load_le_u32(@offset(block, @itoi(isize, *i * 4u)));
@@ -206,8 +206,8 @@ func md5_compress(state: &[4u]u32, block: &readonly u8) {
 @public
 func Md5::make(): Md5 {
     return Md5{
-        state = [4u]u32{ 0x6745_2301_u32, 0xEFCD_AB89_u32, 0x98BA_DCFE_u32, 0x1032_5476_u32 },
-        buf = @zeroed([64u]u8),
+        state = Array$[u32, 4u]{ 0x6745_2301_u32, 0xEFCD_AB89_u32, 0x98BA_DCFE_u32, 0x1032_5476_u32 },
+        buf = @zeroed(Array$[u8, 64u]),
         buf_len = 0u,
         total_len = 0_u64,
     };
@@ -257,10 +257,10 @@ func Md5::as_writer(h: &Md5): Writer {
 
 /// 计算当前 MD5 摘要（不修改 `h` 的内部状态，可继续追加输入）。
 @public
-func Md5::finish(h: &readonly Md5): [16u]u8 {
+func Md5::finish(h: &readonly Md5): Array$[u8, 16u] {
     let copy = var *h;
     let total_bits = *(copy.total_len) << 3u;
-    let pad = var [64u]u8{
+    let pad = var Array$[u8, 64u]{
         0x80_u8,
         0_u8,
         0_u8,
@@ -337,14 +337,14 @@ func Md5::finish(h: &readonly Md5): [16u]u8 {
         Md5::update(copy, View$[u8]{ data = pad[0u], len = *pad_len });
     } else {
         Md5::update(copy, View$[u8]{ data = pad[0u], len = 64u });
-        let zeros = var @zeroed([64u]u8);
+        let zeros = var @zeroed(Array$[u8, 64u]);
         Md5::update(copy, View$[u8]{ data = zeros[0u], len = *pad_len - 64u });
     }
-    let len_bytes = var @uninit([8u]u8);
+    let len_bytes = var @uninit(Array$[u8, 8u]);
     store_le_u64(len_bytes[0u], total_bits);
     Md5::update(copy, View$[u8]::from_array$[8u](len_bytes));
 
-    let out = var @uninit([16u]u8);
+    let out = var @uninit(Array$[u8, 16u]);
     store_le_u32(out[0u], *(copy.state[0u]));
     store_le_u32(out[4u], *(copy.state[1u]));
     store_le_u32(out[8u], *(copy.state[2u]));
@@ -354,7 +354,7 @@ func Md5::finish(h: &readonly Md5): [16u]u8 {
 
 /// 一次性计算输入切片的 MD5 摘要。
 @public
-func Md5::hash(data: View$[u8]): [16u]u8 {
+func Md5::hash(data: View$[u8]): Array$[u8, 16u] {
     let h = var Md5::make();
     Md5::update(h, data);
     return Md5::finish(h);

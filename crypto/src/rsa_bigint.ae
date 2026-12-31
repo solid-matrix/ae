@@ -6,7 +6,7 @@ let RSA_MAX_LIMBS: usize = 64u;
 
 @internal
 struct BigUint {
-    l: [64u]u64,
+    l: Array$[u64, 64u],
     n: usize,
 }
 
@@ -20,7 +20,7 @@ struct MontCtx {
 
 @internal
 func bn_zero(n: usize): BigUint {
-    return BigUint{ l = @zeroed([64u]u64), n = n };
+    return BigUint{ l = @zeroed(Array$[u64, 64u]), n = n };
 }
 
 @internal
@@ -113,7 +113,7 @@ func bn_from_be_bytes(src: View$[u8], n: usize, out: &BigUint): bool {
     if (eff_len > n * 8u) {
         return false;
     }
-    set out.l = @zeroed([64u]u64);
+    set out.l = @zeroed(Array$[u64, 64u]);
     set out.n = n;
     let idx = var 0u;
     while (*idx < eff_len) {
@@ -128,7 +128,7 @@ func bn_from_be_bytes(src: View$[u8], n: usize, out: &BigUint): bool {
 
 @internal
 func bn_from_be_bytes_exact(src: View$[u8], n: usize, out: &BigUint): bool {
-    set out.l = @zeroed([64u]u64);
+    set out.l = @zeroed(Array$[u64, 64u]);
     set out.n = n;
     let cap_bytes = n * 8u;
     let overflow = var 0_u8;
@@ -171,7 +171,7 @@ func if_limb_byte(a: &readonly BigUint, limb: usize, shift: usize): u8 {
 @internal
 func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
     let n = *(m.n);
-    let s = var @uninit([64u]u64);
+    let s = var @uninit(Array$[u64, 64u]);
     let c = var 0_u64;
     let i = var 0u;
     while (*i < n) {
@@ -186,7 +186,7 @@ func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
         set i = *i + 1u;
     }
 
-    let d = var @uninit([64u]u64);
+    let d = var @uninit(Array$[u64, 64u]);
     let brw = var 0_u64;
     set i = 0u;
     while (*i < n) {
@@ -214,7 +214,7 @@ func bn_add_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
 @internal
 func bn_sub_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
     let n = *(m.n);
-    let d = var @uninit([64u]u64);
+    let d = var @uninit(Array$[u64, 64u]);
     let brw = var 0_u64;
     let i = var 0u;
     while (*i < n) {
@@ -229,7 +229,7 @@ func bn_sub_mod(a: &readonly BigUint, b: &readonly BigUint, m: &readonly BigUint
         set i = *i + 1u;
     }
 
-    let adj = var @uninit([64u]u64);
+    let adj = var @uninit(Array$[u64, 64u]);
     let c = var 0_u64;
     set i = 0u;
     while (*i < n) {
@@ -296,7 +296,7 @@ func bn_mont_ctx_init(m: &readonly BigUint, ctx: &MontCtx) {
 func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
     let n = *(ctx.m.n);
     let m0_inv = *(ctx.m0_inv);
-    let t = var @zeroed([65u]u64);
+    let t = var @zeroed(Array$[u64, 65u]);
 
     let i = var 0u;
     while (*i < n) {
@@ -348,7 +348,7 @@ func bn_mont_mul(a: &readonly BigUint, b: &readonly BigUint, ctx: &readonly Mont
         set i = *i + 1u;
     }
 
-    let d = var @uninit([64u]u64);
+    let d = var @uninit(Array$[u64, 64u]);
     let brw = var 0_u64;
     set i = 0u;
     while (*i < n) {
@@ -389,7 +389,7 @@ func bn_from_mont(a_mont: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUi
 @internal
 func bn_mod_pow_ct(base: &readonly BigUint, exp: &readonly BigUint, ctx: &readonly MontCtx, out: &BigUint) {
     let n = *(ctx.m.n);
-    let tbl = var @uninit([16u]BigUint);
+    let tbl = var @uninit(Array$[BigUint, 16u]);
     set tbl[0u] = *(ctx.r1);
     bn_to_mont(base, ctx, tbl[1u]);
     let i = var 2u;
@@ -422,7 +422,7 @@ func bn_mod_pow_ct(base: &readonly BigUint, exp: &readonly BigUint, ctx: &readon
     }
 
     bn_from_mont(acc, ctx, out);
-    secure_zero$[[16u]BigUint](tbl);
+    secure_zero$[Array$[BigUint, 16u]](tbl);
     secure_zero$[BigUint](acc);
     secure_zero$[BigUint](picked);
 }
@@ -473,7 +473,7 @@ func bn_mod_wide(c: &readonly BigUint, p_ctx: &readonly MontCtx, out: &BigUint) 
 func bn_mul_full(a: &readonly BigUint, b: &readonly BigUint, out: &BigUint) {
     let na = *(a.n);
     let nb = *(b.n);
-    set out.l = @zeroed([64u]u64);
+    set out.l = @zeroed(Array$[u64, 64u]);
     set out.n = na + nb;
     let i = var 0u;
     while (*i < na) {
@@ -564,7 +564,7 @@ func bn_div2_mod(a: &readonly BigUint, m: &readonly BigUint, out: &BigUint) {
     let n = *(m.n);
     let is_odd = (*(a.l[0u]) & 1_u64) != 0_u64;
     let carry = var 0_u64;
-    let tmp = var @uninit([64u]u64);
+    let tmp = var @uninit(Array$[u64, 64u]);
     let i = var 0u;
     if (is_odd) {
         while (*i < n) {
@@ -767,7 +767,7 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
     let n = *(m.n);
 
     // tmp = k * m + 1 in n + 1 limbs
-    let tmp = var @zeroed([65u]u64);
+    let tmp = var @zeroed(Array$[u64, 65u]);
     let c = var 1_u64;
     let i = var 0u;
     while (*i < n) {
@@ -783,7 +783,7 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
     set tmp[n] = *c;
 
     // Divide tmp[0..=n] by e -> exact quotient fits in n limbs
-    set out.l = @zeroed([64u]u64);
+    set out.l = @zeroed(Array$[u64, 64u]);
     set out.n = n;
     let rem = var *(tmp[n]);
     set i = n;
@@ -793,7 +793,7 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
         set out.l[*i] = qr.quo;
         set rem = qr.rem;
     }
-    secure_zero$[[65u]u64](tmp);
+    secure_zero$[Array$[u64, 65u]](tmp);
     return *rem == 0_u64;
 }
 
@@ -802,7 +802,7 @@ func bn_inv_u64_mod(e: u64, m: &readonly BigUint, out: &BigUint): bool {
 // =========================================================================
 
 @internal
-let RSA_SMALL_PRIMES: [64u]u64 = [64u]u64{
+let RSA_SMALL_PRIMES: Array$[u64, 64u] = Array$[u64, 64u]{
     3_u64,
     5_u64,
     7_u64,
@@ -1232,7 +1232,7 @@ func bn_is_probable_prime(cand: &readonly BigUint, rng: &Random, rounds: usize):
 func bn_generate_prime(rng: &Random, prime_bits: usize, e: u64, out: &BigUint) {
     let k = (prime_bits + 63u) >> 6u;
     let byte_len = prime_bits >> 3u;
-    let buf = var @uninit([256u]u8);
+    let buf = var @uninit(Array$[u8, 256u]);
     let cand = var bn_zero(k);
 
     while (true) {
@@ -1252,7 +1252,7 @@ func bn_generate_prime(rng: &Random, prime_bits: usize, e: u64, out: &BigUint) {
         if (bn_is_probable_prime(cand, rng, 16u)) {
             set out.l = *(cand.l);
             set out.n = *(cand.n);
-            secure_zero$[[256u]u8](buf);
+            secure_zero$[Array$[u8, 256u]](buf);
             secure_zero$[BigUint](cand);
             return;
         }

@@ -2,7 +2,7 @@
 
 @test
 func test_hmac_rfc4231_vectors() {
-    let k1 = var @uninit([20u]u8);
+    let k1 = var @uninit(Array$[u8, 20u]);
     Slice$[u8]::fill(Slice$[u8]::from_array$[20u](k1), 0x0B_u8);
     let k1_s = View$[u8]::from_array$[20u](k1);
     let d1 = String::as_view("Hi There");
@@ -32,7 +32,7 @@ func test_hmac_rfc4231_vectors() {
     );
 
     // Test Case 6: 131-byte key (> 128B block size, forces key hashing on all 4 algorithms)
-    let k6 = var @uninit([131u]u8);
+    let k6 = var @uninit(Array$[u8, 131u]);
     Slice$[u8]::fill(Slice$[u8]::from_array$[131u](k6), 0xAA_u8);
     let k6_s = View$[u8]::from_array$[131u](k6);
     let d6 = String::as_view("Test Using Larger Than Block-Size Key - Hash Key First");

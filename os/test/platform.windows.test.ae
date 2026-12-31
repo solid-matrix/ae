@@ -48,7 +48,7 @@ func test_windows_reparse_tag_classification() {
 
 @test
 func test_windows_error_code_formatting_and_fallback() {
-    let raw = var @uninit([128u]u8);
+    let raw = var @uninit(Array$[u8, 128u]);
     let slice = Slice$[u8]::from_array$[128u](raw);
 
     // Newly mapped ERROR_CANT_ACCESS_FILE (1920) & ERROR_CANT_RESOLVE_FILENAME (1921).
@@ -190,7 +190,7 @@ func test_windows_file_set_size_atomic_cursor_and_cpu_count() {
         @location()
     );
 
-    let buf = var @uninit([16u]u8);
+    let buf = var @uninit(Array$[u8, 16u]);
     let n = testing::assert_ok$[usize](
         File::read(f, Slice$[u8]::from_array$[16u](buf)),
         @location()

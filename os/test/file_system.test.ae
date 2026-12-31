@@ -42,7 +42,7 @@ func test_file_kind_equal_and_format() {
     testing::assert(FileKind::equal(FileKind::File, FileKind::File), @location());
     testing::assert(!FileKind::equal(FileKind::File, FileKind::Directory), @location());
 
-    let raw = var @uninit([32u]u8);
+    let raw = var @uninit(Array$[u8, 32u]);
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = var Writer::from_slice(slice);
 
@@ -96,7 +96,7 @@ func test_file_open_validation_and_closed_errors() {
         ErrorKind::InvalidArgument,
         @location()
     );
-    let nul_arr = var [3u]u8{ 97_u8, 0_u8, 98_u8 };
+    let nul_arr = var Array$[u8, 3u]{ 97_u8, 0_u8, 98_u8 };
     let nul_str = String::from_view(View$[u8]::from_array$[3u](nul_arr));
     let _e2 = testing::assert_err_kind$[File](
         File::open(nul_str, FileAccess::Read, FileCreate::OpenExisting),
@@ -151,7 +151,7 @@ func test_file_open_validation_and_closed_errors() {
     testing::assert(!File::is_valid(f), @location());
     testing::assert_status_ok(File::close(f), @location());
 
-    let tmp = var @uninit([8u]u8);
+    let tmp = var @uninit(Array$[u8, 8u]);
     let ts = Slice$[u8]::from_array$[8u](tmp);
     let _c1 = testing::assert_err_kind$[usize](File::read(f, ts), ErrorKind::Closed, @location());
     let _c2 = testing::assert_status_err_kind(
@@ -249,7 +249,7 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
         3_u64,
         @location()
     );
-    let rbuf = var @uninit([4u]u8);
+    let rbuf = var @uninit(Array$[u8, 4u]);
     testing::assert_status_ok(
         File::read_exact(f, Slice$[u8]::from_array$[4u](rbuf)),
         @location()
@@ -336,7 +336,7 @@ func test_file_io_seek_set_size_append_sync_and_meta() {
     let _s0 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
     testing::assert_status_ok(File::write_all(fa, String::as_view("ABCD")), @location());
     let _s1 = testing::assert_ok$[u64](File::seek(fa, SeekPos::Start{ 0_u64 }), @location());
-    let all10 = var @uninit([10u]u8);
+    let all10 = var @uninit(Array$[u8, 10u]);
     testing::assert_status_ok(
         File::read_exact(fa, Slice$[u8]::from_array$[10u](all10)),
         @location()
@@ -387,7 +387,7 @@ func test_file_as_reader_and_as_writer() {
         File::open(path, FileAccess::Write, FileCreate::CreateTruncate),
         @location()
     );
-    let wraw = var @uninit([16u]u8);
+    let wraw = var @uninit(Array$[u8, 16u]);
     let w = var File::as_writer(wf, Slice$[u8]::from_array$[16u](wraw));
     testing::assert_status_ok(Writer::write_line(w, "line-one"), @location());
     testing::assert_status_ok(
@@ -406,7 +406,7 @@ func test_file_as_reader_and_as_writer() {
     defer {
         let _c = File::close(rf);
     }
-    let rraw = var @uninit([64u]u8);
+    let rraw = var @uninit(Array$[u8, 64u]);
     let r = var File::as_reader(rf, Slice$[u8]::from_array$[64u](rraw));
     let l1 = testing::assert_ok$[String](Reader::take_line(r), @location());
     testing::assert_str_eq(l1, "line-one", @location());

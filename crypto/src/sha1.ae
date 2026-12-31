@@ -6,8 +6,8 @@
 /// > 警告：SHA-1 已不再抗碰撞，仅用于兼容旧协议（如 Git、TOTP/HMAC-SHA1 等），切勿用于新的数字签名或内容完整性保护。
 @public
 struct Sha1 {
-    @internal state: [5u]u32,
-    @internal buf: [64u]u8,
+    @internal state: Array$[u32, 5u],
+    @internal buf: Array$[u8, 64u],
     @internal buf_len: usize,
     @internal total_len: u64,
 }
@@ -21,8 +21,8 @@ let Sha1::DIGEST_SIZE: usize = 20u;
 let Sha1::BLOCK_SIZE: usize = 64u;
 
 @internal
-func sha1_compress(state: &[5u]u32, block: &readonly u8) {
-    let w = var @uninit([80u]u32);
+func sha1_compress(state: &Array$[u32, 5u], block: &readonly u8) {
+    let w = var @uninit(Array$[u32, 80u]);
     let i = var 0u;
     while (*i < 16u) {
         set w[*i] = load_be_u32(@offset(block, @itoi(isize, *i * 4u)));
@@ -77,14 +77,14 @@ func sha1_compress(state: &[5u]u32, block: &readonly u8) {
 @public
 func Sha1::make(): Sha1 {
     return Sha1{
-        state = [5u]u32{
+        state = Array$[u32, 5u]{
             0x6745_2301_u32,
             0xEFCD_AB89_u32,
             0x98BA_DCFE_u32,
             0x1032_5476_u32,
             0xC3D2_E1F0_u32,
         },
-        buf = @zeroed([64u]u8),
+        buf = @zeroed(Array$[u8, 64u]),
         buf_len = 0u,
         total_len = 0_u64,
     };
@@ -134,12 +134,12 @@ func Sha1::as_writer(h: &Sha1): Writer {
 
 /// 计算当前 SHA-1 摘要（不修改 `h` 的内部状态）。
 @public
-func Sha1::finish(h: &readonly Sha1): [20u]u8 {
+func Sha1::finish(h: &readonly Sha1): Array$[u8, 20u] {
     let copy = var *h;
     let total_bits = *(copy.total_len) << 3u;
-    let first = var [1u]u8{ 0x80_u8 };
+    let first = var Array$[u8, 1u]{ 0x80_u8 };
     Sha1::update(copy, View$[u8]::from_array$[1u](first));
-    let zeros = var @zeroed([64u]u8);
+    let zeros = var @zeroed(Array$[u8, 64u]);
     if (*(copy.buf_len) > 56u) {
         let pad1 = 64u - *(copy.buf_len);
         Sha1::update(copy, View$[u8]{ data = zeros[0u], len = pad1 });
@@ -148,11 +148,11 @@ func Sha1::finish(h: &readonly Sha1): [20u]u8 {
     if (pad2 > 0u) {
         Sha1::update(copy, View$[u8]{ data = zeros[0u], len = pad2 });
     }
-    let len_bytes = var @uninit([8u]u8);
+    let len_bytes = var @uninit(Array$[u8, 8u]);
     store_be_u64(len_bytes[0u], total_bits);
     Sha1::update(copy, View$[u8]::from_array$[8u](len_bytes));
 
-    let out = var @uninit([20u]u8);
+    let out = var @uninit(Array$[u8, 20u]);
     store_be_u32(out[0u], *(copy.state[0u]));
     store_be_u32(out[4u], *(copy.state[1u]));
     store_be_u32(out[8u], *(copy.state[2u]));
@@ -163,7 +163,7 @@ func Sha1::finish(h: &readonly Sha1): [20u]u8 {
 
 /// 一次性计算输入切片的 SHA-1 摘要。
 @public
-func Sha1::hash(data: View$[u8]): [20u]u8 {
+func Sha1::hash(data: View$[u8]): Array$[u8, 20u] {
     let h = var Sha1::make();
     Sha1::update(h, data);
     return Sha1::finish(h);

@@ -336,11 +336,11 @@ func log_poly_f64(s: f64): f64 {
     let z = s * s;
     let w = z * z;
     let vw = Simd$[f64, 2u]::splat(w);
-    let v0 = Simd$[f64, 2u]::from_array([2u]f64{ 0.0_f64, LOG_LG7 });
-    let v1 = Simd$[f64, 2u]::mul_add(vw, v0, Simd$[f64, 2u]::from_array([2u]f64{ LOG_LG6, LOG_LG5 }));
-    let v2 = Simd$[f64, 2u]::mul_add(vw, v1, Simd$[f64, 2u]::from_array([2u]f64{ LOG_LG4, LOG_LG3 }));
-    let v3 = Simd$[f64, 2u]::mul_add(vw, v2, Simd$[f64, 2u]::from_array([2u]f64{ LOG_LG2, LOG_LG1 }));
-    let vp = Simd$[f64, 2u]::mul(Simd$[f64, 2u]::from_array([2u]f64{ w, z }), v3);
+    let v0 = Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ 0.0_f64, LOG_LG7 });
+    let v1 = Simd$[f64, 2u]::mul_add(vw, v0, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ LOG_LG6, LOG_LG5 }));
+    let v2 = Simd$[f64, 2u]::mul_add(vw, v1, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ LOG_LG4, LOG_LG3 }));
+    let v3 = Simd$[f64, 2u]::mul_add(vw, v2, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ LOG_LG2, LOG_LG1 }));
+    let vp = Simd$[f64, 2u]::mul(Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ w, z }), v3);
     return Simd$[f64, 2u]::extract(vp, 0u) + Simd$[f64, 2u]::extract(vp, 1u);
 }
 

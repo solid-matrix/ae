@@ -102,13 +102,13 @@ func HeapOptions::make_default(): HeapOptions {
 @public
 struct Heap {
     @internal backing_alloc: Allocator,
-    @internal active: [21u]&HeapPage,
-    @internal full: [21u]&HeapPage,
+    @internal active: Array$[&HeapPage, 21u],
+    @internal full: Array$[&HeapPage, 21u],
     @internal cached_empty: &HeapPage,
     @internal cached_empty_count: usize,
     @internal max_cached_empty: usize,
     @internal large_head: &HeapLargeNode,
-    @internal large_inline: [16u]&HeapLargeNode,
+    @internal large_inline: Array$[&HeapLargeNode, 16u],
     @internal large_spill: & &HeapLargeNode,
     @internal large_table_cap: usize,
     @internal slab_bytes: usize,
@@ -784,13 +784,13 @@ func heap_init(alloc: Allocator, slab_size: usize, max_cached_empty: usize): Hea
     let is_os_pages = heap_is_page_allocator(alloc);
     return Heap{
         backing_alloc = alloc,
-        active = @zeroed([21u]&HeapPage),
-        full = @zeroed([21u]&HeapPage),
+        active = @zeroed(Array$[&HeapPage, 21u]),
+        full = @zeroed(Array$[&HeapPage, 21u]),
         cached_empty = @null(&HeapPage),
         cached_empty_count = 0u,
         max_cached_empty = max_cached_empty,
         large_head = @null(&HeapLargeNode),
-        large_inline = @zeroed([16u]&HeapLargeNode),
+        large_inline = @zeroed(Array$[&HeapLargeNode, 16u]),
         large_spill = @null(& &HeapLargeNode),
         large_table_cap = HEAP_LARGE_INLINE_CAP,
         slab_bytes = slab_size,

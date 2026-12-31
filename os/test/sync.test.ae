@@ -81,7 +81,7 @@ func test_mutex_static_try_lock_and_contention() {
 
     // 3. 8 threads x 20,000 increments = exact 160,000 under contention.
     let shared = var TestMutexCtx{ lock = m, counter = 0_u64, iters = 20_000_u64 };
-    let threads = var @uninit([8u]Thread);
+    let threads = var @uninit(Array$[Thread, 8u]);
     let i = var 0u;
     while (*i < 8u) {
         set threads[*i] = testing::assert_ok$[Thread](
@@ -190,8 +190,8 @@ func test_rwlock_static_shared_readers_and_exclusive_writers() {
 
     // 3. 4 writers x 5,000 + 4 readers verifying invariant b == 2 * a.
     let shared = var TestRwCtx{ rw = rw, a = 0_u64, b = 0_u64, bad_reads = 0_u32, iters = 5_000_u64 };
-    let writers = var @uninit([4u]Thread);
-    let readers = var @uninit([4u]Thread);
+    let writers = var @uninit(Array$[Thread, 4u]);
+    let readers = var @uninit(Array$[Thread, 4u]);
     let i = var 0u;
     while (*i < 4u) {
         set writers[*i] = testing::assert_ok$[Thread](
@@ -342,7 +342,7 @@ func test_condition_timeout_notify_one_and_notify_all() {
         Condition::destroy(bc.cond);
         Mutex::destroy(bc.lock);
     }
-    let workers = var @uninit([4u]Thread);
+    let workers = var @uninit(Array$[Thread, 4u]);
     let i = var 0u;
     while (*i < 4u) {
         set workers[*i] = testing::assert_ok$[Thread](
@@ -416,7 +416,7 @@ func test_once_static_and_concurrent_race() {
         value = 0_u64,
         bad_observers = 0_u32,
     };
-    let racers = var @uninit([8u]Thread);
+    let racers = var @uninit(Array$[Thread, 8u]);
     let i = var 0u;
     while (*i < 8u) {
         set racers[*i] = testing::assert_ok$[Thread](
@@ -510,7 +510,7 @@ func test_condition_uninit_notify_destroy_and_concurrent_wait_for() {
         Condition::destroy(race.cond);
         Mutex::destroy(race.lock);
     }
-    let racers = var @uninit([4u]Thread);
+    let racers = var @uninit(Array$[Thread, 4u]);
     let i = var 0u;
     while (*i < 4u) {
         set racers[*i] = testing::assert_ok$[Thread](

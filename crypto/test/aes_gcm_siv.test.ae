@@ -2,11 +2,11 @@
 
 @test
 func test_aes_gcm_siv_rfc8452_vectors() {
-    let k128 = var @uninit([16u]u8);
-    let k256 = var @uninit([32u]u8);
-    let nonce = var @uninit([12u]u8);
-    let ad = var @uninit([18u]u8);
-    let pt = var @uninit([20u]u8);
+    let k128 = var @uninit(Array$[u8, 16u]);
+    let k256 = var @uninit(Array$[u8, 32u]);
+    let nonce = var @uninit(Array$[u8, 12u]);
+    let ad = var @uninit(Array$[u8, 18u]);
+    let pt = var @uninit(Array$[u8, 20u]);
     hex_decode_into("01000000000000000000000000000000", Slice$[u8]::from_array$[16u](k128));
     hex_decode_into("0100000000000000000000000000000000000000000000000000000000000000", Slice$[u8]::from_array$[32u](k256));
     hex_decode_into("030000000000000000000000", Slice$[u8]::from_array$[12u](nonce));
@@ -22,11 +22,11 @@ func test_aes_gcm_siv_rfc8452_vectors() {
     assert_hex_eq(View$[u8]::from_array$[16u](t128), "dc20e2d83f25705bb49e439eca56de25", "gcmsiv128 empty");
 
     // AES-128-GCM-SIV with non-block-aligned AD (18B) & PT (20B)
-    let out36 = var @uninit([36u]u8);
+    let out36 = var @uninit(Array$[u8, 36u]);
     testing::assert_status_ok(Aes128GcmSiv::seal(s128, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[36u](out36)), "gcmsiv128 seal");
     assert_hex_eq(View$[u8]::from_array$[36u](out36), "493c00f98ff9c772b28099ff861567f6f6925029276388847e1dd576392c0a130e7bac6a", "gcmsiv128 ad+pt");
 
-    let dec20 = var @uninit([20u]u8);
+    let dec20 = var @uninit(Array$[u8, 20u]);
     testing::assert_status_ok(Aes128GcmSiv::open(s128, *nonce, ad_s, View$[u8]::from_array$[36u](out36), Slice$[u8]::from_array$[20u](dec20)), "gcmsiv128 open");
     testing::assert(ct_equal(View$[u8]::from_array$[20u](dec20), pt_s), "gcmsiv128 roundtrip");
 
@@ -51,10 +51,10 @@ func test_aes_gcm_siv_rfc8452_vectors() {
     testing::assert(ct_equal(View$[u8]::from_array$[20u](dec20), pt_s), "gcmsiv256 roundtrip");
 
     // STD-06 regressions: dst shorter -> BufferTooSmall, dst longer -> InvalidLength
-    let small_seal = var @uninit([35u]u8);
-    let big_seal = var @uninit([37u]u8);
-    let small_open = var @uninit([19u]u8);
-    let big_open = var @uninit([21u]u8);
+    let small_seal = var @uninit(Array$[u8, 35u]);
+    let big_seal = var @uninit(Array$[u8, 37u]);
+    let small_open = var @uninit(Array$[u8, 19u]);
+    let big_open = var @uninit(Array$[u8, 21u]);
     testing::assert(
         testing::assert_status_err(Aes128GcmSiv::seal(s128, *nonce, ad_s, pt_s, Slice$[u8]::from_array$[35u](small_seal)), "siv128 small seal").kind == ErrorKind::BufferTooSmall,
         "siv128 small seal kind"

@@ -181,11 +181,11 @@ struct MemoryChecker {
     @internal guard: bool,
     @internal violation_mode: ViolationMode,
     @internal lock: u32,
-    @internal inline_slots: [64u]McRecord,
+    @internal inline_slots: Array$[McRecord, 64u],
     @internal spill_slots: &McRecord,
     @internal table_cap: usize,
     @internal table_used: usize,
-    @internal freed_ring: [32u]McFreedRecord,
+    @internal freed_ring: Array$[McFreedRecord, 32u],
     @internal freed_cursor: usize,
     @internal has_fail_after: bool,
     @internal fail_remaining: usize,
@@ -257,7 +257,7 @@ func mc_write_hex_usize(w: &Writer, value: usize) {
         w_str(w, "0");
         return;
     }
-    let buf = var @uninit([16u]u8);
+    let buf = var @uninit(Array$[u8, 16u]);
     let pos = var 16u;
     let v = var value;
     while (*v != 0u) {
@@ -274,7 +274,7 @@ func mc_write_hex_u8(w: &Writer, value: u8) {
     let digits = "0123456789abcdef";
     let hi = @itoi(usize, (value >> 4u) & 0x0F_u8);
     let lo = @itoi(usize, value & 0x0F_u8);
-    let out = var [4u]u8{ b'0', b'x', *@offset(digits.data, hi), *@offset(digits.data, lo) };
+    let out = var Array$[u8, 4u]{ b'0', b'x', *@offset(digits.data, hi), *@offset(digits.data, lo) };
     Writer::write(w, View$[u8]::from_array$[4u](out));
 }
 
@@ -325,7 +325,7 @@ func mc_raw_insert(slots: &McRecord, cap: usize, rec: McRecord) {
 
 @internal
 func mc_compact_inline(mc: &MemoryChecker) {
-    let tmp = var @zeroed([64u]McRecord);
+    let tmp = var @zeroed(Array$[McRecord, 64u]);
     let count = var 0u;
     let i = var 0u;
     while (*i < MC_INLINE_CAP) {
@@ -709,7 +709,7 @@ func mc_handle_resize_or_remap(
     new_len: usize,
     align: usize,
     is_remap: bool,
-    diag_buf: &[1024u]u8,
+    diag_buf: &Array$[u8, 1024u],
     diag_len: &usize,
     has_violation: &bool,
     post: &McPostWork
@@ -968,7 +968,7 @@ func mc_handle_free(
     old_ref: &u8,
     old_len: usize,
     align: usize,
-    diag_buf: &[1024u]u8,
+    diag_buf: &Array$[u8, 1024u],
     diag_len: &usize,
     has_violation: &bool,
     post: &McPostWork
@@ -1083,7 +1083,7 @@ func mc_proc(
     align: usize
 ): &u8 {
     let mc = @bitcast(&MemoryChecker, ctx);
-    let diag_buf = var @uninit([1024u]u8);
+    let diag_buf = var @uninit(Array$[u8, 1024u]);
     let diag_len = var 0u;
     let has_violation = var false;
     let result = var @null(&u8);
@@ -1220,11 +1220,11 @@ func MemoryChecker::new_with_options(
         guard = options.guard,
         violation_mode = options.violation_mode,
         lock = 0_u32,
-        inline_slots = @zeroed([64u]McRecord),
+        inline_slots = @zeroed(Array$[McRecord, 64u]),
         spill_slots = @null(&McRecord),
         table_cap = MC_INLINE_CAP,
         table_used = 0u,
-        freed_ring = @zeroed([32u]McFreedRecord),
+        freed_ring = @zeroed(Array$[McFreedRecord, 32u]),
         freed_cursor = 0u,
         has_fail_after = false,
         fail_remaining = 0u,
@@ -1319,7 +1319,7 @@ func mc_scan_guards_impl(
     emit_mode: ViolationMode,
     msg: String
 ): bool {
-    let diag_buf = var @uninit([1024u]u8);
+    let diag_buf = var @uninit(Array$[u8, 1024u]);
     let diag_len = var 0u;
     let failed = var false;
 
@@ -1363,7 +1363,7 @@ func MemoryChecker::check_guards(mc: &MemoryChecker): bool {
 
 @internal
 func mc_check_leaks_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: String) {
-    let buf = var @uninit([1024u]u8);
+    let buf = var @uninit(Array$[u8, 1024u]);
     let out_len = var 0u;
     let has_leaks = var false;
 
@@ -1438,7 +1438,7 @@ func mc_check_clean_impl(mc: &MemoryChecker, fatal: bool, label: String, msg: St
 
     let total_v = df + inf + mm + gv;
     if (total_v > 0u) {
-        let buf = var @uninit([768u]u8);
+        let buf = var @uninit(Array$[u8, 768u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
         w_str(w, label);
         w_str(w, " failed: ");

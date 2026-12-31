@@ -20,16 +20,16 @@ let HmacSha1::TAG_SIZE: usize = 20u;
 /// 使用密钥 `key` 构造 HMAC-SHA1 流式认证器。
 @public
 func HmacSha1::make(key: View$[u8]): HmacSha1 {
-    let kblock = var @zeroed([64u]u8);
+    let kblock = var @zeroed(Array$[u8, 64u]);
     if (key.len > 64u) {
         let kh = var Sha1::hash(key);
         Memory::copy_bytes(kblock[0u], kh[0u], 20u);
-        secure_zero$[[20u]u8](kh);
+        secure_zero$[Array$[u8, 20u]](kh);
     } else if (key.len > 0u) {
         Memory::copy_bytes(kblock[0u], key.data, key.len);
     }
-    let ipad = var @uninit([64u]u8);
-    let opad = var @uninit([64u]u8);
+    let ipad = var @uninit(Array$[u8, 64u]);
+    let opad = var @uninit(Array$[u8, 64u]);
     let i = var 0u;
     while (*i < 64u) {
         let kb = *(kblock[*i]);
@@ -41,9 +41,9 @@ func HmacSha1::make(key: View$[u8]): HmacSha1 {
     let outer = var Sha1::make();
     Sha1::update(inner, View$[u8]::from_array$[64u](ipad));
     Sha1::update(outer, View$[u8]::from_array$[64u](opad));
-    secure_zero$[[64u]u8](kblock);
-    secure_zero$[[64u]u8](ipad);
-    secure_zero$[[64u]u8](opad);
+    secure_zero$[Array$[u8, 64u]](kblock);
+    secure_zero$[Array$[u8, 64u]](ipad);
+    secure_zero$[Array$[u8, 64u]](opad);
     return HmacSha1{ inner = *inner, inner_init = *inner, outer = *outer };
 }
 
@@ -67,19 +67,19 @@ func HmacSha1::as_writer(m: &HmacSha1): Writer {
 
 /// 计算 20 字节 HMAC-SHA1 认证标签（不修改 `m`）。
 @public
-func HmacSha1::finish(m: &readonly HmacSha1): [20u]u8 {
+func HmacSha1::finish(m: &readonly HmacSha1): Array$[u8, 20u] {
     let inner_dig = var Sha1::finish(m.inner);
     let out_h = var *(m.outer);
     Sha1::update(out_h, View$[u8]::from_array$[20u](inner_dig));
     let tag = Sha1::finish(out_h);
-    secure_zero$[[20u]u8](inner_dig);
+    secure_zero$[Array$[u8, 20u]](inner_dig);
     secure_zero$[Sha1](out_h);
     return tag;
 }
 
 /// 一次性计算 HMAC-SHA1 标签。
 @public
-func HmacSha1::mac(key: View$[u8], data: View$[u8]): [20u]u8 {
+func HmacSha1::mac(key: View$[u8], data: View$[u8]): Array$[u8, 20u] {
     let m = var HmacSha1::make(key);
     HmacSha1::update(m, data);
     let tag = HmacSha1::finish(m);
@@ -89,11 +89,11 @@ func HmacSha1::mac(key: View$[u8], data: View$[u8]): [20u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha1::mac(key, data)` 一致。
 @public
-func HmacSha1::verify(key: View$[u8], data: View$[u8], expected_tag: [20u]u8): bool {
+func HmacSha1::verify(key: View$[u8], data: View$[u8], expected_tag: Array$[u8, 20u]): bool {
     let actual = var HmacSha1::mac(key, data);
     let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[20u](actual), View$[u8]::from_array$[20u](exp));
-    secure_zero$[[20u]u8](actual);
+    secure_zero$[Array$[u8, 20u]](actual);
     return ok;
 }
 
@@ -116,16 +116,16 @@ let HmacSha256::TAG_SIZE: usize = 32u;
 /// 使用密钥 `key` 构造 HMAC-SHA256 流式认证器。
 @public
 func HmacSha256::make(key: View$[u8]): HmacSha256 {
-    let kblock = var @zeroed([64u]u8);
+    let kblock = var @zeroed(Array$[u8, 64u]);
     if (key.len > 64u) {
         let kh = var Sha256::hash(key);
         Memory::copy_bytes(kblock[0u], kh[0u], 32u);
-        secure_zero$[[32u]u8](kh);
+        secure_zero$[Array$[u8, 32u]](kh);
     } else if (key.len > 0u) {
         Memory::copy_bytes(kblock[0u], key.data, key.len);
     }
-    let ipad = var @uninit([64u]u8);
-    let opad = var @uninit([64u]u8);
+    let ipad = var @uninit(Array$[u8, 64u]);
+    let opad = var @uninit(Array$[u8, 64u]);
     let i = var 0u;
     while (*i < 64u) {
         let kb = *(kblock[*i]);
@@ -137,9 +137,9 @@ func HmacSha256::make(key: View$[u8]): HmacSha256 {
     let outer = var Sha256::make();
     Sha256::update(inner, View$[u8]::from_array$[64u](ipad));
     Sha256::update(outer, View$[u8]::from_array$[64u](opad));
-    secure_zero$[[64u]u8](kblock);
-    secure_zero$[[64u]u8](ipad);
-    secure_zero$[[64u]u8](opad);
+    secure_zero$[Array$[u8, 64u]](kblock);
+    secure_zero$[Array$[u8, 64u]](ipad);
+    secure_zero$[Array$[u8, 64u]](opad);
     return HmacSha256{ inner = *inner, inner_init = *inner, outer = *outer };
 }
 
@@ -163,19 +163,19 @@ func HmacSha256::as_writer(m: &HmacSha256): Writer {
 
 /// 计算 32 字节 HMAC-SHA256 认证标签（不修改 `m`）。
 @public
-func HmacSha256::finish(m: &readonly HmacSha256): [32u]u8 {
+func HmacSha256::finish(m: &readonly HmacSha256): Array$[u8, 32u] {
     let inner_dig = var Sha256::finish(m.inner);
     let out_h = var *(m.outer);
     Sha256::update(out_h, View$[u8]::from_array$[32u](inner_dig));
     let tag = Sha256::finish(out_h);
-    secure_zero$[[32u]u8](inner_dig);
+    secure_zero$[Array$[u8, 32u]](inner_dig);
     secure_zero$[Sha256](out_h);
     return tag;
 }
 
 /// 一次性计算 HMAC-SHA256 标签。
 @public
-func HmacSha256::mac(key: View$[u8], data: View$[u8]): [32u]u8 {
+func HmacSha256::mac(key: View$[u8], data: View$[u8]): Array$[u8, 32u] {
     let m = var HmacSha256::make(key);
     HmacSha256::update(m, data);
     let tag = HmacSha256::finish(m);
@@ -185,11 +185,11 @@ func HmacSha256::mac(key: View$[u8], data: View$[u8]): [32u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha256::mac(key, data)` 一致。
 @public
-func HmacSha256::verify(key: View$[u8], data: View$[u8], expected_tag: [32u]u8): bool {
+func HmacSha256::verify(key: View$[u8], data: View$[u8], expected_tag: Array$[u8, 32u]): bool {
     let actual = var HmacSha256::mac(key, data);
     let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[32u](actual), View$[u8]::from_array$[32u](exp));
-    secure_zero$[[32u]u8](actual);
+    secure_zero$[Array$[u8, 32u]](actual);
     return ok;
 }
 
@@ -212,16 +212,16 @@ let HmacSha384::TAG_SIZE: usize = 48u;
 /// 使用密钥 `key` 构造 HMAC-SHA384 流式认证器。
 @public
 func HmacSha384::make(key: View$[u8]): HmacSha384 {
-    let kblock = var @zeroed([128u]u8);
+    let kblock = var @zeroed(Array$[u8, 128u]);
     if (key.len > 128u) {
         let kh = var Sha384::hash(key);
         Memory::copy_bytes(kblock[0u], kh[0u], 48u);
-        secure_zero$[[48u]u8](kh);
+        secure_zero$[Array$[u8, 48u]](kh);
     } else if (key.len > 0u) {
         Memory::copy_bytes(kblock[0u], key.data, key.len);
     }
-    let ipad = var @uninit([128u]u8);
-    let opad = var @uninit([128u]u8);
+    let ipad = var @uninit(Array$[u8, 128u]);
+    let opad = var @uninit(Array$[u8, 128u]);
     let i = var 0u;
     while (*i < 128u) {
         let kb = *(kblock[*i]);
@@ -233,9 +233,9 @@ func HmacSha384::make(key: View$[u8]): HmacSha384 {
     let outer = var Sha384::make();
     Sha384::update(inner, View$[u8]::from_array$[128u](ipad));
     Sha384::update(outer, View$[u8]::from_array$[128u](opad));
-    secure_zero$[[128u]u8](kblock);
-    secure_zero$[[128u]u8](ipad);
-    secure_zero$[[128u]u8](opad);
+    secure_zero$[Array$[u8, 128u]](kblock);
+    secure_zero$[Array$[u8, 128u]](ipad);
+    secure_zero$[Array$[u8, 128u]](opad);
     return HmacSha384{ inner = *inner, inner_init = *inner, outer = *outer };
 }
 
@@ -259,19 +259,19 @@ func HmacSha384::as_writer(m: &HmacSha384): Writer {
 
 /// 计算 48 字节 HMAC-SHA384 认证标签（不修改 `m`）。
 @public
-func HmacSha384::finish(m: &readonly HmacSha384): [48u]u8 {
+func HmacSha384::finish(m: &readonly HmacSha384): Array$[u8, 48u] {
     let inner_dig = var Sha384::finish(m.inner);
     let out_h = var *(m.outer);
     Sha384::update(out_h, View$[u8]::from_array$[48u](inner_dig));
     let tag = Sha384::finish(out_h);
-    secure_zero$[[48u]u8](inner_dig);
+    secure_zero$[Array$[u8, 48u]](inner_dig);
     secure_zero$[Sha384](out_h);
     return tag;
 }
 
 /// 一次性计算 HMAC-SHA384 标签。
 @public
-func HmacSha384::mac(key: View$[u8], data: View$[u8]): [48u]u8 {
+func HmacSha384::mac(key: View$[u8], data: View$[u8]): Array$[u8, 48u] {
     let m = var HmacSha384::make(key);
     HmacSha384::update(m, data);
     let tag = HmacSha384::finish(m);
@@ -281,11 +281,11 @@ func HmacSha384::mac(key: View$[u8], data: View$[u8]): [48u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha384::mac(key, data)` 一致。
 @public
-func HmacSha384::verify(key: View$[u8], data: View$[u8], expected_tag: [48u]u8): bool {
+func HmacSha384::verify(key: View$[u8], data: View$[u8], expected_tag: Array$[u8, 48u]): bool {
     let actual = var HmacSha384::mac(key, data);
     let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[48u](actual), View$[u8]::from_array$[48u](exp));
-    secure_zero$[[48u]u8](actual);
+    secure_zero$[Array$[u8, 48u]](actual);
     return ok;
 }
 
@@ -308,16 +308,16 @@ let HmacSha512::TAG_SIZE: usize = 64u;
 /// 使用密钥 `key` 构造 HMAC-SHA512 流式认证器。
 @public
 func HmacSha512::make(key: View$[u8]): HmacSha512 {
-    let kblock = var @zeroed([128u]u8);
+    let kblock = var @zeroed(Array$[u8, 128u]);
     if (key.len > 128u) {
         let kh = var Sha512::hash(key);
         Memory::copy_bytes(kblock[0u], kh[0u], 64u);
-        secure_zero$[[64u]u8](kh);
+        secure_zero$[Array$[u8, 64u]](kh);
     } else if (key.len > 0u) {
         Memory::copy_bytes(kblock[0u], key.data, key.len);
     }
-    let ipad = var @uninit([128u]u8);
-    let opad = var @uninit([128u]u8);
+    let ipad = var @uninit(Array$[u8, 128u]);
+    let opad = var @uninit(Array$[u8, 128u]);
     let i = var 0u;
     while (*i < 128u) {
         let kb = *(kblock[*i]);
@@ -329,9 +329,9 @@ func HmacSha512::make(key: View$[u8]): HmacSha512 {
     let outer = var Sha512::make();
     Sha512::update(inner, View$[u8]::from_array$[128u](ipad));
     Sha512::update(outer, View$[u8]::from_array$[128u](opad));
-    secure_zero$[[128u]u8](kblock);
-    secure_zero$[[128u]u8](ipad);
-    secure_zero$[[128u]u8](opad);
+    secure_zero$[Array$[u8, 128u]](kblock);
+    secure_zero$[Array$[u8, 128u]](ipad);
+    secure_zero$[Array$[u8, 128u]](opad);
     return HmacSha512{ inner = *inner, inner_init = *inner, outer = *outer };
 }
 
@@ -355,19 +355,19 @@ func HmacSha512::as_writer(m: &HmacSha512): Writer {
 
 /// 计算 64 字节 HMAC-SHA512 认证标签（不修改 `m`）。
 @public
-func HmacSha512::finish(m: &readonly HmacSha512): [64u]u8 {
+func HmacSha512::finish(m: &readonly HmacSha512): Array$[u8, 64u] {
     let inner_dig = var Sha512::finish(m.inner);
     let out_h = var *(m.outer);
     Sha512::update(out_h, View$[u8]::from_array$[64u](inner_dig));
     let tag = Sha512::finish(out_h);
-    secure_zero$[[64u]u8](inner_dig);
+    secure_zero$[Array$[u8, 64u]](inner_dig);
     secure_zero$[Sha512](out_h);
     return tag;
 }
 
 /// 一次性计算 HMAC-SHA512 标签。
 @public
-func HmacSha512::mac(key: View$[u8], data: View$[u8]): [64u]u8 {
+func HmacSha512::mac(key: View$[u8], data: View$[u8]): Array$[u8, 64u] {
     let m = var HmacSha512::make(key);
     HmacSha512::update(m, data);
     let tag = HmacSha512::finish(m);
@@ -377,10 +377,10 @@ func HmacSha512::mac(key: View$[u8], data: View$[u8]): [64u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `HmacSha512::mac(key, data)` 一致。
 @public
-func HmacSha512::verify(key: View$[u8], data: View$[u8], expected_tag: [64u]u8): bool {
+func HmacSha512::verify(key: View$[u8], data: View$[u8], expected_tag: Array$[u8, 64u]): bool {
     let actual = var HmacSha512::mac(key, data);
     let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[64u](actual), View$[u8]::from_array$[64u](exp));
-    secure_zero$[[64u]u8](actual);
+    secure_zero$[Array$[u8, 64u]](actual);
     return ok;
 }

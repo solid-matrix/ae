@@ -1,17 +1,17 @@
 // RFC 9106 test vectors for Argon2d, Argon2i, and Argon2id (with FixedArena leak & OOM checks).
 
 @internal @static
-let ARGON2_TEST_HEAP: &[131072u]u8 = var @zeroed([131072u]u8);
+let ARGON2_TEST_HEAP: &Array$[u8, 131072u] = var @zeroed(Array$[u8, 131072u]);
 
 @test
 func test_argon2_rfc9106_vectors() {
     let arena = var FixedArena::from_array$[131072u](ARGON2_TEST_HEAP);
     let alloc = FixedArena::as_allocator(arena);
 
-    let pw = var @uninit([32u]u8);
-    let salt = var @uninit([16u]u8);
-    let secret = var @uninit([8u]u8);
-    let ad = var @uninit([12u]u8);
+    let pw = var @uninit(Array$[u8, 32u]);
+    let salt = var @uninit(Array$[u8, 16u]);
+    let secret = var @uninit(Array$[u8, 8u]);
+    let ad = var @uninit(Array$[u8, 12u]);
     Slice$[u8]::fill(Slice$[u8]::from_array$[32u](pw), 1_u8);
     Slice$[u8]::fill(Slice$[u8]::from_array$[16u](salt), 2_u8);
     Slice$[u8]::fill(Slice$[u8]::from_array$[8u](secret), 3_u8);
@@ -21,7 +21,7 @@ func test_argon2_rfc9106_vectors() {
     let salt_s = View$[u8]::from_array$[16u](salt);
     let sec_s = View$[u8]::from_array$[8u](secret);
     let ad_s = View$[u8]::from_array$[12u](ad);
-    let tag32 = var @uninit([32u]u8);
+    let tag32 = var @uninit(Array$[u8, 32u]);
 
     // RFC 9106 Section 5.1: Argon2d
     let p_d = Argon2Params{
@@ -63,7 +63,7 @@ func test_argon2_rfc9106_vectors() {
     testing::assert_u64_eq(@itoi(u64, FixedArena::used(arena)), 0_u64, "argon2id arena freed");
 
     // Convenience Argon2id::derive + long output (100 bytes > 64B H' loop)
-    let tag64 = var @uninit([64u]u8);
+    let tag64 = var @uninit(Array$[u8, 64u]);
     testing::assert_status_ok(
         Argon2id::derive(alloc, String::as_view("password"), String::as_view("somesalt"), 64_u32, 2_u32, 2_u32, Slice$[u8]::from_array$[64u](tag64)),
         "argon2id 64B"
@@ -74,7 +74,7 @@ func test_argon2_rfc9106_vectors() {
         "argon2id 64B hex"
     );
 
-    let tag100 = var @uninit([100u]u8);
+    let tag100 = var @uninit(Array$[u8, 100u]);
     testing::assert_status_ok(
         Argon2id::derive(alloc, String::as_view("pw"), String::as_view("somesalt"), 32_u32, 1_u32, 1_u32, Slice$[u8]::from_array$[100u](tag100)),
         "argon2id 100B"

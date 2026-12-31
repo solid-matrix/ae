@@ -8,7 +8,7 @@ let WIN_WIDE_STACK_CAP: usize = 512u;
 
 @internal
 struct WinWidePath {
-    stack_buf: [512u]u16,
+    stack_buf: Array$[u16, 512u],
     heap_ptr: &u16,
     heap_cap: usize,
     len: usize,

@@ -15,7 +15,7 @@ func os_process_id(): u32 {
 
 @internal
 func os_process_exe_path(dst: &Buffer): Status {
-    let stack = var @uninit([1024u]u8);
+    let stack = var @uninit(Array$[u8, 1024u]);
     let sz = var MACOS_EXE_STACK_CAP;
     if (macos::_NSGetExecutablePath(stack[0u], sz) == 0_i32) {
         let len = macos_cstr_len(stack[0u]);

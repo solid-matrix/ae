@@ -2,7 +2,7 @@
 
 @test
 func test_macos_error_code_formatting_and_fallback() {
-    let raw = var @uninit([128u]u8);
+    let raw = var @uninit(Array$[u8, 128u]);
     let slice = Slice$[u8]::from_array$[128u](raw);
 
     let err_noent = macos::error_from_code(macos::ENOENT);

@@ -46,7 +46,7 @@ func test_sha3_family_vectors() {
 
 @test
 func test_shake_xof_vectors() {
-    let s128_0 = var @uninit([32u]u8);
+    let s128_0 = var @uninit(Array$[u8, 32u]);
     Shake128::hash(String::as_view(""), Slice$[u8]::from_array$[32u](s128_0));
     assert_hex_eq(View$[u8]::from_array$[32u](s128_0), "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26", "shake128 empty 32");
 
@@ -54,7 +54,7 @@ func test_shake_xof_vectors() {
     let x = var Shake128::make();
     Shake128::update(x, String::as_view("a"));
     Shake128::update(x, String::as_view("bc"));
-    let out200 = var @uninit([200u]u8);
+    let out200 = var @uninit(Array$[u8, 200u]);
     let m200 = Slice$[u8]::from_array$[200u](out200);
     Shake128::squeeze(x, Slice$[u8]::sub(m200, 0u, 73u));
     Shake128::squeeze(x, Slice$[u8]::sub(m200, 73u, 127u));
@@ -64,7 +64,7 @@ func test_shake_xof_vectors() {
         "shake128 abc 200B multi-squeeze"
     );
 
-    let s256_0 = var @uninit([64u]u8);
+    let s256_0 = var @uninit(Array$[u8, 64u]);
     Shake256::hash(String::as_view(""), Slice$[u8]::from_array$[64u](s256_0));
     assert_hex_eq(
         View$[u8]::from_array$[64u](s256_0),
@@ -72,7 +72,7 @@ func test_shake_xof_vectors() {
         "shake256 empty 64"
     );
 
-    let s256_1 = var @uninit([64u]u8);
+    let s256_1 = var @uninit(Array$[u8, 64u]);
     Shake256::hash(String::as_view("abc"), Slice$[u8]::from_array$[64u](s256_1));
     assert_hex_eq(
         View$[u8]::from_array$[64u](s256_1),

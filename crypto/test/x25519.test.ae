@@ -3,23 +3,23 @@
 @test
 func test_x25519_rfc7748_vectors() {
     // RFC 7748 Section 5.2 Vector 1
-    let s1 = var @uninit([32u]u8);
-    let u1 = var @uninit([32u]u8);
+    let s1 = var @uninit(Array$[u8, 32u]);
+    let u1 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4", Slice$[u8]::from_array$[32u](s1));
     hex_decode_into("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c", Slice$[u8]::from_array$[32u](u1));
     let out1 = var X25519::scalarmult(s1, *u1);
     assert_hex_eq(View$[u8]::from_array$[32u](out1), "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552", "x25519 rfc7748 v1");
 
     // RFC 7748 Section 5.2 Vector 2
-    let s2 = var @uninit([32u]u8);
-    let u2 = var @uninit([32u]u8);
+    let s2 = var @uninit(Array$[u8, 32u]);
+    let u2 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d", Slice$[u8]::from_array$[32u](s2));
     hex_decode_into("e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493", Slice$[u8]::from_array$[32u](u2));
     let out2 = var X25519::scalarmult(s2, *u2);
     assert_hex_eq(View$[u8]::from_array$[32u](out2), "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957", "x25519 rfc7748 v2");
 
     // RFC 7748 Section 5.2 Iterated test (1 iteration and 1,000 iterations)
-    let k = var @zeroed([32u]u8);
+    let k = var @zeroed(Array$[u8, 32u]);
     set k[0u] = 9_u8;
     let u = var *k;
     let iter1 = var X25519::scalarmult(k, *u);
@@ -36,8 +36,8 @@ func test_x25519_rfc7748_vectors() {
     assert_hex_eq(View$[u8]::from_array$[32u](k), "684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51", "x25519 iter 1000");
 
     // RFC 7748 Section 6.1 Alice & Bob ECDH
-    let alice_sk = var @uninit([32u]u8);
-    let bob_sk = var @uninit([32u]u8);
+    let alice_sk = var @uninit(Array$[u8, 32u]);
+    let bob_sk = var @uninit(Array$[u8, 32u]);
     hex_decode_into("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a", Slice$[u8]::from_array$[32u](alice_sk));
     hex_decode_into("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb", Slice$[u8]::from_array$[32u](bob_sk));
 
@@ -46,23 +46,23 @@ func test_x25519_rfc7748_vectors() {
     assert_hex_eq(View$[u8]::from_array$[32u](alice_kp.public), "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a", "x25519 alice pub");
     assert_hex_eq(View$[u8]::from_array$[32u](bob_kp.public), "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f", "x25519 bob pub");
 
-    let sh_a = var testing::assert_ok$[[32u]u8](X25519::diffie_hellman(alice_kp.secret, *(bob_kp.public)), "dh alice");
-    let sh_b = var testing::assert_ok$[[32u]u8](X25519::diffie_hellman(bob_kp.secret, *(alice_kp.public)), "dh bob");
+    let sh_a = var testing::assert_ok$[Array$[u8, 32u]](X25519::diffie_hellman(alice_kp.secret, *(bob_kp.public)), "dh alice");
+    let sh_b = var testing::assert_ok$[Array$[u8, 32u]](X25519::diffie_hellman(bob_kp.secret, *(alice_kp.public)), "dh bob");
     assert_hex_eq(View$[u8]::from_array$[32u](sh_a), "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742", "x25519 shared");
     testing::assert(ct_equal(View$[u8]::from_array$[32u](sh_a), View$[u8]::from_array$[32u](sh_b)), "x25519 symmetric");
 
     // Low-order point rejection (all zeros)
-    let low_err = testing::assert_err$[[32u]u8](X25519::diffie_hellman(alice_sk, @zeroed([32u]u8)), "x25519 low order");
+    let low_err = testing::assert_err$[Array$[u8, 32u]](X25519::diffie_hellman(alice_sk, @zeroed(Array$[u8, 32u])), "x25519 low order");
     testing::assert_u64_eq(@itoi(u64, low_err.code), @itoi(u64, ERR_LOW_ORDER_POINT), "x25519 low order code");
 
     // X25519::generate_keypair DH roundtrip
-    let rng_seed = var [32u]u8{ 0x25_u8, 0x51_u8, 0x9F_u8, 0x0A_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 2_u8 };
+    let rng_seed = var Array$[u8, 32u]{ 0x25_u8, 0x51_u8, 0x9F_u8, 0x0A_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 2_u8 };
     let csprng = var ChaCha20Rng::make(rng_seed);
     let rng = var ChaCha20Rng::as_random(csprng);
     let ga = var X25519::generate_keypair(rng);
     let gb = var X25519::generate_keypair(rng);
     testing::assert(!ct_equal(View$[u8]::from_array$[32u](ga.public), View$[u8]::from_array$[32u](gb.public)), "x25519 generate distinct keys");
-    let gsh_a = var testing::assert_ok$[[32u]u8](X25519::diffie_hellman(ga.secret, *(gb.public)), "x25519 gen dh a");
-    let gsh_b = var testing::assert_ok$[[32u]u8](X25519::diffie_hellman(gb.secret, *(ga.public)), "x25519 gen dh b");
+    let gsh_a = var testing::assert_ok$[Array$[u8, 32u]](X25519::diffie_hellman(ga.secret, *(gb.public)), "x25519 gen dh a");
+    let gsh_b = var testing::assert_ok$[Array$[u8, 32u]](X25519::diffie_hellman(gb.secret, *(ga.public)), "x25519 gen dh b");
     testing::assert(ct_equal(View$[u8]::from_array$[32u](gsh_a), View$[u8]::from_array$[32u](gsh_b)), "x25519 gen dh symmetric");
 }

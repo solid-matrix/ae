@@ -5,11 +5,11 @@ let WIN_CAP_PIPE_SEQ: &u64 = var 0_u64;
 
 // L"NUL\0"
 @internal @const
-let WIN_NUL_WIDE: &readonly [4u]u16 = var [4u]u16{ 78_u16, 85_u16, 76_u16, 0_u16 };
+let WIN_NUL_WIDE: &readonly Array$[u16, 4u] = var Array$[u16, 4u]{ 78_u16, 85_u16, 76_u16, 0_u16 };
 
 // Empty double-NUL Unicode environment block
 @internal @const
-let WIN_EMPTY_ENV_WIDE: &readonly [2u]u16 = var [2u]u16{ 0_u16, 0_u16 };
+let WIN_EMPTY_ENV_WIDE: &readonly Array$[u16, 2u] = var Array$[u16, 2u]{ 0_u16, 0_u16 };
 
 @internal
 struct OsChild {
@@ -789,7 +789,7 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe] {
         set attempt = *attempt + 1u;
         let seq = Atomic::fetch_add_relaxed$[u64](WIN_CAP_PIPE_SEQ, 1_u64);
 
-        let name_raw = var @uninit([128u]u8);
+        let name_raw = var @uninit(Array$[u8, 128u]);
         let w = var Writer::from_slice(Slice$[u8]::from_array$[128u](name_raw));
         let _w0 = Writer::write_string(w, "\\\\.\\pipe\\ae-os-cap-");
         let _w1 = u32::format(w, pid, "");
@@ -1035,8 +1035,8 @@ func os_child_capture_output(
         }
     }
 
-    let out_buf = var @uninit([4096u]u8);
-    let err_buf = var @uninit([4096u]u8);
+    let out_buf = var @uninit(Array$[u8, 4096u]);
+    let err_buf = var @uninit(Array$[u8, 4096u]);
     let out_slice = Slice$[u8]::from_array$[4096u](out_buf);
     let err_slice = Slice$[u8]::from_array$[4096u](err_buf);
 
@@ -1079,8 +1079,8 @@ func os_child_capture_output(
     }
 
     while (!(*out_done) || !(*err_done)) {
-        let handles = var [2u]&Opaque{ @null(&Opaque), @null(&Opaque) };
-        let slots = var [2u]u8{ 0_u8, 0_u8 };
+        let handles = var Array$[&Opaque, 2u]{ @null(&Opaque), @null(&Opaque) };
+        let slots = var Array$[u8, 2u]{ 0_u8, 0_u8 };
         let n_wait = var 0_u32;
         if (*out_pending) {
             set handles[@itoi(usize, *n_wait)] = ev_out;

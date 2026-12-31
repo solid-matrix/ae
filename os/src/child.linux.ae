@@ -1,7 +1,7 @@
 // Linux POSIX fork + execve + O_CLOEXEC error pipe + poll(2) backend for Child.
 
 @internal @const
-let LINUX_DEV_NULL: &readonly [10u]u8 = var [10u]u8{
+let LINUX_DEV_NULL: &readonly Array$[u8, 10u] = var Array$[u8, 10u]{
     b'/',
     b'd',
     b'e',
@@ -15,7 +15,7 @@ let LINUX_DEV_NULL: &readonly [10u]u8 = var [10u]u8{
 };
 
 @internal @const
-let LINUX_PATH_ENV_CSTR: &readonly [5u]u8 = var [5u]u8{
+let LINUX_PATH_ENV_CSTR: &readonly Array$[u8, 5u] = var Array$[u8, 5u]{
     b'P',
     b'A',
     b'T',
@@ -25,7 +25,7 @@ let LINUX_PATH_ENV_CSTR: &readonly [5u]u8 = var [5u]u8{
 
 // Empty NULL-terminated envp fallback
 @internal @const
-let LINUX_EMPTY_ENVP: &readonly [1u]&readonly u8 = var [1u]&readonly u8{ @null(&readonly u8) };
+let LINUX_EMPTY_ENVP: &readonly Array$[&readonly u8, 1u] = var Array$[&readonly u8, 1u]{ @null(&readonly u8) };
 
 @internal
 struct OsChild {
@@ -270,7 +270,7 @@ func linux_child_resolve_program(
 
 @internal
 func linux_child_write_errno_and_exit(err_fd: i32, err_code: i32): never {
-    let raw = var [4u]u8{
+    let raw = var Array$[u8, 4u]{
         @itoi(u8, @bitcast(u32, err_code) & 0xFF_u32),
         @itoi(u8, (@bitcast(u32, err_code) >> 8u) & 0xFF_u32),
         @itoi(u8, (@bitcast(u32, err_code) >> 16u) & 0xFF_u32),
@@ -674,7 +674,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     let _s3 = Pipe::shutdown_write(stderr_pipe);
     let _se = Pipe::shutdown_write(err_pipe);
 
-    let err_bytes = var [4u]u8{ 0_u8, 0_u8, 0_u8, 0_u8 };
+    let err_bytes = var Array$[u8, 4u]{ 0_u8, 0_u8, 0_u8, 0_u8 };
     let err_got = var 0u;
     while (*err_got < 4u) {
         let rd = Pipe::read(
@@ -797,7 +797,7 @@ func os_child_capture_output(
         }
     }
 
-    let fds = var [2u]linux::PollFd{
+    let fds = var Array$[linux::PollFd, 2u]{
         linux::PollFd{
             fd = *(child.inner.stdout_pipe.inner.read_fd),
             events = linux::POLLIN,
@@ -809,7 +809,7 @@ func os_child_capture_output(
             revents = 0_i16,
         },
     };
-    let chunk = var @uninit([4096u]u8);
+    let chunk = var @uninit(Array$[u8, 4096u]);
     let chunk_slice = Slice$[u8]::from_array$[4096u](chunk);
 
     while (*(fds[0u].fd) >= 0_i32 || *(fds[1u].fd) >= 0_i32) {

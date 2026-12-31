@@ -6,7 +6,7 @@ let WIN_CONSOLE_CHUNK_CAP: usize = 512u;
 // 6-byte zero-initialized .bss slot used ONLY when Windows interactive ReadConsoleW
 // produces up to 6 UTF-8 bytes (e.g. unpaired surrogate + BMP char) into a small caller slice (< 6B).
 @internal @static
-let g_win_stdin_pending: &[6u]u8 = var [6u]u8{ 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8 };
+let g_win_stdin_pending: &Array$[u8, 6u] = var Array$[u8, 6u]{ 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8 };
 
 @internal @static
 let g_win_stdin_pending_len: &u8 = var 0_u8;
@@ -151,7 +151,7 @@ func win_write_raw_all(h: &Opaque, data: View$[u8]): Status {
 
 @internal
 func win_write_console_utf8(h: &Opaque, data: View$[u8]): Status {
-    let wide = var @uninit([512u]u16);
+    let wide = var @uninit(Array$[u16, 512u]);
     let off = var 0u;
     while (*off < data.len) {
         let rem = data.len - *off;
@@ -279,7 +279,7 @@ func win_console_drain_impl(stream: Console, w: &Writer, data: View$[u8]): Statu
                 }
             }
             let take = usize::min(missing, (*rem_data).len);
-            let seq = var @uninit([4u]u8);
+            let seq = var @uninit(Array$[u8, 4u]);
             Memory::copy_bytes(seq[0u], tail.data, tail.len);
             Memory::copy_bytes(@offset(seq[0u], tail.len), (*rem_data).data, take);
             let st = win_write_console_utf8(
@@ -388,7 +388,7 @@ func os_console_read(dst: Slice$[u8]): Result$[usize] {
     // Interactive Windows Console UTF-16 -> UTF-8 read (zero heap, handles surrogate pairs).
     // Worst-case expansion is 3 UTF-8 bytes per UTF-16 unit (unpaired surrogate or BMP -> 3B; pair -> 4B < 6B).
     if (dst.len >= 6u) {
-        let wide = var @uninit([257u]u16);
+        let wide = var @uninit(Array$[u16, 257u]);
         let max_units = usize::min((dst.len - 3u) / 3u, 256u);
         let got_units = var 0_u32;
         let ok = windows::ReadConsoleW(
@@ -429,7 +429,7 @@ func os_console_read(dst: Slice$[u8]): Result$[usize] {
     }
 
     // Small caller slice (< 6 bytes): read 1 UTF-16 char (or surrogate pair), spill remainder to 6B slot.
-    let pair = var @uninit([2u]u16);
+    let pair = var @uninit(Array$[u16, 2u]);
     let got1 = var 0_u32;
     if (windows::ReadConsoleW(h, pair[0u], 1_u32, got1, @null(&Opaque)) == 0_i32) {
         return Result$[usize]::Error{ windows::last_error() };
@@ -445,7 +445,7 @@ func os_console_read(dst: Slice$[u8]): Result$[usize] {
             set units = 2_i32;
         }
     }
-    let tmp = var @uninit([6u]u8);
+    let tmp = var @uninit(Array$[u8, 6u]);
     let n_utf8 = windows::WideCharToMultiByte(
         windows::CP_UTF8,
         0_u32,

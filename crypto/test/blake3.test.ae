@@ -11,7 +11,7 @@ func blake3_fill_pattern(dst: Slice$[u8]) {
 
 @test
 func test_blake3_chunk_and_tree_vectors() {
-    let buf = var @uninit([10240u]u8);
+    let buf = var @uninit(Array$[u8, 10240u]);
     let all = Slice$[u8]::from_array$[10240u](buf);
     blake3_fill_pattern(all);
     let ro = Slice$[u8]::as_view(all);
@@ -48,7 +48,7 @@ func test_blake3_chunk_and_tree_vectors() {
 
 @test
 func test_blake3_keyed_derive_and_xof_seek() {
-    let buf = var @uninit([2049u]u8);
+    let buf = var @uninit(Array$[u8, 2049u]);
     let all = Slice$[u8]::from_array$[2049u](buf);
     blake3_fill_pattern(all);
     let ro = Slice$[u8]::as_view(all);
@@ -57,7 +57,7 @@ func test_blake3_keyed_derive_and_xof_seek() {
     let h = var Blake3::make();
     Blake3::update(h, ro);
     let xof = var Blake3::finish_xof(h);
-    let out64 = var @uninit([64u]u8);
+    let out64 = var @uninit(Array$[u8, 64u]);
     Blake3Output::fill(xof, Slice$[u8]::from_array$[64u](out64));
     assert_hex_eq(
         View$[u8]::from_array$[64u](out64),
@@ -65,7 +65,7 @@ func test_blake3_keyed_derive_and_xof_seek() {
         "blake3 2049 xof 64B"
     );
     Blake3Output::seek(xof, 32_u64);
-    let tail32 = var @uninit([32u]u8);
+    let tail32 = var @uninit(Array$[u8, 32u]);
     Blake3Output::fill(xof, Slice$[u8]::from_array$[32u](tail32));
     assert_hex_eq(
         View$[u8]::from_array$[32u](tail32),
@@ -75,13 +75,13 @@ func test_blake3_keyed_derive_and_xof_seek() {
 
     // Keyed MAC
     let key_s = String::as_view("whats the Elvish word for friend");
-    let key = var @uninit([32u]u8);
+    let key = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(key[0u], key_s.data, 32u);
     let mac = var Blake3::hash_keyed(key, View$[u8]::sub(ro, 0u, 1025u));
     assert_hex_eq(View$[u8]::from_array$[32u](mac), "357dc55de0c7e382c900fd6e320acc04146be01db6a8ce7210b7189bd664ea69", "blake3 keyed 1025");
 
     // Derive key KDF
-    let dk = var @uninit([64u]u8);
+    let dk = var @uninit(Array$[u8, 64u]);
     Blake3::derive_key(
         "BLAKE3 2019-12-27 16:29:52 test vectors context",
         View$[u8]::sub(ro, 0u, 1025u),
@@ -94,7 +94,7 @@ func test_blake3_keyed_derive_and_xof_seek() {
     );
 
     // Regression: 4-way SIMD multi-chunk hashing (>= 4 KiB) matches fine-grained streaming bit-for-bit
-    let big = var @uninit([9000u]u8);
+    let big = var @uninit(Array$[u8, 9000u]);
     let bi = var 0u;
     while (*bi < 9000u) {
         set big[*bi] = @itoi(u8, (*bi * 31u + 7u) & 255u);
@@ -134,7 +134,7 @@ func test_blake3_keyed_derive_and_xof_seek() {
     Blake3::reset(hdk);
     Blake3::update(hdk, View$[u8]::sub(ro, 0u, 1025u));
     let xof_dk = var Blake3::finish_xof(hdk);
-    let dk_rst = var @uninit([64u]u8);
+    let dk_rst = var @uninit(Array$[u8, 64u]);
     Blake3Output::fill(xof_dk, Slice$[u8]::from_array$[64u](dk_rst));
     testing::assert(ct_equal(View$[u8]::from_array$[64u](dk_rst), View$[u8]::from_array$[64u](dk)), "blake3 derive_key reset");
 }

@@ -3,7 +3,7 @@
 
 @internal
 struct U256 {
-    l: [4u]u64,
+    l: Array$[u64, 4u],
 }
 
 @internal
@@ -13,7 +13,7 @@ func u64_lt_bit(a: u64, b: u64): u64 {
 
 @internal
 func u256_zero(): U256 {
-    return U256{ l = [4u]u64{ 0_u64, 0_u64, 0_u64, 0_u64 } };
+    return U256{ l = Array$[u64, 4u]{ 0_u64, 0_u64, 0_u64, 0_u64 } };
 }
 
 @internal
@@ -32,7 +32,7 @@ func u256_equal(a: U256, b: U256): bool {
 func u256_ct_select_mask(m: u64, when_true: U256, when_false: U256): U256 {
     let inv = ~m;
     return U256{
-        l = [4u]u64{
+        l = Array$[u64, 4u]{
             (when_true.l[0u] & m) | (when_false.l[0u] & inv),
             (when_true.l[1u] & m) | (when_false.l[1u] & inv),
             (when_true.l[2u] & m) | (when_false.l[2u] & inv),
@@ -47,9 +47,9 @@ func u256_ct_select(cond: bool, when_true: U256, when_false: U256): U256 {
 }
 
 @internal
-func u256_from_be_bytes(src: &readonly [32u]u8): U256 {
+func u256_from_be_bytes(src: &readonly Array$[u8, 32u]): U256 {
     return U256{
-        l = [4u]u64{
+        l = Array$[u64, 4u]{
             load_be_u64(src[24u]),
             load_be_u64(src[16u]),
             load_be_u64(src[8u]),
@@ -59,7 +59,7 @@ func u256_from_be_bytes(src: &readonly [32u]u8): U256 {
 }
 
 @internal
-func u256_to_be_bytes(a: U256, dst: &[32u]u8) {
+func u256_to_be_bytes(a: U256, dst: &Array$[u8, 32u]) {
     store_be_u64(dst[0u], a.l[3u]);
     store_be_u64(dst[8u], a.l[2u]);
     store_be_u64(dst[16u], a.l[1u]);
@@ -84,7 +84,7 @@ func u256_gte(a: U256, b: U256): bool {
 
 @internal
 func u256_add_mod(a: U256, b: U256, m: U256): U256 {
-    let s = var @uninit([4u]u64);
+    let s = var @uninit(Array$[u64, 4u]);
     let c = var 0_u64;
     let i = var 0u;
     while (*i < 4u) {
@@ -99,7 +99,7 @@ func u256_add_mod(a: U256, b: U256, m: U256): U256 {
         set i = *i + 1u;
     }
 
-    let d = var @uninit([4u]u64);
+    let d = var @uninit(Array$[u64, 4u]);
     let brw = var 0_u64;
     set i = 0u;
     while (*i < 4u) {
@@ -120,7 +120,7 @@ func u256_add_mod(a: U256, b: U256, m: U256): U256 {
 
 @internal
 func u256_sub_mod(a: U256, b: U256, m: U256): U256 {
-    let d = var @uninit([4u]u64);
+    let d = var @uninit(Array$[u64, 4u]);
     let brw = var 0_u64;
     let i = var 0u;
     while (*i < 4u) {
@@ -135,7 +135,7 @@ func u256_sub_mod(a: U256, b: U256, m: U256): U256 {
         set i = *i + 1u;
     }
 
-    let adj = var @uninit([4u]u64);
+    let adj = var @uninit(Array$[u64, 4u]);
     let c = var 0_u64;
     set i = 0u;
     while (*i < 4u) {
@@ -161,7 +161,7 @@ func u256_neg_mod(a: U256, m: U256): U256 {
 // Constant-time CIOS Montgomery multiplication: returns (a * b * R^-1) mod m, where R = 2^256.
 @internal
 func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
-    let t = var [5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 };
+    let t = var Array$[u64, 5u]{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 };
     let i = var 0u;
     while (*i < 4u) {
         let ai = a.l[*i];
@@ -209,7 +209,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
         set i = *i + 1u;
     }
 
-    let d = var @uninit([4u]u64);
+    let d = var @uninit(Array$[u64, 4u]);
     let brw = var 0_u64;
     set i = 0u;
     while (*i < 4u) {
@@ -225,7 +225,7 @@ func u256_mont_mul(a: U256, b: U256, m: U256, m0_inv: u64): U256 {
     }
 
     let use_sub = (*brw <= *(t[4u]));
-    let raw = U256{ l = [4u]u64{ *(t[0u]), *(t[1u]), *(t[2u]), *(t[3u]) } };
+    let raw = U256{ l = Array$[u64, 4u]{ *(t[0u]), *(t[1u]), *(t[2u]), *(t[3u]) } };
     return u256_ct_select(use_sub, U256{ l = *d }, raw);
 }
 
@@ -251,7 +251,7 @@ func u256_mont_pow(base_mont: U256, exp: U256, r1: U256, m: U256, m0_inv: u64): 
 
 @internal
 func u256_reduce_once(a: U256, m: U256): U256 {
-    let d = var @uninit([4u]u64);
+    let d = var @uninit(Array$[u64, 4u]);
     let brw = var 0_u64;
     let i = var 0u;
     while (*i < 4u) {
@@ -274,8 +274,8 @@ func u256_is_valid_scalar(a: U256, n: U256): bool {
 }
 
 @internal
-func u256_sample_scalar(rng: &Random, n: U256): [32u]u8 {
-    let buf = var @uninit([32u]u8);
+func u256_sample_scalar(rng: &Random, n: U256): Array$[u8, 32u] {
+    let buf = var @uninit(Array$[u8, 32u]);
     while (true) {
         Random::fill(rng, Slice$[u8]::from_array$[32u](buf));
         let s = u256_from_be_bytes(buf);
@@ -283,7 +283,7 @@ func u256_sample_scalar(rng: &Random, n: U256): [32u]u8 {
             return *buf;
         }
     }
-    return @zeroed([32u]u8);
+    return @zeroed(Array$[u8, 32u]);
 }
 
 // =========================================================================
@@ -292,31 +292,31 @@ func u256_sample_scalar(rng: &Random, n: U256): [32u]u8 {
 
 @internal
 struct Rfc6979Sha256 {
-    k: [32u]u8,
-    v: [32u]u8,
+    k: Array$[u8, 32u],
+    v: Array$[u8, 32u],
 }
 
 @internal
 func rfc6979_sha256_init(
-    secret: &readonly [32u]u8,
-    digest: [32u]u8,
+    secret: &readonly Array$[u8, 32u],
+    digest: Array$[u8, 32u],
     order_n: U256,
     extra: View$[u8]
 ): Rfc6979Sha256 {
     let d_buf = var digest;
     let h_red = u256_reduce_once(u256_from_be_bytes(d_buf), order_n);
-    let bh = var @uninit([32u]u8);
+    let bh = var @uninit(Array$[u8, 32u]);
     u256_to_be_bytes(h_red, bh);
 
-    let k = var @zeroed([32u]u8);
-    let v = var @zeroed([32u]u8);
+    let k = var @zeroed(Array$[u8, 32u]);
+    let v = var @zeroed(Array$[u8, 32u]);
     let i = var 0u;
     while (*i < 32u) {
         set v[*i] = 0x01_u8;
         set i = *i + 1u;
     }
-    let sep0 = var [1u]u8{ 0x00_u8 };
-    let sep1 = var [1u]u8{ 0x01_u8 };
+    let sep0 = var Array$[u8, 1u]{ 0x00_u8 };
+    let sep1 = var Array$[u8, 1u]{ 0x01_u8 };
 
     // K = HMAC(K, V || 0x00 || bx || bh [|| extra])
     let hm = var HmacSha256::make(View$[u8]::from_array$[32u](k));
@@ -352,7 +352,7 @@ func rfc6979_sha256_init(
 
 @internal
 func rfc6979_sha256_next_k(drbg: &Rfc6979Sha256, order_n: U256): U256 {
-    let sep0 = var [1u]u8{ 0x00_u8 };
+    let sep0 = var Array$[u8, 1u]{ 0x00_u8 };
     while (true) {
         set drbg.v = HmacSha256::mac(
             View$[u8]::from_array$[32u](drbg.k),

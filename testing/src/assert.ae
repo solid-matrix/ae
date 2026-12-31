@@ -68,7 +68,7 @@ func check_eq_fmt_impl$[T](fatal: bool, label: String, actual: T, expected: T, m
     if (T::equal(actual, expected)) {
         return;
     }
-    let buf = var @uninit([768u]u8);
+    let buf = var @uninit(Array$[u8, 768u]);
     let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
     w_str(w, label);
     w_str(w, " failed: actual=");
@@ -107,7 +107,7 @@ func check_ne_fmt_impl$[T](fatal: bool, label: String, actual: T, unexpected: T,
     if (!T::equal(actual, unexpected)) {
         return;
     }
-    let buf = var @uninit([768u]u8);
+    let buf = var @uninit(Array$[u8, 768u]);
     let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
     w_str(w, label);
     w_str(w, " failed: unexpected equal value=");
@@ -155,7 +155,7 @@ func check_str_eq_impl(fatal: bool, label: String, actual: String, expected: Str
         set diff_pos = *diff_pos + 1u;
     }
 
-    let buf = var @uninit([768u]u8);
+    let buf = var @uninit(Array$[u8, 768u]);
     let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
     w_str(w, label);
     w_str(w, " failed: actual=");
@@ -198,7 +198,7 @@ func check_view_eq_impl$[T](
     require T::equal(T, T): bool
 {
     if (actual.len != expected.len) {
-        let buf = var @uninit([512u]u8);
+        let buf = var @uninit(Array$[u8, 512u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
         w_str(w, label);
         w_str(w, " failed: len mismatch (actual=");
@@ -218,7 +218,7 @@ func check_view_eq_impl$[T](
     while (*idx < actual.len) {
         let off = @itoi(isize, *idx);
         if (!T::equal(*@offset(actual.data, off), *@offset(expected.data, off))) {
-            let buf = var @uninit([512u]u8);
+            let buf = var @uninit(Array$[u8, 512u]);
             let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
             w_str(w, label);
             w_str(w, " failed: mismatch at index ");
@@ -261,7 +261,7 @@ func check_view_eq_fmt_impl$[T](
     require T::format(&Writer, T, String): Status
 {
     if (actual.len != expected.len) {
-        let buf = var @uninit([512u]u8);
+        let buf = var @uninit(Array$[u8, 512u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
         w_str(w, label);
         w_str(w, " failed: len mismatch (actual=");
@@ -283,7 +283,7 @@ func check_view_eq_fmt_impl$[T](
         let av = *@offset(actual.data, off);
         let ev = *@offset(expected.data, off);
         if (!T::equal(av, ev)) {
-            let buf = var @uninit([768u]u8);
+            let buf = var @uninit(Array$[u8, 768u]);
             let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
             w_str(w, label);
             w_str(w, " failed: mismatch at index ");
@@ -361,7 +361,7 @@ func check_near_f64_impl(fatal: bool, label: String, actual: f64, expected: f64,
     if (is_near_f64(actual, expected, tol)) {
         return;
     }
-    let buf = var @uninit([512u]u8);
+    let buf = var @uninit(Array$[u8, 512u]);
     let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
     w_str(w, label);
     w_str(w, " failed: actual=");
@@ -404,7 +404,7 @@ func check_near_f32_impl(fatal: bool, label: String, actual: f32, expected: f32,
     if (is_near_f32(actual, expected, tol)) {
         return;
     }
-    let buf = var @uninit([512u]u8);
+    let buf = var @uninit(Array$[u8, 512u]);
     let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
     w_str(w, label);
     w_str(w, " failed: actual=");
@@ -442,7 +442,7 @@ func assert_ok$[T](res: Result$[T], msg: String): T {
         return val;
     }
     ::Error as err {
-        let buf = var @uninit([768u]u8);
+        let buf = var @uninit(Array$[u8, 768u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
         w_str(w, "assert_ok failed: got Error(");
         w_fmt$[Error](w, err);
@@ -473,7 +473,7 @@ func assert_ok_with$[T, E](res: ResultWith$[T, E], msg: String): T
         return val;
     }
     ::Error as err {
-        let buf = var @uninit([768u]u8);
+        let buf = var @uninit(Array$[u8, 768u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
         w_str(w, "assert_ok_with failed: got Error(");
         w_fmt$[E](w, err);
@@ -499,7 +499,7 @@ func assert_err_with$[T, E](res: ResultWith$[T, E], msg: String): E {
 func assert_err_kind$[T](res: Result$[T], expected: ErrorKind, msg: String): Error {
     match (res)
     ::Value {
-        let buf = var @uninit([512u]u8);
+        let buf = var @uninit(Array$[u8, 512u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
         w_str(w, "assert_err_kind failed: got Value, expected Error(");
         w_str(w, ErrorKind::name(expected));
@@ -509,7 +509,7 @@ func assert_err_kind$[T](res: Result$[T], expected: ErrorKind, msg: String): Err
     }
     ::Error as err {
         if (err.kind != expected) {
-            let buf = var @uninit([768u]u8);
+            let buf = var @uninit(Array$[u8, 768u]);
             let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
             w_str(w, "assert_err_kind failed: actual=");
             w_fmt$[Error](w, err);
@@ -527,7 +527,7 @@ func assert_status_ok(st: Status, msg: String) {
     match (st)
     ::Success {}
     ::Error as err {
-        let buf = var @uninit([768u]u8);
+        let buf = var @uninit(Array$[u8, 768u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
         w_str(w, "assert_status_ok failed: got Error(");
         w_fmt$[Error](w, err);
@@ -556,7 +556,7 @@ func assert_status_ok_with$[E](st: StatusWith$[E], msg: String)
     match (st)
     ::Success {}
     ::Error as err {
-        let buf = var @uninit([768u]u8);
+        let buf = var @uninit(Array$[u8, 768u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
         w_str(w, "assert_status_ok_with failed: got Error(");
         w_fmt$[E](w, err);
@@ -582,7 +582,7 @@ func assert_status_err_with$[E](st: StatusWith$[E], msg: String): E {
 func assert_status_err_kind(st: Status, expected: ErrorKind, msg: String): Error {
     match (st)
     ::Success {
-        let buf = var @uninit([512u]u8);
+        let buf = var @uninit(Array$[u8, 512u]);
         let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
         w_str(w, "assert_status_err_kind failed: got Success, expected Error(");
         w_str(w, ErrorKind::name(expected));
@@ -592,7 +592,7 @@ func assert_status_err_kind(st: Status, expected: ErrorKind, msg: String): Error
     }
     ::Error as err {
         if (err.kind != expected) {
-            let buf = var @uninit([768u]u8);
+            let buf = var @uninit(Array$[u8, 768u]);
             let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
             w_str(w, "assert_status_err_kind failed: actual=");
             w_fmt$[Error](w, err);
@@ -610,7 +610,7 @@ func check_error_kind_impl(fatal: bool, label: String, actual: Error, expected: 
     if (actual.kind == expected) {
         return;
     }
-    let buf = var @uninit([768u]u8);
+    let buf = var @uninit(Array$[u8, 768u]);
     let w = var Writer::truncating(Slice$[u8]::from_array$[768u](buf));
     w_str(w, label);
     w_str(w, " failed: actual=");

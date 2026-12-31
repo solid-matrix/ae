@@ -3,7 +3,7 @@
 // Adler32 (RFC 1950), Fnv1a32, and Fnv1a64.
 
 @internal
-func crc32_update_slice8(crc: u32, data: View$[u8], tbl: &readonly [8u][256u]u32): u32 {
+func crc32_update_slice8(crc: u32, data: View$[u8], tbl: &readonly Array$[Array$[u32, 256u], 8u]): u32 {
     let c = var crc;
     let i = var 0u;
     while (*i + 8u <= data.len) {
@@ -29,7 +29,7 @@ func crc32_update_slice8(crc: u32, data: View$[u8], tbl: &readonly [8u][256u]u32
 }
 
 @internal
-func crc64_update_slice8(crc: u64, data: View$[u8], tbl: &readonly [8u][256u]u64): u64 {
+func crc64_update_slice8(crc: u64, data: View$[u8], tbl: &readonly Array$[Array$[u64, 256u], 8u]): u64 {
     let c = var crc;
     let i = var 0u;
     while (*i + 8u <= data.len) {

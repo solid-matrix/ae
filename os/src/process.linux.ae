@@ -7,7 +7,7 @@ let LINUX_EXE_STACK_CAP: usize = 1024u;
 let LINUX_EXE_MAX_CAP: usize = 1048576u;
 
 @internal @const
-let LINUX_PROC_SELF_EXE: &readonly [15u]u8 = var [15u]u8{
+let LINUX_PROC_SELF_EXE: &readonly Array$[u8, 15u] = var Array$[u8, 15u]{
     b'/',
     b'p',
     b'r',
@@ -37,7 +37,7 @@ func os_process_id(): u32 {
 
 @internal
 func os_process_exe_path(dst: &Buffer): Status {
-    let stack = var @uninit([1024u]u8);
+    let stack = var @uninit(Array$[u8, 1024u]);
     let n = linux::readlink(LINUX_PROC_SELF_EXE[0u], stack[0u], LINUX_EXE_STACK_CAP);
     if (n < 0i) {
         return Status::Error{ linux::last_error() };

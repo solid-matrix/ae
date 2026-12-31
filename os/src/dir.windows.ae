@@ -9,7 +9,7 @@ struct OsDir {
 }
 
 @internal
-func win_find_name_is_dots(name: &readonly [260u]u16): bool {
+func win_find_name_is_dots(name: &readonly Array$[u16, 260u]): bool {
     if (*(name[0u]) == 46_u16 && *(name[1u]) == 0_u16) {
         return true;
     }
@@ -20,7 +20,7 @@ func win_find_name_is_dots(name: &readonly [260u]u16): bool {
 }
 
 @internal
-func win_find_name_len(name: &readonly [260u]u16): usize {
+func win_find_name_len(name: &readonly Array$[u16, 260u]): usize {
     let ptr = name[0u];
     let z = Simd$[u16, 8u]::zero();
     let i = var 0u;

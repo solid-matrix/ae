@@ -103,8 +103,8 @@ func argon2_perm_p_ptr(v: &u64) {
 
 @internal
 func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_xor: bool) {
-    let r = var @uninit([128u]u64);
-    let q = var @uninit([128u]u64);
+    let r = var @uninit(Array$[u64, 128u]);
+    let q = var @uninit(Array$[u64, 128u]);
     let i = var 0u;
     while (*i < 128u) {
         let off = @itoi(isize, *i);
@@ -125,7 +125,7 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
     }
 
     // Apply P column-wise (8 columns of 8 pairs of u64s)
-    let tmp = var @uninit([16u]u64);
+    let tmp = var @uninit(Array$[u64, 16u]);
     let col = var 0u;
     while (*col < 8u) {
         let k = var 0u;
@@ -165,14 +165,14 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
             set i = *i + 4u;
         }
     }
-    secure_zero$[[128u]u64](r);
-    secure_zero$[[128u]u64](q);
-    secure_zero$[[16u]u64](tmp);
+    secure_zero$[Array$[u64, 128u]](r);
+    secure_zero$[Array$[u64, 128u]](q);
+    secure_zero$[Array$[u64, 16u]](tmp);
 }
 
 @internal
 func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
-    let le_len = var @uninit([4u]u8);
+    let le_len = var @uninit(Array$[u8, 4u]);
     store_le_u32(le_len[0u], @itoi(u32, dst.len));
 
     if (dst.len <= 64u) {
@@ -185,7 +185,7 @@ func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
         return;
     }
 
-    let v = var @uninit([64u]u8);
+    let v = var @uninit(Array$[u8, 64u]);
     let h0 = var Blake2b::make();
     Blake2b::update(h0, View$[u8]::from_array$[4u](le_len));
     Blake2b::update(h0, input);
@@ -205,19 +205,19 @@ func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
         View$[u8]::empty(),
         Slice$[u8]::sub(dst, *offset, rem)
     );
-    secure_zero$[[64u]u8](v);
+    secure_zero$[Array$[u8, 64u]](v);
 }
 
 @internal
 func argon2_blake2b_update_u32(h: &Blake2b, v: u32) {
-    let tmp = var @uninit([4u]u8);
+    let tmp = var @uninit(Array$[u8, 4u]);
     store_le_u32(tmp[0u], v);
     Blake2b::update(h, View$[u8]::from_array$[4u](tmp));
 }
 
 @internal
 func argon2_gen_addr_block(
-    out: &[128u]u64,
+    out: &Array$[u64, 128u],
     pass: u32,
     lane: u32,
     slice: u32,
@@ -226,9 +226,9 @@ func argon2_gen_addr_block(
     mode_val: u32,
     counter: u64
 ) {
-    let zero_blk = var @zeroed([128u]u64);
-    let in_blk = var @zeroed([128u]u64);
-    let mid_blk = var @zeroed([128u]u64);
+    let zero_blk = var @zeroed(Array$[u64, 128u]);
+    let in_blk = var @zeroed(Array$[u64, 128u]);
+    let mid_blk = var @zeroed(Array$[u64, 128u]);
     set in_blk[0u] = @itoi(u64, pass);
     set in_blk[1u] = @itoi(u64, lane);
     set in_blk[2u] = @itoi(u64, slice);
@@ -355,9 +355,9 @@ func Argon2::derive(
     secure_zero$[Blake2b](h0_ctx);
 
     // Step 2: Initialize B[i][0] and B[i][1] for each lane
-    let seed_in = var @uninit([72u]u8);
+    let seed_in = var @uninit(Array$[u8, 72u]);
     Memory::copy_bytes(seed_in[0u], h0[0u], 64u);
-    let blk_bytes = var @uninit([1024u]u8);
+    let blk_bytes = var @uninit(Array$[u8, 1024u]);
 
     let lane = var 0_u32;
     while (*lane < p) {
@@ -376,11 +376,11 @@ func Argon2::derive(
         }
         set lane = *lane + 1_u32;
     }
-    secure_zero$[[64u]u8](h0);
-    secure_zero$[[72u]u8](seed_in);
+    secure_zero$[Array$[u8, 64u]](h0);
+    secure_zero$[Array$[u8, 72u]](seed_in);
 
     // Step 3: Fill segments across passes and slices
-    let addr_blk = var @zeroed([128u]u64);
+    let addr_blk = var @zeroed(Array$[u64, 128u]);
     let pass = var 0_u32;
     while (*pass < params.iterations) {
         let slice = var 0_u32;
@@ -444,10 +444,10 @@ func Argon2::derive(
         }
         set pass = *pass + 1_u32;
     }
-    secure_zero$[[128u]u64](addr_blk);
+    secure_zero$[Array$[u64, 128u]](addr_blk);
 
     // Step 4: Final XOR of last block of each lane -> H'_T
-    let final_blk = var @zeroed([128u]u64);
+    let final_blk = var @zeroed(Array$[u64, 128u]);
     set lane = 0_u32;
     while (*lane < p) {
         let last_ptr = @offset(blocks, @itoi(isize, (@itoi(usize, *lane) * @itoi(usize, lane_len) + @itoi(usize, lane_len - 1_u32)) * 128u));
@@ -464,8 +464,8 @@ func Argon2::derive(
         set k = *k + 1u;
     }
     argon2_h_prime(View$[u8]::from_array$[1024u](blk_bytes), dst);
-    secure_zero$[[128u]u64](final_blk);
-    secure_zero$[[1024u]u8](blk_bytes);
+    secure_zero$[Array$[u64, 128u]](final_blk);
+    secure_zero$[Array$[u8, 1024u]](blk_bytes);
     return Status::Success;
 }
 

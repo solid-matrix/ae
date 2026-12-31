@@ -5,7 +5,7 @@ let MACOS_CPATH_STACK_CAP: usize = 1024u;
 
 @internal
 struct MacosCPath {
-    stack_buf: [1024u]u8,
+    stack_buf: Array$[u8, 1024u],
     heap_ptr: &u8,
     heap_cap: usize,
 }
@@ -181,7 +181,7 @@ func os_fs_copy(from: String, to: String): Status {
     }
     let out_file = var out_res as ::Value;
 
-    let chunk = var @uninit([16384u]u8);
+    let chunk = var @uninit(Array$[u8, 16384u]);
     let chunk_slice = Slice$[u8]::from_array$[16384u](chunk);
     let copy_err = var Option$[Error]::None;
     while (true) {

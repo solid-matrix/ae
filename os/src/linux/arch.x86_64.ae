@@ -32,7 +32,7 @@ struct Stat {
     st_atim: Timespec,
     st_mtim: Timespec,
     st_ctim: Timespec,
-    unused: [3u]i64,
+    unused: Array$[i64, 3u],
 }
 
 @internal
@@ -56,22 +56,22 @@ func timespec_nanos(ts: Timespec): u32 {
 // Identical sizes on x86_64 glibc (2.28+) and musl (1.2.5).
 @public
 struct PthreadMutex {
-    raw: [5u]usize,
+    raw: Array$[usize, 5u],
 }
 
 @public
 struct PthreadRwLock {
-    raw: [7u]usize,
+    raw: Array$[usize, 7u],
 }
 
 @public
 struct PthreadCond {
-    raw: [6u]usize,
+    raw: Array$[usize, 6u],
 }
 
 @public
 struct PthreadAttr {
-    raw: [7u]usize,
+    raw: Array$[usize, 7u],
 }
 
 @public @import(libc, "open")

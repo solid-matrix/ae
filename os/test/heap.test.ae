@@ -150,7 +150,7 @@ func test_heap_all_size_classes_and_alignment() {
     }
     let alloc = Heap::as_allocator(h);
 
-    let sizes = [23u]usize{
+    let sizes = Array$[usize, 23u]{
         1u,
         16u,
         17u,
@@ -175,7 +175,7 @@ func test_heap_all_size_classes_and_alignment() {
         12288u,
         16384u,
     };
-    let ptrs = var @uninit([23u]&u8);
+    let ptrs = var @uninit(Array$[&u8, 23u]);
     let expected_bytes = var 0u;
 
     let i = var 0u;
@@ -262,7 +262,7 @@ func test_heap_slab_full_recycle_and_zeroed() {
     let alloc = Heap::as_allocator(h);
 
     // Fill multiple 4 KiB slabs of 256-byte objects (each slab fits 15 slots -> 40 slots = 3 slabs).
-    let ptrs = var @uninit([40u]&u8);
+    let ptrs = var @uninit(Array$[&u8, 40u]);
     let i = var 0u;
     while (*i < 40u) {
         let p = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 256u, 16u), @location());
@@ -546,8 +546,8 @@ func test_memory_checker_cross_class_quota_and_8_thread_concurrency() {
             testing::MemoryChecker::destroy(mc);
         }
 
-        let ctxs = var @uninit([8u]McStressWorkerCtx);
-        let threads = var @uninit([8u]Thread);
+        let ctxs = var @uninit(Array$[McStressWorkerCtx, 8u]);
+        let threads = var @uninit(Array$[Thread, 8u]);
         let w = var 0u;
         while (*w < 8u) {
             set ctxs[*w] = McStressWorkerCtx{
@@ -679,7 +679,7 @@ func test_heap_bounded_empty_slab_cache() {
         }
         let alloc = Heap::as_allocator(h);
 
-        let ptrs = var @uninit([45u]&u8);
+        let ptrs = var @uninit(Array$[&u8, 45u]);
         let i = var 0u;
         while (*i < 45u) {
             set ptrs[*i] = testing::assert_ok$[&u8](
@@ -720,7 +720,7 @@ func test_heap_bounded_empty_slab_cache() {
         let alloc = Heap::as_allocator(h);
 
         // 15 slots per 4 KiB slab of 256B -> 90 objects = 6 slabs.
-        let ptrs = var @uninit([90u]&u8);
+        let ptrs = var @uninit(Array$[&u8, 90u]);
         let i = var 0u;
         while (*i < 90u) {
             set ptrs[*i] = testing::assert_ok$[&u8](
@@ -743,7 +743,7 @@ func test_heap_bounded_empty_slab_cache() {
         testing::assert_eq_fmt$[usize](*(cb.total_frees), 4u, @location());
 
         // Re-allocate 2 slabs worth of a DIFFERENT size class (64B): must hit cache with 0 backing allocs.
-        let p2 = var @uninit([120u]&u8);
+        let p2 = var @uninit(Array$[&u8, 120u]);
         set i = 0u;
         while (*i < 120u) {
             set p2[*i] = testing::assert_ok$[&u8](
@@ -785,7 +785,7 @@ func test_heap_bounded_empty_slab_cache() {
             Heap::destroy(h);
         }
         let alloc = Heap::as_allocator(h);
-        let ptrs = var @uninit([90u]&u8);
+        let ptrs = var @uninit(Array$[&u8, 90u]);
         let i = var 0u;
         while (*i < 90u) {
             set ptrs[*i] = testing::assert_ok$[&u8](
@@ -832,9 +832,9 @@ func test_heap_high_align_no_amplification() {
     }
     let alloc = Heap::as_allocator(h);
 
-    let aligns = [4u]usize{ 65536u, 131072u, 262144u, 1048576u };
-    let lens = [4u]usize{ 64u, 64u, 64u, 4096u };
-    let ptrs = var @uninit([4u]&u8);
+    let aligns = Array$[usize, 4u]{ 65536u, 131072u, 262144u, 1048576u };
+    let lens = Array$[usize, 4u]{ 64u, 64u, 64u, 4096u };
+    let ptrs = var @uninit(Array$[&u8, 4u]);
 
     let i = var 0u;
     while (*i < 4u) {
@@ -943,7 +943,7 @@ func test_heap_fresh_os_zeroed_fast_path_and_dirty_reuse() {
     let alloc = Heap::as_allocator(h);
 
     // 1. Fresh OS slab bump slots and fresh OS large allocations must be 100% zeroed.
-    let sizes = [6u]usize{ 64u, 512u, 4096u, 12288u, 16384u, 32768u };
+    let sizes = Array$[usize, 6u]{ 64u, 512u, 4096u, 12288u, 16384u, 32768u };
     let i = var 0u;
     while (*i < 6u) {
         let sz = sizes[*i];
@@ -1043,8 +1043,8 @@ func test_heap_large_spill_table_oom_and_destroy_uaf_guard() {
         }
         let alloc = Heap::as_allocator(h);
 
-        let ptrs = var @uninit([32u]&u8);
-        let lens = var @uninit([32u]usize);
+        let ptrs = var @uninit(Array$[&u8, 32u]);
+        let lens = var @uninit(Array$[usize, 32u]);
         let i = var 0u;
         while (*i < 32u) {
             let sz = 20000u + *i * 128u;

@@ -2,7 +2,7 @@
 // Zero secret-dependent table lookups — immune to cache-timing side-channel attacks.
 
 @internal @const
-let AES_RCON: &readonly [10u]u8 = var [10u]u8{
+let AES_RCON: &readonly Array$[u8, 10u] = var Array$[u8, 10u]{
     0x01_u8,
     0x02_u8,
     0x04_u8,
@@ -20,12 +20,12 @@ let AES_RCON: &readonly [10u]u8 = var [10u]u8{
 // =========================================================================
 
 @internal
-func aes_bs_sq(a: &readonly [8u]u16): [8u]u16 {
+func aes_bs_sq(a: &readonly Array$[u16, 8u]): Array$[u16, 8u] {
     let a4 = *(a[4u]);
     let a5 = *(a[5u]);
     let a6 = *(a[6u]);
     let a7 = *(a[7u]);
-    return [8u]u16{
+    return Array$[u16, 8u]{
         *(a[0u]) ^ a4 ^ a6,
         a4 ^ a6 ^ a7,
         *(a[1u]) ^ a5,
@@ -38,8 +38,8 @@ func aes_bs_sq(a: &readonly [8u]u16): [8u]u16 {
 }
 
 @internal
-func aes_bs_mul(a: &readonly [8u]u16, b: &readonly [8u]u16): [8u]u16 {
-    let r = var @zeroed([8u]u16);
+func aes_bs_mul(a: &readonly Array$[u16, 8u], b: &readonly Array$[u16, 8u]): Array$[u16, 8u] {
+    let r = var @zeroed(Array$[u16, 8u]);
     let aa = var *a;
     let i = var 0u;
     while (*i < 8u) {
@@ -64,7 +64,7 @@ func aes_bs_mul(a: &readonly [8u]u16, b: &readonly [8u]u16): [8u]u16 {
 }
 
 @internal
-func aes_bs_inv(a: &readonly [8u]u16): [8u]u16 {
+func aes_bs_inv(a: &readonly Array$[u16, 8u]): Array$[u16, 8u] {
     // Fermat inversion x^254 = x^(2+4+8+16+32+64+128) in GF(2^8)
     let a2 = var aes_bs_sq(a);
     let a4 = var aes_bs_sq(a2);
@@ -83,8 +83,8 @@ func aes_bs_inv(a: &readonly [8u]u16): [8u]u16 {
 }
 
 @internal
-func aes_pack_16(bytes: &readonly [16u]u8): [8u]u16 {
-    let planes = var @zeroed([8u]u16);
+func aes_pack_16(bytes: &readonly Array$[u8, 16u]): Array$[u16, 8u] {
+    let planes = var @zeroed(Array$[u16, 8u]);
     let lane = var 0u;
     while (*lane < 16u) {
         let v = *(bytes[*lane]);
@@ -100,7 +100,7 @@ func aes_pack_16(bytes: &readonly [16u]u8): [8u]u16 {
 }
 
 @internal
-func aes_unpack_16(planes: &readonly [8u]u16, dst: &[16u]u8) {
+func aes_unpack_16(planes: &readonly Array$[u16, 8u], dst: &Array$[u8, 16u]) {
     let lane = var 0u;
     while (*lane < 16u) {
         let v = var 0_u8;
@@ -116,10 +116,10 @@ func aes_unpack_16(planes: &readonly [8u]u16, dst: &[16u]u8) {
 }
 
 @internal
-func aes_sub_bytes(state: &[16u]u8) {
+func aes_sub_bytes(state: &Array$[u8, 16u]) {
     let p = var aes_pack_16(state);
     let inv = var aes_bs_inv(p);
-    let out = var [8u]u16{
+    let out = var Array$[u16, 8u]{
         *(inv[0u]) ^ *(inv[4u]) ^ *(inv[5u]) ^ *(inv[6u]) ^ *(inv[7u]) ^ 0xFFFF_u16,
         *(inv[1u]) ^ *(inv[5u]) ^ *(inv[6u]) ^ *(inv[7u]) ^ *(inv[0u]) ^ 0xFFFF_u16,
         *(inv[2u]) ^ *(inv[6u]) ^ *(inv[7u]) ^ *(inv[0u]) ^ *(inv[1u]),
@@ -130,15 +130,15 @@ func aes_sub_bytes(state: &[16u]u8) {
         *(inv[7u]) ^ *(inv[3u]) ^ *(inv[4u]) ^ *(inv[5u]) ^ *(inv[6u]),
     };
     aes_unpack_16(out, state);
-    secure_zero$[[8u]u16](p);
-    secure_zero$[[8u]u16](inv);
-    secure_zero$[[8u]u16](out);
+    secure_zero$[Array$[u16, 8u]](p);
+    secure_zero$[Array$[u16, 8u]](inv);
+    secure_zero$[Array$[u16, 8u]](out);
 }
 
 @internal
-func aes_inv_sub_bytes(state: &[16u]u8) {
+func aes_inv_sub_bytes(state: &Array$[u8, 16u]) {
     let p = var aes_pack_16(state);
-    let aff = var [8u]u16{
+    let aff = var Array$[u16, 8u]{
         *(p[2u]) ^ *(p[5u]) ^ *(p[7u]) ^ 0xFFFF_u16,
         *(p[3u]) ^ *(p[6u]) ^ *(p[0u]),
         *(p[4u]) ^ *(p[7u]) ^ *(p[1u]) ^ 0xFFFF_u16,
@@ -150,18 +150,18 @@ func aes_inv_sub_bytes(state: &[16u]u8) {
     };
     let out = var aes_bs_inv(aff);
     aes_unpack_16(out, state);
-    secure_zero$[[8u]u16](p);
-    secure_zero$[[8u]u16](aff);
-    secure_zero$[[8u]u16](out);
+    secure_zero$[Array$[u16, 8u]](p);
+    secure_zero$[Array$[u16, 8u]](aff);
+    secure_zero$[Array$[u16, 8u]](out);
 }
 
 @internal
 func aes_sub_word(w: u32): u32 {
-    let tmp = var @zeroed([16u]u8);
+    let tmp = var @zeroed(Array$[u8, 16u]);
     store_be_u32(tmp[0u], w);
     aes_sub_bytes(tmp);
     let out = load_be_u32(tmp[0u]);
-    secure_zero$[[16u]u8](tmp);
+    secure_zero$[Array$[u8, 16u]](tmp);
     return out;
 }
 
@@ -193,7 +193,7 @@ func aes_gf_mul(a: u8, b: u8): u8 {
 }
 
 @internal
-func aes_shift_rows(s: &[16u]u8) {
+func aes_shift_rows(s: &Array$[u8, 16u]) {
     let t1 = *(s[1u]);
     set s[1u] = *(s[5u]);
     set s[5u] = *(s[9u]);
@@ -215,7 +215,7 @@ func aes_shift_rows(s: &[16u]u8) {
 }
 
 @internal
-func aes_inv_shift_rows(s: &[16u]u8) {
+func aes_inv_shift_rows(s: &Array$[u8, 16u]) {
     let t13 = *(s[13u]);
     set s[13u] = *(s[9u]);
     set s[9u] = *(s[5u]);
@@ -237,7 +237,7 @@ func aes_inv_shift_rows(s: &[16u]u8) {
 }
 
 @internal
-func aes_mix_columns(s: &[16u]u8) {
+func aes_mix_columns(s: &Array$[u8, 16u]) {
     let c = var 0u;
     while (*c < 4u) {
         let i = *c * 4u;
@@ -255,7 +255,7 @@ func aes_mix_columns(s: &[16u]u8) {
 }
 
 @internal
-func aes_inv_mix_columns(s: &[16u]u8) {
+func aes_inv_mix_columns(s: &Array$[u8, 16u]) {
     let c = var 0u;
     while (*c < 4u) {
         let i = *c * 4u;
@@ -272,7 +272,7 @@ func aes_inv_mix_columns(s: &[16u]u8) {
 }
 
 @internal
-func aes_add_round_key(s: &[16u]u8, rk: &readonly [60u]u32, round: usize) {
+func aes_add_round_key(s: &Array$[u8, 16u], rk: &readonly Array$[u32, 60u], round: usize) {
     let base = round * 4u;
     let c = var 0u;
     while (*c < 4u) {
@@ -287,8 +287,8 @@ func aes_add_round_key(s: &[16u]u8, rk: &readonly [60u]u32, round: usize) {
 }
 
 @internal
-func aes_expand_key(key: View$[u8], nk: usize, nr: usize): [60u]u32 {
-    let rk = var @zeroed([60u]u32);
+func aes_expand_key(key: View$[u8], nk: usize, nr: usize): Array$[u32, 60u] {
+    let rk = var @zeroed(Array$[u32, 60u]);
     let i = var 0u;
     while (*i < nk) {
         set rk[*i] = load_be_u32(@offset(key.data, @itoi(isize, *i * 4u)));
@@ -311,7 +311,7 @@ func aes_expand_key(key: View$[u8], nk: usize, nr: usize): [60u]u32 {
 }
 
 @internal
-func aes_encrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): [16u]u8 {
+func aes_encrypt_block_core(rk: &readonly Array$[u32, 60u], nr: usize, block: Array$[u8, 16u]): Array$[u8, 16u] {
     let st = var block;
     aes_add_round_key(st, rk, 0u);
     let r = var 1u;
@@ -326,12 +326,12 @@ func aes_encrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): 
     aes_shift_rows(st);
     aes_add_round_key(st, rk, nr);
     let out = *st;
-    secure_zero$[[16u]u8](st);
+    secure_zero$[Array$[u8, 16u]](st);
     return out;
 }
 
 @internal
-func aes_decrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): [16u]u8 {
+func aes_decrypt_block_core(rk: &readonly Array$[u32, 60u], nr: usize, block: Array$[u8, 16u]): Array$[u8, 16u] {
     let st = var block;
     aes_add_round_key(st, rk, nr);
     let r = var nr - 1u;
@@ -346,7 +346,7 @@ func aes_decrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): 
     aes_inv_sub_bytes(st);
     aes_add_round_key(st, rk, 0u);
     let out = *st;
-    secure_zero$[[16u]u8](st);
+    secure_zero$[Array$[u8, 16u]](st);
     return out;
 }
 
@@ -359,7 +359,7 @@ func aes_decrypt_block_core(rk: &readonly [60u]u32, nr: usize, block: [16u]u8): 
 /// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(cipher); }` 擦除展开轮密钥。
 @public
 struct Aes128 {
-    @internal rk: [60u]u32,
+    @internal rk: Array$[u32, 60u],
 }
 
 /// AES-128 密钥长度（16 字节）。
@@ -372,22 +372,22 @@ let Aes128::BLOCK_SIZE: usize = 16u;
 
 /// 使用 16 字节密钥构造 AES-128 分组密码器。
 @public
-func Aes128::make(key: [16u]u8): Aes128 {
+func Aes128::make(key: Array$[u8, 16u]): Aes128 {
     let kb = var key;
     let rk = aes_expand_key(View$[u8]::from_array$[16u](kb), 4u, 10u);
-    secure_zero$[[16u]u8](kb);
+    secure_zero$[Array$[u8, 16u]](kb);
     return Aes128{ rk = rk };
 }
 
 /// 加密单个 16 字节分组。
 @public
-func Aes128::encrypt_block(c: &readonly Aes128, block: [16u]u8): [16u]u8 {
+func Aes128::encrypt_block(c: &readonly Aes128, block: Array$[u8, 16u]): Array$[u8, 16u] {
     return aes_encrypt_block_core(c.rk, 10u, block);
 }
 
 /// 解密单个 16 字节分组。
 @public
-func Aes128::decrypt_block(c: &readonly Aes128, block: [16u]u8): [16u]u8 {
+func Aes128::decrypt_block(c: &readonly Aes128, block: Array$[u8, 16u]): Array$[u8, 16u] {
     return aes_decrypt_block_core(c.rk, 10u, block);
 }
 
@@ -396,7 +396,7 @@ func Aes128::decrypt_block(c: &readonly Aes128, block: [16u]u8): [16u]u8 {
 /// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(cipher); }` 擦除展开轮密钥。
 @public
 struct Aes192 {
-    @internal rk: [60u]u32,
+    @internal rk: Array$[u32, 60u],
 }
 
 /// AES-192 密钥长度（24 字节）。
@@ -409,20 +409,20 @@ let Aes192::BLOCK_SIZE: usize = 16u;
 
 /// 使用 24 字节密钥引用构造 AES-192 分组密码器（按只读引用传参以避免调用方栈产生密钥副本）。
 @public
-func Aes192::make(key: &readonly [24u]u8): Aes192 {
+func Aes192::make(key: &readonly Array$[u8, 24u]): Aes192 {
     let rk = aes_expand_key(View$[u8]::from_array$[24u](key), 6u, 12u);
     return Aes192{ rk = rk };
 }
 
 /// 加密单个 16 字节分组。
 @public
-func Aes192::encrypt_block(c: &readonly Aes192, block: [16u]u8): [16u]u8 {
+func Aes192::encrypt_block(c: &readonly Aes192, block: Array$[u8, 16u]): Array$[u8, 16u] {
     return aes_encrypt_block_core(c.rk, 12u, block);
 }
 
 /// 解密单个 16 字节分组。
 @public
-func Aes192::decrypt_block(c: &readonly Aes192, block: [16u]u8): [16u]u8 {
+func Aes192::decrypt_block(c: &readonly Aes192, block: Array$[u8, 16u]): Array$[u8, 16u] {
     return aes_decrypt_block_core(c.rk, 12u, block);
 }
 
@@ -431,7 +431,7 @@ func Aes192::decrypt_block(c: &readonly Aes192, block: [16u]u8): [16u]u8 {
 /// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(cipher); }` 擦除展开轮密钥。
 @public
 struct Aes256 {
-    @internal rk: [60u]u32,
+    @internal rk: Array$[u32, 60u],
 }
 
 /// AES-256 密钥长度（32 字节）。
@@ -444,19 +444,19 @@ let Aes256::BLOCK_SIZE: usize = 16u;
 
 /// 使用 32 字节密钥引用构造 AES-256 分组密码器（按只读引用传参以避免调用方栈产生密钥副本）。
 @public
-func Aes256::make(key: &readonly [32u]u8): Aes256 {
+func Aes256::make(key: &readonly Array$[u8, 32u]): Aes256 {
     let rk = aes_expand_key(View$[u8]::from_array$[32u](key), 8u, 14u);
     return Aes256{ rk = rk };
 }
 
 /// 加密单个 16 字节分组。
 @public
-func Aes256::encrypt_block(c: &readonly Aes256, block: [16u]u8): [16u]u8 {
+func Aes256::encrypt_block(c: &readonly Aes256, block: Array$[u8, 16u]): Array$[u8, 16u] {
     return aes_encrypt_block_core(c.rk, 14u, block);
 }
 
 /// 解密单个 16 字节分组。
 @public
-func Aes256::decrypt_block(c: &readonly Aes256, block: [16u]u8): [16u]u8 {
+func Aes256::decrypt_block(c: &readonly Aes256, block: Array$[u8, 16u]): Array$[u8, 16u] {
     return aes_decrypt_block_core(c.rk, 14u, block);
 }
