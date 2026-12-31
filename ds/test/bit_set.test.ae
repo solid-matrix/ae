@@ -1,0 +1,115 @@
+// Comprehensive unit tests for ds::BitSet:
+// zero-alloc empty, word-boundary resize (fill=true/false, shrink tail masking),
+// bit ops, count_ones/any/all, word-wise and/or/xor, first_one/next_one/iter_ones, OOM, and traps.
+
+@test
+func test_bitset_word_boundaries_ops_and_iter() {
+    let mem = var @zeroed(Array$[u8, 4096u]);
+    let arena = var FixedArena::from_array$[4096u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    let b = var BitSet::new(alloc);
+    testing::assert(b->is_empty(), "empty");
+    testing::assert_u64_eq(@itoi(u64, arena->used()), 0_u64, "zero alloc on empty");
+    testing::assert(!b->any(), "empty any false");
+    testing::assert(b->all(), "empty all true");
+    testing::assert_none$[usize](b->first_one(), "empty first_one none");
+
+    // Resize to 130 bits (2 full u64 words + 2 bits in word 2)
+    testing::assert_status_ok(b->resize(130u, false), "resize 130");
+    testing::assert_u64_eq(@itoi(u64, b->len()), 130_u64, "len 130");
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 0_u64, "0 ones");
+    testing::assert(!b->all(), "not all");
+
+    b->set_bit(0u);
+    b->set_bit(63u);
+    b->set_bit(64u);
+    b->set_bit(129u);
+    testing::assert(b->test(0u), "bit 0");
+    testing::assert(b->test(63u), "bit 63");
+    testing::assert(b->test(64u), "bit 64");
+    testing::assert(b->test(129u), "bit 129");
+    testing::assert(!b->test(65u), "bit 65 clear");
+    testing::assert_err_kind$[bool](b->get(130u), ErrorKind::OutOfRange, "get 130 oob");
+    testing::assert_status_err_kind(b->put(130u, true), ErrorKind::OutOfRange, "put 130 oob");
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 4_u64, "4 ones");
+    testing::assert(b->any(), "any true");
+
+    // Iterate set bits via BitSetIter -> [0, 63, 64, 129]
+    let exp = var Array$[usize, 4u]{ 0u, 63u, 64u, 129u };
+    let it = var b->iter_ones();
+    let idx = var 0u;
+    while (true) {
+        match (it->next())
+        ::Some as bit_pos {
+            testing::assert(*idx < 4u, "iter bound");
+            testing::assert_u64_eq(@itoi(u64, bit_pos), @itoi(u64, *exp[*idx]), "iter bit pos");
+            set idx = *idx + 1u;
+        }
+        ::None {
+            break;
+        }
+    }
+    testing::assert_u64_eq(@itoi(u64, *idx), 4_u64, "iter yielded 4");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[usize](b->next_one(64u), "next_one(64)")), 64_u64, "next_one 64");
+    testing::assert_u64_eq(@itoi(u64, testing::assert_some$[usize](b->next_one(65u), "next_one(65)")), 129_u64, "next_one 129");
+    testing::assert_none$[usize](b->next_one(130u), "next_one 130 none");
+
+    // Toggle & clear_bit
+    b->toggle_bit(63u);
+    b->toggle_bit(65u);
+    testing::assert(!b->test(63u), "toggled 63 off");
+    testing::assert(b->test(65u), "toggled 65 on");
+    b->clear_bit(129u);
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 3_u64, "3 ones left");
+
+    // Fill true + shrink across partial word -> tail bits must be masked cleanly!
+    b->fill(true);
+    testing::assert(b->all(), "all true");
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 130_u64, "130 ones");
+    testing::assert_status_ok(b->resize(5u, false), "shrink to 5");
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 5_u64, "shrink masked tail to 5");
+    testing::assert(b->all(), "all 5 true");
+
+    // Grow from partial word (5 -> 100) with fill=true -> bits [5..100) all 1, bits >= 100 all 0
+    b->clear();
+    b->set_bit(1u);
+    testing::assert_status_ok(b->resize(100u, true), "grow 5->100 fill true");
+    testing::assert(!b->test(0u), "bit 0 stayed 0");
+    testing::assert(b->test(1u), "bit 1 stayed 1");
+    testing::assert(!b->test(4u), "bit 4 stayed 0");
+    testing::assert(b->test(5u), "bit 5 filled 1");
+    testing::assert(b->test(63u), "bit 63 filled 1");
+    testing::assert(b->test(64u), "bit 64 filled 1");
+    testing::assert(b->test(99u), "bit 99 filled 1");
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 96_u64, "1 + 95 == 96 ones");
+
+    // Bitwise word ops: and / or / xor
+    let other = var testing::assert_ok$[BitSet](BitSet::new_with_bits(alloc, 100u), "other 100");
+    other->set_bit(1u);
+    other->set_bit(5u);
+    other->set_bit(99u);
+    b->bit_and_with(other);
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 3_u64, "and -> 3 ones");
+    other->set_bit(0u);
+    b->bit_or_with(other);
+    testing::assert_u64_eq(@itoi(u64, b->count_ones()), 4_u64, "or -> 4 ones");
+    b->bit_xor_with(other);
+    testing::assert(!b->any(), "xor with self -> 0");
+
+    b->destroy();
+    other->destroy();
+    checker->assert_clean("bitset zero leak");
+
+    let fail_b = var BitSet::new(Allocator::failing());
+    testing::assert_status_err_kind(fail_b->resize(64u, true), ErrorKind::OutOfMemory, "oom resize");
+    testing::assert(fail_b->is_empty(), "oom keeps len 0");
+}
+
+@test @expect_trap("BitSet::test: out of range")
+func test_bitset_test_oob_traps() {
+    let b = var BitSet::new(Allocator::failing());
+    let _v = b->test(0u);
+}

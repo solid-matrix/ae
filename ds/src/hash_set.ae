@@ -1,0 +1,623 @@
+// Owned, allocator-managed open-addressing hash set (ds::HashSet$[T]).
+//
+// Dedicated SwissTable storage (`entries: &T` + `ctrl: &u8`, zero dummy-value padding waste):
+// - Shares internal SwissTable control-byte helpers with `hash_map.ae` in the same namespace.
+// - Empty set performs zero heap allocation (`bucket_cap == 0`).
+// - Strong OOM safety: failed growth/rehash leaves the existing set intact.
+// - Strict `new` <-> `destroy` ownership duality (idempotent `destroy`; `*_with` callbacks for owned elements).
+
+/// 显式分配器管理的开放寻址哈希集合（SwissTable 16 字节 SIMD 探测，无多余值槽位填充）。
+///
+/// ## Ownership
+/// 由 `HashSet$[T]::new` / `new_with_cap` / `new_with_seed` / `new_with_random` 构造，
+/// 使用完毕须调用 `HashSet$[T]::destroy`（或嵌套拥有型元素调用 `destroy_with`）归还底层内存；销毁操作幂等。
+@public
+struct HashSet$[T] {
+    @internal entries: &T,
+    @internal ctrl: &u8,
+    @internal bucket_cap: usize,
+    @internal item_len: usize,
+    @internal growth_left: usize,
+    @internal seed_k0: u64,
+    @internal seed_k1: u64,
+    @internal alloc: Allocator,
+}
+
+/// 哈希集合只读游标迭代器（迭代顺序未指定；集合结构变更后迭代器失效）。
+@public
+struct HashSetIter$[T] {
+    @internal entries: &readonly T,
+    @internal ctrl: &readonly u8,
+    @internal bucket_cap: usize,
+    @internal index: usize,
+    @internal rem_len: usize,
+}
+
+// =========================================================================
+// Internal helpers
+// =========================================================================
+
+@internal
+func hashset_table_bytes$[T](bucket_cap: usize): Result$[usize] {
+    let entry_bytes_res = bucket_cap->checked_mul(@sizeof(T));
+    if (entry_bytes_res is ::Error) {
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let ctrl_bytes_res = bucket_cap->checked_add(HASHMAP_GROUP_WIDTH);
+    if (ctrl_bytes_res is ::Error) {
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    match ((entry_bytes_res as ::Value)->checked_add(ctrl_bytes_res as ::Value))
+    ::Value as total {
+        return Result$[usize]::Value{ total };
+    }
+    ::Error {
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+}
+
+@internal
+func hashset_find_slot$[T](
+    entries: &readonly T,
+    ctrl: &readonly u8,
+    bucket_cap: usize,
+    hash: u64,
+    key: T
+): Option$[usize]
+    require T::equal(T, T): bool
+{
+    if (bucket_cap == 0u) {
+        return Option$[usize]::None;
+    }
+    let mask = bucket_cap - 1u;
+    let tag = hashmap_h2(hash);
+    let pos = var @itoi(usize, hash) & mask;
+    let step = var 0u;
+    while (true) {
+        let group = Simd$[u8, 16u]::unaligned_load(@offset(ctrl, *pos));
+        let hits = var hashmap_match_byte(group, tag);
+        while (*hits != 0_u64) {
+            let bit = @itoi(usize, (*hits)->trailing_zeros());
+            let idx = (*pos + bit) & mask;
+            if (T::equal(*@offset(entries, idx), key)) {
+                return Option$[usize]::Some{ idx };
+            }
+            set hits = *hits & (*hits - 1_u64);
+        }
+        if (hashmap_match_byte(group, HASHMAP_CTRL_EMPTY) != 0_u64) {
+            return Option$[usize]::None;
+        }
+        set step = *step + HASHMAP_GROUP_WIDTH;
+        set pos = (*pos + *step) & mask;
+    }
+    trap("HashSet: unreachable find_slot exit");
+}
+
+@internal
+func hashset_alloc_empty_table$[T](s: &HashSet$[T], new_cap: usize): Status {
+    let total_res = hashset_table_bytes$[T](new_cap);
+    if (total_res is ::Error) {
+        return Status::Error{ total_res as ::Error };
+    }
+    let align = @alignof(T);
+    let raw_res = (*s.alloc)->alloc_raw(total_res as ::Value, align);
+    if (raw_res is ::Error) {
+        return Status::Error{ raw_res as ::Error };
+    }
+    let raw = raw_res as ::Value;
+    let new_entries = @bitcast(&T, raw);
+    let new_ctrl = @offset(raw, new_cap * @sizeof(T));
+    Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
+    set s.entries = new_entries;
+    set s.ctrl = new_ctrl;
+    set s.bucket_cap = new_cap;
+    set s.growth_left = hashmap_max_load(new_cap);
+    return Status::Success;
+}
+
+@internal
+func hashset_rehash_to$[T](s: &HashSet$[T], new_cap: usize): Status
+    require T::hash(T, &Hasher)
+{
+    let total_res = hashset_table_bytes$[T](new_cap);
+    if (total_res is ::Error) {
+        return Status::Error{ total_res as ::Error };
+    }
+    let align = @alignof(T);
+    let raw_res = (*s.alloc)->alloc_raw(total_res as ::Value, align);
+    if (raw_res is ::Error) {
+        return Status::Error{ raw_res as ::Error };
+    }
+    let raw = raw_res as ::Value;
+    let new_entries = @bitcast(&T, raw);
+    let new_ctrl = @offset(raw, new_cap * @sizeof(T));
+    Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
+
+    let old_cap = *s.bucket_cap;
+    let old_entries = *s.entries;
+    let old_ctrl = *s.ctrl;
+    let k0 = *s.seed_k0;
+    let k1 = *s.seed_k1;
+
+    let i = var 0u;
+    while (*i < old_cap) {
+        if (hashmap_is_full(*@offset(old_ctrl, *i))) {
+            let elem = *@offset(old_entries, *i);
+            let h = hashmap_hash_key$[T](k0, k1, elem);
+            let dst = hashmap_find_insert_slot(new_ctrl, new_cap, h);
+            set @offset(new_entries, dst) = elem;
+            hashmap_set_ctrl(new_ctrl, new_cap, dst, hashmap_h2(h));
+        }
+        set i = *i + 1u;
+    }
+
+    if (old_cap > 0u) {
+        let old_bytes = old_cap * @sizeof(T) + old_cap + HASHMAP_GROUP_WIDTH;
+        (*s.alloc)->free_raw(@bitcast(&u8, old_entries), old_bytes, align);
+    }
+
+    set s.entries = new_entries;
+    set s.ctrl = new_ctrl;
+    set s.bucket_cap = new_cap;
+    set s.growth_left = hashmap_max_load(new_cap) - *s.item_len;
+    return Status::Success;
+}
+
+@internal
+func hashset_ensure_slot$[T](s: &HashSet$[T]): Status
+    require T::hash(T, &Hasher)
+{
+    if (*s.growth_left > 0u) {
+        return Status::Success;
+    }
+    let old_cap = *s.bucket_cap;
+    if (old_cap == 0u) {
+        return hashset_alloc_empty_table$[T](s, HASHMAP_GROUP_WIDTH);
+    }
+    if (*s.item_len * 2u < hashmap_max_load(old_cap)) {
+        return hashset_rehash_to$[T](s, old_cap);
+    }
+    match (old_cap->checked_mul(2u))
+    ::Value as doubled {
+        return hashset_rehash_to$[T](s, doubled);
+    }
+    ::Error {
+        return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+}
+
+// =========================================================================
+// Construction & destruction
+// =========================================================================
+
+/// 构造一个绑定 `alloc` 的空哈希集合（零堆分配，使用默认确定性种子）。
+@public
+func HashSet$[T]::new(alloc: Allocator): HashSet$[T] {
+    return HashSet$[T]::new_with_seed(alloc, 0_u64, 0_u64);
+}
+
+/// 构造一个绑定 `alloc` 且使用显式 SipHash 种子 `(k0, k1)` 的空哈希集合（零堆分配）。
+@public
+func HashSet$[T]::new_with_seed(alloc: Allocator, k0: u64, k1: u64): HashSet$[T] {
+    return HashSet$[T]{
+        entries = @null(&T),
+        ctrl = @null(&u8),
+        bucket_cap = 0u,
+        item_len = 0u,
+        growth_left = 0u,
+        seed_k0 = k0,
+        seed_k1 = k1,
+        alloc = alloc,
+    };
+}
+
+/// 构造一个绑定 `alloc` 且从随机数发生器 `rng` 采样种子的空哈希集合（零堆分配）。
+@public
+func HashSet$[T]::new_with_random(alloc: Allocator, rng: &Random): HashSet$[T] {
+    let k0 = u64::random(rng);
+    let k1 = u64::random(rng);
+    return HashSet$[T]::new_with_seed(alloc, k0, k1);
+}
+
+/// 构造一个绑定 `alloc` 且预分配至少能容纳 `cap` 个元素的空哈希集合。
+@public
+func HashSet$[T]::new_with_cap(alloc: Allocator, cap: usize): Result$[HashSet$[T]] {
+    let s = var HashSet$[T]::new(alloc);
+    if (cap == 0u) {
+        return Result$[HashSet$[T]]::Value{ *s };
+    }
+    match (hashmap_min_buckets_for(cap))
+    ::Value as buckets {
+        match (hashset_alloc_empty_table$[T](s, buckets))
+        ::Success {
+            return Result$[HashSet$[T]]::Value{ *s };
+        }
+        ::Error as err {
+            return Result$[HashSet$[T]]::Error{ err };
+        }
+    }
+    ::Error as err {
+        return Result$[HashSet$[T]]::Error{ err };
+    }
+}
+
+/// 销毁哈希集合并归还底层内存（幂等，不隐式析构单个元素）。
+@public
+func HashSet$[T]::destroy(s: &HashSet$[T]) {
+    let cap = *s.bucket_cap;
+    if (cap > 0u) {
+        let total_bytes = cap * @sizeof(T) + cap + HASHMAP_GROUP_WIDTH;
+        (*s.alloc)->free_raw(@bitcast(&u8, *s.entries), total_bytes, @alignof(T));
+    }
+    set s.entries = @null(&T);
+    set s.ctrl = @null(&u8);
+    set s.bucket_cap = 0u;
+    set s.item_len = 0u;
+    set s.growth_left = 0u;
+}
+
+/// 先逐元素调用 `elem_destroy` 清理有效元素，再释放底层内存（幂等）。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func HashSet$[T]::destroy_with(s: &HashSet$[T], elem_destroy: &func(&T)) {
+    s->clear_with(elem_destroy);
+    s->destroy();
+}
+
+// =========================================================================
+// Inspection & capacity management
+// =========================================================================
+
+/// 返回集合当前有效元素数量。
+@public
+func HashSet$[T]::len(s: &readonly HashSet$[T]): usize {
+    return *s.item_len;
+}
+
+/// 返回在不触发扩容的前提下当前最多可容纳的元素数（最大负载因子 7/8）。
+@public
+func HashSet$[T]::cap(s: &readonly HashSet$[T]): usize {
+    return hashmap_max_load(*s.bucket_cap);
+}
+
+/// 判断集合是否为空。
+@public
+func HashSet$[T]::is_empty(s: &readonly HashSet$[T]): bool {
+    return *s.item_len == 0u;
+}
+
+/// 返回绑定的分配器副本。
+@public
+func HashSet$[T]::allocator(s: &readonly HashSet$[T]): Allocator {
+    return *s.alloc;
+}
+
+/// 清空全部元素并保留桶数组容量。
+@public
+func HashSet$[T]::clear(s: &HashSet$[T]) {
+    let cap = *s.bucket_cap;
+    if (cap > 0u) {
+        Memory::fill_bytes(*s.ctrl, HASHMAP_CTRL_EMPTY, cap + HASHMAP_GROUP_WIDTH);
+        set s.growth_left = hashmap_max_load(cap);
+    }
+    set s.item_len = 0u;
+}
+
+/// 先逐元素调用 `elem_destroy` 清理有效元素，再清空集合并保留容量。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func HashSet$[T]::clear_with(s: &HashSet$[T], elem_destroy: &func(&T)) {
+    if (elem_destroy == @null(&func(&T))) {
+        trap("HashSet::clear_with: invalid argument: elem_destroy is null");
+    }
+    let cap = *s.bucket_cap;
+    let ctrl = *s.ctrl;
+    let entries = *s.entries;
+    let i = var 0u;
+    while (*i < cap) {
+        if (hashmap_is_full(*@offset(ctrl, *i))) {
+            elem_destroy(@offset(entries, *i));
+        }
+        set i = *i + 1u;
+    }
+    s->clear();
+}
+
+/// 预留至少还能插入 `additional` 个新元素的容量。
+@public
+func HashSet$[T]::reserve(s: &HashSet$[T], additional: usize): Status
+    require T::hash(T, &Hasher)
+{
+    if (additional == 0u) {
+        return Status::Success;
+    }
+    if (additional <= *s.growth_left) {
+        return Status::Success;
+    }
+    let req_res = (*s.item_len)->checked_add(additional);
+    if (req_res is ::Error) {
+        return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let buckets_res = hashmap_min_buckets_for(req_res as ::Value);
+    if (buckets_res is ::Error) {
+        return Status::Error{ buckets_res as ::Error };
+    }
+    let target = var buckets_res as ::Value;
+    if (*target < *s.bucket_cap) {
+        set target = *s.bucket_cap;
+    }
+    if (*s.bucket_cap == 0u) {
+        return hashset_alloc_empty_table$[T](s, *target);
+    }
+    return hashset_rehash_to$[T](s, *target);
+}
+
+/// 将多余桶容量收缩至满足当前 `len` 的最小容量（`len == 0` 时归还全部底层内存）。
+@public
+func HashSet$[T]::shrink_to_fit(s: &HashSet$[T]): Status
+    require T::hash(T, &Hasher)
+{
+    let cur_len = *s.item_len;
+    let cur_cap = *s.bucket_cap;
+    if (cur_cap == 0u) {
+        return Status::Success;
+    }
+    if (cur_len == 0u) {
+        s->destroy();
+        return Status::Success;
+    }
+    let target_res = hashmap_min_buckets_for(cur_len);
+    if (target_res is ::Error) {
+        return Status::Error{ target_res as ::Error };
+    }
+    let target = target_res as ::Value;
+    if (target >= cur_cap) {
+        return Status::Success;
+    }
+    return hashset_rehash_to$[T](s, target);
+}
+
+// =========================================================================
+// Lookup, insert, remove & set algebra
+// =========================================================================
+
+/// 判断集合中是否包含元素 `key`。
+@public
+func HashSet$[T]::contain(s: &readonly HashSet$[T], key: T): bool
+    require T::hash(T, &Hasher)
+    require T::equal(T, T): bool
+{
+    if (*s.item_len == 0u) {
+        return false;
+    }
+    let h = hashmap_hash_key$[T](*s.seed_k0, *s.seed_k1, key);
+    return hashset_find_slot$[T](*s.entries, *s.ctrl, *s.bucket_cap, h, key) is ::Some;
+}
+
+/// 查找集合中与 `key` 相等元素的只读引用（零拷贝）；未命中返回 `Option::None`。
+@public
+func HashSet$[T]::get_ref(s: &readonly HashSet$[T], key: T): Option$[&readonly T]
+    require T::hash(T, &Hasher)
+    require T::equal(T, T): bool
+{
+    if (*s.item_len == 0u) {
+        return Option$[&readonly T]::None;
+    }
+    let h = hashmap_hash_key$[T](*s.seed_k0, *s.seed_k1, key);
+    match (hashset_find_slot$[T](*s.entries, *s.ctrl, *s.bucket_cap, h, key))
+    ::Some as idx {
+        return Option$[&readonly T]::Some{ @offset(*s.entries, idx) };
+    }
+    ::None {
+        return Option$[&readonly T]::None;
+    }
+}
+
+/// 插入元素 `value`：若为新元素返回 `Value{ true }`，若已存在保持原值不变并返回 `Value{ false }`。
+@public
+func HashSet$[T]::insert(s: &HashSet$[T], value: T): Result$[bool]
+    require T::hash(T, &Hasher)
+    require T::equal(T, T): bool
+{
+    let h = hashmap_hash_key$[T](*s.seed_k0, *s.seed_k1, value);
+    if (*s.bucket_cap > 0u) {
+        if (hashset_find_slot$[T](*s.entries, *s.ctrl, *s.bucket_cap, h, value) is ::Some) {
+            return Result$[bool]::Value{ false };
+        }
+    }
+    let st = hashset_ensure_slot$[T](s);
+    if (st is ::Error) {
+        return Result$[bool]::Error{ st as ::Error };
+    }
+    let cap = *s.bucket_cap;
+    let ctrl = *s.ctrl;
+    let dst = hashmap_find_insert_slot(ctrl, cap, h);
+    let was_empty = *@offset(ctrl, dst) == HASHMAP_CTRL_EMPTY;
+    set @offset(*s.entries, dst) = value;
+    hashmap_set_ctrl(ctrl, cap, dst, hashmap_h2(h));
+    set s.item_len = *s.item_len + 1u;
+    if (was_empty) {
+        set s.growth_left = *s.growth_left - 1u;
+    }
+    return Result$[bool]::Value{ true };
+}
+
+/// 删除等于 `key` 的元素并返回被删元素；未命中时返回 `Option::None`。
+@public
+func HashSet$[T]::remove(s: &HashSet$[T], key: T): Option$[T]
+    require T::hash(T, &Hasher)
+    require T::equal(T, T): bool
+{
+    if (*s.item_len == 0u) {
+        return Option$[T]::None;
+    }
+    let h = hashmap_hash_key$[T](*s.seed_k0, *s.seed_k1, key);
+    match (hashset_find_slot$[T](*s.entries, *s.ctrl, *s.bucket_cap, h, key))
+    ::Some as idx {
+        let removed = *@offset(*s.entries, idx);
+        if (hashmap_erase_ctrl(*s.ctrl, *s.bucket_cap, idx)) {
+            set s.growth_left = *s.growth_left + 1u;
+        }
+        set s.item_len = *s.item_len - 1u;
+        return Option$[T]::Some{ removed };
+    }
+    ::None {
+        return Option$[T]::None;
+    }
+}
+
+/// 判断 `s` 是否为 `other` 的子集。
+@public
+func HashSet$[T]::is_subset(s: &readonly HashSet$[T], other: &readonly HashSet$[T]): bool
+    require T::hash(T, &Hasher)
+    require T::equal(T, T): bool
+{
+    if (*s.item_len > *other.item_len) {
+        return false;
+    }
+    let it = var s->iter();
+    while (true) {
+        match (it->next())
+        ::Some as ep {
+            if (!other->contain(*ep)) {
+                return false;
+            }
+        }
+        ::None {
+            return true;
+        }
+    }
+    return true;
+}
+
+/// 判断 `s` 与 `other` 是否互不相交。
+@public
+func HashSet$[T]::is_disjoint(s: &readonly HashSet$[T], other: &readonly HashSet$[T]): bool
+    require T::hash(T, &Hasher)
+    require T::equal(T, T): bool
+{
+    if (*s.item_len == 0u || *other.item_len == 0u) {
+        return true;
+    }
+    let small = var s;
+    let large = var other;
+    if (*s.item_len > *other.item_len) {
+        set small = other;
+        set large = s;
+    }
+    let it = var (*small)->iter();
+    while (true) {
+        match (it->next())
+        ::Some as ep {
+            if ((*large)->contain(*ep)) {
+                return false;
+            }
+        }
+        ::None {
+            return true;
+        }
+    }
+    return true;
+}
+
+/// 将 `other` 中所有元素并入 `dst`（等价于 `dst = dst ∪ other`）。
+@public
+func HashSet$[T]::union_with(dst: &HashSet$[T], other: &readonly HashSet$[T]): Status
+    require T::hash(T, &Hasher)
+    require T::equal(T, T): bool
+{
+    let it = var other->iter();
+    while (true) {
+        match (it->next())
+        ::Some as ep {
+            let res = dst->insert(*ep);
+            if (res is ::Error) {
+                return Status::Error{ res as ::Error };
+            }
+        }
+        ::None {
+            return Status::Success;
+        }
+    }
+    return Status::Success;
+}
+
+// =========================================================================
+// Iteration & filtering
+// =========================================================================
+
+/// 创建只读游标迭代器。
+@public
+func HashSet$[T]::iter(s: &readonly HashSet$[T]): HashSetIter$[T] {
+    return HashSetIter$[T]{
+        entries = *s.entries,
+        ctrl = *s.ctrl,
+        bucket_cap = *s.bucket_cap,
+        index = 0u,
+        rem_len = *s.item_len,
+    };
+}
+
+/// 返回剩余未访问的元素数。
+@public
+func HashSetIter$[T]::remaining(it: &readonly HashSetIter$[T]): usize {
+    return *it.rem_len;
+}
+
+/// 前进并返回下一个元素的只读引用；遍历完成时返回 `Option::None`。
+@public
+func HashSetIter$[T]::next(it: &HashSetIter$[T]): Option$[&readonly T] {
+    if (*it.rem_len == 0u) {
+        return Option$[&readonly T]::None;
+    }
+    let cap = *it.bucket_cap;
+    let ctrl = *it.ctrl;
+    let idx = var *it.index;
+    while (*idx < cap) {
+        if (hashmap_is_full(*@offset(ctrl, *idx))) {
+            let ep = @offset(*it.entries, *idx);
+            set it.index = *idx + 1u;
+            set it.rem_len = *it.rem_len - 1u;
+            return Option$[&readonly T]::Some{ ep };
+        }
+        set idx = *idx + 1u;
+    }
+    set it.index = cap;
+    set it.rem_len = 0u;
+    return Option$[&readonly T]::None;
+}
+
+/// 原地过滤：仅保留使 `pred(ctx, elem)` 返回 `true` 的元素（不隐式析构被移除元素）。
+///
+/// ## Traps
+/// 当 `pred` 为空函数指针时触发 `trap`。
+@public
+func HashSet$[T]::retain(
+    s: &HashSet$[T],
+    ctx: &Opaque,
+    pred: &func(&Opaque, &readonly T): bool
+) {
+    if (pred == @null(&func(&Opaque, &readonly T): bool)) {
+        trap("HashSet::retain: invalid argument: pred is null");
+    }
+    let cap = *s.bucket_cap;
+    let ctrl = *s.ctrl;
+    let entries = *s.entries;
+    let i = var 0u;
+    while (*i < cap) {
+        if (hashmap_is_full(*@offset(ctrl, *i))) {
+            let ep = @offset(entries, *i);
+            if (!pred(ctx, ep)) {
+                if (hashmap_erase_ctrl(ctrl, cap, *i)) {
+                    set s.growth_left = *s.growth_left + 1u;
+                }
+                set s.item_len = *s.item_len - 1u;
+            }
+        }
+        set i = *i + 1u;
+    }
+}

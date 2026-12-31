@@ -16,7 +16,7 @@ func make_test_root(dst: &Buffer, label: String): String {
     let rng = var Entropy::random();
     let nonce = u64::random(rng);
     let w = var Buffer::as_writer(dst);
-    testing::assert_status_ok(u64::format(w, nonce, ""), @location());
+    testing::assert_status_ok(nonce->format(w, ""), @location());
 
     let root = Buffer::as_string(dst);
     testing::assert_status_ok(FileSystem::create_dir_all(root), @location());
@@ -46,23 +46,23 @@ func test_file_kind_equal_and_format() {
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = var Writer::from_slice(slice);
 
-    testing::assert_status_ok(FileKind::format(w, FileKind::File, ""), @location());
+    testing::assert_status_ok(FileKind::File->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "file", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(FileKind::format(w, FileKind::Directory, ""), @location());
+    testing::assert_status_ok(FileKind::Directory->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "directory", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(FileKind::format(w, FileKind::Symlink, ""), @location());
+    testing::assert_status_ok(FileKind::Symlink->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "symlink", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(FileKind::format(w, FileKind::Other, ""), @location());
+    testing::assert_status_ok(FileKind::Other->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "other", @location());
 
     let _e = testing::assert_status_err_kind(
-        FileKind::format(w, FileKind::File, "x"),
+        FileKind::File->format(w, "x"),
         ErrorKind::InvalidFormat,
         @location()
     );

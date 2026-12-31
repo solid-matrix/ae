@@ -79,6 +79,6 @@ func test_secure_zero_and_error_domain() {
     testing::assert_error_kind(err, ErrorKind::VerificationFailed, "error kind");
     let buf = var @uninit(Array$[u8, 128u]);
     let w = var Writer::from_array$[128u](buf);
-    testing::assert_status_ok(Error::format(w, err, ""), "error format ok");
+    testing::assert_status_ok(err->format(w, ""), "error format ok");
     testing::assert_str_eq(Writer::buffered_string(w), "crypto: verification failed: authentication failed", "error formatted");
 }

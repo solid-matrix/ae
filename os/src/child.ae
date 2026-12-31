@@ -94,7 +94,7 @@ func ExitStatus::equal(left: ExitStatus, right: ExitStatus): bool {
 
 /// 格式化退出状态（`exited(0)` 或 `signaled(9)`）；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
-func ExitStatus::format(w: &Writer, status: ExitStatus, spec: String): Status {
+func ExitStatus::format(status: ExitStatus, w: &Writer, spec: String): Status {
     if (spec.len != 0u) {
         return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }
@@ -104,7 +104,7 @@ func ExitStatus::format(w: &Writer, status: ExitStatus, spec: String): Status {
         if (s1 is ::Error) {
             return s1;
         }
-        let s2 = i32::format(w, code, "");
+        let s2 = code->format(w, "");
         if (s2 is ::Error) {
             return s2;
         }
@@ -115,7 +115,7 @@ func ExitStatus::format(w: &Writer, status: ExitStatus, spec: String): Status {
         if (s1 is ::Error) {
             return s1;
         }
-        let s2 = i32::format(w, sig, "");
+        let s2 = sig->format(w, "");
         if (s2 is ::Error) {
             return s2;
         }

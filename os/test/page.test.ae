@@ -9,29 +9,29 @@ func test_page_protect_equal_and_format() {
     let buf_slice = Slice$[u8]::from_array$[64u](raw);
     let w = var Writer::from_slice(buf_slice);
 
-    testing::assert_status_ok(PageProtect::format(w, PageProtect::None, ""), @location());
+    testing::assert_status_ok(PageProtect::None->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "none", @location());
 
     set w = Writer::from_slice(buf_slice);
-    testing::assert_status_ok(PageProtect::format(w, PageProtect::Read, ""), @location());
+    testing::assert_status_ok(PageProtect::Read->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "read", @location());
 
     set w = Writer::from_slice(buf_slice);
     testing::assert_status_ok(
-        PageProtect::format(w, PageProtect::ReadWrite, ""),
+        PageProtect::ReadWrite->format(w, ""),
         @location()
     );
     testing::assert_str_eq(Writer::buffered_string(w), "read_write", @location());
 
     set w = Writer::from_slice(buf_slice);
     testing::assert_status_ok(
-        PageProtect::format(w, PageProtect::ReadExec, ""),
+        PageProtect::ReadExec->format(w, ""),
         @location()
     );
     testing::assert_str_eq(Writer::buffered_string(w), "read_exec", @location());
 
     let _err = testing::assert_status_err_kind(
-        PageProtect::format(w, PageProtect::Read, "x"),
+        PageProtect::Read->format(w, "x"),
         ErrorKind::InvalidFormat,
         @location()
     );

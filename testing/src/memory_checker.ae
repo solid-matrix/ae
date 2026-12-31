@@ -63,7 +63,7 @@ func ViolationMode::equal(left: ViolationMode, right: ViolationMode): bool {
 
 /// 格式化 `ViolationMode`；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
-func ViolationMode::format(w: &Writer, mode: ViolationMode, spec: String): Status {
+func ViolationMode::format(mode: ViolationMode, w: &Writer, spec: String): Status {
     if (spec.len != 0u) {
         return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }

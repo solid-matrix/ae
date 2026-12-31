@@ -1,0 +1,425 @@
+// Owned, allocator-managed dynamic bit set (ds::BitSet).
+//
+// Design invariants:
+// - Backed by `List$[u64]`; unused trailing bits in the final word are strictly kept 0.
+// - Empty `BitSet::new(alloc)` performs zero allocation.
+// - Fast `count_ones` / `first_one` / `next_one` / `BitSetIter` via hardware bit intrinsics.
+// - Strict `new` <-> `destroy` ownership duality (idempotent `destroy`).
+
+/// 显式分配器管理的动态位集合（按 `u64` 字紧凑存储，支持硬件级置位计数与稀疏置位迭代）。
+///
+/// ## Ownership
+/// 由 `BitSet::new` / `new_with_bits` 构造，使用完毕须调用 `BitSet::destroy` 归还底层内存；销毁操作幂等。
+@public
+struct BitSet {
+    @internal words: List$[u64],
+    @internal bit_len: usize,
+}
+
+/// 位集合置位下标只读游标迭代器（按升序产出所有为 `1` 的位下标）。
+@public
+struct BitSetIter {
+    @internal words: View$[u64],
+    @internal word_idx: usize,
+    @internal cur_word: u64,
+}
+
+@internal
+func bitset_words_for(bits: usize): usize {
+    if (bits == 0u) {
+        return 0u;
+    }
+    return ((bits - 1u) / 64u) + 1u;
+}
+
+@internal
+func bitset_tail_mask(bits: usize): u64 {
+    let rem = bits & 63u;
+    if (rem == 0u) {
+        return ~0_u64;
+    }
+    return (1_u64 << rem) - 1_u64;
+}
+
+@internal
+func bitset_mask_tail(b: &BitSet) {
+    let bits = *b.bit_len;
+    let rem = bits & 63u;
+    if (bits > 0u && rem != 0u) {
+        let last_idx = b.words->len() - 1u;
+        let wp = b.words->at(last_idx);
+        set wp = *wp & ((1_u64 << rem) - 1_u64);
+    }
+}
+
+// =========================================================================
+// Construction & destruction
+// =========================================================================
+
+/// 构造一个绑定 `alloc` 的空位集合（0 位，零堆分配）。
+@public
+func BitSet::new(alloc: Allocator): BitSet {
+    return BitSet{
+        words = List$[u64]::new(alloc),
+        bit_len = 0u,
+    };
+}
+
+/// 构造一个包含 `bits` 位且全初始化为 `0` 的位集合。
+@public
+func BitSet::new_with_bits(alloc: Allocator, bits: usize): Result$[BitSet] {
+    let b = var BitSet::new(alloc);
+    if (bits == 0u) {
+        return Result$[BitSet]::Value{ *b };
+    }
+    match (b->resize(bits, false))
+    ::Success {
+        return Result$[BitSet]::Value{ *b };
+    }
+    ::Error as err {
+        return Result$[BitSet]::Error{ err };
+    }
+}
+
+/// 销毁位集合并归还底层内存（幂等）。
+@public
+func BitSet::destroy(b: &BitSet) {
+    b.words->destroy();
+    set b.bit_len = 0u;
+}
+
+// =========================================================================
+// Inspection & resizing
+// =========================================================================
+
+/// 返回位集合当前的逻辑位数。
+@public
+func BitSet::len(b: &readonly BitSet): usize {
+    return *b.bit_len;
+}
+
+/// 判断位集合逻辑位数是否为 0。
+@public
+func BitSet::is_empty(b: &readonly BitSet): bool {
+    return *b.bit_len == 0u;
+}
+
+/// 返回绑定的分配器副本。
+@public
+func BitSet::allocator(b: &readonly BitSet): Allocator {
+    return b.words->allocator();
+}
+
+/// 返回底层 `u64` 字数组的只读视图（末字未用高位保证为 0）。
+@public
+func BitSet::as_words(b: &readonly BitSet): View$[u64] {
+    return b.words->as_view();
+}
+
+/// 调整位集合位数为 `new_bits`：变长时用 `fill` 填充新增位，变短时截断并清零末字冗余位。
+@public
+func BitSet::resize(b: &BitSet, new_bits: usize, fill: bool): Status {
+    let old_bits = *b.bit_len;
+    if (new_bits == old_bits) {
+        return Status::Success;
+    }
+    let old_words = b.words->len();
+    let new_words = bitset_words_for(new_bits);
+    if (new_bits < old_bits) {
+        b.words->truncate(new_words);
+        set b.bit_len = new_bits;
+        bitset_mask_tail(b);
+        return Status::Success;
+    }
+    let fill_word = var 0_u64;
+    if (fill) {
+        set fill_word = ~0_u64;
+    }
+    let st = b.words->resize(new_words, *fill_word);
+    if (st is ::Error) {
+        return st;
+    }
+    if (fill && old_bits > 0u) {
+        let old_rem = old_bits & 63u;
+        if (old_rem != 0u) {
+            let wp = b.words->at(old_words - 1u);
+            set wp = *wp | (~0_u64 << old_rem);
+        }
+    }
+    set b.bit_len = new_bits;
+    bitset_mask_tail(b);
+    return Status::Success;
+}
+
+/// 将多余底层容量收缩至刚好容纳当前位数。
+@public
+func BitSet::shrink_to_fit(b: &BitSet): Status {
+    return b.words->shrink_to_fit();
+}
+
+/// 将全部有效位清零（保留当前位数与容量）。
+@public
+func BitSet::clear(b: &BitSet) {
+    b.words->as_slice()->zero();
+}
+
+/// 将全部有效位填充为 `value`（保留当前位数）。
+@public
+func BitSet::fill(b: &BitSet, value: bool) {
+    if (!value) {
+        b->clear();
+        return;
+    }
+    b.words->as_slice()->fill(~0_u64);
+    bitset_mask_tail(b);
+}
+
+// =========================================================================
+// Bit access & mutation
+// =========================================================================
+
+/// 读取 `index` 处位值。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func BitSet::test(b: &readonly BitSet, index: usize): bool {
+    if (index >= *b.bit_len) {
+        trap("BitSet::test: out of range: bit index out of bounds");
+    }
+    let w = *b.words->at_ref(index >> 6u);
+    return ((w >> (index & 63u)) & 1_u64) != 0_u64;
+}
+
+/// 安全读取 `index` 处位值；越界时返回 `ErrorKind::OutOfRange`。
+@public
+func BitSet::get(b: &readonly BitSet, index: usize): Result$[bool] {
+    if (index >= *b.bit_len) {
+        return Result$[bool]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
+    }
+    let w = *b.words->at_ref(index >> 6u);
+    return Result$[bool]::Value{ ((w >> (index & 63u)) & 1_u64) != 0_u64 };
+}
+
+/// 将 `index` 处置为 `1`。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func BitSet::set_bit(b: &BitSet, index: usize) {
+    if (index >= *b.bit_len) {
+        trap("BitSet::set_bit: out of range: bit index out of bounds");
+    }
+    let wp = b.words->at(index >> 6u);
+    set wp = *wp | (1_u64 << (index & 63u));
+}
+
+/// 将 `index` 处置为 `0`。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func BitSet::clear_bit(b: &BitSet, index: usize) {
+    if (index >= *b.bit_len) {
+        trap("BitSet::clear_bit: out of range: bit index out of bounds");
+    }
+    let wp = b.words->at(index >> 6u);
+    set wp = *wp & ~(1_u64 << (index & 63u));
+}
+
+/// 翻转 `index` 处位值。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func BitSet::toggle_bit(b: &BitSet, index: usize) {
+    if (index >= *b.bit_len) {
+        trap("BitSet::toggle_bit: out of range: bit index out of bounds");
+    }
+    let wp = b.words->at(index >> 6u);
+    set wp = *wp ^ (1_u64 << (index & 63u));
+}
+
+/// 安全写入 `index` 处位值；越界时返回 `ErrorKind::OutOfRange`。
+@public
+func BitSet::put(b: &BitSet, index: usize, value: bool): Status {
+    if (index >= *b.bit_len) {
+        return Status::Error{ Error::from_kind(ErrorKind::OutOfRange) };
+    }
+    if (value) {
+        b->set_bit(index);
+    } else {
+        b->clear_bit(index);
+    }
+    return Status::Success;
+}
+
+// =========================================================================
+// Queries, word-wise ops & set-bit iteration
+// =========================================================================
+
+/// 统计当前为 `1` 的总位数。
+@public
+func BitSet::count_ones(b: &readonly BitSet): usize {
+    let view = b.words->as_view();
+    let total = var 0u;
+    let i = var 0u;
+    while (*i < view.len) {
+        let w = *@offset(view.data, *i);
+        set total = *total + @itoi(usize, w->count_ones());
+        set i = *i + 1u;
+    }
+    return *total;
+}
+
+/// 判断是否存在至少一个为 `1` 的位。
+@public
+func BitSet::any(b: &readonly BitSet): bool {
+    let view = b.words->as_view();
+    let i = var 0u;
+    while (*i < view.len) {
+        if (*@offset(view.data, *i) != 0_u64) {
+            return true;
+        }
+        set i = *i + 1u;
+    }
+    return false;
+}
+
+/// 判断是否所有有效位均为 `1`（0 位位集空真返回 `true`）。
+@public
+func BitSet::all(b: &readonly BitSet): bool {
+    let bits = *b.bit_len;
+    if (bits == 0u) {
+        return true;
+    }
+    let view = b.words->as_view();
+    let full_words = bits >> 6u;
+    let i = var 0u;
+    while (*i < full_words) {
+        if (*@offset(view.data, *i) != ~0_u64) {
+            return false;
+        }
+        set i = *i + 1u;
+    }
+    let rem = bits & 63u;
+    if (rem != 0u) {
+        return *@offset(view.data, full_words) == bitset_tail_mask(bits);
+    }
+    return true;
+}
+
+/// 按位与就地更新 `dst = dst & other`（超出 `other` 长度的高位清零）。
+@public
+func BitSet::bit_and_with(dst: &BitSet, other: &readonly BitSet) {
+    let d_words = dst.words->len();
+    let o_view = other.words->as_view();
+    let shared = usize::min(d_words, o_view.len);
+    let i = var 0u;
+    while (*i < shared) {
+        let wp = dst.words->at(*i);
+        set wp = *wp & *@offset(o_view.data, *i);
+        set i = *i + 1u;
+    }
+    while (*i < d_words) {
+        set dst.words->at(*i) = 0_u64;
+        set i = *i + 1u;
+    }
+    bitset_mask_tail(dst);
+}
+
+/// 按位或就地更新 `dst = dst | other`（仅影响 `dst` 当前位数范围内）。
+@public
+func BitSet::bit_or_with(dst: &BitSet, other: &readonly BitSet) {
+    let shared = usize::min(dst.words->len(), other.words->len());
+    let o_view = other.words->as_view();
+    let i = var 0u;
+    while (*i < shared) {
+        let wp = dst.words->at(*i);
+        set wp = *wp | *@offset(o_view.data, *i);
+        set i = *i + 1u;
+    }
+    bitset_mask_tail(dst);
+}
+
+/// 按位异或就地更新 `dst = dst ^ other`（仅影响 `dst` 当前位数范围内）。
+@public
+func BitSet::bit_xor_with(dst: &BitSet, other: &readonly BitSet) {
+    let shared = usize::min(dst.words->len(), other.words->len());
+    let o_view = other.words->as_view();
+    let i = var 0u;
+    while (*i < shared) {
+        let wp = dst.words->at(*i);
+        set wp = *wp ^ *@offset(o_view.data, *i);
+        set i = *i + 1u;
+    }
+    bitset_mask_tail(dst);
+}
+
+/// 查找首个为 `1` 的位下标；全零时返回 `Option::None`。
+@public
+func BitSet::first_one(b: &readonly BitSet): Option$[usize] {
+    return b->next_one(0u);
+}
+
+/// 查找不小于 `from` 的首个为 `1` 的位下标；不存在时返回 `Option::None`。
+@public
+func BitSet::next_one(b: &readonly BitSet, from: usize): Option$[usize] {
+    if (from >= *b.bit_len) {
+        return Option$[usize]::None;
+    }
+    let view = b.words->as_view();
+    let wi = var from >> 6u;
+    let first_word = *@offset(view.data, *wi) & (~0_u64 << (from & 63u));
+    if (first_word != 0_u64) {
+        return Option$[usize]::Some{ (*wi << 6u) + @itoi(usize, first_word->trailing_zeros()) };
+    }
+    set wi = *wi + 1u;
+    while (*wi < view.len) {
+        let w = *@offset(view.data, *wi);
+        if (w != 0_u64) {
+            return Option$[usize]::Some{ (*wi << 6u) + @itoi(usize, w->trailing_zeros()) };
+        }
+        set wi = *wi + 1u;
+    }
+    return Option$[usize]::None;
+}
+
+/// 创建置位下标只读游标迭代器。
+@public
+func BitSet::iter_ones(b: &readonly BitSet): BitSetIter {
+    let view = b.words->as_view();
+    if (view.len == 0u) {
+        return BitSetIter{
+            words = view,
+            word_idx = 0u,
+            cur_word = 0_u64,
+        };
+    }
+    return BitSetIter{
+        words = view,
+        word_idx = 0u,
+        cur_word = *view.data,
+    };
+}
+
+/// 前进并返回下一个为 `1` 的位下标；遍历完成时返回 `Option::None`。
+@public
+func BitSetIter::next(it: &BitSetIter): Option$[usize] {
+    let words = *it.words;
+    let wi = var *it.word_idx;
+    let w = var *it.cur_word;
+    while (*w == 0_u64) {
+        set wi = *wi + 1u;
+        if (*wi >= words.len) {
+            set it.word_idx = words.len;
+            set it.cur_word = 0_u64;
+            return Option$[usize]::None;
+        }
+        set w = *@offset(words.data, *wi);
+    }
+    let bit = @itoi(usize, (*w)->trailing_zeros());
+    set it.word_idx = *wi;
+    set it.cur_word = *w & (*w - 1_u64);
+    return Option$[usize]::Some{ (*wi << 6u) + bit };
+}

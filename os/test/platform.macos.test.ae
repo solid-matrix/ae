@@ -8,26 +8,26 @@ func test_macos_error_code_formatting_and_fallback() {
     let err_noent = macos::error_from_code(macos::ENOENT);
     testing::assert_error_kind(err_noent, ErrorKind::NotFound, @location());
     let w = var Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err_noent, ""), @location());
+    testing::assert_status_ok(err_noent->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: not found: ENOENT", @location());
 
     // Previously missing message table entry (ENXIO).
     let err_nxio = macos::error_from_code(macos::ENXIO);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err_nxio, ""), @location());
+    testing::assert_status_ok(err_nxio->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: ENXIO", @location());
 
     // Unmapped non-zero errno deterministically formats with numeric code.
     let err_unmapped = macos::error_from_code(999_i32);
     testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, @location());
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err_unmapped, ""), @location());
+    testing::assert_status_ok(err_unmapped->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: errno 999", @location());
 
     // Code 0 omits numeric suffix.
     let err_zero = macos::error_from_code(0_i32);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err_zero, ""), @location());
+    testing::assert_status_ok(err_zero->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown", @location());
 }
 

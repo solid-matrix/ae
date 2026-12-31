@@ -38,7 +38,7 @@ func Console::equal(left: Console, right: Console): bool {
 
 /// 格式化 `Console` 为 `"stdin"` / `"stdout"` / `"stderr"`；非空 `spec` 返回 `ErrorKind::InvalidFormat`。
 @public
-func Console::format(w: &Writer, stream: Console, spec: String): Status {
+func Console::format(stream: Console, w: &Writer, spec: String): Status {
     if (spec.len != 0u) {
         return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }

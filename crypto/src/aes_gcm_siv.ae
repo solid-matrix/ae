@@ -107,7 +107,7 @@ func gcmsiv_ctr_apply(enc_rk: &readonly Array$[u32, 60u], nr: usize, tag: Array$
             Simd$[u8, 16u]::unaligned_load(dp),
             Simd$[u8, 16u]::unaligned_load(ks[0u])
         );
-        Simd$[u8, 16u]::unaligned_store(dp, xored);
+        xored->unaligned_store(dp);
         secure_zero$[Array$[u8, 16u]](ks);
         set offset = *offset + 16u;
     }

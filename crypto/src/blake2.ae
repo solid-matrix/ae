@@ -164,8 +164,8 @@ func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
         set r = *r + 1u;
     }
 
-    Simd$[u64, 4u]::unaligned_store(s.h[0u], Simd$[u64, 4u]::bit_xor(h0, Simd$[u64, 4u]::bit_xor(*r0, *r2)));
-    Simd$[u64, 4u]::unaligned_store(s.h[4u], Simd$[u64, 4u]::bit_xor(h1, Simd$[u64, 4u]::bit_xor(*r1, *r3)));
+    h0->bit_xor((*r0)->bit_xor(*r2))->unaligned_store(s.h[0u]);
+    h1->bit_xor((*r1)->bit_xor(*r3))->unaligned_store(s.h[4u]);
     secure_zero$[Array$[u64, 16u]](m);
 }
 
@@ -465,8 +465,8 @@ func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
         set r = *r + 1u;
     }
 
-    Simd$[u32, 4u]::unaligned_store(s.h[0u], Simd$[u32, 4u]::bit_xor(h0, Simd$[u32, 4u]::bit_xor(*r0, *r2)));
-    Simd$[u32, 4u]::unaligned_store(s.h[4u], Simd$[u32, 4u]::bit_xor(h1, Simd$[u32, 4u]::bit_xor(*r1, *r3)));
+    h0->bit_xor((*r0)->bit_xor(*r2))->unaligned_store(s.h[0u]);
+    h1->bit_xor((*r1)->bit_xor(*r3))->unaligned_store(s.h[4u]);
     secure_zero$[Array$[u32, 16u]](m);
 }
 

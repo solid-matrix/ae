@@ -40,15 +40,15 @@ func test_exit_status_and_option_validation() {
     let raw = var @uninit(Array$[u8, 32u]);
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = var Writer::from_slice(slice);
-    testing::assert_status_ok(ExitStatus::format(w, err_st, ""), @location());
+    testing::assert_status_ok(err_st->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "exited(42)", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(ExitStatus::format(w, sig_st, ""), @location());
+    testing::assert_status_ok(sig_st->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "signaled(9)", @location());
 
     let _bad_fmt = testing::assert_status_err_kind(
-        ExitStatus::format(w, ok_st, "x"),
+        ok_st->format(w, "x"),
         ErrorKind::InvalidFormat,
         @location()
     );
@@ -141,7 +141,7 @@ func test_child_spawn_exit_codes_current_dir_and_env() {
     let dw = var Buffer::as_writer(dir_buf);
     testing::assert_status_ok(Writer::write_string(dw, tmp_root), @location());
     testing::assert_status_ok(Writer::write_string(dw, "/ae_os_child_dir_"), @location());
-    testing::assert_status_ok(u32::format(dw, Process::id(), ""), @location());
+    testing::assert_status_ok(Process::id()->format(dw, ""), @location());
     let sub_dir = Buffer::as_string(dir_buf);
     let _rm_pre = FileSystem::remove_dir_all(sub_dir);
     testing::assert_status_ok(FileSystem::create_dir_all(sub_dir), @location());
@@ -257,7 +257,7 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
     let lw = var Buffer::as_writer(log_path_buf);
     testing::assert_status_ok(Writer::write_string(lw, tmp_root), @location());
     testing::assert_status_ok(Writer::write_string(lw, "/ae_os_child_log_"), @location());
-    testing::assert_status_ok(u32::format(lw, Process::id(), ""), @location());
+    testing::assert_status_ok(Process::id()->format(lw, ""), @location());
     testing::assert_status_ok(Writer::write_string(lw, ".txt"), @location());
     let log_path = Buffer::as_string(log_path_buf);
     defer {

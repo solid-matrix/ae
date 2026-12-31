@@ -1,0 +1,158 @@
+// Comprehensive unit tests for ds::SlotMap$[T] & ds::SlotKey:
+// SlotKey value contracts + HashMap$[SlotKey, String] interoperability,
+// generational ABA rejection on remove/reuse/clear, insert_zeroed, iter/iter_mut/retain,
+// owned Buffer values with destroy_with, and OOM safety.
+
+@internal
+struct GuiNode {
+    parent: SlotKey,
+    x: f32,
+    y: f32,
+}
+
+@internal
+func slotmap_keep_even_id(ctx: &Opaque, key: SlotKey, val: &u32): bool {
+    let _c = ctx;
+    let _k = key;
+    return (*val & 1_u32) == 0_u32;
+}
+
+@test
+func test_slotmap_generational_aba_and_gui_tree_pattern() {
+    let mem = var @zeroed(Array$[u8, 16384u]);
+    let arena = var FixedArena::from_array$[16384u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    // SlotKey null, u64 round-trip, and format contract
+    let nk = SlotKey::null();
+    testing::assert(nk->is_null(), "null key is_null");
+    testing::assert_u64_eq(nk->to_u64(), 0_u64, "null key packs to 0");
+
+    let nodes = var SlotMap$[GuiNode]::new(alloc);
+    testing::assert(nodes->is_empty(), "empty");
+    testing::assert_u64_eq(@itoi(u64, arena->used()), 0_u64, "zero alloc on empty");
+    testing::assert(!nodes->contain(nk), "null key not contained");
+
+    // insert & insert_zeroed
+    let root_k = testing::assert_ok$[SlotKey](nodes->insert(GuiNode{ parent = SlotKey::null(), x = 0.0_f32, y = 0.0_f32 }), "ins root");
+    testing::assert(!root_k->is_null(), "valid key not null");
+    testing::assert_u64_eq(@itoi(u64, root_k->index()), 0_u64, "root idx 0");
+    testing::assert_u64_eq(@itoi(u64, root_k->generation()), 1_u64, "root gen 1");
+    testing::assert(SlotKey::equal(SlotKey::from_u64(root_k->to_u64()), root_k), "u64 round-trip");
+
+    let child_e = testing::assert_ok$[SlotEntryMut$[GuiNode]](nodes->insert_zeroed(), "insert_zeroed child");
+    testing::assert((*(child_e.value.parent))->is_null(), "zeroed parent is null");
+    set child_e.value.parent = root_k;
+    set child_e.value.x = 12.5_f32;
+    set child_e.value.y = 34.0_f32;
+    let child_k = child_e.key;
+
+    // Remove child -> old key becomes stale immediately; re-inserting reuses slot 1 with gen 3!
+    let removed = testing::assert_some$[GuiNode](nodes->remove(child_k), "remove child");
+    testing::assert(SlotKey::equal(removed.parent, root_k), "removed parent matches");
+    testing::assert(!nodes->contain(child_k), "stale child_k rejected");
+    testing::assert_none$[GuiNode](nodes->get(child_k), "get stale none");
+    testing::assert_none$[GuiNode](nodes->remove(child_k), "double remove none");
+
+    let reused_k = testing::assert_ok$[SlotKey](nodes->insert(GuiNode{ parent = root_k, x = 99.0_f32, y = 1.0_f32 }), "reuse slot");
+    testing::assert_u64_eq(@itoi(u64, reused_k->index()), @itoi(u64, child_k->index()), "slot index reused");
+    testing::assert_u64_eq(@itoi(u64, reused_k->generation()), 3_u64, "generation bumped to 3");
+    testing::assert(!nodes->contain(child_k), "ABA prevented: old key still rejected");
+    testing::assert(nodes->contain(reused_k), "new key accepted");
+
+    // SlotKey works seamlessly as a HashMap$[SlotKey, String] key & formats via Writer
+    let labels = var HashMap$[SlotKey, String]::new(alloc);
+    testing::assert_ok$[Option$[String]](labels->insert(root_k, "root"), "map insert root");
+    testing::assert_ok$[Option$[String]](labels->insert(reused_k, "panel"), "map insert panel");
+    testing::assert_str_eq(testing::assert_some$[String](labels->get(reused_k), "map get panel"), "panel", "panel label");
+    testing::assert_none$[String](labels->get(child_k), "stale key misses map");
+
+    let fmt_buf = var Buffer::new(alloc);
+    let w = var fmt_buf->as_writer();
+    testing::assert_status_ok(reused_k->format(w, ""), "format SlotKey");
+    testing::assert_str_eq(fmt_buf->as_string(), "SlotKey(1:3)", "SlotKey format");
+
+    // clear invalidates all live keys
+    nodes->clear();
+    testing::assert(nodes->is_empty(), "cleared");
+    testing::assert(!nodes->contain(root_k), "root invalidated by clear");
+    testing::assert(!nodes->contain(reused_k), "reused invalidated by clear");
+
+    fmt_buf->destroy();
+    labels->destroy();
+    nodes->destroy();
+    checker->assert_clean("slotmap zero leak");
+}
+
+@test
+func test_slotmap_iter_retain_owned_and_oom() {
+    let mem = var @zeroed(Array$[u8, 16384u]);
+    let arena = var FixedArena::from_array$[16384u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    let m = var testing::assert_ok$[SlotMap$[u32]](SlotMap$[u32]::new_with_cap(alloc, 8u), "new_with_cap");
+    let keys = var List$[SlotKey]::new(alloc);
+    let i = var 1_u32;
+    while (*i <= 6_u32) {
+        let k = testing::assert_ok$[SlotKey](m->insert(*i), "ins");
+        testing::assert_status_ok(keys->push(k), "push k");
+        set i = *i + 1_u32;
+    }
+
+    // Mutate all values *= 10 via iter_mut
+    let itm = var m->iter_mut();
+    while (true) {
+        match (itm->next())
+        ::Some as e {
+            set e.value = *e.value * 10_u32;
+        }
+        ::None {
+            break;
+        }
+    }
+
+    // Check individual get_mut + retain (keep values divisible by 2 -> all 6 currently; tweak odd first)
+    set testing::assert_some$[&u32](m->get_mut(*keys->at(0u)), "get_mut 0") = 11_u32;
+    set testing::assert_some$[&u32](m->get_mut(*keys->at(2u)), "get_mut 2") = 33_u32;
+    m->retain(@null(&Opaque), slotmap_keep_even_id);
+    testing::assert_u64_eq(@itoi(u64, m->len()), 4_u64, "retained 4 even");
+    testing::assert(!m->contain(*keys->at(0u)), "removed key 0 stale");
+    testing::assert(!m->contain(*keys->at(2u)), "removed key 2 stale");
+
+    // Sum remaining via iter: 20 + 40 + 50 + 60 = 170
+    let it = var m->iter();
+    let sum = var 0_u32;
+    while (true) {
+        match (it->next())
+        ::Some as e {
+            set sum = *sum + *e.value;
+        }
+        ::None {
+            break;
+        }
+    }
+    testing::assert_u64_eq(@itoi(u64, *sum), 170_u64, "iter sum == 170");
+    keys->destroy();
+    m->destroy();
+
+    // Owned Buffer values destroyed via destroy_with
+    let bufs = var SlotMap$[Buffer]::new(alloc);
+    let n = var 0u;
+    while (*n < 4u) {
+        let b = var Buffer::new(alloc);
+        testing::assert_status_ok(b->push_string("slot-owned"), "buf push");
+        testing::assert_ok$[SlotKey](bufs->insert(*b), "slot ins buf");
+        set n = *n + 1u;
+    }
+    bufs->destroy_with(Buffer::destroy);
+    checker->assert_clean("slotmap owned buffers zero leak");
+
+    // OOM safety
+    let fail_m = var SlotMap$[u32]::new(Allocator::failing());
+    testing::assert_err_kind$[SlotKey](fail_m->insert(1_u32), ErrorKind::OutOfMemory, "oom insert");
+    testing::assert(fail_m->is_empty(), "oom keeps empty");
+}

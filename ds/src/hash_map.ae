@@ -1,0 +1,892 @@
+// Owned, allocator-managed open-addressing hash map (ds::HashMap$[K, V]).
+//
+// SwissTable-style 16-byte SIMD control-byte probing:
+// - Empty map performs zero heap allocation (`bucket_cap == 0`).
+// - Single contiguous allocation per table: `[entries: cap * HashMapEntry$[K, V]]` followed by
+//   `[ctrl: (cap + 16) * u8]` (with a 16-byte mirrored tail so unaligned 16-byte SIMD loads never wrap-branch).
+// - Max load factor 7/8 (`cap - cap / 8`); removal reclaims slots directly to EMPTY when no covering
+//   16-byte probe window was ever full, and tombstone-heavy tables rehash in-size before growing.
+// - Strong OOM safety: failed growth/rehash leaves the existing table completely intact.
+// - Strict `new` <-> `destroy` ownership duality (idempotent `destroy`; `*_with` callbacks for owned keys/values).
+
+@internal
+let HASHMAP_GROUP_WIDTH: usize = 16u;
+
+@internal
+let HASHMAP_CTRL_EMPTY: u8 = 0x80_u8;
+
+@internal
+let HASHMAP_CTRL_DELETED: u8 = 0xFE_u8;
+
+/// 哈希表键值对条目（按值持有键与值）。
+@public
+struct HashMapEntry$[K, V] {
+    key: K,
+    value: V,
+}
+
+/// 哈希表只读条目视图（键与值均为只读借用）。
+@public
+struct HashMapEntryRef$[K, V] {
+    key: &readonly K,
+    value: &readonly V,
+}
+
+/// 哈希表可变值条目视图（键只读借用防止破坏哈希不变量，值可变借用）。
+@public
+struct HashMapEntryMut$[K, V] {
+    key: &readonly K,
+    value: &V,
+}
+
+/// 显式分配器管理的开放寻址哈希表（SwissTable 16 字节 SIMD 控制字节探测）。
+///
+/// ## Ownership
+/// 由 `HashMap$[K, V]::new` / `new_with_cap` / `new_with_seed` / `new_with_random` 构造，
+/// 使用完毕须调用 `HashMap$[K, V]::destroy`（或嵌套拥有型键值调用 `destroy_with`）归还底层内存；销毁操作幂等。
+@public
+struct HashMap$[K, V] {
+    @internal entries: &HashMapEntry$[K, V],
+    @internal ctrl: &u8,
+    @internal bucket_cap: usize,
+    @internal item_len: usize,
+    @internal growth_left: usize,
+    @internal seed_k0: u64,
+    @internal seed_k1: u64,
+    @internal alloc: Allocator,
+}
+
+/// 哈希表只读游标迭代器（迭代顺序未指定；表结构发生变更后迭代器失效）。
+@public
+struct HashMapIter$[K, V] {
+    @internal entries: &readonly HashMapEntry$[K, V],
+    @internal ctrl: &readonly u8,
+    @internal bucket_cap: usize,
+    @internal index: usize,
+    @internal rem_len: usize,
+}
+
+/// 哈希表可变值游标迭代器（允许原地修改值，不允许修改键或增删元素）。
+@public
+struct HashMapIterMut$[K, V] {
+    @internal entries: &HashMapEntry$[K, V],
+    @internal ctrl: &readonly u8,
+    @internal bucket_cap: usize,
+    @internal index: usize,
+    @internal rem_len: usize,
+}
+
+// =========================================================================
+// Internal helpers
+// =========================================================================
+
+@internal
+func hashmap_is_full(ctrl: u8): bool {
+    return (ctrl & 0x80_u8) == 0_u8;
+}
+
+@internal
+func hashmap_h2(hash: u64): u8 {
+    return @itoi(u8, (hash >> 57u) & 0x7F_u64);
+}
+
+@internal
+func hashmap_max_load(bucket_cap: usize): usize {
+    if (bucket_cap == 0u) {
+        return 0u;
+    }
+    return bucket_cap - (bucket_cap >> 3u);
+}
+
+@internal
+func hashmap_min_buckets_for(items: usize): Result$[usize] {
+    if (items == 0u) {
+        return Result$[usize]::Value{ 0u };
+    }
+    let mul_res = items->checked_mul(8u);
+    let min_raw = var 0u;
+    match (mul_res)
+    ::Value as prod {
+        match (prod->checked_add(6u))
+        ::Value as num {
+            set min_raw = num / 7u;
+        }
+        ::Error {
+            return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+        }
+    }
+    ::Error {
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let cap = var HASHMAP_GROUP_WIDTH;
+    while (*cap < *min_raw) {
+        match ((*cap)->checked_mul(2u))
+        ::Value as doubled {
+            set cap = doubled;
+        }
+        ::Error {
+            return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+        }
+    }
+    return Result$[usize]::Value{ *cap };
+}
+
+@internal
+func hashmap_table_bytes$[K, V](bucket_cap: usize): Result$[usize] {
+    let entry_bytes_res = bucket_cap->checked_mul(@sizeof(HashMapEntry$[K, V]));
+    if (entry_bytes_res is ::Error) {
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let ctrl_bytes_res = bucket_cap->checked_add(HASHMAP_GROUP_WIDTH);
+    if (ctrl_bytes_res is ::Error) {
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    match ((entry_bytes_res as ::Value)->checked_add(ctrl_bytes_res as ::Value))
+    ::Value as total {
+        return Result$[usize]::Value{ total };
+    }
+    ::Error {
+        return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+}
+
+@internal
+func hashmap_set_ctrl(ctrl: &u8, bucket_cap: usize, idx: usize, tag: u8) {
+    set @offset(ctrl, idx) = tag;
+    if (idx < HASHMAP_GROUP_WIDTH) {
+        set @offset(ctrl, bucket_cap + idx) = tag;
+    }
+}
+
+@internal
+func hashmap_hash_key$[K](k0: u64, k1: u64, key: K): u64
+    require K::hash(K, &Hasher)
+{
+    let h = var Hasher::make(k0, k1);
+    K::hash(key, h);
+    return h->finish();
+}
+
+@internal
+func hashmap_match_byte(group: Simd$[u8, 16u], byte: u8): u64 {
+    return group->lanes_equal(Simd$[u8, 16u]::splat(byte))->to_bitmask();
+}
+
+@internal
+func hashmap_match_empty_or_deleted(group: Simd$[u8, 16u]): u64 {
+    return group->lanes_greater_equal(Simd$[u8, 16u]::splat(0x80_u8))->to_bitmask();
+}
+
+@internal
+func hashmap_erase_ctrl(ctrl: &u8, bucket_cap: usize, idx: usize): bool {
+    let mask = bucket_cap - 1u;
+    let before_start = (idx - HASHMAP_GROUP_WIDTH) & mask;
+    let before_group = Simd$[u8, 16u]::unaligned_load(@offset(ctrl, before_start));
+    let after_group = Simd$[u8, 16u]::unaligned_load(@offset(ctrl, idx));
+    let before_empty = hashmap_match_byte(before_group, HASHMAP_CTRL_EMPTY);
+    let after_empty = hashmap_match_byte(after_group, HASHMAP_CTRL_EMPTY);
+    if (before_empty != 0_u64 && after_empty != 0_u64) {
+        let d_left = before_empty->leading_zeros() - 47_u32;
+        let d_right = after_empty->trailing_zeros();
+        if (d_left + d_right <= 16_u32) {
+            hashmap_set_ctrl(ctrl, bucket_cap, idx, HASHMAP_CTRL_EMPTY);
+            return true;
+        }
+    }
+    hashmap_set_ctrl(ctrl, bucket_cap, idx, HASHMAP_CTRL_DELETED);
+    return false;
+}
+
+@internal
+func hashmap_find_slot$[K, V](
+    entries: &readonly HashMapEntry$[K, V],
+    ctrl: &readonly u8,
+    bucket_cap: usize,
+    hash: u64,
+    key: K
+): Option$[usize]
+    require K::equal(K, K): bool
+{
+    if (bucket_cap == 0u) {
+        return Option$[usize]::None;
+    }
+    let mask = bucket_cap - 1u;
+    let tag = hashmap_h2(hash);
+    let pos = var @itoi(usize, hash) & mask;
+    let step = var 0u;
+    while (true) {
+        let group = Simd$[u8, 16u]::unaligned_load(@offset(ctrl, *pos));
+        let hits = var hashmap_match_byte(group, tag);
+        while (*hits != 0_u64) {
+            let bit = @itoi(usize, (*hits)->trailing_zeros());
+            let idx = (*pos + bit) & mask;
+            let cur_key = *(@offset(entries, idx).key);
+            if (cur_key->equal(key)) {
+                return Option$[usize]::Some{ idx };
+            }
+            set hits = *hits & (*hits - 1_u64);
+        }
+        if (hashmap_match_byte(group, HASHMAP_CTRL_EMPTY) != 0_u64) {
+            return Option$[usize]::None;
+        }
+        set step = *step + HASHMAP_GROUP_WIDTH;
+        set pos = (*pos + *step) & mask;
+    }
+    trap("HashMap: unreachable find_slot exit");
+}
+
+@internal
+func hashmap_find_insert_slot(
+    ctrl: &readonly u8,
+    bucket_cap: usize,
+    hash: u64
+): usize {
+    let mask = bucket_cap - 1u;
+    let pos = var @itoi(usize, hash) & mask;
+    let step = var 0u;
+    while (true) {
+        let group = Simd$[u8, 16u]::unaligned_load(@offset(ctrl, *pos));
+        let avail = hashmap_match_empty_or_deleted(group);
+        if (avail != 0_u64) {
+            let bit = @itoi(usize, avail->trailing_zeros());
+            return (*pos + bit) & mask;
+        }
+        set step = *step + HASHMAP_GROUP_WIDTH;
+        set pos = (*pos + *step) & mask;
+    }
+    trap("HashMap: unreachable find_insert_slot exit");
+}
+
+@internal
+func hashmap_alloc_empty_table$[K, V](m: &HashMap$[K, V], new_cap: usize): Status {
+    let total_res = hashmap_table_bytes$[K, V](new_cap);
+    if (total_res is ::Error) {
+        return Status::Error{ total_res as ::Error };
+    }
+    let align = @alignof(HashMapEntry$[K, V]);
+    let raw_res = (*m.alloc)->alloc_raw(total_res as ::Value, align);
+    if (raw_res is ::Error) {
+        return Status::Error{ raw_res as ::Error };
+    }
+    let raw = raw_res as ::Value;
+    let new_entries = @bitcast(&HashMapEntry$[K, V], raw);
+    let new_ctrl = @offset(raw, new_cap * @sizeof(HashMapEntry$[K, V]));
+    Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
+    set m.entries = new_entries;
+    set m.ctrl = new_ctrl;
+    set m.bucket_cap = new_cap;
+    set m.growth_left = hashmap_max_load(new_cap);
+    return Status::Success;
+}
+
+@internal
+func hashmap_rehash_to$[K, V](m: &HashMap$[K, V], new_cap: usize): Status
+    require K::hash(K, &Hasher)
+{
+    let total_res = hashmap_table_bytes$[K, V](new_cap);
+    if (total_res is ::Error) {
+        return Status::Error{ total_res as ::Error };
+    }
+    let align = @alignof(HashMapEntry$[K, V]);
+    let raw_res = (*m.alloc)->alloc_raw(total_res as ::Value, align);
+    if (raw_res is ::Error) {
+        return Status::Error{ raw_res as ::Error };
+    }
+    let raw = raw_res as ::Value;
+    let new_entries = @bitcast(&HashMapEntry$[K, V], raw);
+    let new_ctrl = @offset(raw, new_cap * @sizeof(HashMapEntry$[K, V]));
+    Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
+
+    let old_cap = *m.bucket_cap;
+    let old_entries = *m.entries;
+    let old_ctrl = *m.ctrl;
+    let k0 = *m.seed_k0;
+    let k1 = *m.seed_k1;
+
+    let i = var 0u;
+    while (*i < old_cap) {
+        if (hashmap_is_full(*@offset(old_ctrl, *i))) {
+            let entry = *@offset(old_entries, *i);
+            let h = hashmap_hash_key$[K](k0, k1, entry.key);
+            let dst = hashmap_find_insert_slot(new_ctrl, new_cap, h);
+            set @offset(new_entries, dst) = entry;
+            hashmap_set_ctrl(new_ctrl, new_cap, dst, hashmap_h2(h));
+        }
+        set i = *i + 1u;
+    }
+
+    if (old_cap > 0u) {
+        let old_bytes = old_cap * @sizeof(HashMapEntry$[K, V]) + old_cap + HASHMAP_GROUP_WIDTH;
+        (*m.alloc)->free_raw(@bitcast(&u8, old_entries), old_bytes, align);
+    }
+
+    set m.entries = new_entries;
+    set m.ctrl = new_ctrl;
+    set m.bucket_cap = new_cap;
+    set m.growth_left = hashmap_max_load(new_cap) - *m.item_len;
+    return Status::Success;
+}
+
+@internal
+func hashmap_ensure_slot$[K, V](m: &HashMap$[K, V]): Status
+    require K::hash(K, &Hasher)
+{
+    if (*m.growth_left > 0u) {
+        return Status::Success;
+    }
+    let old_cap = *m.bucket_cap;
+    if (old_cap == 0u) {
+        return hashmap_alloc_empty_table$[K, V](m, HASHMAP_GROUP_WIDTH);
+    }
+    if (*m.item_len * 2u < hashmap_max_load(old_cap)) {
+        return hashmap_rehash_to$[K, V](m, old_cap);
+    }
+    match (old_cap->checked_mul(2u))
+    ::Value as doubled {
+        return hashmap_rehash_to$[K, V](m, doubled);
+    }
+    ::Error {
+        return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+}
+
+@internal
+func hashmap_insert_vacant$[K, V](
+    m: &HashMap$[K, V],
+    hash: u64,
+    key: K,
+    value: V
+): Result$[usize]
+    require K::hash(K, &Hasher)
+{
+    let st = hashmap_ensure_slot$[K, V](m);
+    if (st is ::Error) {
+        return Result$[usize]::Error{ st as ::Error };
+    }
+    let cap = *m.bucket_cap;
+    let ctrl = *m.ctrl;
+    let dst = hashmap_find_insert_slot(ctrl, cap, hash);
+    let was_empty = *@offset(ctrl, dst) == HASHMAP_CTRL_EMPTY;
+    set @offset(*m.entries, dst) = HashMapEntry$[K, V]{ key = key, value = value };
+    hashmap_set_ctrl(ctrl, cap, dst, hashmap_h2(hash));
+    set m.item_len = *m.item_len + 1u;
+    if (was_empty) {
+        set m.growth_left = *m.growth_left - 1u;
+    }
+    return Result$[usize]::Value{ dst };
+}
+
+// =========================================================================
+// Construction & destruction
+// =========================================================================
+
+/// 构造一个绑定 `alloc` 的空哈希表（零堆分配，使用默认确定性种子）。
+@public
+func HashMap$[K, V]::new(alloc: Allocator): HashMap$[K, V] {
+    return HashMap$[K, V]::new_with_seed(alloc, 0_u64, 0_u64);
+}
+
+/// 构造一个绑定 `alloc` 且使用显式 SipHash 种子 `(k0, k1)` 的空哈希表（零堆分配）。
+@public
+func HashMap$[K, V]::new_with_seed(alloc: Allocator, k0: u64, k1: u64): HashMap$[K, V] {
+    return HashMap$[K, V]{
+        entries = @null(&HashMapEntry$[K, V]),
+        ctrl = @null(&u8),
+        bucket_cap = 0u,
+        item_len = 0u,
+        growth_left = 0u,
+        seed_k0 = k0,
+        seed_k1 = k1,
+        alloc = alloc,
+    };
+}
+
+/// 构造一个绑定 `alloc` 且从随机数发生器 `rng` 采样种子的空哈希表（零堆分配）。
+@public
+func HashMap$[K, V]::new_with_random(alloc: Allocator, rng: &Random): HashMap$[K, V] {
+    let k0 = u64::random(rng);
+    let k1 = u64::random(rng);
+    return HashMap$[K, V]::new_with_seed(alloc, k0, k1);
+}
+
+/// 构造一个绑定 `alloc` 且预分配至少能容纳 `cap` 个条目的空哈希表。
+@public
+func HashMap$[K, V]::new_with_cap(alloc: Allocator, cap: usize): Result$[HashMap$[K, V]] {
+    let m = var HashMap$[K, V]::new(alloc);
+    if (cap == 0u) {
+        return Result$[HashMap$[K, V]]::Value{ *m };
+    }
+    match (hashmap_min_buckets_for(cap))
+    ::Value as buckets {
+        match (hashmap_alloc_empty_table$[K, V](m, buckets))
+        ::Success {
+            return Result$[HashMap$[K, V]]::Value{ *m };
+        }
+        ::Error as err {
+            return Result$[HashMap$[K, V]]::Error{ err };
+        }
+    }
+    ::Error as err {
+        return Result$[HashMap$[K, V]]::Error{ err };
+    }
+}
+
+/// 销毁哈希表并归还底层内存（幂等，不隐式析构单个键或值）。
+@public
+func HashMap$[K, V]::destroy(m: &HashMap$[K, V]) {
+    let cap = *m.bucket_cap;
+    if (cap > 0u) {
+        let total_bytes = cap * @sizeof(HashMapEntry$[K, V]) + cap + HASHMAP_GROUP_WIDTH;
+        (*m.alloc)->free_raw(
+            @bitcast(&u8, *m.entries),
+            total_bytes,
+            @alignof(HashMapEntry$[K, V])
+        );
+    }
+    set m.entries = @null(&HashMapEntry$[K, V]);
+    set m.ctrl = @null(&u8);
+    set m.bucket_cap = 0u;
+    set m.item_len = 0u;
+    set m.growth_left = 0u;
+}
+
+/// 先逐条目调用非空的 `key_destroy` / `val_destroy` 回调，再释放底层内存（幂等）。
+@public
+func HashMap$[K, V]::destroy_with(
+    m: &HashMap$[K, V],
+    key_destroy: &func(&K),
+    val_destroy: &func(&V)
+) {
+    m->clear_with(key_destroy, val_destroy);
+    m->destroy();
+}
+
+// =========================================================================
+// Inspection & capacity management
+// =========================================================================
+
+/// 返回当前有效键值对数量。
+@public
+func HashMap$[K, V]::len(m: &readonly HashMap$[K, V]): usize {
+    return *m.item_len;
+}
+
+/// 返回在不触发扩容的前提下当前表最多可容纳的条目数（最大负载因子 7/8）。
+@public
+func HashMap$[K, V]::cap(m: &readonly HashMap$[K, V]): usize {
+    return hashmap_max_load(*m.bucket_cap);
+}
+
+/// 判断哈希表是否为空。
+@public
+func HashMap$[K, V]::is_empty(m: &readonly HashMap$[K, V]): bool {
+    return *m.item_len == 0u;
+}
+
+/// 返回哈希表绑定的分配器副本。
+@public
+func HashMap$[K, V]::allocator(m: &readonly HashMap$[K, V]): Allocator {
+    return *m.alloc;
+}
+
+/// 清空全部条目但保留底层桶数组容量（同时清除所有墓碑）。
+@public
+func HashMap$[K, V]::clear(m: &HashMap$[K, V]) {
+    let cap = *m.bucket_cap;
+    if (cap > 0u) {
+        Memory::fill_bytes(*m.ctrl, HASHMAP_CTRL_EMPTY, cap + HASHMAP_GROUP_WIDTH);
+        set m.growth_left = hashmap_max_load(cap);
+    }
+    set m.item_len = 0u;
+}
+
+/// 先逐条目调用非空的 `key_destroy` / `val_destroy` 回调，再清空全部条目并保留容量。
+@public
+func HashMap$[K, V]::clear_with(
+    m: &HashMap$[K, V],
+    key_destroy: &func(&K),
+    val_destroy: &func(&V)
+) {
+    let has_k = key_destroy != @null(&func(&K));
+    let has_v = val_destroy != @null(&func(&V));
+    if (has_k || has_v) {
+        let cap = *m.bucket_cap;
+        let ctrl = *m.ctrl;
+        let entries = *m.entries;
+        let i = var 0u;
+        while (*i < cap) {
+            if (hashmap_is_full(*@offset(ctrl, *i))) {
+                let ep = @offset(entries, *i);
+                if (has_k) {
+                    key_destroy(ep.key);
+                }
+                if (has_v) {
+                    val_destroy(ep.value);
+                }
+            }
+            set i = *i + 1u;
+        }
+    }
+    m->clear();
+}
+
+/// 预留至少还能再插入 `additional` 个新条目的容量。
+@public
+func HashMap$[K, V]::reserve(m: &HashMap$[K, V], additional: usize): Status
+    require K::hash(K, &Hasher)
+{
+    if (additional == 0u) {
+        return Status::Success;
+    }
+    if (additional <= *m.growth_left) {
+        return Status::Success;
+    }
+    let req_res = (*m.item_len)->checked_add(additional);
+    if (req_res is ::Error) {
+        return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
+    }
+    let buckets_res = hashmap_min_buckets_for(req_res as ::Value);
+    if (buckets_res is ::Error) {
+        return Status::Error{ buckets_res as ::Error };
+    }
+    let target = var buckets_res as ::Value;
+    if (*target < *m.bucket_cap) {
+        set target = *m.bucket_cap;
+    }
+    if (*m.bucket_cap == 0u) {
+        return hashmap_alloc_empty_table$[K, V](m, *target);
+    }
+    return hashmap_rehash_to$[K, V](m, *target);
+}
+
+/// 将多余桶容量收缩至当前 `len` 所需的最小容量（`len == 0` 时归还全部底层内存）。
+@public
+func HashMap$[K, V]::shrink_to_fit(m: &HashMap$[K, V]): Status
+    require K::hash(K, &Hasher)
+{
+    let cur_len = *m.item_len;
+    let cur_cap = *m.bucket_cap;
+    if (cur_cap == 0u) {
+        return Status::Success;
+    }
+    if (cur_len == 0u) {
+        m->destroy();
+        return Status::Success;
+    }
+    let target_res = hashmap_min_buckets_for(cur_len);
+    if (target_res is ::Error) {
+        return Status::Error{ target_res as ::Error };
+    }
+    let target = target_res as ::Value;
+    if (target >= cur_cap) {
+        return Status::Success;
+    }
+    return hashmap_rehash_to$[K, V](m, target);
+}
+
+// =========================================================================
+// Lookup
+// =========================================================================
+
+/// 判断表中是否存在键 `key`。
+@public
+func HashMap$[K, V]::contain(m: &readonly HashMap$[K, V], key: K): bool
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    if (*m.item_len == 0u) {
+        return false;
+    }
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    return hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key) is ::Some;
+}
+
+/// 按值查找键 `key` 对应的值副本；未命中时返回 `Option::None`。
+@public
+func HashMap$[K, V]::get(m: &readonly HashMap$[K, V], key: K): Option$[V]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    if (*m.item_len == 0u) {
+        return Option$[V]::None;
+    }
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    match (hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key))
+    ::Some as idx {
+        return Option$[V]::Some{ *(@offset(*m.entries, idx).value) };
+    }
+    ::None {
+        return Option$[V]::None;
+    }
+}
+
+/// 查找键 `key` 对应值的只读引用（零拷贝）；未命中时返回 `Option::None`。
+@public
+func HashMap$[K, V]::get_ref(m: &readonly HashMap$[K, V], key: K): Option$[&readonly V]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    if (*m.item_len == 0u) {
+        return Option$[&readonly V]::None;
+    }
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    match (hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key))
+    ::Some as idx {
+        return Option$[&readonly V]::Some{ @offset(*m.entries, idx).value };
+    }
+    ::None {
+        return Option$[&readonly V]::None;
+    }
+}
+
+/// 查找键 `key` 对应值的可变引用（零拷贝）；未命中时返回 `Option::None`。
+@public
+func HashMap$[K, V]::get_mut(m: &HashMap$[K, V], key: K): Option$[&V]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    if (*m.item_len == 0u) {
+        return Option$[&V]::None;
+    }
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    match (hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key))
+    ::Some as idx {
+        return Option$[&V]::Some{ @offset(*m.entries, idx).value };
+    }
+    ::None {
+        return Option$[&V]::None;
+    }
+}
+
+// =========================================================================
+// Insert & remove
+// =========================================================================
+
+/// 插入 `(key, value)`：若键已存在则替换旧值并返回 `Value{ Some{ old } }`（不替换键）；
+/// 若为新键则插入并返回 `Value{ None }`；扩容失败返回 `Error{ OutOfMemory }` 且原表不变。
+@public
+func HashMap$[K, V]::insert(m: &HashMap$[K, V], key: K, value: V): Result$[Option$[V]]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    if (*m.bucket_cap > 0u) {
+        match (hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key))
+        ::Some as idx {
+            let old = Memory::replace$[V](@offset(*m.entries, idx).value, value);
+            return Result$[Option$[V]]::Value{ Option$[V]::Some{ old } };
+        }
+        ::None {}
+    }
+    match (hashmap_insert_vacant$[K, V](m, h, key, value))
+    ::Value {
+        return Result$[Option$[V]]::Value{ Option$[V]::None };
+    }
+    ::Error as err {
+        return Result$[Option$[V]]::Error{ err };
+    }
+}
+
+/// 仅当键 `key` 不存在时插入 `(key, value)`；插入成功返回 `Value{ true }`，键已存在返回 `Value{ false }`。
+@public
+func HashMap$[K, V]::insert_new(m: &HashMap$[K, V], key: K, value: V): Result$[bool]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    if (*m.bucket_cap > 0u) {
+        if (hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key) is ::Some) {
+            return Result$[bool]::Value{ false };
+        }
+    }
+    match (hashmap_insert_vacant$[K, V](m, h, key, value))
+    ::Value {
+        return Result$[bool]::Value{ true };
+    }
+    ::Error as err {
+        return Result$[bool]::Error{ err };
+    }
+}
+
+/// 若键 `key` 已存在则返回其值的可变引用；否则插入 `(key, default_val)` 并返回新值的可变引用。
+@public
+func HashMap$[K, V]::get_or_insert(m: &HashMap$[K, V], key: K, default_val: V): Result$[&V]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    if (*m.bucket_cap > 0u) {
+        match (hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key))
+        ::Some as idx {
+            return Result$[&V]::Value{ @offset(*m.entries, idx).value };
+        }
+        ::None {}
+    }
+    match (hashmap_insert_vacant$[K, V](m, h, key, default_val))
+    ::Value as dst {
+        return Result$[&V]::Value{ @offset(*m.entries, dst).value };
+    }
+    ::Error as err {
+        return Result$[&V]::Error{ err };
+    }
+}
+
+/// 删除键 `key` 并返回完整的 `(key, value)` 条目；未命中时返回 `Option::None`。
+@public
+func HashMap$[K, V]::remove_entry(m: &HashMap$[K, V], key: K): Option$[HashMapEntry$[K, V]]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    if (*m.item_len == 0u) {
+        return Option$[HashMapEntry$[K, V]]::None;
+    }
+    let h = hashmap_hash_key$[K](*m.seed_k0, *m.seed_k1, key);
+    match (hashmap_find_slot$[K, V](*m.entries, *m.ctrl, *m.bucket_cap, h, key))
+    ::Some as idx {
+        let entry = *@offset(*m.entries, idx);
+        if (hashmap_erase_ctrl(*m.ctrl, *m.bucket_cap, idx)) {
+            set m.growth_left = *m.growth_left + 1u;
+        }
+        set m.item_len = *m.item_len - 1u;
+        return Option$[HashMapEntry$[K, V]]::Some{ entry };
+    }
+    ::None {
+        return Option$[HashMapEntry$[K, V]]::None;
+    }
+}
+
+/// 删除键 `key` 并返回其旧值；未命中时返回 `Option::None`。
+@public
+func HashMap$[K, V]::remove(m: &HashMap$[K, V], key: K): Option$[V]
+    require K::hash(K, &Hasher)
+    require K::equal(K, K): bool
+{
+    match (m->remove_entry(key))
+    ::Some as entry {
+        return Option$[V]::Some{ entry.value };
+    }
+    ::None {
+        return Option$[V]::None;
+    }
+}
+
+// =========================================================================
+// Iteration & in-place filtering
+// =========================================================================
+
+/// 创建只读游标迭代器。
+@public
+func HashMap$[K, V]::iter(m: &readonly HashMap$[K, V]): HashMapIter$[K, V] {
+    return HashMapIter$[K, V]{
+        entries = *m.entries,
+        ctrl = *m.ctrl,
+        bucket_cap = *m.bucket_cap,
+        index = 0u,
+        rem_len = *m.item_len,
+    };
+}
+
+/// 返回剩余未访问的条目数。
+@public
+func HashMapIter$[K, V]::remaining(it: &readonly HashMapIter$[K, V]): usize {
+    return *it.rem_len;
+}
+
+/// 前进并返回下一个只读条目视图；遍历完成时返回 `Option::None`。
+@public
+func HashMapIter$[K, V]::next(it: &HashMapIter$[K, V]): Option$[HashMapEntryRef$[K, V]] {
+    if (*it.rem_len == 0u) {
+        return Option$[HashMapEntryRef$[K, V]]::None;
+    }
+    let cap = *it.bucket_cap;
+    let ctrl = *it.ctrl;
+    let idx = var *it.index;
+    while (*idx < cap) {
+        if (hashmap_is_full(*@offset(ctrl, *idx))) {
+            let ep = @offset(*it.entries, *idx);
+            set it.index = *idx + 1u;
+            set it.rem_len = *it.rem_len - 1u;
+            return Option$[HashMapEntryRef$[K, V]]::Some{
+                HashMapEntryRef$[K, V]{ key = ep.key, value = ep.value },
+            };
+        }
+        set idx = *idx + 1u;
+    }
+    set it.index = cap;
+    set it.rem_len = 0u;
+    return Option$[HashMapEntryRef$[K, V]]::None;
+}
+
+/// 创建可变值游标迭代器。
+@public
+func HashMap$[K, V]::iter_mut(m: &HashMap$[K, V]): HashMapIterMut$[K, V] {
+    return HashMapIterMut$[K, V]{
+        entries = *m.entries,
+        ctrl = *m.ctrl,
+        bucket_cap = *m.bucket_cap,
+        index = 0u,
+        rem_len = *m.item_len,
+    };
+}
+
+/// 返回剩余未访问的条目数。
+@public
+func HashMapIterMut$[K, V]::remaining(it: &readonly HashMapIterMut$[K, V]): usize {
+    return *it.rem_len;
+}
+
+/// 前进并返回下一个可变值条目视图；遍历完成时返回 `Option::None`。
+@public
+func HashMapIterMut$[K, V]::next(it: &HashMapIterMut$[K, V]): Option$[HashMapEntryMut$[K, V]] {
+    if (*it.rem_len == 0u) {
+        return Option$[HashMapEntryMut$[K, V]]::None;
+    }
+    let cap = *it.bucket_cap;
+    let ctrl = *it.ctrl;
+    let idx = var *it.index;
+    while (*idx < cap) {
+        if (hashmap_is_full(*@offset(ctrl, *idx))) {
+            let ep = @offset(*it.entries, *idx);
+            set it.index = *idx + 1u;
+            set it.rem_len = *it.rem_len - 1u;
+            return Option$[HashMapEntryMut$[K, V]]::Some{
+                HashMapEntryMut$[K, V]{ key = ep.key, value = ep.value },
+            };
+        }
+        set idx = *idx + 1u;
+    }
+    set it.index = cap;
+    set it.rem_len = 0u;
+    return Option$[HashMapEntryMut$[K, V]]::None;
+}
+
+/// 原地过滤：仅保留使 `pred(ctx, key, value)` 返回 `true` 的条目；不保留的条目直接移除（不隐式析构键值）。
+///
+/// ## Traps
+/// 当 `pred` 为空函数指针时触发 `trap`。
+@public
+func HashMap$[K, V]::retain(
+    m: &HashMap$[K, V],
+    ctx: &Opaque,
+    pred: &func(&Opaque, &readonly K, &V): bool
+) {
+    if (pred == @null(&func(&Opaque, &readonly K, &V): bool)) {
+        trap("HashMap::retain: invalid argument: pred is null");
+    }
+    let cap = *m.bucket_cap;
+    let ctrl = *m.ctrl;
+    let entries = *m.entries;
+    let i = var 0u;
+    while (*i < cap) {
+        if (hashmap_is_full(*@offset(ctrl, *i))) {
+            let ep = @offset(entries, *i);
+            if (!pred(ctx, ep.key, ep.value)) {
+                if (hashmap_erase_ctrl(ctrl, cap, *i)) {
+                    set m.growth_left = *m.growth_left + 1u;
+                }
+                set m.item_len = *m.item_len - 1u;
+            }
+        }
+        set i = *i + 1u;
+    }
+}

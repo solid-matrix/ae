@@ -41,7 +41,7 @@ func FileKind::equal(left: FileKind, right: FileKind): bool {
 }
 
 @public
-func FileKind::format(w: &Writer, kind: FileKind, spec: String): Status {
+func FileKind::format(kind: FileKind, w: &Writer, spec: String): Status {
     if (spec.len != 0u) {
         return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }

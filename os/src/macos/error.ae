@@ -422,7 +422,7 @@ func format_error(w: &Writer, kind: ErrorKind, code: u32): Status {
     if (st2 is ::Error) {
         return st2;
     }
-    return u32::format(w, code, "");
+    return code->format(w, "");
 }
 
 @public

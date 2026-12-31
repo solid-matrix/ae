@@ -353,7 +353,7 @@ func mlkem_add_i16x8(a: Simd$[i16, 8u], b: Simd$[i16, 8u]): Simd$[i16, 8u] {
     let vz = Simd$[i16, 8u]::zero();
     let s = Simd$[i16, 8u]::add(a, b);
     let d = Simd$[i16, 8u]::sub(s, vq);
-    return Simd$[i16, 8u]::select(Simd$[i16, 8u]::lanes_less_than(d, vz), s, d);
+    return d->lanes_less_than(vz)->select(s, d);
 }
 
 @internal
@@ -362,7 +362,7 @@ func mlkem_sub_i16x8(a: Simd$[i16, 8u], b: Simd$[i16, 8u]): Simd$[i16, 8u] {
     let vz = Simd$[i16, 8u]::zero();
     let d = Simd$[i16, 8u]::sub(a, b);
     let dp = Simd$[i16, 8u]::add(d, vq);
-    return Simd$[i16, 8u]::select(Simd$[i16, 8u]::lanes_less_than(d, vz), dp, d);
+    return d->lanes_less_than(vz)->select(dp, d);
 }
 
 // Exhaustively verified over all a, b in [0, 3328]: max r = 4798 < 2 * 3329, zero underflow.
@@ -375,32 +375,20 @@ func mlkem_mul_u32x8(a: Simd$[u32, 8u], b: Simd$[u32, 8u]): Simd$[u32, 8u] {
     );
     let vq = Simd$[u32, 8u]::splat(3329_u32);
     let r = Simd$[u32, 8u]::sub(p, Simd$[u32, 8u]::mul(q, vq));
-    return Simd$[u32, 8u]::select(
-        Simd$[u32, 8u]::lanes_less_than(r, vq),
-        r,
-        Simd$[u32, 8u]::sub(r, vq)
-    );
+    return r->lanes_less_than(vq)->select(r, r->sub(vq));
 }
 
 @internal
 func mlkem_add_u32x8(a: Simd$[u32, 8u], b: Simd$[u32, 8u]): Simd$[u32, 8u] {
     let vq = Simd$[u32, 8u]::splat(3329_u32);
     let s = Simd$[u32, 8u]::add(a, b);
-    return Simd$[u32, 8u]::select(
-        Simd$[u32, 8u]::lanes_less_than(s, vq),
-        s,
-        Simd$[u32, 8u]::sub(s, vq)
-    );
+    return s->lanes_less_than(vq)->select(s, s->sub(vq));
 }
 
 @internal
 func mlkem_sub_u32x8(a: Simd$[u32, 8u], b: Simd$[u32, 8u]): Simd$[u32, 8u] {
     let vq = Simd$[u32, 8u]::splat(3329_u32);
-    let a_plus = Simd$[u32, 8u]::select(
-        Simd$[u32, 8u]::lanes_less_than(a, b),
-        Simd$[u32, 8u]::add(a, vq),
-        a
-    );
+    let a_plus = a->lanes_less_than(b)->select(a->add(vq), a);
     return Simd$[u32, 8u]::sub(a_plus, b);
 }
 
@@ -413,32 +401,20 @@ func mlkem_mul_u32x4(a: Simd$[u32, 4u], b: Simd$[u32, 4u]): Simd$[u32, 4u] {
     );
     let vq = Simd$[u32, 4u]::splat(3329_u32);
     let r = Simd$[u32, 4u]::sub(p, Simd$[u32, 4u]::mul(q, vq));
-    return Simd$[u32, 4u]::select(
-        Simd$[u32, 4u]::lanes_less_than(r, vq),
-        r,
-        Simd$[u32, 4u]::sub(r, vq)
-    );
+    return r->lanes_less_than(vq)->select(r, r->sub(vq));
 }
 
 @internal
 func mlkem_add_u32x4(a: Simd$[u32, 4u], b: Simd$[u32, 4u]): Simd$[u32, 4u] {
     let vq = Simd$[u32, 4u]::splat(3329_u32);
     let s = Simd$[u32, 4u]::add(a, b);
-    return Simd$[u32, 4u]::select(
-        Simd$[u32, 4u]::lanes_less_than(s, vq),
-        s,
-        Simd$[u32, 4u]::sub(s, vq)
-    );
+    return s->lanes_less_than(vq)->select(s, s->sub(vq));
 }
 
 @internal
 func mlkem_sub_u32x4(a: Simd$[u32, 4u], b: Simd$[u32, 4u]): Simd$[u32, 4u] {
     let vq = Simd$[u32, 4u]::splat(3329_u32);
-    let a_plus = Simd$[u32, 4u]::select(
-        Simd$[u32, 4u]::lanes_less_than(a, b),
-        Simd$[u32, 4u]::add(a, vq),
-        a
-    );
+    let a_plus = a->lanes_less_than(b)->select(a->add(vq), a);
     return Simd$[u32, 4u]::sub(a_plus, b);
 }
 
@@ -448,7 +424,7 @@ func mlkem_poly_add(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemP
     while (*i < 256u) {
         let va = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, a.c[*i]));
         let vb = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, b.c[*i]));
-        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, out.c[*i]), mlkem_add_i16x8(va, vb));
+        mlkem_add_i16x8(va, vb)->unaligned_store(@bitcast(&writeonly i16, out.c[*i]));
         set i = *i + 8u;
     }
 }
@@ -459,7 +435,7 @@ func mlkem_poly_sub(a: &readonly MlKemPoly, b: &readonly MlKemPoly, out: &MlKemP
     while (*i < 256u) {
         let va = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, a.c[*i]));
         let vb = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, b.c[*i]));
-        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, out.c[*i]), mlkem_sub_i16x8(va, vb));
+        mlkem_sub_i16x8(va, vb)->unaligned_store(@bitcast(&writeonly i16, out.c[*i]));
         set i = *i + 8u;
     }
 }
@@ -479,8 +455,8 @@ func mlkem_ntt(f: &MlKemPoly) {
                 let lo_v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j]));
                 let hi_v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j + *len]));
                 let t = mlkem_mul_u32x8(vz, hi_v);
-                Simd$[u16, 8u]::unaligned_store(f.c[*j], Simd$[u32, 8u]::cast$[u16](mlkem_add_u32x8(lo_v, t)));
-                Simd$[u16, 8u]::unaligned_store(f.c[*j + *len], Simd$[u32, 8u]::cast$[u16](mlkem_sub_u32x8(lo_v, t)));
+                mlkem_add_u32x8(lo_v, t)->cast$[u16]()->unaligned_store(f.c[*j]);
+                mlkem_sub_u32x8(lo_v, t)->cast$[u16]()->unaligned_store(f.c[*j + *len]);
                 set j = *j + 8u;
             }
             set start = *start + (*len << 1u);
@@ -602,8 +578,8 @@ func mlkem_inv_ntt(f: &MlKemPoly) {
                 let hi_v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j + *len]));
                 let add_v = mlkem_add_u32x8(lo_v, hi_v);
                 let mul_v = mlkem_mul_u32x8(vz, mlkem_sub_u32x8(hi_v, lo_v));
-                Simd$[u16, 8u]::unaligned_store(f.c[*j], Simd$[u32, 8u]::cast$[u16](add_v));
-                Simd$[u16, 8u]::unaligned_store(f.c[*j + *len], Simd$[u32, 8u]::cast$[u16](mul_v));
+                add_v->cast$[u16]()->unaligned_store(f.c[*j]);
+                mul_v->cast$[u16]()->unaligned_store(f.c[*j + *len]);
                 set j = *j + 8u;
             }
             set start = *start + (*len << 1u);
@@ -615,7 +591,7 @@ func mlkem_inv_ntt(f: &MlKemPoly) {
     let j = var 0u;
     while (*j < 256u) {
         let v = Simd$[u16, 8u]::cast$[u32](Simd$[u16, 8u]::unaligned_load(f.c[*j]));
-        Simd$[u16, 8u]::unaligned_store(f.c[*j], Simd$[u32, 8u]::cast$[u16](mlkem_mul_u32x8(v, inv128)));
+        mlkem_mul_u32x8(v, inv128)->cast$[u16]()->unaligned_store(f.c[*j]);
         set j = *j + 8u;
     }
 }
@@ -649,8 +625,8 @@ func mlkem_mul_ntt_acc(acc: &MlKemPoly, a: &readonly MlKemPoly, b: &readonly MlK
 
         let acc0 = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, acc.c[p]));
         let acc1 = Simd$[i16, 8u]::unaligned_load(@bitcast(&readonly i16, acc.c[p + 8u]));
-        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, acc.c[p]), mlkem_add_i16x8(acc0, p0));
-        Simd$[i16, 8u]::unaligned_store(@bitcast(&writeonly i16, acc.c[p + 8u]), mlkem_add_i16x8(acc1, p1));
+        mlkem_add_i16x8(acc0, p0)->unaligned_store(@bitcast(&writeonly i16, acc.c[p]));
+        mlkem_add_i16x8(acc1, p1)->unaligned_store(@bitcast(&writeonly i16, acc.c[p + 8u]));
         set i = *i + 8u;
     }
 }
