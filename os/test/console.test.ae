@@ -19,19 +19,19 @@ func test_console_variant_and_size_contracts() {
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = var Writer::from_slice(slice);
 
-    testing::assert_status_ok(Console::format(w, Console::Stdin, ""), @location());
+    testing::assert_status_ok(Console::Stdin->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "stdin", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Console::format(w, Console::Stdout, ""), @location());
+    testing::assert_status_ok(Console::Stdout->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "stdout", @location());
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Console::format(w, Console::Stderr, ""), @location());
+    testing::assert_status_ok(Console::Stderr->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "stderr", @location());
 
     let _fmt_err = testing::assert_status_err_kind(
-        Console::format(w, Console::Stdout, "x"),
+        Console::Stdout->format(w, "x"),
         ErrorKind::InvalidFormat,
         @location()
     );

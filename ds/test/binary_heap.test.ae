@@ -1,0 +1,99 @@
+// Comprehensive unit tests for ds::BinaryHeap$[T]:
+// Floyd O(n) new_from_view, push/pop min-heap ordering, duplicates, peek/peek_ref,
+// replace_top, push_pop top-K streaming, custom comparable struct, destroy_with, and OOM.
+
+@internal
+struct TaskItem {
+    priority: u32,
+    id: u32,
+}
+
+@internal
+func TaskItem::compare(a: TaskItem, b: TaskItem): Ordering {
+    let ord = u32::compare(a.priority, b.priority);
+    if (!(ord is ::Equal)) {
+        return ord;
+    }
+    return u32::compare(a.id, b.id);
+}
+
+@test
+func test_binary_heap_basic_and_floyd_heapify() {
+    let mem = var @zeroed(Array$[u8, 8192u]);
+    let arena = var FixedArena::from_array$[8192u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    // Empty heap performs zero allocation
+    let h = var BinaryHeap$[i32]::new(alloc);
+    testing::assert(h->is_empty(), "empty");
+    testing::assert_u64_eq(@itoi(u64, arena->used()), 0_u64, "zero alloc on empty");
+    testing::assert_none$[i32](h->peek(), "empty peek");
+    testing::assert_none$[&readonly i32](h->peek_ref(), "empty peek_ref");
+    testing::assert_none$[i32](h->pop(), "empty pop");
+    testing::assert_none$[i32](h->replace_top(9_i32), "empty replace_top");
+    testing::assert_i64_eq(@itoi(i64, h->push_pop(7_i32)), 7_i64, "empty push_pop returns value");
+
+    // Push unsorted with duplicates
+    let vals = var Array$[i32, 9u]{ 40_i32, 10_i32, 30_i32, 10_i32, 50_i32, 20_i32, -5_i32, 30_i32, 0_i32 };
+    let i = var 0u;
+    while (*i < 9u) {
+        testing::assert_status_ok(h->push(*vals[*i]), "heap push");
+        set i = *i + 1u;
+    }
+    testing::assert_i64_eq(@itoi(i64, *testing::assert_some$[&readonly i32](h->peek_ref(), "peek_ref")), -5_i64, "min is -5");
+
+    // Pop must yield strictly non-decreasing sequence
+    let expected = var Array$[i32, 9u]{ -5_i32, 0_i32, 10_i32, 10_i32, 20_i32, 30_i32, 30_i32, 40_i32, 50_i32 };
+    set i = 0u;
+    while (*i < 9u) {
+        let popped = testing::assert_some$[i32](h->pop(), "pop");
+        testing::assert_i64_eq(@itoi(i64, popped), @itoi(i64, *expected[*i]), "sorted pop");
+        set i = *i + 1u;
+    }
+    testing::assert(h->is_empty(), "drained");
+    h->destroy();
+
+    // Floyd O(n) new_from_view + replace_top + push_pop (top-3 largest stream!)
+    let h2 = var testing::assert_ok$[BinaryHeap$[i32]](BinaryHeap$[i32]::new_from_view(alloc, vals->as_view()), "new_from_view");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](h2->peek(), "floyd peek")), -5_i64, "floyd min == -5");
+    let old_top = testing::assert_some$[i32](h2->replace_top(25_i32), "replace_top");
+    testing::assert_i64_eq(@itoi(i64, old_top), -5_i64, "replaced -5");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](h2->peek(), "next min")), 0_i64, "next min == 0");
+
+    // push_pop smaller than min returns input immediately; larger swaps out min
+    testing::assert_i64_eq(@itoi(i64, h2->push_pop(-100_i32)), -100_i64, "push_pop smaller");
+    testing::assert_i64_eq(@itoi(i64, h2->push_pop(15_i32)), 0_i64, "push_pop larger ejects 0");
+    testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](h2->peek(), "min after push_pop")), 10_i64, "min now 10");
+
+    h2->destroy();
+    checker->assert_clean("heap zero leak");
+}
+
+@test
+func test_binary_heap_custom_struct_and_oom() {
+    let mem = var @zeroed(Array$[u8, 4096u]);
+    let arena = var FixedArena::from_array$[4096u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    let tasks = var BinaryHeap$[TaskItem]::new(alloc);
+    testing::assert_status_ok(tasks->push(TaskItem{ priority = 3_u32, id = 1_u32 }), "t1");
+    testing::assert_status_ok(tasks->push(TaskItem{ priority = 1_u32, id = 9_u32 }), "t2");
+    testing::assert_status_ok(tasks->push(TaskItem{ priority = 1_u32, id = 2_u32 }), "t3");
+    testing::assert_status_ok(tasks->push(TaskItem{ priority = 2_u32, id = 5_u32 }), "t4");
+
+    let first = testing::assert_some$[TaskItem](tasks->pop(), "pop 1");
+    testing::assert_u64_eq(@itoi(u64, first.priority), 1_u64, "prio 1");
+    testing::assert_u64_eq(@itoi(u64, first.id), 2_u64, "tiebreak id 2");
+    let second = testing::assert_some$[TaskItem](tasks->pop(), "pop 2");
+    testing::assert_u64_eq(@itoi(u64, second.id), 9_u64, "tiebreak id 9");
+    tasks->destroy();
+    checker->assert_clean("tasks zero leak");
+
+    let fail_h = var BinaryHeap$[i32]::new(Allocator::failing());
+    testing::assert_status_err_kind(fail_h->push(1_i32), ErrorKind::OutOfMemory, "oom push");
+    testing::assert(fail_h->is_empty(), "oom keeps empty");
+}

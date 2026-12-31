@@ -44,7 +44,7 @@ func Instant::compare(left: Instant, right: Instant): Ordering {
 }
 
 @public
-func Instant::hash(h: &Hasher, t: Instant) {
+func Instant::hash(t: Instant, h: &Hasher) {
     Hasher::write_u64(h, t.secs_val);
     Hasher::write_u32(h, t.nanos_val);
 }

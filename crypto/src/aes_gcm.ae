@@ -101,7 +101,7 @@ func aes_gcm_gctr(rk: &readonly Array$[u32, 60u], nr: usize, j0: Array$[u8, 16u]
             Simd$[u8, 16u]::unaligned_load(dp),
             Simd$[u8, 16u]::unaligned_load(ks[0u])
         );
-        Simd$[u8, 16u]::unaligned_store(dp, xored);
+        xored->unaligned_store(dp);
         secure_zero$[Array$[u8, 16u]](ks);
         set offset = *offset + 16u;
     }
@@ -136,13 +136,10 @@ func aes_gcm_compute_tag(c: &readonly AesGcmCore, j0: Array$[u8, 16u], ad: View$
     store_be_u64(s_bytes[8u], s.lo);
     let mask = var aes_encrypt_block_core(c.rk, *(c.nr), j0);
     let tag = var @uninit(Array$[u8, 16u]);
-    Simd$[u8, 16u]::unaligned_store(
-        tag[0u],
-        Simd$[u8, 16u]::bit_xor(
-            Simd$[u8, 16u]::unaligned_load(s_bytes[0u]),
-            Simd$[u8, 16u]::unaligned_load(mask[0u])
-        )
-    );
+    Simd$[u8, 16u]::bit_xor(
+        Simd$[u8, 16u]::unaligned_load(s_bytes[0u]),
+        Simd$[u8, 16u]::unaligned_load(mask[0u])
+    )->unaligned_store(tag[0u]);
     secure_zero$[Array$[u8, 16u]](mask);
     return *tag;
 }

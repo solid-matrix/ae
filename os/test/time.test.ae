@@ -3,7 +3,7 @@
 @internal
 func hash_instant(t: Instant): u64 {
     let h = var Hasher::make_default();
-    Instant::hash(h, t);
+    t->hash(h);
     return Hasher::finish(h);
 }
 

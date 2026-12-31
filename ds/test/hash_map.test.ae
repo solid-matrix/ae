@@ -1,0 +1,243 @@
+// Comprehensive unit tests for ds::HashMap$[K, V]:
+// CRUD, String/struct keys, collision stress, SwissTable direct EMPTY reclaim & tombstone rehash,
+// shrink_to_fit, iter/iter_mut/retain, owned Buffer values with destroy_with, and OOM strong safety.
+
+@internal
+struct PointKey {
+    x: i32,
+    y: i32,
+}
+
+@internal
+func PointKey::equal(a: PointKey, b: PointKey): bool {
+    return a.x == b.x && a.y == b.y;
+}
+
+@internal
+func PointKey::hash(k: PointKey, h: &Hasher) {
+    h->write_u32(@bitcast(u32, k.x));
+    h->write_u32(@bitcast(u32, k.y));
+}
+
+// Adversarial colliding key to stress SwissTable multi-group probing & tombstones.
+@internal
+struct CollideKey {
+    id: u32,
+}
+
+@internal
+func CollideKey::equal(a: CollideKey, b: CollideKey): bool {
+    return a.id == b.id;
+}
+
+@internal
+func CollideKey::hash(k: CollideKey, h: &Hasher) {
+    let _k = k;
+    h->write_u32(0x1234_5678_u32);
+}
+
+@internal
+func hashmap_keep_even_values(ctx: &Opaque, key: &readonly i32, val: &i32): bool {
+    let _c = ctx;
+    let _k = key;
+    return (*val & 1_i32) == 0_i32;
+}
+
+@test
+func test_hashmap_basic_string_to_u64() {
+    let mem = var @zeroed(Array$[u8, 16384u]);
+    let arena = var FixedArena::from_array$[16384u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    // Empty map performs zero allocation
+    let map = var HashMap$[String, u64]::new(alloc);
+    testing::assert(map->is_empty(), "empty");
+    testing::assert_u64_eq(@itoi(u64, map->len()), 0_u64, "len 0");
+    testing::assert_u64_eq(@itoi(u64, map->cap()), 0_u64, "cap 0");
+    testing::assert_u64_eq(@itoi(u64, arena->used()), 0_u64, "zero alloc on empty");
+    testing::assert(!map->contain("alpha"), "missing contain");
+    testing::assert_none$[u64](map->get("alpha"), "missing get");
+
+    // Insert & replace
+    let r1 = testing::assert_ok$[Option$[u64]](map->insert("alpha", 10_u64), "insert alpha");
+    testing::assert_none$[u64](r1, "alpha was new");
+    let r2 = testing::assert_ok$[Option$[u64]](map->insert("beta", 20_u64), "insert beta");
+    testing::assert_none$[u64](r2, "beta was new");
+    let r3 = testing::assert_ok$[Option$[u64]](map->insert("alpha", 99_u64), "replace alpha");
+    testing::assert_u64_eq(testing::assert_some$[u64](r3, "old alpha"), 10_u64, "old alpha == 10");
+    testing::assert(map->contain("alpha"), "contain alpha");
+
+    // insert_new & get_or_insert
+    let ins_dup = testing::assert_ok$[bool](map->insert_new("alpha", 123_u64), "insert_new dup");
+    testing::assert(!ins_dup, "insert_new returns false on existing");
+    let ins_fresh = testing::assert_ok$[bool](map->insert_new("gamma", 30_u64), "insert_new fresh");
+    testing::assert(ins_fresh, "insert_new returns true on fresh");
+
+    let cnt = testing::assert_ok$[&u64](map->get_or_insert("delta", 0_u64), "get_or_insert new");
+    set cnt = *cnt + 7_u64;
+    let cnt2 = testing::assert_ok$[&u64](map->get_or_insert("delta", 999_u64), "get_or_insert existing");
+    set cnt2 = *cnt2 + 5_u64;
+    testing::assert_u64_eq(testing::assert_some$[u64](map->get("delta"), "get delta"), 12_u64, "delta == 12");
+
+    // get_ref & get_mut
+    let vr = testing::assert_some$[&readonly u64](map->get_ref("beta"), "get_ref beta");
+    testing::assert_u64_eq(*vr, 20_u64, "beta == 20");
+    let vm = testing::assert_some$[&u64](map->get_mut("beta"), "get_mut beta");
+    set vm = 200_u64;
+    testing::assert_u64_eq(testing::assert_some$[u64](map->get("beta"), "get beta"), 200_u64, "beta updated to 200");
+
+    // remove & remove_entry
+    let rem = testing::assert_some$[u64](map->remove("gamma"), "remove gamma");
+    testing::assert_u64_eq(rem, 30_u64, "removed gamma == 30");
+    testing::assert_none$[u64](map->remove("gamma"), "double remove none");
+    let rem_e = testing::assert_some$[HashMapEntry$[String, u64]](map->remove_entry("alpha"), "remove_entry alpha");
+    testing::assert_str_eq(rem_e.key, "alpha", "removed key alpha");
+    testing::assert_u64_eq(rem_e.value, 99_u64, "removed val 99");
+    testing::assert_u64_eq(@itoi(u64, map->len()), 2_u64, "len == 2");
+
+    // Idempotent destroy -> zero leak
+    map->destroy();
+    map->destroy();
+    checker->assert_clean("zero leak");
+}
+
+@test
+func test_hashmap_growth_collisions_reclaim_and_shrink() {
+    let mem = var @zeroed(Array$[u8, 65536u]);
+    let arena = var FixedArena::from_array$[65536u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    // 1. Growth across multiple rehashes with custom PointKey + shrink_to_fit
+    let pts = var HashMap$[PointKey, i32]::new(alloc);
+    let i = var 0_i32;
+    while (*i < 120_i32) {
+        let k = PointKey{ x = *i, y = *i * 3_i32 - 7_i32 };
+        let prev = testing::assert_ok$[Option$[i32]](pts->insert(k, *i * 10_i32), "insert point");
+        testing::assert_none$[i32](prev, "point new");
+        set i = *i + 1_i32;
+    }
+    testing::assert_u64_eq(@itoi(u64, pts->len()), 120_u64, "pts len == 120");
+    let peak_cap = pts->cap();
+    set i = 10_i32;
+    while (*i < 120_i32) {
+        let k = PointKey{ x = *i, y = *i * 3_i32 - 7_i32 };
+        let rm = testing::assert_some$[i32](pts->remove(k), "rm point");
+        testing::assert_i64_eq(@itoi(i64, rm), @itoi(i64, *i * 10_i32), "rm point val");
+        set i = *i + 1_i32;
+    }
+    testing::assert_status_ok(pts->shrink_to_fit(), "shrink_to_fit ok");
+    testing::assert(pts->cap() < peak_cap, "cap shrank after removals");
+    set i = 0_i32;
+    while (*i < 10_i32) {
+        let k = PointKey{ x = *i, y = *i * 3_i32 - 7_i32 };
+        testing::assert_i64_eq(@itoi(i64, testing::assert_some$[i32](pts->get(k), "surviving point")), @itoi(i64, *i * 10_i32), "point match");
+        set i = *i + 1_i32;
+    }
+    pts->clear();
+    testing::assert_status_ok(pts->shrink_to_fit(), "shrink empty frees table");
+    testing::assert_u64_eq(@itoi(u64, pts->cap()), 0_u64, "cap == 0 after empty shrink");
+    pts->destroy();
+
+    // 2. 100% hash collision stress + repeated insert/remove tombstone cycling
+    let col = var HashMap$[CollideKey, u32]::new(alloc);
+    let n = var 0_u32;
+    while (*n < 40_u32) {
+        testing::assert_ok$[Option$[u32]](col->insert(CollideKey{ id = *n }, *n + 1000_u32), "col insert");
+        set n = *n + 1_u32;
+    }
+    set n = 1_u32;
+    while (*n < 40_u32) {
+        let v = testing::assert_some$[u32](col->remove(CollideKey{ id = *n }), "col remove odd");
+        testing::assert_u64_eq(@itoi(u64, v), @itoi(u64, *n + 1000_u32), "col removed val");
+        set n = *n + 2_u32;
+    }
+    let churn = var 100_u32;
+    while (*churn < 220_u32) {
+        testing::assert_ok$[Option$[u32]](col->insert(CollideKey{ id = *churn }, *churn), "churn ins");
+        let rm = testing::assert_some$[u32](col->remove(CollideKey{ id = *churn }), "churn rm");
+        testing::assert_u64_eq(@itoi(u64, rm), @itoi(u64, *churn), "churn val");
+        set churn = *churn + 1_u32;
+    }
+    testing::assert_u64_eq(@itoi(u64, col->len()), 20_u64, "20 even keys remain");
+    set n = 0_u32;
+    while (*n < 40_u32) {
+        let found = col->get(CollideKey{ id = *n });
+        if ((*n & 1_u32) == 0_u32) {
+            testing::assert_u64_eq(@itoi(u64, testing::assert_some$[u32](found, "even found")), @itoi(u64, *n + 1000_u32), "even val");
+        } else {
+            testing::assert_none$[u32](found, "odd absent");
+        }
+        set n = *n + 1_u32;
+    }
+    col->destroy();
+    checker->assert_clean("collision + growth zero leak");
+}
+
+@test
+func test_hashmap_iter_retain_owned_and_oom() {
+    let mem = var @zeroed(Array$[u8, 16384u]);
+    let arena = var FixedArena::from_array$[16384u](mem);
+    let checker = var testing::MemoryChecker::new(arena->as_allocator());
+    defer checker->destroy();
+    let alloc = checker->as_allocator();
+
+    // iter, iter_mut, retain
+    let m = var testing::assert_ok$[HashMap$[i32, i32]](HashMap$[i32, i32]::new_with_cap(alloc, 10u), "new_with_cap");
+    let i = var 1_i32;
+    while (*i <= 10_i32) {
+        testing::assert_ok$[Option$[i32]](m->insert(*i, *i), "ins");
+        set i = *i + 1_i32;
+    }
+    let itm = var m->iter_mut();
+    let visited = var 0u;
+    while (true) {
+        match (itm->next())
+        ::Some as e {
+            set e.value = *e.value * 3_i32;
+            set visited = *visited + 1u;
+        }
+        ::None {
+            break;
+        }
+    }
+    testing::assert_u64_eq(@itoi(u64, *visited), 10_u64, "iter_mut visited 10");
+
+    // Retain even values (2,4,6,8,10 -> 6,12,18,24,30; sum == 90)
+    m->retain(@null(&Opaque), hashmap_keep_even_values);
+    testing::assert_u64_eq(@itoi(u64, m->len()), 5_u64, "retained 5");
+
+    let it = var m->iter();
+    let sum = var 0_i32;
+    while (true) {
+        match (it->next())
+        ::Some as e {
+            set sum = *sum + *e.value;
+        }
+        ::None {
+            break;
+        }
+    }
+    testing::assert_i64_eq(@itoi(i64, *sum), 90_i64, "sum == 90");
+    m->destroy();
+
+    // Owned Buffer values destroyed via destroy_with
+    let bufs = var HashMap$[u32, Buffer]::new(alloc);
+    let k = var 0_u32;
+    while (*k < 5_u32) {
+        let b = var Buffer::new(alloc);
+        testing::assert_status_ok(b->push_string("owned-value"), "buf push");
+        testing::assert_ok$[Option$[Buffer]](bufs->insert(*k, *b), "ins buf");
+        set k = *k + 1_u32;
+    }
+    bufs->destroy_with(@null(&func(&u32)), Buffer::destroy);
+    checker->assert_clean("owned buffers zero leak");
+
+    // OOM safety with failing allocator
+    let fail_map = var HashMap$[i32, i32]::new(Allocator::failing());
+    testing::assert_err_kind$[Option$[i32]](fail_map->insert(1_i32, 2_i32), ErrorKind::OutOfMemory, "oom insert");
+    testing::assert(fail_map->is_empty(), "oom leaves map empty");
+}

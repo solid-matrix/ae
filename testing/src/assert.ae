@@ -63,7 +63,7 @@ func expect_ne$[T](actual: T, unexpected: T, msg: String)
 @internal
 func check_eq_fmt_impl$[T](fatal: bool, label: String, actual: T, expected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     if (T::equal(actual, expected)) {
         return;
@@ -86,7 +86,7 @@ func check_eq_fmt_impl$[T](fatal: bool, label: String, actual: T, expected: T, m
 @public
 func assert_eq_fmt$[T](actual: T, expected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     check_eq_fmt_impl$[T](true, "assert_eq_fmt", actual, expected, msg);
 }
@@ -94,7 +94,7 @@ func assert_eq_fmt$[T](actual: T, expected: T, msg: String)
 @public
 func expect_eq_fmt$[T](actual: T, expected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     check_eq_fmt_impl$[T](false, "expect_eq_fmt", actual, expected, msg);
 }
@@ -102,7 +102,7 @@ func expect_eq_fmt$[T](actual: T, expected: T, msg: String)
 @internal
 func check_ne_fmt_impl$[T](fatal: bool, label: String, actual: T, unexpected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     if (!T::equal(actual, unexpected)) {
         return;
@@ -123,7 +123,7 @@ func check_ne_fmt_impl$[T](fatal: bool, label: String, actual: T, unexpected: T,
 @public
 func assert_ne_fmt$[T](actual: T, unexpected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     check_ne_fmt_impl$[T](true, "assert_ne_fmt", actual, unexpected, msg);
 }
@@ -131,7 +131,7 @@ func assert_ne_fmt$[T](actual: T, unexpected: T, msg: String)
 @public
 func expect_ne_fmt$[T](actual: T, unexpected: T, msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     check_ne_fmt_impl$[T](false, "expect_ne_fmt", actual, unexpected, msg);
 }
@@ -258,7 +258,7 @@ func check_view_eq_fmt_impl$[T](
     msg: String
 )
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     if (actual.len != expected.len) {
         let buf = var @uninit(Array$[u8, 512u]);
@@ -308,7 +308,7 @@ func check_view_eq_fmt_impl$[T](
 @public
 func assert_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     check_view_eq_fmt_impl$[T](true, "assert_view_eq_fmt", actual, expected, msg);
 }
@@ -316,7 +316,7 @@ func assert_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
 @public
 func expect_view_eq_fmt$[T](actual: View$[T], expected: View$[T], msg: String)
     require T::equal(T, T): bool
-    require T::format(&Writer, T, String): Status
+    require T::format(T, &Writer, String): Status
 {
     check_view_eq_fmt_impl$[T](false, "expect_view_eq_fmt", actual, expected, msg);
 }
@@ -466,7 +466,7 @@ func assert_err$[T](res: Result$[T], msg: String): Error {
 
 @public
 func assert_ok_with$[T, E](res: ResultWith$[T, E], msg: String): T
-    require E::format(&Writer, E, String): Status
+    require E::format(E, &Writer, String): Status
 {
     match (res)
     ::Value as val {
@@ -551,7 +551,7 @@ func assert_status_err(st: Status, msg: String): Error {
 
 @public
 func assert_status_ok_with$[E](st: StatusWith$[E], msg: String)
-    require E::format(&Writer, E, String): Status
+    require E::format(E, &Writer, String): Status
 {
     match (st)
     ::Success {}

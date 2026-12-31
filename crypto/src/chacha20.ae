@@ -59,10 +59,10 @@ func chacha_core_rounds(working: &Array$[u32, 16u], double_rounds: usize) {
         set i = *i + 1u;
     }
 
-    Simd$[u32, 4u]::unaligned_store(working[0u], *r0);
-    Simd$[u32, 4u]::unaligned_store(working[4u], *r1);
-    Simd$[u32, 4u]::unaligned_store(working[8u], *r2);
-    Simd$[u32, 4u]::unaligned_store(working[12u], *r3);
+    (*r0)->unaligned_store(working[0u]);
+    (*r1)->unaligned_store(working[4u]);
+    (*r2)->unaligned_store(working[8u]);
+    (*r3)->unaligned_store(working[12u]);
 }
 
 @internal
@@ -73,10 +73,10 @@ func chacha_block_bytes(state: &readonly Array$[u32, 16u], double_rounds: usize,
     let r1 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[4u]), Simd$[u32, 4u]::unaligned_load(state[4u]));
     let r2 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[8u]), Simd$[u32, 4u]::unaligned_load(state[8u]));
     let r3 = Simd$[u32, 4u]::add(Simd$[u32, 4u]::unaligned_load(w[12u]), Simd$[u32, 4u]::unaligned_load(state[12u]));
-    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[0u]), r0);
-    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[16u]), r1);
-    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[32u]), r2);
-    Simd$[u32, 4u]::unaligned_store(@bitcast(&writeonly u32, out[48u]), r3);
+    r0->unaligned_store(@bitcast(&writeonly u32, out[0u]));
+    r1->unaligned_store(@bitcast(&writeonly u32, out[16u]));
+    r2->unaligned_store(@bitcast(&writeonly u32, out[32u]));
+    r3->unaligned_store(@bitcast(&writeonly u32, out[48u]));
     secure_zero$[Array$[u32, 16u]](w);
 }
 
@@ -217,7 +217,7 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
                 let dp = @offset(base, off);
                 let dv = Simd$[u8, 16u]::unaligned_load(dp);
                 let kv = Simd$[u8, 16u]::unaligned_load(@offset(ks[0u], off));
-                Simd$[u8, 16u]::unaligned_store(dp, Simd$[u8, 16u]::bit_xor(dv, kv));
+                dv->bit_xor(kv)->unaligned_store(dp);
                 set k = *k + 16u;
             }
             set i = *i + 64u;

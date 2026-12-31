@@ -43,7 +43,7 @@ func Pbkdf2Sha1::derive(
             set u = HmacSha1::finish(m);
             let tv = Simd$[u8, 16u]::unaligned_load(t[0u]);
             let uv = Simd$[u8, 16u]::unaligned_load(u[0u]);
-            Simd$[u8, 16u]::unaligned_store(t[0u], Simd$[u8, 16u]::bit_xor(tv, uv));
+            tv->bit_xor(uv)->unaligned_store(t[0u]);
             set t[16u] = *(t[16u]) ^ *(u[16u]);
             set t[17u] = *(t[17u]) ^ *(u[17u]);
             set t[18u] = *(t[18u]) ^ *(u[18u]);
@@ -102,14 +102,12 @@ func Pbkdf2Sha256::derive(
             set m = *base;
             HmacSha256::update(m, View$[u8]::from_array$[32u](u));
             set u = HmacSha256::finish(m);
-            Simd$[u8, 16u]::unaligned_store(
-                t[0u],
-                Simd$[u8, 16u]::bit_xor(Simd$[u8, 16u]::unaligned_load(t[0u]), Simd$[u8, 16u]::unaligned_load(u[0u]))
-            );
-            Simd$[u8, 16u]::unaligned_store(
-                t[16u],
-                Simd$[u8, 16u]::bit_xor(Simd$[u8, 16u]::unaligned_load(t[16u]), Simd$[u8, 16u]::unaligned_load(u[16u]))
-            );
+            Simd$[u8, 16u]::unaligned_load(t[0u])
+                ->bit_xor(Simd$[u8, 16u]::unaligned_load(u[0u]))
+                ->unaligned_store(t[0u]);
+            Simd$[u8, 16u]::unaligned_load(t[16u])
+                ->bit_xor(Simd$[u8, 16u]::unaligned_load(u[16u]))
+                ->unaligned_store(t[16u]);
             set it = *it + 1_u32;
         }
         secure_zero$[HmacSha256](m);
@@ -168,10 +166,9 @@ func Pbkdf2Sha512::derive(
             while (*k < 64u) {
                 let tp = @offset(t[0u], @itoi(isize, *k));
                 let up = @offset(u[0u], @itoi(isize, *k));
-                Simd$[u8, 16u]::unaligned_store(
-                    tp,
-                    Simd$[u8, 16u]::bit_xor(Simd$[u8, 16u]::unaligned_load(tp), Simd$[u8, 16u]::unaligned_load(up))
-                );
+                Simd$[u8, 16u]::unaligned_load(tp)
+                    ->bit_xor(Simd$[u8, 16u]::unaligned_load(up))
+                    ->unaligned_store(tp);
                 set k = *k + 16u;
             }
             set it = *it + 1_u32;

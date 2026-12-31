@@ -24,15 +24,15 @@ struct List$[T] {
 
 @internal
 func list_grow_to$[T](l: &List$[T], target_cap: usize): Status {
-    let cur_cap = *(l.item_cap);
+    let cur_cap = *l.item_cap;
     if (target_cap <= cur_cap) {
         return Status::Success;
     }
-    let cur_len = *(l.item_len);
-    let alloc = *(l.alloc);
+    let cur_len = *l.item_len;
+    let alloc = *l.alloc;
     if (cur_cap > 0u) {
         if (cur_len == cur_cap) {
-            match (Allocator::realloc$[T](alloc, *(l.data), cur_cap, target_cap))
+            match (alloc->realloc$[T](*l.data, cur_cap, target_cap))
             ::Value as data {
                 set l.data = data;
                 set l.item_cap = target_cap;
@@ -42,18 +42,18 @@ func list_grow_to$[T](l: &List$[T], target_cap: usize): Status {
                 return Status::Error{ err };
             }
         }
-        if (Allocator::resize$[T](alloc, *(l.data), cur_cap, target_cap)) {
+        if (alloc->resize$[T](*l.data, cur_cap, target_cap)) {
             set l.item_cap = target_cap;
             return Status::Success;
         }
     }
-    match (Allocator::alloc$[T](alloc, target_cap))
+    match (alloc->alloc$[T](target_cap))
     ::Value as fresh {
         if (cur_len > 0u) {
-            Memory::copy$[T](fresh, *(l.data), cur_len);
+            Memory::copy$[T](fresh, *l.data, cur_len);
         }
         if (cur_cap > 0u) {
-            Allocator::free$[T](alloc, *(l.data), cur_cap);
+            alloc->free$[T](*l.data, cur_cap);
         }
         set l.data = fresh;
         set l.item_cap = target_cap;
@@ -61,6 +61,62 @@ func list_grow_to$[T](l: &List$[T], target_cap: usize): Status {
     }
     ::Error as err {
         return Status::Error{ err };
+    }
+}
+
+@internal
+func list_sift_down$[T](data: &T, start: usize, end: usize)
+    require T::compare(T, T): Ordering
+{
+    let root = var start;
+    while (true) {
+        let left = *root * 2u + 1u;
+        if (left >= end) {
+            break;
+        }
+        let largest = var *root;
+        if (T::compare(*@offset(data, *largest), *@offset(data, left)) is ::Less) {
+            set largest = left;
+        }
+        let right = left + 1u;
+        if (right < end && T::compare(*@offset(data, *largest), *@offset(data, right)) is ::Less) {
+            set largest = right;
+        }
+        if (*largest == *root) {
+            break;
+        }
+        Memory::swap$[T](@offset(data, *root), @offset(data, *largest));
+        set root = *largest;
+    }
+}
+
+@internal
+func list_sift_down_by$[T](
+    data: &T,
+    start: usize,
+    end: usize,
+    ctx: &Opaque,
+    cmp: &func(&Opaque, &readonly T, &readonly T): Ordering
+) {
+    let root = var start;
+    while (true) {
+        let left = *root * 2u + 1u;
+        if (left >= end) {
+            break;
+        }
+        let largest = var *root;
+        if (cmp(ctx, @offset(data, *largest), @offset(data, left)) is ::Less) {
+            set largest = left;
+        }
+        let right = left + 1u;
+        if (right < end && cmp(ctx, @offset(data, *largest), @offset(data, right)) is ::Less) {
+            set largest = right;
+        }
+        if (*largest == *root) {
+            break;
+        }
+        Memory::swap$[T](@offset(data, *root), @offset(data, *largest));
+        set root = *largest;
     }
 }
 
@@ -85,7 +141,7 @@ func List$[T]::new_with_cap(alloc: Allocator, cap: usize): Result$[List$[T]] {
     if (cap == 0u) {
         return Result$[List$[T]]::Value{ List$[T]::new(alloc) };
     }
-    match (Allocator::alloc$[T](alloc, cap))
+    match (alloc->alloc$[T](cap))
     ::Value as data {
         return Result$[List$[T]]::Value{
             List$[T]{
@@ -107,7 +163,7 @@ func List$[T]::new_from_view(alloc: Allocator, items: View$[T]): Result$[List$[T
     if (items.len == 0u) {
         return Result$[List$[T]]::Value{ List$[T]::new(alloc) };
     }
-    match (Allocator::alloc$[T](alloc, items.len))
+    match (alloc->alloc$[T](items.len))
     ::Value as data {
         Memory::copy$[T](data, items.data, items.len);
         return Result$[List$[T]]::Value{
@@ -127,7 +183,7 @@ func List$[T]::new_from_view(alloc: Allocator, items: View$[T]): Result$[List$[T
 /// 销毁列表并归还底层内存（幂等，不隐式析构单个元素）。
 @public
 func List$[T]::destroy(l: &List$[T]) {
-    Allocator::free$[T](*(l.alloc), *(l.data), *(l.item_cap));
+    (*l.alloc)->free$[T](*l.data, *l.item_cap);
     set l.data = @null(&T);
     set l.item_len = 0u;
     set l.item_cap = 0u;
@@ -142,13 +198,13 @@ func List$[T]::destroy_with(l: &List$[T], elem_destroy: &func(&T)) {
     if (elem_destroy == @null(&func(&T))) {
         trap("List::destroy_with: invalid argument: elem_destroy is null");
     }
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     let i = var 0u;
     while (*i < cur_len) {
-        elem_destroy(@offset(*(l.data), *i));
+        elem_destroy(@offset(*l.data, *i));
         set i = *i + 1u;
     }
-    List$[T]::destroy(l);
+    l->destroy();
 }
 
 // =========================================================================
@@ -158,45 +214,45 @@ func List$[T]::destroy_with(l: &List$[T], elem_destroy: &func(&T)) {
 /// 返回列表当前有效元素个数。
 @public
 func List$[T]::len(l: &readonly List$[T]): usize {
-    return *(l.item_len);
+    return *l.item_len;
 }
 
 /// 返回列表当前已分配的元素容量。
 @public
 func List$[T]::cap(l: &readonly List$[T]): usize {
-    return *(l.item_cap);
+    return *l.item_cap;
 }
 
 /// 判断列表是否为空。
 @public
 func List$[T]::is_empty(l: &readonly List$[T]): bool {
-    return *(l.item_len) == 0u;
+    return *l.item_len == 0u;
 }
 
 /// 返回列表绑定的分配器副本。
 @public
 func List$[T]::allocator(l: &readonly List$[T]): Allocator {
-    return *(l.alloc);
+    return *l.alloc;
 }
 
 /// 借出指向所有有效元素的只读视图（零拷贝）。
 @public
 func List$[T]::as_view(l: &readonly List$[T]): View$[T] {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (cur_len == 0u) {
         return View$[T]::empty();
     }
-    return View$[T]{ data = *(l.data), len = cur_len };
+    return View$[T]{ data = *l.data, len = cur_len };
 }
 
 /// 借出指向所有有效元素的可变切片（零拷贝）。
 @public
 func List$[T]::as_slice(l: &List$[T]): Slice$[T] {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (cur_len == 0u) {
         return Slice$[T]::empty();
     }
-    return Slice$[T]{ data = *(l.data), len = cur_len };
+    return Slice$[T]{ data = *l.data, len = cur_len };
 }
 
 // =========================================================================
@@ -209,57 +265,88 @@ func List$[T]::as_slice(l: &List$[T]): Slice$[T] {
 /// 当 `index >= len` 时触发 `trap`。
 @public
 func List$[T]::at(l: &List$[T], index: usize): &T {
-    if (index >= *(l.item_len)) {
+    if (index >= *l.item_len) {
         trap("List::at: out of range: index out of bounds");
     }
-    return @offset(*(l.data), index);
+    return @offset(*l.data, index);
+}
+
+/// 返回 `index` 处元素的只读引用（零拷贝）。
+///
+/// ## Traps
+/// 当 `index >= len` 时触发 `trap`。
+@public
+func List$[T]::at_ref(l: &readonly List$[T], index: usize): &readonly T {
+    if (index >= *l.item_len) {
+        trap("List::at_ref: out of range: index out of bounds");
+    }
+    return @offset(*l.data, index);
 }
 
 /// 按值安全读取 `index` 处元素；越界时返回 `ErrorKind::OutOfRange`。
 @public
 func List$[T]::get(l: &readonly List$[T], index: usize): Result$[T] {
-    if (index >= *(l.item_len)) {
+    if (index >= *l.item_len) {
         return Result$[T]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    return Result$[T]::Value{ *@offset(*(l.data), index) };
+    return Result$[T]::Value{ *@offset(*l.data, index) };
 }
 
 /// 安全写入 `index` 处元素；越界时返回 `ErrorKind::OutOfRange`。
 @public
 func List$[T]::put(l: &List$[T], index: usize, value: T): Status {
-    if (index >= *(l.item_len)) {
+    if (index >= *l.item_len) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    set @offset(*(l.data), index) = value;
+    set @offset(*l.data, index) = value;
     return Status::Success;
 }
 
 /// 将 `index` 处元素替换为 `value` 并返回旧值；越界时返回 `ErrorKind::OutOfRange`。
 @public
 func List$[T]::replace(l: &List$[T], index: usize, value: T): Result$[T] {
-    if (index >= *(l.item_len)) {
+    if (index >= *l.item_len) {
         return Result$[T]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    return Result$[T]::Value{ Memory::replace$[T](@offset(*(l.data), index), value) };
+    return Result$[T]::Value{ Memory::replace$[T](@offset(*l.data, index), value) };
 }
 
 /// 按值安全读取首元素；列表为空时返回 `Option::None`。
 @public
 func List$[T]::first(l: &readonly List$[T]): Option$[T] {
-    if (*(l.item_len) == 0u) {
+    if (*l.item_len == 0u) {
         return Option$[T]::None;
     }
-    return Option$[T]::Some{ *(*(l.data)) };
+    return Option$[T]::Some{ *(*l.data) };
+}
+
+/// 返回首元素的只读引用（零拷贝）；列表为空时返回 `Option::None`。
+@public
+func List$[T]::first_ref(l: &readonly List$[T]): Option$[&readonly T] {
+    if (*l.item_len == 0u) {
+        return Option$[&readonly T]::None;
+    }
+    return Option$[&readonly T]::Some{ *l.data };
 }
 
 /// 按值安全读取尾元素（兼作栈顶 peek）；列表为空时返回 `Option::None`。
 @public
 func List$[T]::last(l: &readonly List$[T]): Option$[T] {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (cur_len == 0u) {
         return Option$[T]::None;
     }
-    return Option$[T]::Some{ *@offset(*(l.data), cur_len - 1u) };
+    return Option$[T]::Some{ *@offset(*l.data, cur_len - 1u) };
+}
+
+/// 返回尾元素的只读引用（零拷贝）；列表为空时返回 `Option::None`。
+@public
+func List$[T]::last_ref(l: &readonly List$[T]): Option$[&readonly T] {
+    let cur_len = *l.item_len;
+    if (cur_len == 0u) {
+        return Option$[&readonly T]::None;
+    }
+    return Option$[&readonly T]::Some{ @offset(*l.data, cur_len - 1u) };
 }
 
 // =========================================================================
@@ -272,9 +359,9 @@ func List$[T]::reserve(l: &List$[T], additional: usize): Status {
     if (additional == 0u) {
         return Status::Success;
     }
-    let cur_len = *(l.item_len);
-    let cur_cap = *(l.item_cap);
-    let req_res = usize::checked_add(cur_len, additional);
+    let cur_len = *l.item_len;
+    let cur_cap = *l.item_cap;
+    let req_res = cur_len->checked_add(additional);
     if (req_res is ::Error) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
@@ -284,7 +371,7 @@ func List$[T]::reserve(l: &List$[T], additional: usize): Status {
     }
     let new_cap = var LIST_MIN_CAP;
     if (cur_cap > 0u) {
-        match (usize::checked_mul(cur_cap, 2u))
+        match (cur_cap->checked_mul(2u))
         ::Value as d {
             if (d > *new_cap) {
                 set new_cap = d;
@@ -306,7 +393,7 @@ func List$[T]::reserve_exact(l: &List$[T], additional: usize): Status {
     if (additional == 0u) {
         return Status::Success;
     }
-    match (usize::checked_add(*(l.item_len), additional))
+    match ((*l.item_len)->checked_add(additional))
     ::Value as required {
         return list_grow_to$[T](l, required);
     }
@@ -318,12 +405,12 @@ func List$[T]::reserve_exact(l: &List$[T], additional: usize): Status {
 /// 将多余容量收缩至与当前 `len` 相等（`len == 0` 时归还全部底层内存）。
 @public
 func List$[T]::shrink_to_fit(l: &List$[T]): Status {
-    let cur_len = *(l.item_len);
-    let cur_cap = *(l.item_cap);
+    let cur_len = *l.item_len;
+    let cur_cap = *l.item_cap;
     if (cur_len >= cur_cap) {
         return Status::Success;
     }
-    match (Allocator::realloc$[T](*(l.alloc), *(l.data), cur_cap, cur_len))
+    match ((*l.alloc)->realloc$[T](*l.data, cur_cap, cur_len))
     ::Value as data {
         set l.data = data;
         set l.item_cap = cur_len;
@@ -349,10 +436,10 @@ func List$[T]::clear_with(l: &List$[T], elem_destroy: &func(&T)) {
     if (elem_destroy == @null(&func(&T))) {
         trap("List::clear_with: invalid argument: elem_destroy is null");
     }
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     let i = var 0u;
     while (*i < cur_len) {
-        elem_destroy(@offset(*(l.data), *i));
+        elem_destroy(@offset(*l.data, *i));
         set i = *i + 1u;
     }
     set l.item_len = 0u;
@@ -361,7 +448,7 @@ func List$[T]::clear_with(l: &List$[T], elem_destroy: &func(&T)) {
 /// 当 `new_len < len` 时将列表截断至 `new_len`；否则无操作。
 @public
 func List$[T]::truncate(l: &List$[T], new_len: usize) {
-    if (new_len < *(l.item_len)) {
+    if (new_len < *l.item_len) {
         set l.item_len = new_len;
     }
 }
@@ -375,13 +462,13 @@ func List$[T]::truncate_with(l: &List$[T], new_len: usize, elem_destroy: &func(&
     if (elem_destroy == @null(&func(&T))) {
         trap("List::truncate_with: invalid argument: elem_destroy is null");
     }
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (new_len >= cur_len) {
         return;
     }
     let i = var new_len;
     while (*i < cur_len) {
-        elem_destroy(@offset(*(l.data), *i));
+        elem_destroy(@offset(*l.data, *i));
         set i = *i + 1u;
     }
     set l.item_len = new_len;
@@ -390,17 +477,17 @@ func List$[T]::truncate_with(l: &List$[T], new_len: usize, elem_destroy: &func(&
 /// 将列表长度调整为 `new_len`：变长时用 `fill` 填充新增槽位，变短时截断。
 @public
 func List$[T]::resize(l: &List$[T], new_len: usize, fill: T): Status {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (new_len <= cur_len) {
         set l.item_len = new_len;
         return Status::Success;
     }
     let extra = new_len - cur_len;
-    let st = List$[T]::reserve(l, extra);
+    let st = l->reserve(extra);
     if (st is ::Error) {
         return st;
     }
-    Memory::fill$[T](@offset(*(l.data), cur_len), fill, extra);
+    Memory::fill$[T](@offset(*l.data, cur_len), fill, extra);
     set l.item_len = new_len;
     return Status::Success;
 }
@@ -408,17 +495,17 @@ func List$[T]::resize(l: &List$[T], new_len: usize, fill: T): Status {
 /// 将列表长度调整为 `new_len`：变长时将新增槽位按字节清零，变短时截断。
 @public
 func List$[T]::resize_zeroed(l: &List$[T], new_len: usize): Status {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (new_len <= cur_len) {
         set l.item_len = new_len;
         return Status::Success;
     }
     let extra = new_len - cur_len;
-    let st = List$[T]::reserve(l, extra);
+    let st = l->reserve(extra);
     if (st is ::Error) {
         return st;
     }
-    Memory::zero$[T](@offset(*(l.data), cur_len), extra);
+    Memory::zero$[T](@offset(*l.data, cur_len), extra);
     set l.item_len = new_len;
     return Status::Success;
 }
@@ -430,12 +517,12 @@ func List$[T]::resize_zeroed(l: &List$[T], new_len: usize): Status {
 /// 在尾部追加元素 `value`（摊还 `O(1)`）。
 @public
 func List$[T]::push(l: &List$[T], value: T): Status {
-    let st = List$[T]::reserve(l, 1u);
+    let st = l->reserve(1u);
     if (st is ::Error) {
         return st;
     }
-    let cur_len = *(l.item_len);
-    set @offset(*(l.data), cur_len) = value;
+    let cur_len = *l.item_len;
+    set @offset(*l.data, cur_len) = value;
     set l.item_len = cur_len + 1u;
     return Status::Success;
 }
@@ -443,13 +530,26 @@ func List$[T]::push(l: &List$[T], value: T): Status {
 /// 在尾部追加一个按字节清零的新槽位并返回其可变引用（便于大结构体零拷贝原地初始化）。
 @public
 func List$[T]::push_zeroed(l: &List$[T]): Result$[&T] {
-    let st = List$[T]::reserve(l, 1u);
+    let st = l->reserve(1u);
     if (st is ::Error) {
         return Result$[&T]::Error{ st as ::Error };
     }
-    let cur_len = *(l.item_len);
-    let slot = @offset(*(l.data), cur_len);
+    let cur_len = *l.item_len;
+    let slot = @offset(*l.data, cur_len);
     Memory::zero$[T](slot, 1u);
+    set l.item_len = cur_len + 1u;
+    return Result$[&T]::Value{ slot };
+}
+
+/// 在尾部追加一个未初始化的新槽位并返回其可变引用（调用方须在使用前完成初始化）。
+@public
+func List$[T]::push_uninit(l: &List$[T]): Result$[&T] {
+    let st = l->reserve(1u);
+    if (st is ::Error) {
+        return Result$[&T]::Error{ st as ::Error };
+    }
+    let cur_len = *l.item_len;
+    let slot = @offset(*l.data, cur_len);
     set l.item_len = cur_len + 1u;
     return Result$[&T]::Value{ slot };
 }
@@ -460,14 +560,14 @@ func List$[T]::push_view(l: &List$[T], items: View$[T]): Status {
     if (items.len == 0u) {
         return Status::Success;
     }
-    let cur_len = *(l.item_len);
-    let cur_cap = *(l.item_cap);
+    let cur_len = *l.item_len;
+    let cur_cap = *l.item_cap;
     let elem_size = @sizeof(T);
 
     let is_self = var false;
     let self_byte_off = var 0u;
     if (cur_cap > 0u) {
-        let old_base = @bitcast(usize, *(l.data));
+        let old_base = @bitcast(usize, *l.data);
         let src_addr = @bitcast(usize, items.data);
         let cap_bytes = cur_cap * elem_size;
         if (src_addr >= old_base && (src_addr - old_base) < cap_bytes) {
@@ -476,16 +576,16 @@ func List$[T]::push_view(l: &List$[T], items: View$[T]): Status {
         }
     }
 
-    let st = List$[T]::reserve(l, items.len);
+    let st = l->reserve(items.len);
     if (st is ::Error) {
         return st;
     }
 
     let src_ptr = var items.data;
     if (*is_self) {
-        set src_ptr = @bitcast(&readonly T, @bitcast(usize, *(l.data)) + *self_byte_off);
+        set src_ptr = @bitcast(&readonly T, @bitcast(usize, *l.data) + *self_byte_off);
     }
-    Memory::copy$[T](@offset(*(l.data), cur_len), *src_ptr, items.len);
+    Memory::copy$[T](@offset(*l.data, cur_len), *src_ptr, items.len);
     set l.item_len = cur_len + items.len;
     return Status::Success;
 }
@@ -493,12 +593,12 @@ func List$[T]::push_view(l: &List$[T], items: View$[T]): Status {
 /// 弹出并返回尾部元素（`O(1)`）；列表为空时返回 `Option::None`。
 @public
 func List$[T]::pop(l: &List$[T]): Option$[T] {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (cur_len == 0u) {
         return Option$[T]::None;
     }
     let next_len = cur_len - 1u;
-    let val = *@offset(*(l.data), next_len);
+    let val = *@offset(*l.data, next_len);
     set l.item_len = next_len;
     return Option$[T]::Some{ val };
 }
@@ -509,15 +609,15 @@ func List$[T]::pop(l: &List$[T]): Option$[T] {
 /// 当 `index > len` 时触发 `trap`。
 @public
 func List$[T]::insert(l: &List$[T], index: usize, value: T): Status {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (index > cur_len) {
         trap("List::insert: out of range: index out of bounds");
     }
-    let st = List$[T]::reserve(l, 1u);
+    let st = l->reserve(1u);
     if (st is ::Error) {
         return st;
     }
-    let base = *(l.data);
+    let base = *l.data;
     let tail = cur_len - index;
     if (tail > 0u) {
         Memory::move$[T](
@@ -537,7 +637,7 @@ func List$[T]::insert(l: &List$[T], index: usize, value: T): Status {
 /// 当 `index > len` 时触发 `trap`。
 @public
 func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (index > cur_len) {
         trap("List::insert_view: out of range: index out of bounds");
     }
@@ -546,12 +646,12 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status 
     }
 
     let n = items.len;
-    let cur_cap = *(l.item_cap);
+    let cur_cap = *l.item_cap;
     let elem_size = @sizeof(T);
     let is_self = var false;
     let src_start = var 0u;
     if (cur_cap > 0u) {
-        let old_base = @bitcast(usize, *(l.data));
+        let old_base = @bitcast(usize, *l.data);
         let src_addr = @bitcast(usize, items.data);
         let cap_bytes = cur_cap * elem_size;
         if (src_addr >= old_base && (src_addr - old_base) < cap_bytes) {
@@ -560,12 +660,12 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status 
         }
     }
 
-    let st = List$[T]::reserve(l, n);
+    let st = l->reserve(n);
     if (st is ::Error) {
         return st;
     }
 
-    let base = *(l.data);
+    let base = *l.data;
     let tail = cur_len - index;
     if (tail > 0u) {
         Memory::move$[T](
@@ -607,11 +707,11 @@ func List$[T]::insert_view(l: &List$[T], index: usize, items: View$[T]): Status 
 /// 当 `index >= len` 时触发 `trap`。
 @public
 func List$[T]::remove(l: &List$[T], index: usize): T {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (index >= cur_len) {
         trap("List::remove: out of range: index out of bounds");
     }
-    let base = *(l.data);
+    let base = *l.data;
     let removed = *@offset(base, index);
     let tail = cur_len - index - 1u;
     if (tail > 0u) {
@@ -631,11 +731,11 @@ func List$[T]::remove(l: &List$[T], index: usize): T {
 /// 当 `index >= len` 时触发 `trap`。
 @public
 func List$[T]::swap_remove(l: &List$[T], index: usize): T {
-    let cur_len = *(l.item_len);
+    let cur_len = *l.item_len;
     if (index >= cur_len) {
         trap("List::swap_remove: out of range: index out of bounds");
     }
-    let base = *(l.data);
+    let base = *l.data;
     let last_idx = cur_len - 1u;
     let removed = *@offset(base, index);
     if (index != last_idx) {
@@ -645,19 +745,103 @@ func List$[T]::swap_remove(l: &List$[T], index: usize): T {
     return removed;
 }
 
+/// 原地保序过滤：仅保留使 `pred(ctx, elem)` 返回 `true` 的元素（不隐式析构被移除元素）。
+///
+/// ## Traps
+/// 当 `pred` 为空函数指针时触发 `trap`。
+@public
+func List$[T]::retain(
+    l: &List$[T],
+    ctx: &Opaque,
+    pred: &func(&Opaque, &T): bool
+) {
+    if (pred == @null(&func(&Opaque, &T): bool)) {
+        trap("List::retain: invalid argument: pred is null");
+    }
+    let cur_len = *l.item_len;
+    let base = *l.data;
+    let write = var 0u;
+    let read = var 0u;
+    while (*read < cur_len) {
+        let ep = @offset(base, *read);
+        if (pred(ctx, ep)) {
+            if (*write != *read) {
+                set @offset(base, *write) = *ep;
+            }
+            set write = *write + 1u;
+        }
+        set read = *read + 1u;
+    }
+    set l.item_len = *write;
+}
+
 /// 交换下标 `i` 与 `j` 处的元素。
 ///
 /// ## Traps
 /// 当 `i >= len` 或 `j >= len` 时触发 `trap`。
 @public
 func List$[T]::swap(l: &List$[T], i: usize, j: usize) {
-    Slice$[T]::swap(List$[T]::as_slice(l), i, j);
+    l->as_slice()->swap(i, j);
 }
 
 /// 原地反转列表元素顺序。
 @public
 func List$[T]::reverse(l: &List$[T]) {
-    Slice$[T]::reverse(List$[T]::as_slice(l));
+    l->as_slice()->reverse();
+}
+
+/// 按 `T::compare` 原地升序排序（堆排序，最坏 `O(n log n)` 时间、`O(1)` 额外空间、零堆分配）。
+@public
+func List$[T]::sort(l: &List$[T])
+    require T::compare(T, T): Ordering
+{
+    let n = *l.item_len;
+    if (n <= 1u) {
+        return;
+    }
+    let base = *l.data;
+    let start = var n / 2u;
+    while (*start > 0u) {
+        set start = *start - 1u;
+        list_sift_down$[T](base, *start, n);
+    }
+    let end = var n;
+    while (*end > 1u) {
+        set end = *end - 1u;
+        Memory::swap$[T](base, @offset(base, *end));
+        list_sift_down$[T](base, 0u, *end);
+    }
+}
+
+/// 按自定义比较器 `cmp(ctx, left, right)` 原地升序排序（最坏 `O(n log n)`、零堆分配）。
+///
+/// ## Traps
+/// 当 `cmp` 为空函数指针时触发 `trap`。
+@public
+func List$[T]::sort_by(
+    l: &List$[T],
+    ctx: &Opaque,
+    cmp: &func(&Opaque, &readonly T, &readonly T): Ordering
+) {
+    if (cmp == @null(&func(&Opaque, &readonly T, &readonly T): Ordering)) {
+        trap("List::sort_by: invalid argument: cmp is null");
+    }
+    let n = *l.item_len;
+    if (n <= 1u) {
+        return;
+    }
+    let base = *l.data;
+    let start = var n / 2u;
+    while (*start > 0u) {
+        set start = *start - 1u;
+        list_sift_down_by$[T](base, *start, n, ctx, cmp);
+    }
+    let end = var n;
+    while (*end > 1u) {
+        set end = *end - 1u;
+        Memory::swap$[T](base, @offset(base, *end));
+        list_sift_down_by$[T](base, 0u, *end, ctx, cmp);
+    }
 }
 
 // =========================================================================
@@ -669,7 +853,7 @@ func List$[T]::reverse(l: &List$[T]) {
 func List$[T]::find(l: &readonly List$[T], needle: T): Option$[usize]
     require T::equal(T, T): bool
 {
-    return View$[T]::find(List$[T]::as_view(l), needle);
+    return l->as_view()->find(needle);
 }
 
 /// 判断列表中是否包含等于 `needle` 的元素。
@@ -677,5 +861,5 @@ func List$[T]::find(l: &readonly List$[T], needle: T): Option$[usize]
 func List$[T]::contain(l: &readonly List$[T], needle: T): bool
     require T::equal(T, T): bool
 {
-    return View$[T]::contain(List$[T]::as_view(l), needle);
+    return l->as_view()->contain(needle);
 }

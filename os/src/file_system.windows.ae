@@ -85,7 +85,7 @@ func win_ascii_copy_u8_to_u16(src: &readonly u8, len: usize, dst: &writeonly u16
         let off = @itoi(isize, *i);
         let v = Simd$[u8, 16u]::unaligned_load(@offset(src, off));
         let w = Simd$[u8, 16u]::cast$[u16](v);
-        Simd$[u16, 16u]::unaligned_store(@offset(dst, off), w);
+        w->unaligned_store(@offset(dst, off));
         set i = *i + 16u;
     }
     while (*i < len) {
@@ -124,7 +124,7 @@ func win_ascii_copy_u16_to_u8(src: &readonly u16, len: usize, dst: &writeonly u8
         let off = @itoi(isize, *i);
         let w = Simd$[u16, 16u]::unaligned_load(@offset(src, off));
         let v = Simd$[u16, 16u]::cast$[u8](w);
-        Simd$[u8, 16u]::unaligned_store(@offset(dst, off), v);
+        v->unaligned_store(@offset(dst, off));
         set i = *i + 16u;
     }
     while (*i < len) {

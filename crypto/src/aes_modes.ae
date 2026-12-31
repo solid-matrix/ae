@@ -48,7 +48,7 @@ func aes_ctr_apply(c: &AesCtrCore, data: Slice$[u8]) {
         let dp = @offset(data.data, @itoi(isize, *i));
         let dv = Simd$[u8, 16u]::unaligned_load(dp);
         let kv = Simd$[u8, 16u]::unaligned_load(ks[0u]);
-        Simd$[u8, 16u]::unaligned_store(dp, Simd$[u8, 16u]::bit_xor(dv, kv));
+        dv->bit_xor(kv)->unaligned_store(dp);
         secure_zero$[Array$[u8, 16u]](ks);
         set i = *i + 16u;
     }
@@ -80,7 +80,7 @@ func aes_cbc_encrypt_core(rk: &readonly Array$[u32, 60u], nr: usize, iv: Array$[
             Simd$[u8, 16u]::unaligned_load(dp),
             Simd$[u8, 16u]::unaligned_load(prev[0u])
         );
-        Simd$[u8, 16u]::unaligned_store(blk[0u], xored);
+        xored->unaligned_store(blk[0u]);
         set prev = aes_encrypt_block_core(rk, nr, *blk);
         Memory::copy_bytes(dp, prev[0u], 16u);
         set offset = *offset + 16u;
@@ -105,7 +105,7 @@ func aes_cbc_decrypt_core(rk: &readonly Array$[u32, 60u], nr: usize, iv: Array$[
             Simd$[u8, 16u]::unaligned_load(dec[0u]),
             Simd$[u8, 16u]::unaligned_load(prev[0u])
         );
-        Simd$[u8, 16u]::unaligned_store(dp, pt);
+        pt->unaligned_store(dp);
         set prev = *ct_blk;
         secure_zero$[Array$[u8, 16u]](dec);
         set offset = *offset + 16u;
@@ -440,7 +440,7 @@ func aes_cmac_core_update(c: &AesCmacCore, data: View$[u8]) {
                 Simd$[u8, 16u]::unaligned_load(c.state[0u]),
                 Simd$[u8, 16u]::unaligned_load(c.buf[0u])
             );
-            Simd$[u8, 16u]::unaligned_store(blk[0u], xored);
+            xored->unaligned_store(blk[0u]);
             set c.state = aes_encrypt_block_core(c.rk, *(c.nr), *blk);
             set c.buf_len = 0u;
         }
@@ -468,7 +468,7 @@ func aes_cmac_core_finish(c: &readonly AesCmacCore): Array$[u8, 16u] {
             ),
             Simd$[u8, 16u]::unaligned_load(c.state[0u])
         );
-        Simd$[u8, 16u]::unaligned_store(last[0u], xored);
+        xored->unaligned_store(last[0u]);
     } else {
         if (blen > 0u) {
             Memory::copy_bytes(last[0u], c.buf[0u], blen);
@@ -481,7 +481,7 @@ func aes_cmac_core_finish(c: &readonly AesCmacCore): Array$[u8, 16u] {
             ),
             Simd$[u8, 16u]::unaligned_load(c.state[0u])
         );
-        Simd$[u8, 16u]::unaligned_store(last[0u], xored);
+        xored->unaligned_store(last[0u]);
     }
     let tag = aes_encrypt_block_core(c.rk, *(c.nr), *last);
     secure_zero$[Array$[u8, 16u]](last);

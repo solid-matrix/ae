@@ -13,10 +13,10 @@ func memory_checker_options_and_violation_mode_contracts() {
 
     let buf = var @uninit(Array$[u8, 32u]);
     let w = var Writer::from_array$[32u](buf);
-    assert_status_ok(ViolationMode::format(w, ViolationMode::Abort, ""), @location());
+    assert_status_ok(ViolationMode::Abort->format(w, ""), @location());
     assert_str_eq(Writer::buffered_string(w), "Abort", @location());
     assert_status_err_kind(
-        ViolationMode::format(w, ViolationMode::Fail, "bad"),
+        ViolationMode::Fail->format(w, "bad"),
         ErrorKind::InvalidFormat,
         @location()
     );

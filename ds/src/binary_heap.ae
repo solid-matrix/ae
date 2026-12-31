@@ -1,0 +1,258 @@
+// Owned, allocator-managed binary min-heap / priority queue (ds::BinaryHeap$[T]).
+//
+// Design invariants:
+// - Composed directly over `List$[T]`; empty `BinaryHeap$[T]::new(alloc)` performs zero allocation.
+// - Min-heap order determined by `T::compare(a, b) is ::Less` (smallest element at top).
+// - Strong OOM safety inherited from `List$[T]`.
+// - Strict `new` <-> `destroy` ownership duality (idempotent `destroy`; `*_with` callbacks for owned elements).
+
+/// 显式分配器管理的二叉最小堆（优先队列，堆顶为按 `T::compare` 最小的元素）。
+///
+/// ## Ownership
+/// 由 `BinaryHeap$[T]::new` / `new_with_cap` / `new_from_view` 构造，使用完毕须调用
+/// `BinaryHeap$[T]::destroy`（或嵌套拥有型元素调用 `destroy_with`）归还底层内存；销毁操作幂等。
+@public
+struct BinaryHeap$[T] {
+    @internal items: List$[T],
+}
+
+@internal
+func heap_sift_up$[T](items: &List$[T], start: usize)
+    require T::compare(T, T): Ordering
+{
+    let idx = var start;
+    while (*idx > 0u) {
+        let parent = (*idx - 1u) / 2u;
+        let cur_val = *items->at(*idx);
+        let par_val = *items->at(parent);
+        if (T::compare(cur_val, par_val) is ::Less) {
+            items->swap(*idx, parent);
+            set idx = parent;
+        } else {
+            break;
+        }
+    }
+}
+
+@internal
+func heap_sift_down$[T](items: &List$[T], start: usize)
+    require T::compare(T, T): Ordering
+{
+    let n = items->len();
+    let idx = var start;
+    while (true) {
+        let left = *idx * 2u + 1u;
+        if (left >= n) {
+            break;
+        }
+        let smallest = var *idx;
+        if (T::compare(*items->at(left), *items->at(*smallest)) is ::Less) {
+            set smallest = left;
+        }
+        let right = left + 1u;
+        if (right < n && T::compare(*items->at(right), *items->at(*smallest)) is ::Less) {
+            set smallest = right;
+        }
+        if (*smallest == *idx) {
+            break;
+        }
+        items->swap(*idx, *smallest);
+        set idx = *smallest;
+    }
+}
+
+// =========================================================================
+// Construction & destruction
+// =========================================================================
+
+/// 构造一个绑定 `alloc` 的空最小堆（零堆分配）。
+@public
+func BinaryHeap$[T]::new(alloc: Allocator): BinaryHeap$[T] {
+    return BinaryHeap$[T]{
+        items = List$[T]::new(alloc),
+    };
+}
+
+/// 构造一个绑定 `alloc` 且预分配至少 `cap` 个元素容量的空最小堆。
+@public
+func BinaryHeap$[T]::new_with_cap(alloc: Allocator, cap: usize): Result$[BinaryHeap$[T]] {
+    match (List$[T]::new_with_cap(alloc, cap))
+    ::Value as list {
+        return Result$[BinaryHeap$[T]]::Value{ BinaryHeap$[T]{ items = list } };
+    }
+    ::Error as err {
+        return Result$[BinaryHeap$[T]]::Error{ err };
+    }
+}
+
+/// 使用 `alloc` 从只读视图 `items` 建堆（Floyd 自底向上 `O(n)` 建堆）。
+@public
+func BinaryHeap$[T]::new_from_view(alloc: Allocator, items: View$[T]): Result$[BinaryHeap$[T]]
+    require T::compare(T, T): Ordering
+{
+    match (List$[T]::new_from_view(alloc, items))
+    ::Value as list {
+        let h = var BinaryHeap$[T]{ items = list };
+        let n = h.items->len();
+        let i = var n / 2u;
+        while (*i > 0u) {
+            set i = *i - 1u;
+            heap_sift_down$[T](h.items, *i);
+        }
+        return Result$[BinaryHeap$[T]]::Value{ *h };
+    }
+    ::Error as err {
+        return Result$[BinaryHeap$[T]]::Error{ err };
+    }
+}
+
+/// 销毁堆并归还底层内存（幂等，不隐式析构单个元素）。
+@public
+func BinaryHeap$[T]::destroy(h: &BinaryHeap$[T]) {
+    h.items->destroy();
+}
+
+/// 先逐元素调用 `elem_destroy` 清理有效元素，再释放底层内存（幂等）。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func BinaryHeap$[T]::destroy_with(h: &BinaryHeap$[T], elem_destroy: &func(&T)) {
+    h.items->destroy_with(elem_destroy);
+}
+
+// =========================================================================
+// Inspection & capacity management
+// =========================================================================
+
+/// 返回堆中当前元素个数。
+@public
+func BinaryHeap$[T]::len(h: &readonly BinaryHeap$[T]): usize {
+    return h.items->len();
+}
+
+/// 返回堆当前已分配的元素容量。
+@public
+func BinaryHeap$[T]::cap(h: &readonly BinaryHeap$[T]): usize {
+    return h.items->cap();
+}
+
+/// 判断堆是否为空。
+@public
+func BinaryHeap$[T]::is_empty(h: &readonly BinaryHeap$[T]): bool {
+    return h.items->is_empty();
+}
+
+/// 返回绑定的分配器副本。
+@public
+func BinaryHeap$[T]::allocator(h: &readonly BinaryHeap$[T]): Allocator {
+    return h.items->allocator();
+}
+
+/// 借出底层数组表示的只读视图（按堆序排列，非完全有序）。
+@public
+func BinaryHeap$[T]::as_view(h: &readonly BinaryHeap$[T]): View$[T] {
+    return h.items->as_view();
+}
+
+/// 预留至少还能追加 `additional` 个元素的容量。
+@public
+func BinaryHeap$[T]::reserve(h: &BinaryHeap$[T], additional: usize): Status {
+    return h.items->reserve(additional);
+}
+
+/// 将多余容量收缩至与当前 `len` 相等。
+@public
+func BinaryHeap$[T]::shrink_to_fit(h: &BinaryHeap$[T]): Status {
+    return h.items->shrink_to_fit();
+}
+
+/// 清空全部元素（保留底层容量）。
+@public
+func BinaryHeap$[T]::clear(h: &BinaryHeap$[T]) {
+    h.items->clear();
+}
+
+/// 逐元素调用 `elem_destroy` 后清空堆（保留底层容量）。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func BinaryHeap$[T]::clear_with(h: &BinaryHeap$[T], elem_destroy: &func(&T)) {
+    h.items->clear_with(elem_destroy);
+}
+
+// =========================================================================
+// Heap operations
+// =========================================================================
+
+/// 按值读取堆顶最小元素；堆为空时返回 `Option::None`。
+@public
+func BinaryHeap$[T]::peek(h: &readonly BinaryHeap$[T]): Option$[T] {
+    return h.items->first();
+}
+
+/// 返回堆顶最小元素的只读引用（零拷贝）；堆为空时返回 `Option::None`。
+@public
+func BinaryHeap$[T]::peek_ref(h: &readonly BinaryHeap$[T]): Option$[&readonly T] {
+    return h.items->first_ref();
+}
+
+/// 插入元素 `value` 并维护最小堆不变量（`O(log n)`）。
+@public
+func BinaryHeap$[T]::push(h: &BinaryHeap$[T], value: T): Status
+    require T::compare(T, T): Ordering
+{
+    let st = h.items->push(value);
+    if (st is ::Error) {
+        return st;
+    }
+    let last = h.items->len() - 1u;
+    heap_sift_up$[T](h.items, last);
+    return Status::Success;
+}
+
+/// 弹出并返回堆顶最小元素（`O(log n)`）；堆为空时返回 `Option::None`。
+@public
+func BinaryHeap$[T]::pop(h: &BinaryHeap$[T]): Option$[T]
+    require T::compare(T, T): Ordering
+{
+    if (h.items->is_empty()) {
+        return Option$[T]::None;
+    }
+    let top = h.items->swap_remove(0u);
+    if (!h.items->is_empty()) {
+        heap_sift_down$[T](h.items, 0u);
+    }
+    return Option$[T]::Some{ top };
+}
+
+/// 用 `value` 替换堆顶并下滤恢复堆序，返回原堆顶（单次 `O(log n)`）；堆为空时返回 `Option::None` 且不修改堆。
+@public
+func BinaryHeap$[T]::replace_top(h: &BinaryHeap$[T], value: T): Option$[T]
+    require T::compare(T, T): Ordering
+{
+    if (h.items->is_empty()) {
+        return Option$[T]::None;
+    }
+    let old = Memory::replace$[T](h.items->at(0u), value);
+    heap_sift_down$[T](h.items, 0u);
+    return Option$[T]::Some{ old };
+}
+
+/// 融合推入与弹出：若堆为空或 `value <= peek` 则直接返回 `value`，否则以 `value` 替换堆顶并返回原最小元素（适用于流式 Top-K）。
+@public
+func BinaryHeap$[T]::push_pop(h: &BinaryHeap$[T], value: T): T
+    require T::compare(T, T): Ordering
+{
+    if (h.items->is_empty()) {
+        return value;
+    }
+    let top_ptr = h.items->at(0u);
+    if (!(T::compare(*top_ptr, value) is ::Less)) {
+        return value;
+    }
+    let old = Memory::replace$[T](top_ptr, value);
+    heap_sift_down$[T](h.items, 0u);
+    return old;
+}

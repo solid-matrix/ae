@@ -56,7 +56,7 @@ func test_windows_error_code_formatting_and_fallback() {
     testing::assert_error_kind(err1920, ErrorKind::IoFailed, @location());
     testing::assert_eq_fmt$[u32](err1920.code, 1920_u32, @location());
     let w = var Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err1920, ""), @location());
+    testing::assert_status_ok(err1920->format(w, ""), @location());
     testing::assert_str_eq(
         Writer::buffered_string(w),
         "windows: i/o failed: ERROR_CANT_ACCESS_FILE",
@@ -66,7 +66,7 @@ func test_windows_error_code_formatting_and_fallback() {
     let err1921 = windows::error_from_code(windows::ERROR_CANT_RESOLVE_FILENAME);
     testing::assert_error_kind(err1921, ErrorKind::SymlinkLoop, @location());
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err1921, ""), @location());
+    testing::assert_status_ok(err1921->format(w, ""), @location());
     testing::assert_str_eq(
         Writer::buffered_string(w),
         "windows: symlink loop: ERROR_CANT_RESOLVE_FILENAME",
@@ -77,7 +77,7 @@ func test_windows_error_code_formatting_and_fallback() {
     let err_unmapped = windows::error_from_code(99_999_u32);
     testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, @location());
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err_unmapped, ""), @location());
+    testing::assert_status_ok(err_unmapped->format(w, ""), @location());
     testing::assert_str_eq(
         Writer::buffered_string(w),
         "windows: unknown: code 99999",
@@ -87,7 +87,7 @@ func test_windows_error_code_formatting_and_fallback() {
     // Code 0 omits numeric suffix.
     let err_zero = windows::error_from_code(0_u32);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Error::format(w, err_zero, ""), @location());
+    testing::assert_status_ok(err_zero->format(w, ""), @location());
     testing::assert_str_eq(Writer::buffered_string(w), "windows: unknown", @location());
 }
 

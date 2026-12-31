@@ -125,10 +125,10 @@ func blake3_compress(
     }
 
     let out = var @uninit(Array$[u32, 16u]);
-    Simd$[u32, 4u]::unaligned_store(out[0u], Simd$[u32, 4u]::bit_xor(*r0, *r2));
-    Simd$[u32, 4u]::unaligned_store(out[4u], Simd$[u32, 4u]::bit_xor(*r1, *r3));
-    Simd$[u32, 4u]::unaligned_store(out[8u], Simd$[u32, 4u]::bit_xor(*r2, cv0));
-    Simd$[u32, 4u]::unaligned_store(out[12u], Simd$[u32, 4u]::bit_xor(*r3, cv1));
+    (*r0)->bit_xor(*r2)->unaligned_store(out[0u]);
+    (*r1)->bit_xor(*r3)->unaligned_store(out[4u]);
+    (*r2)->bit_xor(cv0)->unaligned_store(out[8u]);
+    (*r3)->bit_xor(cv1)->unaligned_store(out[12u]);
     return *out;
 }
 

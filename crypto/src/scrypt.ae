@@ -96,10 +96,8 @@ func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
     let last_off = (2u * r - 1u) * 16u;
     let k = var 0u;
     while (*k < 16u) {
-        Simd$[u32, 4u]::unaligned_store(
-            x[*k],
-            Simd$[u32, 4u]::unaligned_load(@offset(src, @itoi(isize, last_off + *k)))
-        );
+        Simd$[u32, 4u]::unaligned_load(@offset(src, @itoi(isize, last_off + *k)))
+            ->unaligned_store(x[*k]);
         set k = *k + 4u;
     }
 
@@ -110,7 +108,7 @@ func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
         while (*k < 16u) {
             let xv = Simd$[u32, 4u]::unaligned_load(x[*k]);
             let sv = Simd$[u32, 4u]::unaligned_load(@offset(src, @itoi(isize, in_off + *k)));
-            Simd$[u32, 4u]::unaligned_store(x[*k], Simd$[u32, 4u]::bit_xor(xv, sv));
+            xv->bit_xor(sv)->unaligned_store(x[*k]);
             set k = *k + 4u;
         }
         salsa20_8_core(x);
@@ -121,10 +119,8 @@ func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
         let out_off = *out_idx * 16u;
         set k = 0u;
         while (*k < 16u) {
-            Simd$[u32, 4u]::unaligned_store(
-                @offset(dst, @itoi(isize, out_off + *k)),
-                Simd$[u32, 4u]::unaligned_load(x[*k])
-            );
+            Simd$[u32, 4u]::unaligned_load(x[*k])
+                ->unaligned_store(@offset(dst, @itoi(isize, out_off + *k)));
             set k = *k + 4u;
         }
         set i = *i + 1u;
@@ -169,7 +165,7 @@ func scrypt_romix(b: &u8, r: usize, n: usize, v: &u32, xy: &u32) {
             let xp = @offset(x, off);
             let xv = Simd$[u32, 4u]::unaligned_load(xp);
             let vv = Simd$[u32, 4u]::unaligned_load(@offset(vj, off));
-            Simd$[u32, 4u]::unaligned_store(xp, Simd$[u32, 4u]::bit_xor(xv, vv));
+            xv->bit_xor(vv)->unaligned_store(xp);
             set k = *k + 4u;
         }
         scrypt_block_mix(x, y, r);

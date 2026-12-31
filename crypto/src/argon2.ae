@@ -95,10 +95,10 @@ func argon2_perm_p_ptr(v: &u64) {
     set r2 = Simd$[u64, 4u]::rotate_left$[2u](*r2);
     set r3 = Simd$[u64, 4u]::rotate_left$[1u](*r3);
 
-    Simd$[u64, 4u]::unaligned_store(v, *r0);
-    Simd$[u64, 4u]::unaligned_store(@offset(v, 4i), *r1);
-    Simd$[u64, 4u]::unaligned_store(@offset(v, 8i), *r2);
-    Simd$[u64, 4u]::unaligned_store(@offset(v, 12i), *r3);
+    (*r0)->unaligned_store(v);
+    (*r1)->unaligned_store(@offset(v, 4i));
+    (*r2)->unaligned_store(@offset(v, 8i));
+    (*r3)->unaligned_store(@offset(v, 12i));
 }
 
 @internal
@@ -112,8 +112,8 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
             Simd$[u64, 4u]::unaligned_load(@offset(x, off)),
             Simd$[u64, 4u]::unaligned_load(@offset(y, off))
         );
-        Simd$[u64, 4u]::unaligned_store(r[*i], rv);
-        Simd$[u64, 4u]::unaligned_store(q[*i], rv);
+        rv->unaligned_store(r[*i]);
+        rv->unaligned_store(q[*i]);
         set i = *i + 4u;
     }
 
@@ -153,7 +153,7 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
             let dv = Simd$[u64, 4u]::unaligned_load(dp);
             let rv = Simd$[u64, 4u]::unaligned_load(r[*i]);
             let qv = Simd$[u64, 4u]::unaligned_load(q[*i]);
-            Simd$[u64, 4u]::unaligned_store(dp, Simd$[u64, 4u]::bit_xor(Simd$[u64, 4u]::bit_xor(dv, rv), qv));
+            dv->bit_xor(rv)->bit_xor(qv)->unaligned_store(dp);
             set i = *i + 4u;
         }
     } else {
@@ -161,7 +161,7 @@ func argon2_compress_block(dst: &u64, x: &readonly u64, y: &readonly u64, with_x
             let dp = @offset(dst, @itoi(isize, *i));
             let rv = Simd$[u64, 4u]::unaligned_load(r[*i]);
             let qv = Simd$[u64, 4u]::unaligned_load(q[*i]);
-            Simd$[u64, 4u]::unaligned_store(dp, Simd$[u64, 4u]::bit_xor(rv, qv));
+            rv->bit_xor(qv)->unaligned_store(dp);
             set i = *i + 4u;
         }
     }

@@ -14,7 +14,7 @@ func PageProtect::equal(left: PageProtect, right: PageProtect): bool {
 }
 
 @public
-func PageProtect::format(w: &Writer, protect: PageProtect, spec: String): Status {
+func PageProtect::format(protect: PageProtect, w: &Writer, spec: String): Status {
     if (spec.len != 0u) {
         return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
     }

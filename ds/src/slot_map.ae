@@ -1,0 +1,554 @@
+// Owned, allocator-managed generational slot map (ds::SlotMap$[T] + ds::SlotKey).
+//
+// Design invariants:
+// - `SlotKey` packs `(idx: u32, gen: u32)`; occupied slots strictly carry odd generations (`gen & 1 == 1`),
+//   while vacant/retired slots and `SlotKey::null()` (`@zeroed(SlotKey)`) carry even generations.
+// - Removing an entry increments its generation to even and links it into an intrusive free list via
+//   `union SlotPayload$[T]`. If generation wraps to `0_u32`, the slot is permanently retired to prevent ABA.
+// - `SlotKey` implements `equal`, `compare`, `hash`, `format`, and `to_u64` / `from_u64` for C ABI handles.
+// - Strict `new` <-> `destroy` ownership duality (idempotent `destroy`; `*_with` callbacks for owned elements).
+
+@internal
+let SLOT_FREE_NONE: u32 = 0xFFFF_FFFF_u32;
+
+/// 代际句柄键（高 32 位为代数 `generation`，低 32 位为槽位下标 `index`；全零为空句柄）。
+@public
+struct SlotKey {
+    @internal idx: u32,
+    @internal gen: u32,
+}
+
+/// 槽位映射只读条目视图（句柄键与值的只读引用）。
+@public
+struct SlotEntryRef$[T] {
+    key: SlotKey,
+    value: &readonly T,
+}
+
+/// 槽位映射可变条目视图（句柄键与值的可变引用）。
+@public
+struct SlotEntryMut$[T] {
+    key: SlotKey,
+    value: &T,
+}
+
+@internal
+union SlotPayload$[T] {
+    value: T,
+    next_free: u32,
+}
+
+@internal
+struct SlotCell$[T] {
+    gen: u32,
+    payload: SlotPayload$[T],
+}
+
+/// 显式分配器管理的代际句柄槽位映射（以稳定 `SlotKey` 替代裸指针，防止释放后误用与 ABA 冲突）。
+///
+/// ## Ownership
+/// 由 `SlotMap$[T]::new` / `new_with_cap` 构造，使用完毕须调用 `SlotMap$[T]::destroy`
+/// （或嵌套拥有型元素调用 `destroy_with`）归还底层内存；销毁操作幂等。
+@public
+struct SlotMap$[T] {
+    @internal slots: List$[SlotCell$[T]],
+    @internal live_len: usize,
+    @internal free_head: u32,
+}
+
+/// 槽位映射只读游标迭代器。
+@public
+struct SlotMapIter$[T] {
+    @internal slots: View$[SlotCell$[T]],
+    @internal index: usize,
+    @internal rem_len: usize,
+}
+
+/// 槽位映射可变游标迭代器。
+@public
+struct SlotMapIterMut$[T] {
+    @internal slots: Slice$[SlotCell$[T]],
+    @internal index: usize,
+    @internal rem_len: usize,
+}
+
+// =========================================================================
+// SlotKey API & standard value contracts
+// =========================================================================
+
+/// 返回空句柄（全零表示，永不匹配任何有效槽位）。
+@public
+func SlotKey::null(): SlotKey {
+    return SlotKey{ idx = 0_u32, gen = 0_u32 };
+}
+
+/// 判断句柄是否为空或无效偶数代数。
+@public
+func SlotKey::is_null(k: SlotKey): bool {
+    return (k.gen & 1_u32) == 0_u32;
+}
+
+/// 返回句柄对应的槽位下标。
+@public
+func SlotKey::index(k: SlotKey): u32 {
+    return k.idx;
+}
+
+/// 返回句柄对应的代数版本号。
+@public
+func SlotKey::generation(k: SlotKey): u32 {
+    return k.gen;
+}
+
+/// 将句柄打包为 64 位无符号整数（便于跨 C ABI 传递）。
+@public
+func SlotKey::to_u64(k: SlotKey): u64 {
+    return (@itoi(u64, k.gen) << 32u) | @itoi(u64, k.idx);
+}
+
+/// 从 64 位无符号整数解包还原句柄。
+@public
+func SlotKey::from_u64(raw: u64): SlotKey {
+    return SlotKey{
+        idx = @itoi(u32, raw & 0xFFFF_FFFF_u64),
+        gen = @itoi(u32, raw >> 32u),
+    };
+}
+
+@public
+func SlotKey::equal(left: SlotKey, right: SlotKey): bool {
+    return left.idx == right.idx && left.gen == right.gen;
+}
+
+@public
+func SlotKey::compare(left: SlotKey, right: SlotKey): Ordering {
+    let ord = u32::compare(left.idx, right.idx);
+    if (!(ord is ::Equal)) {
+        return ord;
+    }
+    return u32::compare(left.gen, right.gen);
+}
+
+@public
+func SlotKey::hash(k: SlotKey, h: &Hasher) {
+    h->write_u64(k->to_u64());
+}
+
+@public
+func SlotKey::format(k: SlotKey, w: &Writer, spec: String): Status {
+    if (spec.len != 0u) {
+        return Status::Error{ Error::from_kind(ErrorKind::InvalidFormat) };
+    }
+    let st1 = w->write_string("SlotKey(");
+    if (st1 is ::Error) {
+        return st1;
+    }
+    let st2 = k.idx->format(w, "");
+    if (st2 is ::Error) {
+        return st2;
+    }
+    let st3 = w->write_byte(b':');
+    if (st3 is ::Error) {
+        return st3;
+    }
+    let st4 = k.gen->format(w, "");
+    if (st4 is ::Error) {
+        return st4;
+    }
+    return w->write_byte(b')');
+}
+
+// =========================================================================
+// Internal helpers
+// =========================================================================
+
+@internal
+func slot_is_occupied(gen: u32): bool {
+    return (gen & 1_u32) == 1_u32;
+}
+
+@internal
+func slotmap_lookup_index$[T](m: &readonly SlotMap$[T], key: SlotKey): Option$[usize] {
+    if (!slot_is_occupied(key.gen)) {
+        return Option$[usize]::None;
+    }
+    let idx = @itoi(usize, key.idx);
+    if (idx >= m.slots->len()) {
+        return Option$[usize]::None;
+    }
+    let cell = m.slots->at_ref(idx);
+    if (*cell.gen != key.gen) {
+        return Option$[usize]::None;
+    }
+    return Option$[usize]::Some{ idx };
+}
+
+@internal
+func slotmap_alloc_slot$[T](m: &SlotMap$[T]): Result$[SlotKey] {
+    let head = *m.free_head;
+    if (head != SLOT_FREE_NONE) {
+        let cell = m.slots->at(@itoi(usize, head));
+        set m.free_head = *(cell.payload.next_free);
+        let next_gen = *cell.gen + 1_u32;
+        set cell.gen = next_gen;
+        set m.live_len = *m.live_len + 1u;
+        return Result$[SlotKey]::Value{ SlotKey{ idx = head, gen = next_gen } };
+    }
+    let cur_slots = m.slots->len();
+    if (cur_slots >= @itoi(usize, SLOT_FREE_NONE)) {
+        return Result$[SlotKey]::Error{ Error::from_kind(ErrorKind::LimitExceeded) };
+    }
+    match (m.slots->push_uninit())
+    ::Value as cell {
+        set cell.gen = 1_u32;
+        set m.live_len = *m.live_len + 1u;
+        return Result$[SlotKey]::Value{
+            SlotKey{ idx = @itoi(u32, cur_slots), gen = 1_u32 },
+        };
+    }
+    ::Error as err {
+        return Result$[SlotKey]::Error{ err };
+    }
+}
+
+@internal
+func slotmap_vacate_cell$[T](m: &SlotMap$[T], idx: usize) {
+    let cell = m.slots->at(idx);
+    let next_gen = *cell.gen + 1_u32;
+    set cell.gen = next_gen;
+    if (next_gen != 0_u32) {
+        set cell.payload = SlotPayload$[T]{ next_free = *m.free_head };
+        set m.free_head = @itoi(u32, idx);
+    }
+    set m.live_len = *m.live_len - 1u;
+}
+
+// =========================================================================
+// Construction & destruction
+// =========================================================================
+
+/// 构造一个绑定 `alloc` 的空槽位映射（零堆分配）。
+@public
+func SlotMap$[T]::new(alloc: Allocator): SlotMap$[T] {
+    return SlotMap$[T]{
+        slots = List$[SlotCell$[T]]::new(alloc),
+        live_len = 0u,
+        free_head = SLOT_FREE_NONE,
+    };
+}
+
+/// 构造一个绑定 `alloc` 且预分配至少 `cap` 个槽位容量的空槽位映射。
+@public
+func SlotMap$[T]::new_with_cap(alloc: Allocator, cap: usize): Result$[SlotMap$[T]] {
+    match (List$[SlotCell$[T]]::new_with_cap(alloc, cap))
+    ::Value as slots {
+        return Result$[SlotMap$[T]]::Value{
+            SlotMap$[T]{
+                slots = slots,
+                live_len = 0u,
+                free_head = SLOT_FREE_NONE,
+            },
+        };
+    }
+    ::Error as err {
+        return Result$[SlotMap$[T]]::Error{ err };
+    }
+}
+
+/// 销毁槽位映射并归还底层内存（幂等，不隐式析构单个元素）。
+@public
+func SlotMap$[T]::destroy(m: &SlotMap$[T]) {
+    m.slots->destroy();
+    set m.live_len = 0u;
+    set m.free_head = SLOT_FREE_NONE;
+}
+
+/// 先逐个对存活元素调用 `elem_destroy` 清理，再释放底层内存（幂等）。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func SlotMap$[T]::destroy_with(m: &SlotMap$[T], elem_destroy: &func(&T)) {
+    m->clear_with(elem_destroy);
+    m->destroy();
+}
+
+// =========================================================================
+// Inspection & capacity management
+// =========================================================================
+
+/// 返回当前存活元素个数。
+@public
+func SlotMap$[T]::len(m: &readonly SlotMap$[T]): usize {
+    return *m.live_len;
+}
+
+/// 返回底层已分配槽位容量。
+@public
+func SlotMap$[T]::cap(m: &readonly SlotMap$[T]): usize {
+    return m.slots->cap();
+}
+
+/// 判断是否没有存活元素。
+@public
+func SlotMap$[T]::is_empty(m: &readonly SlotMap$[T]): bool {
+    return *m.live_len == 0u;
+}
+
+/// 返回绑定的分配器副本。
+@public
+func SlotMap$[T]::allocator(m: &readonly SlotMap$[T]): Allocator {
+    return m.slots->allocator();
+}
+
+/// 预留至少还能额外插入 `additional` 个槽位的底层容量。
+@public
+func SlotMap$[T]::reserve(m: &SlotMap$[T], additional: usize): Status {
+    return m.slots->reserve(additional);
+}
+
+/// 清空全部存活元素（递增所有原存活槽位代数使旧句柄立即失效，保留底层容量）。
+@public
+func SlotMap$[T]::clear(m: &SlotMap$[T]) {
+    let total = m.slots->len();
+    let i = var 0u;
+    while (*i < total) {
+        let cell = m.slots->at(*i);
+        if (slot_is_occupied(*cell.gen)) {
+            slotmap_vacate_cell$[T](m, *i);
+        }
+        set i = *i + 1u;
+    }
+}
+
+/// 先对全部存活元素调用 `elem_destroy`，再清空并使全部旧句柄失效。
+///
+/// ## Traps
+/// 当 `elem_destroy` 为空函数指针时触发 `trap`。
+@public
+func SlotMap$[T]::clear_with(m: &SlotMap$[T], elem_destroy: &func(&T)) {
+    if (elem_destroy == @null(&func(&T))) {
+        trap("SlotMap::clear_with: invalid argument: elem_destroy is null");
+    }
+    let total = m.slots->len();
+    let i = var 0u;
+    while (*i < total) {
+        let cell = m.slots->at(*i);
+        if (slot_is_occupied(*cell.gen)) {
+            elem_destroy(cell.payload.value);
+            slotmap_vacate_cell$[T](m, *i);
+        }
+        set i = *i + 1u;
+    }
+}
+
+// =========================================================================
+// Lookup, insert & remove
+// =========================================================================
+
+/// 判断句柄 `key` 当前是否指向存活条目。
+@public
+func SlotMap$[T]::contain(m: &readonly SlotMap$[T], key: SlotKey): bool {
+    return slotmap_lookup_index$[T](m, key) is ::Some;
+}
+
+/// 按值读取句柄 `key` 对应的元素；句柄无效或已过期时返回 `Option::None`。
+@public
+func SlotMap$[T]::get(m: &readonly SlotMap$[T], key: SlotKey): Option$[T] {
+    match (slotmap_lookup_index$[T](m, key))
+    ::Some as idx {
+        return Option$[T]::Some{ *(m.slots->at_ref(idx).payload.value) };
+    }
+    ::None {
+        return Option$[T]::None;
+    }
+}
+
+/// 获取句柄 `key` 对应元素的只读引用（零拷贝）；无效或已过期时返回 `Option::None`。
+@public
+func SlotMap$[T]::get_ref(m: &readonly SlotMap$[T], key: SlotKey): Option$[&readonly T] {
+    match (slotmap_lookup_index$[T](m, key))
+    ::Some as idx {
+        return Option$[&readonly T]::Some{ m.slots->at_ref(idx).payload.value };
+    }
+    ::None {
+        return Option$[&readonly T]::None;
+    }
+}
+
+/// 获取句柄 `key` 对应元素的可变引用（零拷贝）；无效或已过期时返回 `Option::None`。
+@public
+func SlotMap$[T]::get_mut(m: &SlotMap$[T], key: SlotKey): Option$[&T] {
+    match (slotmap_lookup_index$[T](m, key))
+    ::Some as idx {
+        return Option$[&T]::Some{ m.slots->at(idx).payload.value };
+    }
+    ::None {
+        return Option$[&T]::None;
+    }
+}
+
+/// 插入元素 `value` 并返回其唯一代际句柄 `SlotKey`。
+@public
+func SlotMap$[T]::insert(m: &SlotMap$[T], value: T): Result$[SlotKey] {
+    match (slotmap_alloc_slot$[T](m))
+    ::Value as key {
+        let cell = m.slots->at(@itoi(usize, key.idx));
+        set cell.payload = SlotPayload$[T]{ value = value };
+        return Result$[SlotKey]::Value{ key };
+    }
+    ::Error as err {
+        return Result$[SlotKey]::Error{ err };
+    }
+}
+
+/// 分配一个按字节清零的新槽位，返回句柄与可变引用（便于大结构体零拷贝原地初始化）。
+@public
+func SlotMap$[T]::insert_zeroed(m: &SlotMap$[T]): Result$[SlotEntryMut$[T]] {
+    match (slotmap_alloc_slot$[T](m))
+    ::Value as key {
+        let cell = m.slots->at(@itoi(usize, key.idx));
+        let vp = cell.payload.value;
+        Memory::zero$[T](vp, 1u);
+        return Result$[SlotEntryMut$[T]]::Value{
+            SlotEntryMut$[T]{ key = key, value = vp },
+        };
+    }
+    ::Error as err {
+        return Result$[SlotEntryMut$[T]]::Error{ err };
+    }
+}
+
+/// 删除句柄 `key` 对应的元素并返回其旧值（旧句柄立即失效）；句柄无效时返回 `Option::None`。
+@public
+func SlotMap$[T]::remove(m: &SlotMap$[T], key: SlotKey): Option$[T] {
+    match (slotmap_lookup_index$[T](m, key))
+    ::Some as idx {
+        let removed = *(m.slots->at(idx).payload.value);
+        slotmap_vacate_cell$[T](m, idx);
+        return Option$[T]::Some{ removed };
+    }
+    ::None {
+        return Option$[T]::None;
+    }
+}
+
+// =========================================================================
+// Iteration & filtering
+// =========================================================================
+
+/// 创建只读游标迭代器。
+@public
+func SlotMap$[T]::iter(m: &readonly SlotMap$[T]): SlotMapIter$[T] {
+    return SlotMapIter$[T]{
+        slots = m.slots->as_view(),
+        index = 0u,
+        rem_len = *m.live_len,
+    };
+}
+
+/// 返回剩余未访问的存活条目数。
+@public
+func SlotMapIter$[T]::remaining(it: &readonly SlotMapIter$[T]): usize {
+    return *it.rem_len;
+}
+
+/// 前进并返回下一个只读条目视图；遍历完成时返回 `Option::None`。
+@public
+func SlotMapIter$[T]::next(it: &SlotMapIter$[T]): Option$[SlotEntryRef$[T]] {
+    if (*it.rem_len == 0u) {
+        return Option$[SlotEntryRef$[T]]::None;
+    }
+    let slots = *it.slots;
+    let idx = var *it.index;
+    while (*idx < slots.len) {
+        let cell = @offset(slots.data, *idx);
+        let g = *cell.gen;
+        if (slot_is_occupied(g)) {
+            set it.index = *idx + 1u;
+            set it.rem_len = *it.rem_len - 1u;
+            return Option$[SlotEntryRef$[T]]::Some{
+                SlotEntryRef$[T]{
+                    key = SlotKey{ idx = @itoi(u32, *idx), gen = g },
+                    value = cell.payload.value,
+                },
+            };
+        }
+        set idx = *idx + 1u;
+    }
+    set it.index = slots.len;
+    set it.rem_len = 0u;
+    return Option$[SlotEntryRef$[T]]::None;
+}
+
+/// 创建可变游标迭代器。
+@public
+func SlotMap$[T]::iter_mut(m: &SlotMap$[T]): SlotMapIterMut$[T] {
+    return SlotMapIterMut$[T]{
+        slots = m.slots->as_slice(),
+        index = 0u,
+        rem_len = *m.live_len,
+    };
+}
+
+/// 返回剩余未访问的存活条目数。
+@public
+func SlotMapIterMut$[T]::remaining(it: &readonly SlotMapIterMut$[T]): usize {
+    return *it.rem_len;
+}
+
+/// 前进并返回下一个可变条目视图；遍历完成时返回 `Option::None`。
+@public
+func SlotMapIterMut$[T]::next(it: &SlotMapIterMut$[T]): Option$[SlotEntryMut$[T]] {
+    if (*it.rem_len == 0u) {
+        return Option$[SlotEntryMut$[T]]::None;
+    }
+    let slots = *it.slots;
+    let idx = var *it.index;
+    while (*idx < slots.len) {
+        let cell = @offset(slots.data, *idx);
+        let g = *cell.gen;
+        if (slot_is_occupied(g)) {
+            set it.index = *idx + 1u;
+            set it.rem_len = *it.rem_len - 1u;
+            return Option$[SlotEntryMut$[T]]::Some{
+                SlotEntryMut$[T]{
+                    key = SlotKey{ idx = @itoi(u32, *idx), gen = g },
+                    value = cell.payload.value,
+                },
+            };
+        }
+        set idx = *idx + 1u;
+    }
+    set it.index = slots.len;
+    set it.rem_len = 0u;
+    return Option$[SlotEntryMut$[T]]::None;
+}
+
+/// 原地过滤：仅保留使 `pred(ctx, key, value)` 返回 `true` 的存活条目（被移除条目的旧句柄立即失效，不隐式析构元素）。
+///
+/// ## Traps
+/// 当 `pred` 为空函数指针时触发 `trap`。
+@public
+func SlotMap$[T]::retain(
+    m: &SlotMap$[T],
+    ctx: &Opaque,
+    pred: &func(&Opaque, SlotKey, &T): bool
+) {
+    if (pred == @null(&func(&Opaque, SlotKey, &T): bool)) {
+        trap("SlotMap::retain: invalid argument: pred is null");
+    }
+    let total = m.slots->len();
+    let i = var 0u;
+    while (*i < total) {
+        let cell = m.slots->at(*i);
+        let g = *cell.gen;
+        if (slot_is_occupied(g)) {
+            let key = SlotKey{ idx = @itoi(u32, *i), gen = g };
+            if (!pred(ctx, key, cell.payload.value)) {
+                slotmap_vacate_cell$[T](m, *i);
+            }
+        }
+        set i = *i + 1u;
+    }
+}

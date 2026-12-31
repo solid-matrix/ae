@@ -626,7 +626,7 @@ func xxh3_acc_4lanes(acc_ptr: &u64, stripe: &readonly u8, secret: &readonly u8) 
         Simd$[u64, 4u]::shift_right(dk, 32u)
     );
     let out_v = Simd$[u64, 4u]::add(Simd$[u64, 4u]::add(acc_v, swapped), prod);
-    Simd$[u64, 4u]::unaligned_store(acc_ptr, out_v);
+    out_v->unaligned_store(acc_ptr);
 }
 
 @internal
@@ -642,12 +642,12 @@ func xxh3_scramble_acc(acc: &Array$[u64, 8u], secret: &readonly u8) {
     let v0 = Simd$[u64, 4u]::unaligned_load(acc[0u]);
     let k0 = Simd$[u64, 4u]::unaligned_load(@bitcast(&readonly u64, secret));
     let m0 = Simd$[u64, 4u]::bit_xor(Simd$[u64, 4u]::bit_xor(v0, Simd$[u64, 4u]::shift_right(v0, 47u)), k0);
-    Simd$[u64, 4u]::unaligned_store(acc[0u], Simd$[u64, 4u]::mul(m0, p32));
+    m0->mul(p32)->unaligned_store(acc[0u]);
 
     let v1 = Simd$[u64, 4u]::unaligned_load(acc[4u]);
     let k1 = Simd$[u64, 4u]::unaligned_load(@bitcast(&readonly u64, @offset(secret, 32i)));
     let m1 = Simd$[u64, 4u]::bit_xor(Simd$[u64, 4u]::bit_xor(v1, Simd$[u64, 4u]::shift_right(v1, 47u)), k1);
-    Simd$[u64, 4u]::unaligned_store(acc[4u], Simd$[u64, 4u]::mul(m1, p32));
+    m1->mul(p32)->unaligned_store(acc[4u]);
 }
 
 @internal
