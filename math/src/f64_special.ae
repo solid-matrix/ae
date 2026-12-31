@@ -33,7 +33,7 @@ let SPEC_ERF1_HI: f64 = @bitcast(f64, 0x3FEA_F767_A741_088B_u64);
 
 // ERF1: erf(x) = x + x * P(x^2) / Q(x^2) on [0, 0.84375] (<= 1 ULP)
 @internal @const
-let ERF1_P: &readonly [6u]f64 = var [6u]f64{
+let ERF1_P: &readonly Array$[f64, 6u] = var Array$[f64, 6u]{
     @bitcast(f64, 0x3FC0_6EBA_8214_DB69_u64),
     @bitcast(f64, 0xBFD4_4F49_8D62_3F2B_u64),
     @bitcast(f64, 0xBFA8_52DC_ECCA_AB06_u64),
@@ -43,7 +43,7 @@ let ERF1_P: &readonly [6u]f64 = var [6u]f64{
 };
 
 @internal @const
-let ERF1_Q: &readonly [5u]f64 = var [5u]f64{
+let ERF1_Q: &readonly Array$[f64, 5u] = var Array$[f64, 5u]{
     @bitcast(f64, 0x3FDD_4E85_785A_9F41_u64),
     @bitcast(f64, 0x3FB7_B594_FC98_DD9C_u64),
     @bitcast(f64, 0x3F85_6B26_8405_FD52_u64),
@@ -53,7 +53,7 @@ let ERF1_Q: &readonly [5u]f64 = var [5u]f64{
 
 // ERF2: erf(1 + s) = SPEC_ERF1_HI + P(s) / Q(s) on s in [-0.15625, 0.25]
 @internal @const
-let ERF2_P: &readonly [7u]f64 = var [7u]f64{
+let ERF2_P: &readonly Array$[f64, 7u] = var Array$[f64, 7u]{
     @bitcast(f64, 0xBC7C_39E3_0B24_D87A_u64),
     @bitcast(f64, 0x3FDA_911F_096F_BC28_u64),
     @bitcast(f64, 0xBFD7_BF01_48DF_074C_u64),
@@ -64,7 +64,7 @@ let ERF2_P: &readonly [7u]f64 = var [7u]f64{
 };
 
 @internal @const
-let ERF2_Q: &readonly [6u]f64 = var [6u]f64{
+let ERF2_Q: &readonly Array$[f64, 6u] = var Array$[f64, 6u]{
     @bitcast(f64, 0x3FBB_2E5A_99EC_E0E8_u64),
     @bitcast(f64, 0x3FE1_3674_F74D_FCCE_u64),
     @bitcast(f64, 0x3FB2_17FD_689C_B321_u64),
@@ -75,7 +75,7 @@ let ERF2_Q: &readonly [6u]f64 = var [6u]f64{
 
 // ERFCA: x * exp(x^2) * erfc(x) = P(t) / Q(t) where t = 1/x^2, x in [1.25, 2.857142857]
 @internal @const
-let ERFCA_P: &readonly [8u]f64 = var [8u]f64{
+let ERFCA_P: &readonly Array$[f64, 8u] = var Array$[f64, 8u]{
     @bitcast(f64, 0x3FE2_0DD7_4E94_C4A9_u64),
     @bitcast(f64, 0x4022_E9B7_AD7C_BC1D_u64),
     @bitcast(f64, 0x404B_5538_7EFA_E4D9_u64),
@@ -87,7 +87,7 @@ let ERFCA_P: &readonly [8u]f64 = var [8u]f64{
 };
 
 @internal @const
-let ERFCA_Q: &readonly [7u]f64 = var [7u]f64{
+let ERFCA_Q: &readonly Array$[f64, 7u] = var Array$[f64, 7u]{
     @bitcast(f64, 0x4031_42DC_3C53_E81E_u64),
     @bitcast(f64, 0x405A_317B_E5AF_8D5F_u64),
     @bitcast(f64, 0x4071_A661_AF18_263A_u64),
@@ -99,7 +99,7 @@ let ERFCA_Q: &readonly [7u]f64 = var [7u]f64{
 
 // ERFCB: x * exp(x^2) * erfc(x) = P(t) / Q(t) where t = 1/x^2, x in [2.857142857, 28.0]
 @internal @const
-let ERFCB_P: &readonly [7u]f64 = var [7u]f64{
+let ERFCB_P: &readonly Array$[f64, 7u] = var Array$[f64, 7u]{
     @bitcast(f64, 0x3FE2_0DD7_5042_9B6D_u64),
     @bitcast(f64, 0x402D_300D_F42F_C933_u64),
     @bitcast(f64, 0x4060_2F0F_8652_C137_u64),
@@ -110,7 +110,7 @@ let ERFCB_P: &readonly [7u]f64 = var [7u]f64{
 };
 
 @internal @const
-let ERFCB_Q: &readonly [6u]f64 = var [6u]f64{
+let ERFCB_Q: &readonly Array$[f64, 6u] = var Array$[f64, 6u]{
     @bitcast(f64, 0x403A_5DEF_96AB_23F9_u64),
     @bitcast(f64, 0x406E_3D41_3999_B0EB_u64),
     @bitcast(f64, 0x408D_D969_4E4B_F0D2_u64),
@@ -121,7 +121,7 @@ let ERFCB_Q: &readonly [6u]f64 = var [6u]f64{
 
 // LG1: lgamma(1 + s) = s * (s - 1) * P(s) / Q(s) on s in [-0.25, 0.5]
 @internal @const
-let LG1_P: &readonly [7u]f64 = var [7u]f64{
+let LG1_P: &readonly Array$[f64, 7u] = var Array$[f64, 7u]{
     @bitcast(f64, 0x3FE2_788C_FC6F_B619_u64),
     @bitcast(f64, 0x3FF8_DB49_0961_94F4_u64),
     @bitcast(f64, 0x3FF8_A881_714F_41A8_u64),
@@ -132,7 +132,7 @@ let LG1_P: &readonly [7u]f64 = var [7u]f64{
 };
 
 @internal @const
-let LG1_Q: &readonly [6u]f64 = var [6u]f64{
+let LG1_Q: &readonly Array$[f64, 6u] = var Array$[f64, 6u]{
     @bitcast(f64, 0x4008_EE38_5C51_7B6B_u64),
     @bitcast(f64, 0x400D_CC4B_A70A_3DF5_u64),
     @bitcast(f64, 0x4001_1002_FD75_259C_u64),
@@ -143,7 +143,7 @@ let LG1_Q: &readonly [6u]f64 = var [6u]f64{
 
 // LG2: lgamma(2 + s) = s * (s + 1) * P(s) / Q(s) on s in [-0.5, 0.5]
 @internal @const
-let LG2_P: &readonly [8u]f64 = var [8u]f64{
+let LG2_P: &readonly Array$[f64, 8u] = var Array$[f64, 8u]{
     @bitcast(f64, 0x3FDB_0EE6_0720_93CE_u64),
     @bitcast(f64, 0x3FE6_1623_C4DE_7E98_u64),
     @bitcast(f64, 0x3FDC_18CB_C356_8564_u64),
@@ -155,7 +155,7 @@ let LG2_P: &readonly [8u]f64 = var [8u]f64{
 };
 
 @internal @const
-let LG2_Q: &readonly [7u]f64 = var [7u]f64{
+let LG2_Q: &readonly Array$[f64, 7u] = var Array$[f64, 7u]{
     @bitcast(f64, 0x3FFD_EAAD_D616_56D3_u64),
     @bitcast(f64, 0x3FF6_7718_022F_6AE5_u64),
     @bitcast(f64, 0x3FE1_4AA4_A333_1821_u64),
@@ -232,7 +232,7 @@ let SPEC_LN_1P5_LO: f64 = @bitcast(f64, 0xBC4A_92E5_1321_7F5C_u64);
 
 // Exact factorials 0! .. 22! (all fit in f64 with 0 ULP error)
 @internal @const
-let FACT_F64: &readonly [23u]f64 = var [23u]f64{
+let FACT_F64: &readonly Array$[f64, 23u] = var Array$[f64, 23u]{
     1.0_f64,
     1.0_f64,
     2.0_f64,
@@ -259,41 +259,41 @@ let FACT_F64: &readonly [23u]f64 = var [23u]f64{
 };
 
 @internal
-func eval_rat_6_5(x: f64, p: &readonly [6u]f64, q: &readonly [5u]f64): f64 {
+func eval_rat_6_5(x: f64, p: &readonly Array$[f64, 6u], q: &readonly Array$[f64, 5u]): f64 {
     let vx = Simd$[f64, 2u]::splat(x);
-    let v = var Simd$[f64, 2u]::from_array([2u]f64{ *(p[5u]), *(q[4u]) });
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[4u]), *(q[3u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[3u]), *(q[2u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[2u]), *(q[1u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[1u]), *(q[0u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[0u]), 1.0_f64 }));
+    let v = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[5u]), *(q[4u]) });
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[4u]), *(q[3u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[3u]), *(q[2u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[2u]), *(q[1u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[1u]), *(q[0u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[0u]), 1.0_f64 }));
     return Simd$[f64, 2u]::extract(*v, 0u) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 
 @internal
-func eval_rat_7_6(x: f64, p: &readonly [7u]f64, q: &readonly [6u]f64): f64 {
+func eval_rat_7_6(x: f64, p: &readonly Array$[f64, 7u], q: &readonly Array$[f64, 6u]): f64 {
     let vx = Simd$[f64, 2u]::splat(x);
-    let v = var Simd$[f64, 2u]::from_array([2u]f64{ *(p[6u]), *(q[5u]) });
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[5u]), *(q[4u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[4u]), *(q[3u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[3u]), *(q[2u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[2u]), *(q[1u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[1u]), *(q[0u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[0u]), 1.0_f64 }));
+    let v = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[6u]), *(q[5u]) });
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[5u]), *(q[4u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[4u]), *(q[3u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[3u]), *(q[2u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[2u]), *(q[1u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[1u]), *(q[0u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[0u]), 1.0_f64 }));
     return Simd$[f64, 2u]::extract(*v, 0u) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 
 @internal
-func eval_rat_8_7(x: f64, p: &readonly [8u]f64, q: &readonly [7u]f64): f64 {
+func eval_rat_8_7(x: f64, p: &readonly Array$[f64, 8u], q: &readonly Array$[f64, 7u]): f64 {
     let vx = Simd$[f64, 2u]::splat(x);
-    let v = var Simd$[f64, 2u]::from_array([2u]f64{ *(p[7u]), *(q[6u]) });
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[6u]), *(q[5u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[5u]), *(q[4u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[4u]), *(q[3u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[3u]), *(q[2u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[2u]), *(q[1u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[1u]), *(q[0u]) }));
-    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array([2u]f64{ *(p[0u]), 1.0_f64 }));
+    let v = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[7u]), *(q[6u]) });
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[6u]), *(q[5u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[5u]), *(q[4u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[4u]), *(q[3u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[3u]), *(q[2u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[2u]), *(q[1u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[1u]), *(q[0u]) }));
+    set v = Simd$[f64, 2u]::mul_add(vx, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ *(p[0u]), 1.0_f64 }));
     return Simd$[f64, 2u]::extract(*v, 0u) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 

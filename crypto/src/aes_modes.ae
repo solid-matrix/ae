@@ -8,15 +8,15 @@
 
 @internal
 struct AesCtrCore {
-    rk: [60u]u32,
+    rk: Array$[u32, 60u],
     nr: usize,
-    counter: [16u]u8,
-    buf: [16u]u8,
+    counter: Array$[u8, 16u],
+    buf: Array$[u8, 16u],
     buf_pos: usize,
 }
 
 @internal
-func aes_ctr_inc_be128(counter: &[16u]u8) {
+func aes_ctr_inc_be128(counter: &Array$[u8, 16u]) {
     let i = var 16u;
     while (*i > 0u) {
         set i = *i - 1u;
@@ -49,7 +49,7 @@ func aes_ctr_apply(c: &AesCtrCore, data: Slice$[u8]) {
         let dv = Simd$[u8, 16u]::unaligned_load(dp);
         let kv = Simd$[u8, 16u]::unaligned_load(ks[0u]);
         Simd$[u8, 16u]::unaligned_store(dp, Simd$[u8, 16u]::bit_xor(dv, kv));
-        secure_zero$[[16u]u8](ks);
+        secure_zero$[Array$[u8, 16u]](ks);
         set i = *i + 16u;
     }
     let rem = data.len - *i;
@@ -67,12 +67,12 @@ func aes_ctr_apply(c: &AesCtrCore, data: Slice$[u8]) {
 }
 
 @internal
-func aes_cbc_encrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: Slice$[u8]): Status {
+func aes_cbc_encrypt_core(rk: &readonly Array$[u32, 60u], nr: usize, iv: Array$[u8, 16u], data: Slice$[u8]): Status {
     if ((data.len & 15u) != 0u) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let prev = var iv;
-    let blk = var @uninit([16u]u8);
+    let blk = var @uninit(Array$[u8, 16u]);
     let offset = var 0u;
     while (*offset < data.len) {
         let dp = @offset(data.data, @itoi(isize, *offset));
@@ -85,17 +85,17 @@ func aes_cbc_encrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: 
         Memory::copy_bytes(dp, prev[0u], 16u);
         set offset = *offset + 16u;
     }
-    secure_zero$[[16u]u8](blk);
+    secure_zero$[Array$[u8, 16u]](blk);
     return Status::Success;
 }
 
 @internal
-func aes_cbc_decrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: Slice$[u8]): Status {
+func aes_cbc_decrypt_core(rk: &readonly Array$[u32, 60u], nr: usize, iv: Array$[u8, 16u], data: Slice$[u8]): Status {
     if ((data.len & 15u) != 0u) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let prev = var iv;
-    let ct_blk = var @uninit([16u]u8);
+    let ct_blk = var @uninit(Array$[u8, 16u]);
     let offset = var 0u;
     while (*offset < data.len) {
         let dp = @offset(data.data, @itoi(isize, *offset));
@@ -107,7 +107,7 @@ func aes_cbc_decrypt_core(rk: &readonly [60u]u32, nr: usize, iv: [16u]u8, data: 
         );
         Simd$[u8, 16u]::unaligned_store(dp, pt);
         set prev = *ct_blk;
-        secure_zero$[[16u]u8](dec);
+        secure_zero$[Array$[u8, 16u]](dec);
         set offset = *offset + 16u;
     }
     return Status::Success;
@@ -135,10 +135,10 @@ let Aes128Ctr::IV_SIZE: usize = 16u;
 
 /// 使用 16 字节密钥与 16 字节初始计数器构造 AES-128-CTR 流密码。
 @public
-func Aes128Ctr::make(key: [16u]u8, iv: [16u]u8): Aes128Ctr {
+func Aes128Ctr::make(key: Array$[u8, 16u], iv: Array$[u8, 16u]): Aes128Ctr {
     let c = var Aes128::make(key);
     let res = Aes128Ctr{
-        core = AesCtrCore{ rk = *(c.rk), nr = 10u, counter = iv, buf = @zeroed([16u]u8), buf_pos = 16u },
+        core = AesCtrCore{ rk = *(c.rk), nr = 10u, counter = iv, buf = @zeroed(Array$[u8, 16u]), buf_pos = 16u },
     };
     secure_zero$[Aes128](c);
     return res;
@@ -178,10 +178,10 @@ let Aes192Ctr::IV_SIZE: usize = 16u;
 
 /// 使用 24 字节密钥引用与 16 字节初始计数器构造 AES-192-CTR 流密码。
 @public
-func Aes192Ctr::make(key: &readonly [24u]u8, iv: [16u]u8): Aes192Ctr {
+func Aes192Ctr::make(key: &readonly Array$[u8, 24u], iv: Array$[u8, 16u]): Aes192Ctr {
     let c = var Aes192::make(key);
     let res = Aes192Ctr{
-        core = AesCtrCore{ rk = *(c.rk), nr = 12u, counter = iv, buf = @zeroed([16u]u8), buf_pos = 16u },
+        core = AesCtrCore{ rk = *(c.rk), nr = 12u, counter = iv, buf = @zeroed(Array$[u8, 16u]), buf_pos = 16u },
     };
     secure_zero$[Aes192](c);
     return res;
@@ -221,10 +221,10 @@ let Aes256Ctr::IV_SIZE: usize = 16u;
 
 /// 使用 32 字节密钥引用与 16 字节初始计数器构造 AES-256-CTR 流密码。
 @public
-func Aes256Ctr::make(key: &readonly [32u]u8, iv: [16u]u8): Aes256Ctr {
+func Aes256Ctr::make(key: &readonly Array$[u8, 32u], iv: Array$[u8, 16u]): Aes256Ctr {
     let c = var Aes256::make(key);
     let res = Aes256Ctr{
-        core = AesCtrCore{ rk = *(c.rk), nr = 14u, counter = iv, buf = @zeroed([16u]u8), buf_pos = 16u },
+        core = AesCtrCore{ rk = *(c.rk), nr = 14u, counter = iv, buf = @zeroed(Array$[u8, 16u]), buf_pos = 16u },
     };
     secure_zero$[Aes256](c);
     return res;
@@ -322,19 +322,19 @@ let Aes128Cbc::IV_SIZE: usize = 16u;
 
 /// 使用 16 字节密钥构造 AES-128-CBC 加密器。
 @public
-func Aes128Cbc::make(key: [16u]u8): Aes128Cbc {
+func Aes128Cbc::make(key: Array$[u8, 16u]): Aes128Cbc {
     return Aes128Cbc{ cipher = Aes128::make(key) };
 }
 
 /// 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes128Cbc::encrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
+func Aes128Cbc::encrypt_blocks(c: &readonly Aes128Cbc, iv: Array$[u8, 16u], data: Slice$[u8]): Status {
     return aes_cbc_encrypt_core(c.cipher.rk, 10u, iv, data);
 }
 
 /// 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
+func Aes128Cbc::decrypt_blocks(c: &readonly Aes128Cbc, iv: Array$[u8, 16u], data: Slice$[u8]): Status {
     return aes_cbc_decrypt_core(c.cipher.rk, 10u, iv, data);
 }
 
@@ -354,19 +354,19 @@ let Aes256Cbc::IV_SIZE: usize = 16u;
 
 /// 使用 32 字节密钥引用构造 AES-256-CBC 加密器。
 @public
-func Aes256Cbc::make(key: &readonly [32u]u8): Aes256Cbc {
+func Aes256Cbc::make(key: &readonly Array$[u8, 32u]): Aes256Cbc {
     return Aes256Cbc{ cipher = Aes256::make(key) };
 }
 
 /// 原地加密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes256Cbc::encrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
+func Aes256Cbc::encrypt_blocks(c: &readonly Aes256Cbc, iv: Array$[u8, 16u], data: Slice$[u8]): Status {
     return aes_cbc_encrypt_core(c.cipher.rk, 14u, iv, data);
 }
 
 /// 原地解密整分组对齐的数据（要求 `data.len % 16 == 0`）。
 @public
-func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$[u8]): Status {
+func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: Array$[u8, 16u], data: Slice$[u8]): Status {
     return aes_cbc_decrypt_core(c.cipher.rk, 14u, iv, data);
 }
 
@@ -376,18 +376,18 @@ func Aes256Cbc::decrypt_blocks(c: &readonly Aes256Cbc, iv: [16u]u8, data: Slice$
 
 @internal
 struct AesCmacCore {
-    rk: [60u]u32,
+    rk: Array$[u32, 60u],
     nr: usize,
-    k1: [16u]u8,
-    k2: [16u]u8,
-    state: [16u]u8,
-    buf: [16u]u8,
+    k1: Array$[u8, 16u],
+    k2: Array$[u8, 16u],
+    state: Array$[u8, 16u],
+    buf: Array$[u8, 16u],
     buf_len: usize,
 }
 
 @internal
-func cmac_dbl_subkey(src: &readonly [16u]u8): [16u]u8 {
-    let out = var @uninit([16u]u8);
+func cmac_dbl_subkey(src: &readonly Array$[u8, 16u]): Array$[u8, 16u] {
+    let out = var @uninit(Array$[u8, 16u]);
     let carry = var 0_u8;
     let i = var 16u;
     while (*i > 0u) {
@@ -402,28 +402,28 @@ func cmac_dbl_subkey(src: &readonly [16u]u8): [16u]u8 {
 }
 
 @internal
-func aes_cmac_core_make(rk: &readonly [60u]u32, nr: usize): AesCmacCore {
-    let l = var aes_encrypt_block_core(rk, nr, @zeroed([16u]u8));
+func aes_cmac_core_make(rk: &readonly Array$[u32, 60u], nr: usize): AesCmacCore {
+    let l = var aes_encrypt_block_core(rk, nr, @zeroed(Array$[u8, 16u]));
     let k1 = var cmac_dbl_subkey(l);
     let k2 = cmac_dbl_subkey(k1);
-    secure_zero$[[16u]u8](l);
+    secure_zero$[Array$[u8, 16u]](l);
     let res = AesCmacCore{
         rk = *rk,
         nr = nr,
         k1 = *k1,
         k2 = k2,
-        state = @zeroed([16u]u8),
-        buf = @zeroed([16u]u8),
+        state = @zeroed(Array$[u8, 16u]),
+        buf = @zeroed(Array$[u8, 16u]),
         buf_len = 0u,
     };
-    secure_zero$[[16u]u8](k1);
+    secure_zero$[Array$[u8, 16u]](k1);
     return res;
 }
 
 @internal
 func aes_cmac_core_reset(c: &AesCmacCore) {
-    secure_zero$[[16u]u8](c.state);
-    secure_zero$[[16u]u8](c.buf);
+    secure_zero$[Array$[u8, 16u]](c.state);
+    secure_zero$[Array$[u8, 16u]](c.buf);
     set c.buf_len = 0u;
 }
 
@@ -432,7 +432,7 @@ func aes_cmac_core_update(c: &AesCmacCore, data: View$[u8]) {
     if (data.len == 0u) {
         return;
     }
-    let blk = var @uninit([16u]u8);
+    let blk = var @uninit(Array$[u8, 16u]);
     let offset = var 0u;
     while (*offset < data.len) {
         if (*(c.buf_len) == 16u) {
@@ -453,12 +453,12 @@ func aes_cmac_core_update(c: &AesCmacCore, data: View$[u8]) {
         set c.buf_len = *(c.buf_len) + take;
         set offset = *offset + take;
     }
-    secure_zero$[[16u]u8](blk);
+    secure_zero$[Array$[u8, 16u]](blk);
 }
 
 @internal
-func aes_cmac_core_finish(c: &readonly AesCmacCore): [16u]u8 {
-    let last = var @zeroed([16u]u8);
+func aes_cmac_core_finish(c: &readonly AesCmacCore): Array$[u8, 16u] {
+    let last = var @zeroed(Array$[u8, 16u]);
     let blen = *(c.buf_len);
     if (blen == 16u) {
         let xored = Simd$[u8, 16u]::bit_xor(
@@ -484,7 +484,7 @@ func aes_cmac_core_finish(c: &readonly AesCmacCore): [16u]u8 {
         Simd$[u8, 16u]::unaligned_store(last[0u], xored);
     }
     let tag = aes_encrypt_block_core(c.rk, *(c.nr), *last);
-    secure_zero$[[16u]u8](last);
+    secure_zero$[Array$[u8, 16u]](last);
     return tag;
 }
 
@@ -504,7 +504,7 @@ let Aes128Cmac::TAG_SIZE: usize = 16u;
 
 /// 使用 16 字节密钥构造 AES-128-CMAC 认证器。
 @public
-func Aes128Cmac::make(key: [16u]u8): Aes128Cmac {
+func Aes128Cmac::make(key: Array$[u8, 16u]): Aes128Cmac {
     let c = var Aes128::make(key);
     let res = Aes128Cmac{ core = aes_cmac_core_make(c.rk, 10u) };
     secure_zero$[Aes128](c);
@@ -531,13 +531,13 @@ func Aes128Cmac::as_writer(m: &Aes128Cmac): Writer {
 
 /// 计算 16 字节 AES-128-CMAC 标签（不修改状态）。
 @public
-func Aes128Cmac::finish(m: &readonly Aes128Cmac): [16u]u8 {
+func Aes128Cmac::finish(m: &readonly Aes128Cmac): Array$[u8, 16u] {
     return aes_cmac_core_finish(m.core);
 }
 
 /// 一次性计算 AES-128-CMAC 标签。
 @public
-func Aes128Cmac::mac(key: [16u]u8, data: View$[u8]): [16u]u8 {
+func Aes128Cmac::mac(key: Array$[u8, 16u], data: View$[u8]): Array$[u8, 16u] {
     let m = var Aes128Cmac::make(key);
     Aes128Cmac::update(m, data);
     let tag = Aes128Cmac::finish(m);
@@ -547,11 +547,11 @@ func Aes128Cmac::mac(key: [16u]u8, data: View$[u8]): [16u]u8 {
 
 /// 以常量时间验证 AES-128-CMAC 标签。
 @public
-func Aes128Cmac::verify(key: [16u]u8, data: View$[u8], expected_tag: [16u]u8): bool {
+func Aes128Cmac::verify(key: Array$[u8, 16u], data: View$[u8], expected_tag: Array$[u8, 16u]): bool {
     let actual = var Aes128Cmac::mac(key, data);
     let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[16u](actual), View$[u8]::from_array$[16u](exp));
-    secure_zero$[[16u]u8](actual);
+    secure_zero$[Array$[u8, 16u]](actual);
     return ok;
 }
 
@@ -571,7 +571,7 @@ let Aes256Cmac::TAG_SIZE: usize = 16u;
 
 /// 使用 32 字节密钥引用构造 AES-256-CMAC 认证器。
 @public
-func Aes256Cmac::make(key: &readonly [32u]u8): Aes256Cmac {
+func Aes256Cmac::make(key: &readonly Array$[u8, 32u]): Aes256Cmac {
     let c = var Aes256::make(key);
     let res = Aes256Cmac{ core = aes_cmac_core_make(c.rk, 14u) };
     secure_zero$[Aes256](c);
@@ -598,13 +598,13 @@ func Aes256Cmac::as_writer(m: &Aes256Cmac): Writer {
 
 /// 计算 16 字节 AES-256-CMAC 标签（不修改状态）。
 @public
-func Aes256Cmac::finish(m: &readonly Aes256Cmac): [16u]u8 {
+func Aes256Cmac::finish(m: &readonly Aes256Cmac): Array$[u8, 16u] {
     return aes_cmac_core_finish(m.core);
 }
 
 /// 一次性计算 AES-256-CMAC 标签。
 @public
-func Aes256Cmac::mac(key: &readonly [32u]u8, data: View$[u8]): [16u]u8 {
+func Aes256Cmac::mac(key: &readonly Array$[u8, 32u], data: View$[u8]): Array$[u8, 16u] {
     let m = var Aes256Cmac::make(key);
     Aes256Cmac::update(m, data);
     let tag = Aes256Cmac::finish(m);
@@ -614,11 +614,11 @@ func Aes256Cmac::mac(key: &readonly [32u]u8, data: View$[u8]): [16u]u8 {
 
 /// 以常量时间验证 AES-256-CMAC 标签。
 @public
-func Aes256Cmac::verify(key: &readonly [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool {
+func Aes256Cmac::verify(key: &readonly Array$[u8, 32u], data: View$[u8], expected_tag: Array$[u8, 16u]): bool {
     let actual = var Aes256Cmac::mac(key, data);
     let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[16u](actual), View$[u8]::from_array$[16u](exp));
-    secure_zero$[[16u]u8](actual);
+    secure_zero$[Array$[u8, 16u]](actual);
     return ok;
 }
 
@@ -627,7 +627,7 @@ func Aes256Cmac::verify(key: &readonly [32u]u8, data: View$[u8], expected_tag: [
 // =========================================================================
 
 @internal
-func aes_kw_wrap_core(rk: &readonly [60u]u32, nr: usize, plaintext: View$[u8], dst: Slice$[u8]): Status {
+func aes_kw_wrap_core(rk: &readonly Array$[u32, 60u], nr: usize, plaintext: View$[u8], dst: Slice$[u8]): Status {
     if (plaintext.len < 16u || (plaintext.len & 7u) != 0u) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
@@ -641,8 +641,8 @@ func aes_kw_wrap_core(rk: &readonly [60u]u32, nr: usize, plaintext: View$[u8], d
     let a = var 0xA6A6_A6A6_A6A6_A6A6_u64;
     Memory::copy_bytes(@offset(dst.data, 8i), plaintext.data, plaintext.len);
 
-    let blk = var @uninit([16u]u8);
-    let b = var @uninit([16u]u8);
+    let blk = var @uninit(Array$[u8, 16u]);
+    let b = var @uninit(Array$[u8, 16u]);
     let j = var 0u;
     while (*j < 6u) {
         let i = var 1u;
@@ -659,13 +659,13 @@ func aes_kw_wrap_core(rk: &readonly [60u]u32, nr: usize, plaintext: View$[u8], d
         set j = *j + 1u;
     }
     store_be_u64(dst.data, *a);
-    secure_zero$[[16u]u8](blk);
-    secure_zero$[[16u]u8](b);
+    secure_zero$[Array$[u8, 16u]](blk);
+    secure_zero$[Array$[u8, 16u]](b);
     return Status::Success;
 }
 
 @internal
-func aes_kw_unwrap_core(rk: &readonly [60u]u32, nr: usize, ciphertext: View$[u8], dst: Slice$[u8]): Status {
+func aes_kw_unwrap_core(rk: &readonly Array$[u32, 60u], nr: usize, ciphertext: View$[u8], dst: Slice$[u8]): Status {
     if (ciphertext.len < 24u || (ciphertext.len & 7u) != 0u) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
@@ -680,8 +680,8 @@ func aes_kw_unwrap_core(rk: &readonly [60u]u32, nr: usize, ciphertext: View$[u8]
     let a = var load_be_u64(ciphertext.data);
     Memory::copy_bytes(dst.data, @offset(ciphertext.data, 8i), pt_len);
 
-    let blk = var @uninit([16u]u8);
-    let b = var @uninit([16u]u8);
+    let blk = var @uninit(Array$[u8, 16u]);
+    let b = var @uninit(Array$[u8, 16u]);
     let j = var 6u;
     while (*j > 0u) {
         set j = *j - 1u;
@@ -697,11 +697,11 @@ func aes_kw_unwrap_core(rk: &readonly [60u]u32, nr: usize, ciphertext: View$[u8]
             set i = *i - 1u;
         }
     }
-    secure_zero$[[16u]u8](blk);
-    secure_zero$[[16u]u8](b);
+    secure_zero$[Array$[u8, 16u]](blk);
+    secure_zero$[Array$[u8, 16u]](b);
 
-    let got_iv = var @uninit([8u]u8);
-    let exp_iv = var @uninit([8u]u8);
+    let got_iv = var @uninit(Array$[u8, 8u]);
+    let exp_iv = var @uninit(Array$[u8, 8u]);
     store_be_u64(got_iv[0u], *a);
     store_be_u64(exp_iv[0u], 0xA6A6_A6A6_A6A6_A6A6_u64);
     if (!ct_equal(View$[u8]::from_array$[8u](got_iv), View$[u8]::from_array$[8u](exp_iv))) {
@@ -717,7 +717,7 @@ struct Aes128KeyWrap;
 
 /// 使用 16 字节 KEK 包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
 @public
-func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status {
+func Aes128KeyWrap::wrap(kek: Array$[u8, 16u], plaintext: View$[u8], dst: Slice$[u8]): Status {
     let c = var Aes128::make(kek);
     let st = aes_kw_wrap_core(c.rk, 10u, plaintext, dst);
     secure_zero$[Aes128](c);
@@ -726,7 +726,7 @@ func Aes128KeyWrap::wrap(kek: [16u]u8, plaintext: View$[u8], dst: Slice$[u8]): S
 
 /// 使用 16 字节 KEK 解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
 @public
-func Aes128KeyWrap::unwrap(kek: [16u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status {
+func Aes128KeyWrap::unwrap(kek: Array$[u8, 16u], ciphertext: View$[u8], dst: Slice$[u8]): Status {
     let c = var Aes128::make(kek);
     let st = aes_kw_unwrap_core(c.rk, 10u, ciphertext, dst);
     secure_zero$[Aes128](c);
@@ -739,7 +739,7 @@ struct Aes256KeyWrap;
 
 /// 使用 32 字节 KEK 引用包装密钥明文（要求 `plaintext.len >= 16` 且为 8 字节倍数，`dst.len == plaintext.len + 8`）。
 @public
-func Aes256KeyWrap::wrap(kek: &readonly [32u]u8, plaintext: View$[u8], dst: Slice$[u8]): Status {
+func Aes256KeyWrap::wrap(kek: &readonly Array$[u8, 32u], plaintext: View$[u8], dst: Slice$[u8]): Status {
     let c = var Aes256::make(kek);
     let st = aes_kw_wrap_core(c.rk, 14u, plaintext, dst);
     secure_zero$[Aes256](c);
@@ -748,7 +748,7 @@ func Aes256KeyWrap::wrap(kek: &readonly [32u]u8, plaintext: View$[u8], dst: Slic
 
 /// 使用 32 字节 KEK 引用解包并常量时间校验完整性（失败时清零 `dst` 并返回 `ERR_AUTH_FAILED`）。
 @public
-func Aes256KeyWrap::unwrap(kek: &readonly [32u]u8, ciphertext: View$[u8], dst: Slice$[u8]): Status {
+func Aes256KeyWrap::unwrap(kek: &readonly Array$[u8, 32u], ciphertext: View$[u8], dst: Slice$[u8]): Status {
     let c = var Aes256::make(kek);
     let st = aes_kw_unwrap_core(c.rk, 14u, ciphertext, dst);
     secure_zero$[Aes256](c);

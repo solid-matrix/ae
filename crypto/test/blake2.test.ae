@@ -16,14 +16,14 @@ func test_blake2b_vectors() {
         "blake2b abc"
     );
 
-    let keyed32 = var @uninit([32u]u8);
+    let keyed32 = var @uninit(Array$[u8, 32u]);
     testing::assert_status_ok(
         Blake2b::hash_to(String::as_view("The quick brown fox"), String::as_view("secret-key"), Slice$[u8]::from_array$[32u](keyed32)),
         "blake2b keyed 32"
     );
     assert_hex_eq(View$[u8]::from_array$[32u](keyed32), "cc803b138cd6c939a140e625fcc06976b86dd0f6524143707cda767a4b912cf7", "blake2b keyed 32 hex");
 
-    let seq = var @uninit([200u]u8);
+    let seq = var @uninit(Array$[u8, 200u]);
     let i = var 0u;
     while (*i < 200u) {
         set seq[*i] = @itoi(u8, *i);
@@ -38,7 +38,7 @@ func test_blake2b_vectors() {
 
     let bad_len = Blake2b::with_len(0u, View$[u8]::empty());
     testing::assert_u64_eq(@itoi(u64, testing::assert_err$[Blake2b](bad_len, "zero out_len").code), @itoi(u64, ERR_INVALID_PARAM), "blake2b out_len=0 err");
-    let bad_key = var @zeroed([65u]u8);
+    let bad_key = var @zeroed(Array$[u8, 65u]);
     let bk = Blake2b::make_keyed(View$[u8]::from_array$[65u](bad_key));
     testing::assert_u64_eq(@itoi(u64, testing::assert_err$[Blake2b](bk, "key>64").code), @itoi(u64, ERR_INVALID_KEY_LEN), "blake2b key>64 err");
 }
@@ -51,14 +51,14 @@ func test_blake2s_vectors() {
     let d1 = var Blake2s::hash(String::as_view("abc"));
     assert_hex_eq(View$[u8]::from_array$[32u](d1), "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982", "blake2s abc");
 
-    let keyed16 = var @uninit([16u]u8);
+    let keyed16 = var @uninit(Array$[u8, 16u]);
     testing::assert_status_ok(
         Blake2s::hash_to(String::as_view("The quick brown fox"), String::as_view("secret-key"), Slice$[u8]::from_array$[16u](keyed16)),
         "blake2s keyed 16"
     );
     assert_hex_eq(View$[u8]::from_array$[16u](keyed16), "c224b398e997c6b56e0d256019dcdd52", "blake2s keyed 16 hex");
 
-    let seq = var @uninit([100u]u8);
+    let seq = var @uninit(Array$[u8, 100u]);
     let i = var 0u;
     while (*i < 100u) {
         set seq[*i] = @itoi(u8, *i);
@@ -80,7 +80,7 @@ func test_blake2s_vectors() {
     Blake2s::update(h2s_k, String::as_view("discard me first"));
     Blake2s::reset(h2s_k);
     Blake2s::update(h2s_k, String::as_view("The quick brown fox"));
-    let k16_reset = var @uninit([16u]u8);
+    let k16_reset = var @uninit(Array$[u8, 16u]);
     testing::assert_status_ok(Blake2s::finish_to(h2s_k, Slice$[u8]::from_array$[16u](k16_reset)), "blake2s keyed reset finish");
     testing::assert(ct_equal(View$[u8]::from_array$[16u](k16_reset), View$[u8]::from_array$[16u](keyed16)), "blake2s keyed reset matches");
 
@@ -99,7 +99,7 @@ func test_blake2s_vectors() {
     Blake2b::update(h2b_k, String::as_view("some earlier payload"));
     Blake2b::reset(h2b_k);
     Blake2b::update(h2b_k, String::as_view("The quick brown fox"));
-    let k32_reset = var @uninit([32u]u8);
+    let k32_reset = var @uninit(Array$[u8, 32u]);
     testing::assert_status_ok(Blake2b::finish_to(h2b_k, Slice$[u8]::from_array$[32u](k32_reset)), "blake2b keyed reset finish");
     assert_hex_eq(View$[u8]::from_array$[32u](k32_reset), "cc803b138cd6c939a140e625fcc06976b86dd0f6524143707cda767a4b912cf7", "blake2b keyed reset matches");
 }

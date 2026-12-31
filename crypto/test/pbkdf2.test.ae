@@ -5,8 +5,8 @@ func test_pbkdf2_vectors() {
     let pw = String::as_view("password");
     let salt = String::as_view("salt");
 
-    let o32 = var @uninit([32u]u8);
-    let o40 = var @uninit([40u]u8);
+    let o32 = var @uninit(Array$[u8, 32u]);
+    let o40 = var @uninit(Array$[u8, 40u]);
 
     testing::assert_status_ok(Pbkdf2Sha1::derive(pw, salt, 1_u32, Slice$[u8]::from_array$[32u](o32)), "pbkdf2-sha1 c1");
     assert_hex_eq(View$[u8]::from_array$[32u](o32), "0c60c80f961f0e71f3a9b524af6012062fe037a6e0f0eb94fe8fc46bdc637164", "pbkdf2-sha1 c1");

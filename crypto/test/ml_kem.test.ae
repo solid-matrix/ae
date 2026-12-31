@@ -3,13 +3,13 @@
 
 @test
 func test_mlkem_512_768_1024_fips203_vectors() {
-    let seed = var @uninit([64u]u8);
+    let seed = var @uninit(Array$[u8, 64u]);
     let i = var 0u;
     while (*i < 64u) {
         set seed[*i] = @itoi(u8, *i);
         set i = *i + 1u;
     }
-    let ikme = var @uninit([32u]u8);
+    let ikme = var @uninit(Array$[u8, 32u]);
     set i = 0u;
     while (*i < 32u) {
         set ikme[*i] = @itoi(u8, 0x40u + *i);
@@ -87,7 +87,7 @@ func test_mlkem_512_768_1024_fips203_vectors() {
     testing::assert((MlKem768::decapsulate(bad_dk, enc768.ciphertext) is ::Error), "mlkem768 rejects corrupted dk hash");
 
     // Randomized keygen + encaps + decaps roundtrip
-    let rseed = var [32u]u8{ 0xA5_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0x5A_u8 };
+    let rseed = var Array$[u8, 32u]{ 0xA5_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0x5A_u8 };
     let csprng = var ChaCha20Rng::make(rseed);
     let rng = var ChaCha20Rng::as_random(csprng);
     let rkp = var MlKem768::generate_keypair(rng);

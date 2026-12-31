@@ -26,11 +26,11 @@ func salsa_rotl_u32x4(v: Simd$[u32, 4u], k: usize): Simd$[u32, 4u] {
 }
 
 @internal
-func salsa20_8_core(b: &[16u]u32) {
-    let i0 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[0u]), *(b[5u]), *(b[10u]), *(b[15u]) });
-    let i1 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[4u]), *(b[9u]), *(b[14u]), *(b[3u]) });
-    let i2 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[8u]), *(b[13u]), *(b[2u]), *(b[7u]) });
-    let i3 = Simd$[u32, 4u]::from_array([4u]u32{ *(b[12u]), *(b[1u]), *(b[6u]), *(b[11u]) });
+func salsa20_8_core(b: &Array$[u32, 16u]) {
+    let i0 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{ *(b[0u]), *(b[5u]), *(b[10u]), *(b[15u]) });
+    let i1 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{ *(b[4u]), *(b[9u]), *(b[14u]), *(b[3u]) });
+    let i2 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{ *(b[8u]), *(b[13u]), *(b[2u]), *(b[7u]) });
+    let i3 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{ *(b[12u]), *(b[1u]), *(b[6u]), *(b[11u]) });
 
     let d0 = var i0;
     let d1 = var i1;
@@ -92,7 +92,7 @@ func salsa20_8_core(b: &[16u]u32) {
 
 @internal
 func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
-    let x = var @uninit([16u]u32);
+    let x = var @uninit(Array$[u32, 16u]);
     let last_off = (2u * r - 1u) * 16u;
     let k = var 0u;
     while (*k < 16u) {
@@ -129,7 +129,7 @@ func scrypt_block_mix(src: &readonly u32, dst: &u32, r: usize) {
         }
         set i = *i + 1u;
     }
-    secure_zero$[[16u]u32](x);
+    secure_zero$[Array$[u32, 16u]](x);
 }
 
 @internal

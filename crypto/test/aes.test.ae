@@ -2,11 +2,11 @@
 
 @test
 func test_aes_fips197_vectors() {
-    let pt = var @uninit([16u]u8);
+    let pt = var @uninit(Array$[u8, 16u]);
     hex_decode_into("00112233445566778899aabbccddeeff", Slice$[u8]::from_array$[16u](pt));
 
     // FIPS 197 C.1: AES-128
-    let k128 = var @uninit([16u]u8);
+    let k128 = var @uninit(Array$[u8, 16u]);
     hex_decode_into("000102030405060708090a0b0c0d0e0f", Slice$[u8]::from_array$[16u](k128));
     let c128 = var Aes128::make(*k128);
     let ct128 = var Aes128::encrypt_block(c128, *pt);
@@ -15,7 +15,7 @@ func test_aes_fips197_vectors() {
     assert_hex_eq(View$[u8]::from_array$[16u](dec128), "00112233445566778899aabbccddeeff", "aes128 dec");
 
     // FIPS 197 C.2: AES-192
-    let k192 = var @uninit([24u]u8);
+    let k192 = var @uninit(Array$[u8, 24u]);
     hex_decode_into("000102030405060708090a0b0c0d0e0f1011121314151617", Slice$[u8]::from_array$[24u](k192));
     let c192 = var Aes192::make(k192);
     let ct192 = var Aes192::encrypt_block(c192, *pt);
@@ -24,7 +24,7 @@ func test_aes_fips197_vectors() {
     assert_hex_eq(View$[u8]::from_array$[16u](dec192), "00112233445566778899aabbccddeeff", "aes192 dec");
 
     // FIPS 197 C.3: AES-256
-    let k256 = var @uninit([32u]u8);
+    let k256 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", Slice$[u8]::from_array$[32u](k256));
     let c256 = var Aes256::make(k256);
     let ct256 = var Aes256::encrypt_block(c256, *pt);

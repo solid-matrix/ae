@@ -7,8 +7,8 @@
 /// - `public`: 对应的 32 字节 Ed25519 压缩公钥。
 @public
 struct Ed25519Keypair {
-    seed: [32u]u8,
-    public: [32u]u8,
+    seed: Array$[u8, 32u],
+    public: Array$[u8, 32u],
 }
 
 /// Ed25519 椭圆曲线数字签名算法（RFC 8032）。
@@ -38,7 +38,7 @@ struct EdPoint {
 @internal
 func ed_d(): Fe25519 {
     return Fe25519{
-        v = [5u]u64{
+        v = Array$[u64, 5u]{
             0x0003_4DCA_1359_78A3_u64,
             0x0001_A828_3B15_6EBD_u64,
             0x0005_E7A2_6001_C029_u64,
@@ -51,7 +51,7 @@ func ed_d(): Fe25519 {
 @internal
 func ed_2d(): Fe25519 {
     return Fe25519{
-        v = [5u]u64{
+        v = Array$[u64, 5u]{
             0x0006_9B94_26B2_F159_u64,
             0x0003_5050_762A_DD7A_u64,
             0x0003_CF44_C003_8052_u64,
@@ -64,7 +64,7 @@ func ed_2d(): Fe25519 {
 @internal
 func ed_sqrt_m1(): Fe25519 {
     return Fe25519{
-        v = [5u]u64{
+        v = Array$[u64, 5u]{
             0x0006_1B27_4A0E_A0B0_u64,
             0x0000_D5A5_FC8F_189D_u64,
             0x0007_EF5E_9CBD_0C60_u64,
@@ -88,7 +88,7 @@ func ed_identity(): EdPoint {
 func ed_basepoint(): EdPoint {
     return EdPoint{
         x = Fe25519{
-            v = [5u]u64{
+            v = Array$[u64, 5u]{
                 0x0006_2D60_8F25_D51A_u64,
                 0x0004_12A4_B4F6_592A_u64,
                 0x0007_5B71_71A4_B31D_u64,
@@ -97,7 +97,7 @@ func ed_basepoint(): EdPoint {
             },
         },
         y = Fe25519{
-            v = [5u]u64{
+            v = Array$[u64, 5u]{
                 0x0006_6666_6666_6658_u64,
                 0x0004_CCCC_CCCC_CCCC_u64,
                 0x0001_9999_9999_9999_u64,
@@ -107,7 +107,7 @@ func ed_basepoint(): EdPoint {
         },
         z = fe_one(),
         t = Fe25519{
-            v = [5u]u64{
+            v = Array$[u64, 5u]{
                 0x0006_8AB3_A5B7_DDA3_u64,
                 0x0000_0EEA_2A5E_ADBB_u64,
                 0x0002_AF8D_F483_C27E_u64,
@@ -167,7 +167,7 @@ func ed_point_cmov(dst: &EdPoint, src: EdPoint, cond: bool) {
 }
 
 @internal
-func ed_point_scalarmult(scalar: &readonly [32u]u8, base: EdPoint): EdPoint {
+func ed_point_scalarmult(scalar: &readonly Array$[u8, 32u], base: EdPoint): EdPoint {
     let acc = var ed_identity();
     let i = var 256u;
     while (*i > 0u) {
@@ -181,7 +181,7 @@ func ed_point_scalarmult(scalar: &readonly [32u]u8, base: EdPoint): EdPoint {
 }
 
 @internal
-func ed_point_to_bytes(p: EdPoint): [32u]u8 {
+func ed_point_to_bytes(p: EdPoint): Array$[u8, 32u] {
     let zinv = fe_inv(p.z);
     let x = fe_mul(p.x, zinv);
     let y = fe_mul(p.y, zinv);
@@ -193,7 +193,7 @@ func ed_point_to_bytes(p: EdPoint): [32u]u8 {
 }
 
 @internal
-func ed_y_is_canonical(bytes: &readonly [32u]u8): bool {
+func ed_y_is_canonical(bytes: &readonly Array$[u8, 32u]): bool {
     // Check 255-bit LE integer < 2^255 - 19
     let w0 = load_le_u64(bytes[0u]);
     let w1 = load_le_u64(bytes[8u]);
@@ -212,7 +212,7 @@ func ed_y_is_canonical(bytes: &readonly [32u]u8): bool {
 }
 
 @internal
-func ed_point_from_bytes(bytes: &readonly [32u]u8): Option$[EdPoint] {
+func ed_point_from_bytes(bytes: &readonly Array$[u8, 32u]): Option$[EdPoint] {
     if (!ed_y_is_canonical(bytes)) {
         return Option$[EdPoint]::None;
     }
@@ -267,7 +267,7 @@ let ED25519_L2: u64 = 0x0000_0000_0000_0000_u64;
 let ED25519_L3: u64 = 0x1000_0000_0000_0000_u64;
 
 @internal
-func ed_scalar_is_canonical(s: &readonly [32u]u8): bool {
+func ed_scalar_is_canonical(s: &readonly Array$[u8, 32u]): bool {
     let w0 = load_le_u64(s[0u]);
     let w1 = load_le_u64(s[8u]);
     let w2 = load_le_u64(s[16u]);
@@ -285,9 +285,9 @@ func ed_scalar_is_canonical(s: &readonly [32u]u8): bool {
 }
 
 @internal
-func ed_scalar_reduce_u64x8(n: &readonly [8u]u64): [32u]u8 {
+func ed_scalar_reduce_u64x8(n: &readonly Array$[u64, 8u]): Array$[u8, 32u] {
     // Constant-time binary long division remainder: rem = n mod L
-    let r = var [5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 };
+    let r = var Array$[u64, 5u]{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 };
     let bit = var 512u;
     while (*bit > 0u) {
         set bit = *bit - 1u;
@@ -327,34 +327,34 @@ func ed_scalar_reduce_u64x8(n: &readonly [8u]u64): [32u]u8 {
         set r[4u] = (d4 & m) | (*(r[4u]) & inv);
     }
 
-    let out = var @uninit([32u]u8);
+    let out = var @uninit(Array$[u8, 32u]);
     store_le_u64(out[0u], *(r[0u]));
     store_le_u64(out[8u], *(r[1u]));
     store_le_u64(out[16u], *(r[2u]));
     store_le_u64(out[24u], *(r[3u]));
-    secure_zero$[[5u]u64](r);
+    secure_zero$[Array$[u64, 5u]](r);
     return *out;
 }
 
 @internal
-func ed_scalar_reduce64(in64: &readonly [64u]u8): [32u]u8 {
-    let words = var @uninit([8u]u64);
+func ed_scalar_reduce64(in64: &readonly Array$[u8, 64u]): Array$[u8, 32u] {
+    let words = var @uninit(Array$[u64, 8u]);
     let i = var 0u;
     while (*i < 8u) {
         set words[*i] = load_le_u64(@offset(in64[0u], @itoi(isize, *i * 8u)));
         set i = *i + 1u;
     }
     let res = ed_scalar_reduce_u64x8(words);
-    secure_zero$[[8u]u64](words);
+    secure_zero$[Array$[u64, 8u]](words);
     return res;
 }
 
 @internal
-func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [32u]u8): [32u]u8 {
+func ed_scalar_muladd(a: &readonly Array$[u8, 32u], b: &readonly Array$[u8, 32u], c: &readonly Array$[u8, 32u]): Array$[u8, 32u] {
     // Compute exact 512-bit integer (a * b + c) using Intrinsics::mul_high_u64, then reduce mod L
-    let aw = var [4u]u64{ load_le_u64(a[0u]), load_le_u64(a[8u]), load_le_u64(a[16u]), load_le_u64(a[24u]) };
-    let bw = var [4u]u64{ load_le_u64(b[0u]), load_le_u64(b[8u]), load_le_u64(b[16u]), load_le_u64(b[24u]) };
-    let prod = var [8u]u64{
+    let aw = var Array$[u64, 4u]{ load_le_u64(a[0u]), load_le_u64(a[8u]), load_le_u64(a[16u]), load_le_u64(a[24u]) };
+    let bw = var Array$[u64, 4u]{ load_le_u64(b[0u]), load_le_u64(b[8u]), load_le_u64(b[16u]), load_le_u64(b[24u]) };
+    let prod = var Array$[u64, 8u]{
         load_le_u64(c[0u]),
         load_le_u64(c[8u]),
         load_le_u64(c[16u]),
@@ -386,20 +386,20 @@ func ed_scalar_muladd(a: &readonly [32u]u8, b: &readonly [32u]u8, c: &readonly [
     }
 
     let res = ed_scalar_reduce_u64x8(prod);
-    secure_zero$[[4u]u64](aw);
-    secure_zero$[[4u]u64](bw);
-    secure_zero$[[8u]u64](prod);
+    secure_zero$[Array$[u64, 4u]](aw);
+    secure_zero$[Array$[u64, 4u]](bw);
+    secure_zero$[Array$[u64, 8u]](prod);
     return res;
 }
 
 @internal
-func ed_expand_seed(seed: &readonly [32u]u8, out_scalar: &[32u]u8, out_prefix: &[32u]u8) {
+func ed_expand_seed(seed: &readonly Array$[u8, 32u], out_scalar: &Array$[u8, 32u], out_prefix: &Array$[u8, 32u]) {
     let h = var Sha512::hash(View$[u8]::from_array$[32u](seed));
     Memory::copy_bytes(out_scalar[0u], h[0u], 32u);
     Memory::copy_bytes(out_prefix[0u], h[32u], 32u);
     set out_scalar[0u] = *(out_scalar[0u]) & 248_u8;
     set out_scalar[31u] = (*(out_scalar[31u]) & 127_u8) | 64_u8;
-    secure_zero$[[64u]u8](h);
+    secure_zero$[Array$[u8, 64u]](h);
 }
 
 // =========================================================================
@@ -408,30 +408,30 @@ func ed_expand_seed(seed: &readonly [32u]u8, out_scalar: &[32u]u8, out_prefix: &
 
 /// 从 32 字节私钥种子引用派生对应的 Ed25519 压缩公钥。
 @public
-func Ed25519::public_from_seed(seed: &readonly [32u]u8): [32u]u8 {
-    let s = var @uninit([32u]u8);
-    let prefix = var @uninit([32u]u8);
+func Ed25519::public_from_seed(seed: &readonly Array$[u8, 32u]): Array$[u8, 32u] {
+    let s = var @uninit(Array$[u8, 32u]);
+    let prefix = var @uninit(Array$[u8, 32u]);
     ed_expand_seed(seed, s, prefix);
     let a_pt = ed_point_scalarmult(s, ed_basepoint());
     let pub_bytes = ed_point_to_bytes(a_pt);
-    secure_zero$[[32u]u8](s);
-    secure_zero$[[32u]u8](prefix);
+    secure_zero$[Array$[u8, 32u]](s);
+    secure_zero$[Array$[u8, 32u]](prefix);
     return pub_bytes;
 }
 
 /// 使用密码学安全随机源 `rng` 生成一对 Ed25519 密钥对。
 @public
 func Ed25519::generate_keypair(rng: &Random): Ed25519Keypair {
-    let seed = var @uninit([32u]u8);
+    let seed = var @uninit(Array$[u8, 32u]);
     Random::fill(rng, Slice$[u8]::from_array$[32u](seed));
     let kp = Ed25519::keypair_from_seed(seed);
-    secure_zero$[[32u]u8](seed);
+    secure_zero$[Array$[u8, 32u]](seed);
     return kp;
 }
 
 /// 从 32 字节高熵种子引用构造 Ed25519 密钥对。
 @public
-func Ed25519::keypair_from_seed(seed: &readonly [32u]u8): Ed25519Keypair {
+func Ed25519::keypair_from_seed(seed: &readonly Array$[u8, 32u]): Ed25519Keypair {
     return Ed25519Keypair{
         seed = *seed,
         public = Ed25519::public_from_seed(seed),
@@ -440,9 +440,9 @@ func Ed25519::keypair_from_seed(seed: &readonly [32u]u8): Ed25519Keypair {
 
 /// 使用 Ed25519 密钥对为消息 `message` 生成确定性 64 字节签名（RFC 8032 §5.1.6，常量时间）。
 @public
-func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
-    let s = var @uninit([32u]u8);
-    let prefix = var @uninit([32u]u8);
+func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): Array$[u8, 64u] {
+    let s = var @uninit(Array$[u8, 32u]);
+    let prefix = var @uninit(Array$[u8, 32u]);
     ed_expand_seed(kp.seed, s, prefix);
 
     // r = SHA-512(prefix || message) mod L
@@ -467,14 +467,14 @@ func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
     // S = (r + k * s) mod L
     let sig_s = var ed_scalar_muladd(k, s, r);
 
-    let sig = var @uninit([64u]u8);
+    let sig = var @uninit(Array$[u8, 64u]);
     Memory::copy_bytes(sig[0u], r_bytes[0u], 32u);
     Memory::copy_bytes(sig[32u], sig_s[0u], 32u);
 
-    secure_zero$[[32u]u8](s);
-    secure_zero$[[32u]u8](prefix);
-    secure_zero$[[64u]u8](r_hash);
-    secure_zero$[[32u]u8](r);
+    secure_zero$[Array$[u8, 32u]](s);
+    secure_zero$[Array$[u8, 32u]](prefix);
+    secure_zero$[Array$[u8, 64u]](r_hash);
+    secure_zero$[Array$[u8, 32u]](r);
     secure_zero$[Sha512](rh);
     return *sig;
 }
@@ -482,7 +482,7 @@ func Ed25519::sign(kp: &readonly Ed25519Keypair, message: View$[u8]): [64u]u8 {
 /// 严格按 RFC 8032 校验 Ed25519 签名（拒绝非规范 `S >= L`、非规范公钥与非法点编码）。
 /// 校验通过返回 `Ok`，签名无效返回 `ERR_INVALID_SIGNATURE`，公钥非法返回 `ERR_INVALID_PUBLIC_KEY`。
 @public
-func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8): Status {
+func Ed25519::verify(public_key: Array$[u8, 32u], message: View$[u8], signature: Array$[u8, 64u]): Status {
     let pub_buf = var public_key;
     let a_opt = ed_point_from_bytes(pub_buf);
     if (a_opt is ::None) {
@@ -491,8 +491,8 @@ func Ed25519::verify(public_key: [32u]u8, message: View$[u8], signature: [64u]u8
     let a_pt = a_opt as ::Some;
 
     let sig_buf = var signature;
-    let r_bytes = var @uninit([32u]u8);
-    let s_bytes = var @uninit([32u]u8);
+    let r_bytes = var @uninit(Array$[u8, 32u]);
+    let s_bytes = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(r_bytes[0u], sig_buf[0u], 32u);
     Memory::copy_bytes(s_bytes[0u], sig_buf[32u], 32u);
 

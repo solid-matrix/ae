@@ -81,7 +81,7 @@ func ref_crc64_bitwise(data: View$[u8], poly: u64): u64 {
 
 @test
 func test_crc_slice8_boundaries_and_unaligned() {
-    let buf = var @uninit([96u]u8);
+    let buf = var @uninit(Array$[u8, 96u]);
     let i = var 0u;
     while (*i < 96u) {
         set buf[*i] = @itoi(u8, (*i * 131u + 17u) & 255u);

@@ -18,7 +18,7 @@ func os_process_id(): u32 {
 
 @internal
 func os_process_exe_path(dst: &Buffer): Status {
-    let stack_w = var @uninit([512u]u16);
+    let stack_w = var @uninit(Array$[u16, 512u]);
     let n = windows::GetModuleFileNameW(
         @null(&Opaque),
         stack_w[0u],

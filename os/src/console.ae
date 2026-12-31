@@ -140,7 +140,7 @@ func Console::read(dst: Slice$[u8]): Result$[usize] {
 @public
 func Console::read_line(dst: &Buffer): Result$[String] {
     let start_len = Buffer::len(dst);
-    let one = var @uninit([1u]u8);
+    let one = var @uninit(Array$[u8, 1u]);
     let one_slice = Slice$[u8]::from_array$[1u](one);
 
     while (true) {

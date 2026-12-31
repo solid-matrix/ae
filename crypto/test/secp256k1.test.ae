@@ -2,9 +2,9 @@
 
 @test
 func test_secp256k1_ecdsa_and_ecdh() {
-    let d1 = var @uninit([32u]u8);
+    let d1 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721", Slice$[u8]::from_array$[32u](d1));
-    let d2 = var @uninit([32u]u8);
+    let d2 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("112233445566778899aabbccddeeff00112233445566778899aabbccddeeff01", Slice$[u8]::from_array$[32u](d2));
 
     let comp1 = var (Secp256k1::public_compressed_from_secret(d1) as ::Value);
@@ -54,9 +54,9 @@ func test_secp256k1_ecdsa_and_ecdh() {
 @test
 func test_secp256k1_bip340_schnorr_vectors() {
     // Official BIP-340 Test Vector 0
-    let sk0 = var @uninit([32u]u8);
-    let msg0 = var @zeroed([32u]u8);
-    let aux0 = var @zeroed([32u]u8);
+    let sk0 = var @uninit(Array$[u8, 32u]);
+    let msg0 = var @zeroed(Array$[u8, 32u]);
+    let aux0 = var @zeroed(Array$[u8, 32u]);
     hex_decode_into("0000000000000000000000000000000000000000000000000000000000000003", Slice$[u8]::from_array$[32u](sk0));
 
     let pk0 = var (Secp256k1::xonly_public_from_secret(sk0) as ::Value);
@@ -77,9 +77,9 @@ func test_secp256k1_bip340_schnorr_vectors() {
     );
 
     // Official BIP-340 Test Vector 1 (secret key has odd P.y -> tests key negation)
-    let sk1 = var @uninit([32u]u8);
-    let msg1 = var @uninit([32u]u8);
-    let aux1 = var @uninit([32u]u8);
+    let sk1 = var @uninit(Array$[u8, 32u]);
+    let msg1 = var @uninit(Array$[u8, 32u]);
+    let aux1 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfef", Slice$[u8]::from_array$[32u](sk1));
     hex_decode_into("243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89", Slice$[u8]::from_array$[32u](msg1));
     hex_decode_into("0000000000000000000000000000000000000000000000000000000000000001", Slice$[u8]::from_array$[32u](aux1));
@@ -109,7 +109,7 @@ func test_secp256k1_bip340_schnorr_vectors() {
         "bip340 tampered sig rejected"
     );
 
-    let seed = var [32u]u8{ 9_u8, 8_u8, 7_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 1_u8 };
+    let seed = var Array$[u8, 32u]{ 9_u8, 8_u8, 7_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 1_u8 };
     let csprng = var ChaCha20Rng::make(seed);
     let rng = var ChaCha20Rng::as_random(csprng);
     let kp = var Secp256k1::generate_keypair(rng);
@@ -143,7 +143,7 @@ func test_secp256k1_bip340_schnorr_vectors() {
     );
 
     // Invalid (zeroed / malformed) keypair must be rejected
-    let bad_kp = var Secp256k1Keypair{ secret = @zeroed([32u]u8), public = @zeroed([65u]u8) };
+    let bad_kp = var Secp256k1Keypair{ secret = @zeroed(Array$[u8, 32u]), public = @zeroed(Array$[u8, 65u]) };
     testing::assert(
         (Secp256k1::schnorr_sign_keypair(bad_kp, View$[u8]::from_array$[32u](msg0)) is ::Error),
         "bip340 zeroed keypair sign rejected"

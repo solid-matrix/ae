@@ -3,7 +3,7 @@
 @test
 func test_p256_rfc6979_ecdsa_and_ecdh() {
     // RFC 6979 Appendix A.2.5 private key
-    let d1 = var @uninit([32u]u8);
+    let d1 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721", Slice$[u8]::from_array$[32u](d1));
 
     let kp1_res = P256::keypair_from_secret(d1);
@@ -69,7 +69,7 @@ func test_p256_rfc6979_ecdsa_and_ecdh() {
     );
 
     // ECDH vector cross-checked against OpenSSL / cryptography
-    let d2 = var @uninit([32u]u8);
+    let d2 = var @uninit(Array$[u8, 32u]);
     hex_decode_into("112233445566778899aabbccddeeff00112233445566778899aabbccddeeff01", Slice$[u8]::from_array$[32u](d2));
     let comp2 = var (P256::public_compressed_from_secret(d2) as ::Value);
     assert_hex_eq(
@@ -87,7 +87,7 @@ func test_p256_rfc6979_ecdsa_and_ecdh() {
     testing::assert(ct_equal(View$[u8]::from_array$[32u](sh1), View$[u8]::from_array$[32u](sh2)), "p256 ecdh symmetric");
 
     // Keygen + hedged signing + invalid point / invalid scalar checks
-    let seed = var [32u]u8{ 7_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 9_u8 };
+    let seed = var Array$[u8, 32u]{ 7_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 9_u8 };
     let csprng = var ChaCha20Rng::make(seed);
     let rng = var ChaCha20Rng::as_random(csprng);
     let gen_kp = var P256::generate_keypair(rng);
@@ -98,7 +98,7 @@ func test_p256_rfc6979_ecdsa_and_ecdh() {
     );
 
     // Zero secret & off-curve point rejected
-    let zero_sk = var @zeroed([32u]u8);
+    let zero_sk = var @zeroed(Array$[u8, 32u]);
     testing::assert((P256::public_from_secret(zero_sk) is ::Error), "p256 zero secret rejected");
     let off_curve = var *(kp1.public);
     set off_curve[64u] = *(off_curve[64u]) ^ 1_u8;

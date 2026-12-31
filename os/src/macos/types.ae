@@ -26,7 +26,7 @@ struct Stat {
     st_flags: u32,
     st_gen: u32,
     st_lspare: i32,
-    st_qspare: [2u]i64,
+    st_qspare: Array$[i64, 2u],
 }
 
 // 64-bit Darwin struct dirent (__DARWIN_STRUCT_DIRENTRY): sizeof = 1048, align = 8.
@@ -37,7 +37,7 @@ struct Dirent {
     d_reclen: u16,
     d_namlen: u16,
     d_type: u8,
-    d_name: [1024u]u8,
+    d_name: Array$[u8, 1024u],
 }
 
 @public
@@ -57,20 +57,20 @@ struct MachTimebaseInfo {
 // 64-bit Darwin pthread opaque storage (64 / 200 / 48 / 64 bytes, align = 8).
 @public
 struct PthreadMutex {
-    raw: [8u]usize,
+    raw: Array$[usize, 8u],
 }
 
 @public
 struct PthreadRwLock {
-    raw: [25u]usize,
+    raw: Array$[usize, 25u],
 }
 
 @public
 struct PthreadCond {
-    raw: [6u]usize,
+    raw: Array$[usize, 6u],
 }
 
 @public
 struct PthreadAttr {
-    raw: [8u]usize,
+    raw: Array$[usize, 8u],
 }

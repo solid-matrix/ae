@@ -69,7 +69,7 @@ func os_dylib_get_symbol_raw(
 ): Result$[&Opaque] {
     let total = name.len + 1u;
     if (total <= WIN_SYM_STACK_CAP) {
-        let stack = var @uninit([256u]u8);
+        let stack = var @uninit(Array$[u8, 256u]);
         Memory::copy_bytes(stack[0u], name.data, name.len);
         set @offset(stack[0u], name.len) = b'\0';
         let ptr = windows::GetProcAddress(*(inner.handle), stack[0u]);

@@ -22,15 +22,15 @@ func rng_as_random$[T](r: &T): Random
 
 @internal
 struct ChaChaRngCore {
-    state: [16u]u32,
-    buf: [64u]u8,
+    state: Array$[u32, 16u],
+    buf: Array$[u8, 64u],
     buf_pos: usize,
     double_rounds: usize,
 }
 
 @internal
-func chacha_rng_core_make(seed: &readonly [32u]u8, stream: u64, double_rounds: usize): ChaChaRngCore {
-    let st = [16u]u32{
+func chacha_rng_core_make(seed: &readonly Array$[u8, 32u], stream: u64, double_rounds: usize): ChaChaRngCore {
+    let st = Array$[u32, 16u]{
         CHACHA_CONST_0,
         CHACHA_CONST_1,
         CHACHA_CONST_2,
@@ -50,7 +50,7 @@ func chacha_rng_core_make(seed: &readonly [32u]u8, stream: u64, double_rounds: u
     };
     return ChaChaRngCore{
         state = st,
-        buf = @zeroed([64u]u8),
+        buf = @zeroed(Array$[u8, 64u]),
         buf_pos = 64u,
         double_rounds = double_rounds,
     };
@@ -82,14 +82,14 @@ func chacha_rng_core_fill(c: &ChaChaRngCore, dst: Slice$[u8]) {
 
 @internal
 func chacha_rng_core_next_u32(c: &ChaChaRngCore): u32 {
-    let b = var @uninit([4u]u8);
+    let b = var @uninit(Array$[u8, 4u]);
     chacha_rng_core_fill(c, Slice$[u8]::from_array$[4u](b));
     return load_le_u32(b[0u]);
 }
 
 @internal
 func chacha_rng_core_next_u64(c: &ChaChaRngCore): u64 {
-    let b = var @uninit([8u]u8);
+    let b = var @uninit(Array$[u8, 8u]);
     chacha_rng_core_fill(c, Slice$[u8]::from_array$[8u](b));
     return load_le_u64(b[0u]);
 }
@@ -112,13 +112,13 @@ let ChaCha20Rng::SEED_SIZE: usize = 32u;
 
 /// 使用 32 字节高熵种子引用构造 ChaCha20Rng（生产环境请从 `os::Entropy::fill` 获取种子）。
 @public
-func ChaCha20Rng::make(seed: &readonly [32u]u8): ChaCha20Rng {
+func ChaCha20Rng::make(seed: &readonly Array$[u8, 32u]): ChaCha20Rng {
     return ChaCha20Rng{ core = chacha_rng_core_make(seed, 0_u64, 10u) };
 }
 
 /// 使用 32 字节种子引用与 64 位独立流 ID 构造 ChaCha20Rng。
 @public
-func ChaCha20Rng::with_stream(seed: &readonly [32u]u8, stream: u64): ChaCha20Rng {
+func ChaCha20Rng::with_stream(seed: &readonly Array$[u8, 32u], stream: u64): ChaCha20Rng {
     return ChaCha20Rng{ core = chacha_rng_core_make(seed, stream, 10u) };
 }
 
@@ -160,13 +160,13 @@ let ChaCha12Rng::SEED_SIZE: usize = 32u;
 
 /// 使用 32 字节高熵种子引用构造 ChaCha12Rng。
 @public
-func ChaCha12Rng::make(seed: &readonly [32u]u8): ChaCha12Rng {
+func ChaCha12Rng::make(seed: &readonly Array$[u8, 32u]): ChaCha12Rng {
     return ChaCha12Rng{ core = chacha_rng_core_make(seed, 0_u64, 6u) };
 }
 
 /// 使用 32 字节种子引用与 64 位流 ID 构造 ChaCha12Rng。
 @public
-func ChaCha12Rng::with_stream(seed: &readonly [32u]u8, stream: u64): ChaCha12Rng {
+func ChaCha12Rng::with_stream(seed: &readonly Array$[u8, 32u], stream: u64): ChaCha12Rng {
     return ChaCha12Rng{ core = chacha_rng_core_make(seed, stream, 6u) };
 }
 
@@ -208,13 +208,13 @@ let ChaCha8Rng::SEED_SIZE: usize = 32u;
 
 /// 使用 32 字节种子引用构造 ChaCha8Rng。
 @public
-func ChaCha8Rng::make(seed: &readonly [32u]u8): ChaCha8Rng {
+func ChaCha8Rng::make(seed: &readonly Array$[u8, 32u]): ChaCha8Rng {
     return ChaCha8Rng{ core = chacha_rng_core_make(seed, 0_u64, 4u) };
 }
 
 /// 使用 32 字节种子引用与 64 位流 ID 构造 ChaCha8Rng。
 @public
-func ChaCha8Rng::with_stream(seed: &readonly [32u]u8, stream: u64): ChaCha8Rng {
+func ChaCha8Rng::with_stream(seed: &readonly Array$[u8, 32u], stream: u64): ChaCha8Rng {
     return ChaCha8Rng{ core = chacha_rng_core_make(seed, stream, 4u) };
 }
 
@@ -272,7 +272,7 @@ func SplitMix64::next_u64(r: &SplitMix64): u64 {
 @public
 func SplitMix64::fill(r: &SplitMix64, dst: Slice$[u8]) {
     let offset = var 0u;
-    let tmp = var @uninit([8u]u8);
+    let tmp = var @uninit(Array$[u8, 8u]);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], SplitMix64::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);
@@ -292,7 +292,7 @@ func SplitMix64::as_random(r: &SplitMix64): Random {
 // =========================================================================
 
 @internal @const
-let XOSHIRO256_JUMP: &readonly [4u]u64 = var [4u]u64{
+let XOSHIRO256_JUMP: &readonly Array$[u64, 4u] = var Array$[u64, 4u]{
     0x180E_C6D3_3CFD_0ABA_u64,
     0xD5A6_1266_F0C9_392C_u64,
     0xA958_2618_E03F_C9AA_u64,
@@ -300,7 +300,7 @@ let XOSHIRO256_JUMP: &readonly [4u]u64 = var [4u]u64{
 };
 
 @internal
-func xoshiro256_step(s: &[4u]u64) {
+func xoshiro256_step(s: &Array$[u64, 4u]) {
     let t = *(s[1u]) << 17u;
     set s[2u] = *(s[2u]) ^ *(s[0u]);
     set s[3u] = *(s[3u]) ^ *(s[1u]);
@@ -311,9 +311,9 @@ func xoshiro256_step(s: &[4u]u64) {
 }
 
 @internal
-func xoshiro256_seed(seed: u64): [4u]u64 {
+func xoshiro256_seed(seed: u64): Array$[u64, 4u] {
     let sm = var SplitMix64::make(seed);
-    return [4u]u64{
+    return Array$[u64, 4u]{
         SplitMix64::next_u64(sm),
         SplitMix64::next_u64(sm),
         SplitMix64::next_u64(sm),
@@ -322,7 +322,7 @@ func xoshiro256_seed(seed: u64): [4u]u64 {
 }
 
 @internal
-func xoshiro256_jump(s: &[4u]u64) {
+func xoshiro256_jump(s: &Array$[u64, 4u]) {
     let s0 = var 0_u64;
     let s1 = var 0_u64;
     let s2 = var 0_u64;
@@ -352,7 +352,7 @@ func xoshiro256_jump(s: &[4u]u64) {
 /// Xoshiro256++ 高速非密码学伪随机数生成器（周期 `2^256 - 1`，全 64 位统计质量极佳，对接 `core::Random`）。
 @public
 struct Xoshiro256PlusPlus {
-    @internal s: [4u]u64,
+    @internal s: Array$[u64, 4u],
 }
 
 /// 通过 SplitMix64 展开 64 位种子构造 Xoshiro256++。
@@ -363,7 +363,7 @@ func Xoshiro256PlusPlus::make(seed: u64): Xoshiro256PlusPlus {
 
 /// 直接以 256 位非全零状态构造 Xoshiro256++（全零状态将触发 `trap`）。
 @public
-func Xoshiro256PlusPlus::from_state(state: [4u]u64): Xoshiro256PlusPlus {
+func Xoshiro256PlusPlus::from_state(state: Array$[u64, 4u]): Xoshiro256PlusPlus {
     if ((state[0u] | state[1u] | state[2u] | state[3u]) == 0_u64) {
         trap(@location("Xoshiro256PlusPlus state must not be all zeros"));
     }
@@ -388,7 +388,7 @@ func Xoshiro256PlusPlus::jump(r: &Xoshiro256PlusPlus) {
 @public
 func Xoshiro256PlusPlus::fill(r: &Xoshiro256PlusPlus, dst: Slice$[u8]) {
     let offset = var 0u;
-    let tmp = var @uninit([8u]u8);
+    let tmp = var @uninit(Array$[u8, 8u]);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], Xoshiro256PlusPlus::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);
@@ -406,7 +406,7 @@ func Xoshiro256PlusPlus::as_random(r: &Xoshiro256PlusPlus): Random {
 /// `Xoshiro256**` 高速非密码学伪随机数生成器（周期 `2^256 - 1`，对接 `core::Random`）。
 @public
 struct Xoshiro256StarStar {
-    @internal s: [4u]u64,
+    @internal s: Array$[u64, 4u],
 }
 
 /// 通过 SplitMix64 展开 64 位种子构造 Xoshiro256**。
@@ -417,7 +417,7 @@ func Xoshiro256StarStar::make(seed: u64): Xoshiro256StarStar {
 
 /// 直接以 256 位非全零状态构造 Xoshiro256**（全零状态将触发 `trap`）。
 @public
-func Xoshiro256StarStar::from_state(state: [4u]u64): Xoshiro256StarStar {
+func Xoshiro256StarStar::from_state(state: Array$[u64, 4u]): Xoshiro256StarStar {
     if ((state[0u] | state[1u] | state[2u] | state[3u]) == 0_u64) {
         trap(@location("Xoshiro256StarStar state must not be all zeros"));
     }
@@ -442,7 +442,7 @@ func Xoshiro256StarStar::jump(r: &Xoshiro256StarStar) {
 @public
 func Xoshiro256StarStar::fill(r: &Xoshiro256StarStar, dst: Slice$[u8]) {
     let offset = var 0u;
-    let tmp = var @uninit([8u]u8);
+    let tmp = var @uninit(Array$[u8, 8u]);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], Xoshiro256StarStar::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);
@@ -500,7 +500,7 @@ func Pcg32::next_u32(r: &Pcg32): u32 {
 @public
 func Pcg32::fill(r: &Pcg32, dst: Slice$[u8]) {
     let offset = var 0u;
-    let tmp = var @uninit([4u]u8);
+    let tmp = var @uninit(Array$[u8, 4u]);
     while (*offset < dst.len) {
         store_le_u32(tmp[0u], Pcg32::next_u32(r));
         let take = usize::min(4u, dst.len - *offset);
@@ -583,7 +583,7 @@ func Pcg64::next_u64(r: &Pcg64): u64 {
 @public
 func Pcg64::fill(r: &Pcg64, dst: Slice$[u8]) {
     let offset = var 0u;
-    let tmp = var @uninit([8u]u8);
+    let tmp = var @uninit(Array$[u8, 8u]);
     while (*offset < dst.len) {
         store_le_u64(tmp[0u], Pcg64::next_u64(r));
         let take = usize::min(8u, dst.len - *offset);

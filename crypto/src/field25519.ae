@@ -6,7 +6,7 @@ let FE_MASK51: u64 = 0x0007_FFFF_FFFF_FFFF_u64;
 
 @internal
 struct Fe25519 {
-    v: [5u]u64,
+    v: Array$[u64, 5u],
 }
 
 @internal
@@ -33,12 +33,12 @@ func fe_add_u64(acc: FeU128, v: u64): FeU128 {
 
 @internal
 func fe_zero(): Fe25519 {
-    return Fe25519{ v = [5u]u64{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 } };
+    return Fe25519{ v = Array$[u64, 5u]{ 0_u64, 0_u64, 0_u64, 0_u64, 0_u64 } };
 }
 
 @internal
 func fe_one(): Fe25519 {
-    return Fe25519{ v = [5u]u64{ 1_u64, 0_u64, 0_u64, 0_u64, 0_u64 } };
+    return Fe25519{ v = Array$[u64, 5u]{ 1_u64, 0_u64, 0_u64, 0_u64, 0_u64 } };
 }
 
 @internal
@@ -68,18 +68,18 @@ func fe_carry_weak(a: Fe25519): Fe25519 {
     set v0 = *v0 & FE_MASK51;
     set v1 = *v1 + c5;
 
-    return Fe25519{ v = [5u]u64{ *v0, *v1, *v2, *v3, *v4 } };
+    return Fe25519{ v = Array$[u64, 5u]{ *v0, *v1, *v2, *v3, *v4 } };
 }
 
 @internal
-func fe_from_bytes(bytes: &readonly [32u]u8): Fe25519 {
+func fe_from_bytes(bytes: &readonly Array$[u8, 32u]): Fe25519 {
     let w0 = load_le_u64(bytes[0u]);
     let w1 = load_le_u64(bytes[8u]);
     let w2 = load_le_u64(bytes[16u]);
     let w3 = load_le_u64(bytes[24u]);
     // Mask bit 255 to 0 per RFC 7748 / RFC 8032 decoding
     return Fe25519{
-        v = [5u]u64{
+        v = Array$[u64, 5u]{
             w0 & FE_MASK51,
             ((w0 >> 51u) | (w1 << 13u)) & FE_MASK51,
             ((w1 >> 38u) | (w2 << 26u)) & FE_MASK51,
@@ -90,7 +90,7 @@ func fe_from_bytes(bytes: &readonly [32u]u8): Fe25519 {
 }
 
 @internal
-func fe_to_bytes(a: Fe25519): [32u]u8 {
+func fe_to_bytes(a: Fe25519): Array$[u8, 32u] {
     let h = fe_carry_weak(fe_carry_weak(a));
     let h0 = h.v[0u];
     let h1 = h.v[1u];
@@ -123,7 +123,7 @@ func fe_to_bytes(a: Fe25519): [32u]u8 {
     let r3 = (*g3 & m) | (h3 & inv);
     let r4 = (*g4 & m) | (h4 & inv);
 
-    let out = var @uninit([32u]u8);
+    let out = var @uninit(Array$[u8, 32u]);
     store_le_u64(out[0u], r0 | (r1 << 51u));
     store_le_u64(out[8u], (r1 >> 13u) | (r2 << 38u));
     store_le_u64(out[16u], (r2 >> 26u) | (r3 << 25u));
@@ -134,7 +134,7 @@ func fe_to_bytes(a: Fe25519): [32u]u8 {
 @internal
 func fe_add(a: Fe25519, b: Fe25519): Fe25519 {
     return fe_carry_weak(Fe25519{
-        v = [5u]u64{
+        v = Array$[u64, 5u]{
             a.v[0u] + b.v[0u],
             a.v[1u] + b.v[1u],
             a.v[2u] + b.v[2u],
@@ -148,7 +148,7 @@ func fe_add(a: Fe25519, b: Fe25519): Fe25519 {
 func fe_sub(a: Fe25519, b: Fe25519): Fe25519 {
     // Add 2*p so subtraction never underflows for limbs < 2^52
     return fe_carry_weak(Fe25519{
-        v = [5u]u64{
+        v = Array$[u64, 5u]{
             (a.v[0u] + 0x000F_FFFF_FFFF_FFDA_u64) - b.v[0u],
             (a.v[1u] + 0x000F_FFFF_FFFF_FFFE_u64) - b.v[1u],
             (a.v[2u] + 0x000F_FFFF_FFFF_FFFE_u64) - b.v[2u],
@@ -213,7 +213,7 @@ func fe_mul(a: Fe25519, b: Fe25519): Fe25519 {
     set r0 = *r0 & FE_MASK51;
     set r1 = *r1 + c5;
 
-    return Fe25519{ v = [5u]u64{ *r0, *r1, r2, r3, r4 } };
+    return Fe25519{ v = Array$[u64, 5u]{ *r0, *r1, r2, r3, r4 } };
 }
 
 @internal
@@ -259,7 +259,7 @@ func fe_mul_121665(a: Fe25519): Fe25519 {
     let c5 = *r0 >> 51u;
     set r0 = *r0 & FE_MASK51;
     set r1 = *r1 + c5;
-    return Fe25519{ v = [5u]u64{ *r0, *r1, r2, r3, r4 } };
+    return Fe25519{ v = Array$[u64, 5u]{ *r0, *r1, r2, r3, r4 } };
 }
 
 @internal

@@ -1,7 +1,7 @@
 // BLAKE2b and BLAKE2s cryptographic hash and keyed MAC functions (RFC 7693).
 
 @internal @const
-let BLAKE2B_IV: &readonly [8u]u64 = var [8u]u64{
+let BLAKE2B_IV: &readonly Array$[u64, 8u] = var Array$[u64, 8u]{
     0x6A09_E667_F3BC_C908_u64,
     0xBB67_AE85_84CA_A73B_u64,
     0x3C6E_F372_FE94_F82B_u64,
@@ -13,7 +13,7 @@ let BLAKE2B_IV: &readonly [8u]u64 = var [8u]u64{
 };
 
 @internal @const
-let BLAKE2S_IV: &readonly [8u]u32 = var [8u]u32{
+let BLAKE2S_IV: &readonly Array$[u32, 8u] = var Array$[u32, 8u]{
     0x6A09_E667_u32,
     0xBB67_AE85_u32,
     0x3C6E_F372_u32,
@@ -25,19 +25,19 @@ let BLAKE2S_IV: &readonly [8u]u32 = var [8u]u32{
 };
 
 @internal @const
-let BLAKE2_SIGMA: &readonly [12u][16u]u8 = var [12u][16u]u8{
-    [16u]u8{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
-    [16u]u8{ 14_u8, 10_u8, 4_u8, 8_u8, 9_u8, 15_u8, 13_u8, 6_u8, 1_u8, 12_u8, 0_u8, 2_u8, 11_u8, 7_u8, 5_u8, 3_u8 },
-    [16u]u8{ 11_u8, 8_u8, 12_u8, 0_u8, 5_u8, 2_u8, 15_u8, 13_u8, 10_u8, 14_u8, 3_u8, 6_u8, 7_u8, 1_u8, 9_u8, 4_u8 },
-    [16u]u8{ 7_u8, 9_u8, 3_u8, 1_u8, 13_u8, 12_u8, 11_u8, 14_u8, 2_u8, 6_u8, 5_u8, 10_u8, 4_u8, 0_u8, 15_u8, 8_u8 },
-    [16u]u8{ 9_u8, 0_u8, 5_u8, 7_u8, 2_u8, 4_u8, 10_u8, 15_u8, 14_u8, 1_u8, 11_u8, 12_u8, 6_u8, 8_u8, 3_u8, 13_u8 },
-    [16u]u8{ 2_u8, 12_u8, 6_u8, 10_u8, 0_u8, 11_u8, 8_u8, 3_u8, 4_u8, 13_u8, 7_u8, 5_u8, 15_u8, 14_u8, 1_u8, 9_u8 },
-    [16u]u8{ 12_u8, 5_u8, 1_u8, 15_u8, 14_u8, 13_u8, 4_u8, 10_u8, 0_u8, 7_u8, 6_u8, 3_u8, 9_u8, 2_u8, 8_u8, 11_u8 },
-    [16u]u8{ 13_u8, 11_u8, 7_u8, 14_u8, 12_u8, 1_u8, 3_u8, 9_u8, 5_u8, 0_u8, 15_u8, 4_u8, 8_u8, 6_u8, 2_u8, 10_u8 },
-    [16u]u8{ 6_u8, 15_u8, 14_u8, 9_u8, 11_u8, 3_u8, 0_u8, 8_u8, 12_u8, 2_u8, 13_u8, 7_u8, 1_u8, 4_u8, 10_u8, 5_u8 },
-    [16u]u8{ 10_u8, 2_u8, 8_u8, 4_u8, 7_u8, 6_u8, 1_u8, 5_u8, 15_u8, 11_u8, 9_u8, 14_u8, 3_u8, 12_u8, 13_u8, 0_u8 },
-    [16u]u8{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
-    [16u]u8{ 14_u8, 10_u8, 4_u8, 8_u8, 9_u8, 15_u8, 13_u8, 6_u8, 1_u8, 12_u8, 0_u8, 2_u8, 11_u8, 7_u8, 5_u8, 3_u8 },
+let BLAKE2_SIGMA: &readonly Array$[Array$[u8, 16u], 12u] = var Array$[Array$[u8, 16u], 12u]{
+    Array$[u8, 16u]{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
+    Array$[u8, 16u]{ 14_u8, 10_u8, 4_u8, 8_u8, 9_u8, 15_u8, 13_u8, 6_u8, 1_u8, 12_u8, 0_u8, 2_u8, 11_u8, 7_u8, 5_u8, 3_u8 },
+    Array$[u8, 16u]{ 11_u8, 8_u8, 12_u8, 0_u8, 5_u8, 2_u8, 15_u8, 13_u8, 10_u8, 14_u8, 3_u8, 6_u8, 7_u8, 1_u8, 9_u8, 4_u8 },
+    Array$[u8, 16u]{ 7_u8, 9_u8, 3_u8, 1_u8, 13_u8, 12_u8, 11_u8, 14_u8, 2_u8, 6_u8, 5_u8, 10_u8, 4_u8, 0_u8, 15_u8, 8_u8 },
+    Array$[u8, 16u]{ 9_u8, 0_u8, 5_u8, 7_u8, 2_u8, 4_u8, 10_u8, 15_u8, 14_u8, 1_u8, 11_u8, 12_u8, 6_u8, 8_u8, 3_u8, 13_u8 },
+    Array$[u8, 16u]{ 2_u8, 12_u8, 6_u8, 10_u8, 0_u8, 11_u8, 8_u8, 3_u8, 4_u8, 13_u8, 7_u8, 5_u8, 15_u8, 14_u8, 1_u8, 9_u8 },
+    Array$[u8, 16u]{ 12_u8, 5_u8, 1_u8, 15_u8, 14_u8, 13_u8, 4_u8, 10_u8, 0_u8, 7_u8, 6_u8, 3_u8, 9_u8, 2_u8, 8_u8, 11_u8 },
+    Array$[u8, 16u]{ 13_u8, 11_u8, 7_u8, 14_u8, 12_u8, 1_u8, 3_u8, 9_u8, 5_u8, 0_u8, 15_u8, 4_u8, 8_u8, 6_u8, 2_u8, 10_u8 },
+    Array$[u8, 16u]{ 6_u8, 15_u8, 14_u8, 9_u8, 11_u8, 3_u8, 0_u8, 8_u8, 12_u8, 2_u8, 13_u8, 7_u8, 1_u8, 4_u8, 10_u8, 5_u8 },
+    Array$[u8, 16u]{ 10_u8, 2_u8, 8_u8, 4_u8, 7_u8, 6_u8, 1_u8, 5_u8, 15_u8, 11_u8, 9_u8, 14_u8, 3_u8, 12_u8, 13_u8, 0_u8 },
+    Array$[u8, 16u]{ 0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8, 11_u8, 12_u8, 13_u8, 14_u8, 15_u8 },
+    Array$[u8, 16u]{ 14_u8, 10_u8, 4_u8, 8_u8, 9_u8, 15_u8, 13_u8, 6_u8, 1_u8, 12_u8, 0_u8, 2_u8, 11_u8, 7_u8, 5_u8, 3_u8 },
 };
 
 // =========================================================================
@@ -47,13 +47,13 @@ let BLAKE2_SIGMA: &readonly [12u][16u]u8 = var [12u][16u]u8{
 /// BLAKE2b 流式哈希与密钥 MAC 状态（RFC 7693）。
 @public
 struct Blake2b {
-    @internal h: [8u]u64,
+    @internal h: Array$[u64, 8u],
     @internal t0: u64,
     @internal t1: u64,
-    @internal buf: [128u]u8,
+    @internal buf: Array$[u8, 128u],
     @internal buf_len: usize,
     @internal out_len: usize,
-    @internal key_buf: [64u]u8,
+    @internal key_buf: Array$[u8, 64u],
     @internal key_len: usize,
 }
 
@@ -79,7 +79,7 @@ func blake2b_rotr_u64x4(v: Simd$[u64, 4u], k: usize): Simd$[u64, 4u] {
 
 @internal
 func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
-    let m = var @uninit([16u]u64);
+    let m = var @uninit(Array$[u64, 16u]);
     let i = var 0u;
     while (*i < 16u) {
         set m[*i] = load_le_u64(@offset(block, @itoi(isize, *i * 8u)));
@@ -95,7 +95,7 @@ func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
     if (is_last) {
         set f0 = 0xFFFF_FFFF_FFFF_FFFF_u64;
     }
-    let r3 = var Simd$[u64, 4u]::from_array([4u]u64{
+    let r3 = var Simd$[u64, 4u]::from_array(Array$[u64, 4u]{
         *(BLAKE2B_IV[4u]) ^ *(s.t0),
         *(BLAKE2B_IV[5u]) ^ *(s.t1),
         *(BLAKE2B_IV[6u]) ^ *f0,
@@ -105,13 +105,13 @@ func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
     let r = var 0u;
     while (*r < 12u) {
         let sig = BLAKE2_SIGMA[*r];
-        let mx0 = Simd$[u64, 4u]::from_array([4u]u64{
+        let mx0 = Simd$[u64, 4u]::from_array(Array$[u64, 4u]{
             *(m[@itoi(usize, *(sig[0u]))]),
             *(m[@itoi(usize, *(sig[2u]))]),
             *(m[@itoi(usize, *(sig[4u]))]),
             *(m[@itoi(usize, *(sig[6u]))]),
         });
-        let my0 = Simd$[u64, 4u]::from_array([4u]u64{
+        let my0 = Simd$[u64, 4u]::from_array(Array$[u64, 4u]{
             *(m[@itoi(usize, *(sig[1u]))]),
             *(m[@itoi(usize, *(sig[3u]))]),
             *(m[@itoi(usize, *(sig[5u]))]),
@@ -133,13 +133,13 @@ func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
         set r2 = Simd$[u64, 4u]::rotate_left$[2u](*r2);
         set r3 = Simd$[u64, 4u]::rotate_left$[3u](*r3);
 
-        let mx1 = Simd$[u64, 4u]::from_array([4u]u64{
+        let mx1 = Simd$[u64, 4u]::from_array(Array$[u64, 4u]{
             *(m[@itoi(usize, *(sig[8u]))]),
             *(m[@itoi(usize, *(sig[10u]))]),
             *(m[@itoi(usize, *(sig[12u]))]),
             *(m[@itoi(usize, *(sig[14u]))]),
         });
-        let my1 = Simd$[u64, 4u]::from_array([4u]u64{
+        let my1 = Simd$[u64, 4u]::from_array(Array$[u64, 4u]{
             *(m[@itoi(usize, *(sig[9u]))]),
             *(m[@itoi(usize, *(sig[11u]))]),
             *(m[@itoi(usize, *(sig[13u]))]),
@@ -166,7 +166,7 @@ func blake2b_compress(s: &Blake2b, block: &readonly u8, is_last: bool) {
 
     Simd$[u64, 4u]::unaligned_store(s.h[0u], Simd$[u64, 4u]::bit_xor(h0, Simd$[u64, 4u]::bit_xor(*r0, *r2)));
     Simd$[u64, 4u]::unaligned_store(s.h[4u], Simd$[u64, 4u]::bit_xor(h1, Simd$[u64, 4u]::bit_xor(*r1, *r3)));
-    secure_zero$[[16u]u64](m);
+    secure_zero$[Array$[u64, 16u]](m);
 }
 
 @internal
@@ -191,10 +191,10 @@ func Blake2b::with_len(out_len: usize, key: View$[u8]): Result$[Blake2b] {
         h = *BLAKE2B_IV,
         t0 = 0_u64,
         t1 = 0_u64,
-        buf = @zeroed([128u]u8),
+        buf = @zeroed(Array$[u8, 128u]),
         buf_len = 0u,
         out_len = out_len,
-        key_buf = @zeroed([64u]u8),
+        key_buf = @zeroed(Array$[u8, 64u]),
         key_len = key.len,
     };
     let param0 = 0x0101_0000_u64 | (@itoi(u64, key.len) << 8u) | @itoi(u64, out_len);
@@ -228,7 +228,7 @@ func Blake2b::reset(s: &Blake2b) {
     set s.h[0u] = *(s.h[0u]) ^ param0;
     set s.t0 = 0_u64;
     set s.t1 = 0_u64;
-    secure_zero$[[128u]u8](s.buf);
+    secure_zero$[Array$[u8, 128u]](s.buf);
     if (*(s.key_len) > 0u) {
         Memory::copy_bytes(s.buf[0u], s.key_buf[0u], *(s.key_len));
         set s.buf_len = 128u;
@@ -297,7 +297,7 @@ func Blake2b::finish_to(s: &readonly Blake2b, dst: Slice$[u8]): Status {
     }
     blake2b_compress(copy, copy.buf[0u], true);
 
-    let full = var @uninit([64u]u8);
+    let full = var @uninit(Array$[u8, 64u]);
     let i = var 0u;
     while (*i < 8u) {
         store_le_u64(@offset(full[0u], @itoi(isize, *i * 8u)), *(copy.h[*i]));
@@ -310,18 +310,18 @@ func Blake2b::finish_to(s: &readonly Blake2b, dst: Slice$[u8]): Status {
 
 /// 计算 64 字节 BLAKE2b 摘要（不修改 `s`；仅适用于 `out_len == 64`）。
 @public
-func Blake2b::finish(s: &readonly Blake2b): [64u]u8 {
+func Blake2b::finish(s: &readonly Blake2b): Array$[u8, 64u] {
     if (*(s.out_len) != 64u) {
         trap(@location("Blake2b::finish requires out_len == 64; use finish_to for custom lengths"));
     }
-    let out = var @uninit([64u]u8);
+    let out = var @uninit(Array$[u8, 64u]);
     let _ = Blake2b::finish_to(s, Slice$[u8]::from_array$[64u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 64 字节 BLAKE2b 摘要。
 @public
-func Blake2b::hash(data: View$[u8]): [64u]u8 {
+func Blake2b::hash(data: View$[u8]): Array$[u8, 64u] {
     let s = var Blake2b::make();
     Blake2b::update(s, data);
     return Blake2b::finish(s);
@@ -348,13 +348,13 @@ func Blake2b::hash_to(data: View$[u8], key: View$[u8], dst: Slice$[u8]): Status 
 /// BLAKE2s 流式哈希与密钥 MAC 状态（RFC 7693）。
 @public
 struct Blake2s {
-    @internal h: [8u]u32,
+    @internal h: Array$[u32, 8u],
     @internal t0: u32,
     @internal t1: u32,
-    @internal buf: [64u]u8,
+    @internal buf: Array$[u8, 64u],
     @internal buf_len: usize,
     @internal out_len: usize,
-    @internal key_buf: [32u]u8,
+    @internal key_buf: Array$[u8, 32u],
     @internal key_len: usize,
 }
 
@@ -380,7 +380,7 @@ func blake2s_rotr_u32x4(v: Simd$[u32, 4u], k: usize): Simd$[u32, 4u] {
 
 @internal
 func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
-    let m = var @uninit([16u]u32);
+    let m = var @uninit(Array$[u32, 16u]);
     let i = var 0u;
     while (*i < 16u) {
         set m[*i] = load_le_u32(@offset(block, @itoi(isize, *i * 4u)));
@@ -396,7 +396,7 @@ func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
     if (is_last) {
         set f0 = 0xFFFF_FFFF_u32;
     }
-    let r3 = var Simd$[u32, 4u]::from_array([4u]u32{
+    let r3 = var Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
         *(BLAKE2S_IV[4u]) ^ *(s.t0),
         *(BLAKE2S_IV[5u]) ^ *(s.t1),
         *(BLAKE2S_IV[6u]) ^ *f0,
@@ -406,13 +406,13 @@ func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
     let r = var 0u;
     while (*r < 10u) {
         let sig = BLAKE2_SIGMA[*r];
-        let mx0 = Simd$[u32, 4u]::from_array([4u]u32{
+        let mx0 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             *(m[@itoi(usize, *(sig[0u]))]),
             *(m[@itoi(usize, *(sig[2u]))]),
             *(m[@itoi(usize, *(sig[4u]))]),
             *(m[@itoi(usize, *(sig[6u]))]),
         });
-        let my0 = Simd$[u32, 4u]::from_array([4u]u32{
+        let my0 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             *(m[@itoi(usize, *(sig[1u]))]),
             *(m[@itoi(usize, *(sig[3u]))]),
             *(m[@itoi(usize, *(sig[5u]))]),
@@ -434,13 +434,13 @@ func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
         set r2 = Simd$[u32, 4u]::rotate_left$[2u](*r2);
         set r3 = Simd$[u32, 4u]::rotate_left$[3u](*r3);
 
-        let mx1 = Simd$[u32, 4u]::from_array([4u]u32{
+        let mx1 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             *(m[@itoi(usize, *(sig[8u]))]),
             *(m[@itoi(usize, *(sig[10u]))]),
             *(m[@itoi(usize, *(sig[12u]))]),
             *(m[@itoi(usize, *(sig[14u]))]),
         });
-        let my1 = Simd$[u32, 4u]::from_array([4u]u32{
+        let my1 = Simd$[u32, 4u]::from_array(Array$[u32, 4u]{
             *(m[@itoi(usize, *(sig[9u]))]),
             *(m[@itoi(usize, *(sig[11u]))]),
             *(m[@itoi(usize, *(sig[13u]))]),
@@ -467,7 +467,7 @@ func blake2s_compress(s: &Blake2s, block: &readonly u8, is_last: bool) {
 
     Simd$[u32, 4u]::unaligned_store(s.h[0u], Simd$[u32, 4u]::bit_xor(h0, Simd$[u32, 4u]::bit_xor(*r0, *r2)));
     Simd$[u32, 4u]::unaligned_store(s.h[4u], Simd$[u32, 4u]::bit_xor(h1, Simd$[u32, 4u]::bit_xor(*r1, *r3)));
-    secure_zero$[[16u]u32](m);
+    secure_zero$[Array$[u32, 16u]](m);
 }
 
 @internal
@@ -492,10 +492,10 @@ func Blake2s::with_len(out_len: usize, key: View$[u8]): Result$[Blake2s] {
         h = *BLAKE2S_IV,
         t0 = 0_u32,
         t1 = 0_u32,
-        buf = @zeroed([64u]u8),
+        buf = @zeroed(Array$[u8, 64u]),
         buf_len = 0u,
         out_len = out_len,
-        key_buf = @zeroed([32u]u8),
+        key_buf = @zeroed(Array$[u8, 32u]),
         key_len = key.len,
     };
     let param0 = 0x0101_0000_u32 | (@itoi(u32, key.len) << 8u) | @itoi(u32, out_len);
@@ -529,7 +529,7 @@ func Blake2s::reset(s: &Blake2s) {
     set s.h[0u] = *(s.h[0u]) ^ param0;
     set s.t0 = 0_u32;
     set s.t1 = 0_u32;
-    secure_zero$[[64u]u8](s.buf);
+    secure_zero$[Array$[u8, 64u]](s.buf);
     if (*(s.key_len) > 0u) {
         Memory::copy_bytes(s.buf[0u], s.key_buf[0u], *(s.key_len));
         set s.buf_len = 64u;
@@ -598,7 +598,7 @@ func Blake2s::finish_to(s: &readonly Blake2s, dst: Slice$[u8]): Status {
     }
     blake2s_compress(copy, copy.buf[0u], true);
 
-    let full = var @uninit([32u]u8);
+    let full = var @uninit(Array$[u8, 32u]);
     let i = var 0u;
     while (*i < 8u) {
         store_le_u32(@offset(full[0u], @itoi(isize, *i * 4u)), *(copy.h[*i]));
@@ -611,18 +611,18 @@ func Blake2s::finish_to(s: &readonly Blake2s, dst: Slice$[u8]): Status {
 
 /// 计算 32 字节 BLAKE2s 摘要（不修改 `s`；仅适用于 `out_len == 32`）。
 @public
-func Blake2s::finish(s: &readonly Blake2s): [32u]u8 {
+func Blake2s::finish(s: &readonly Blake2s): Array$[u8, 32u] {
     if (*(s.out_len) != 32u) {
         trap(@location("Blake2s::finish requires out_len == 32; use finish_to for custom lengths"));
     }
-    let out = var @uninit([32u]u8);
+    let out = var @uninit(Array$[u8, 32u]);
     let _ = Blake2s::finish_to(s, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 32 字节 BLAKE2s 摘要。
 @public
-func Blake2s::hash(data: View$[u8]): [32u]u8 {
+func Blake2s::hash(data: View$[u8]): Array$[u8, 32u] {
     let s = var Blake2s::make();
     Blake2s::update(s, data);
     return Blake2s::finish(s);

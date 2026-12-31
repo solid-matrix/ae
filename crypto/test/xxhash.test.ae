@@ -13,7 +13,7 @@ func xxh_fill_sanity(dst: Slice$[u8]) {
 
 @test
 func test_xxhash32_and_64_vectors() {
-    let buf = var @uninit([2243u]u8);
+    let buf = var @uninit(Array$[u8, 2243u]);
     let all = Slice$[u8]::from_array$[2243u](buf);
     xxh_fill_sanity(all);
     let ro = Slice$[u8]::as_view(all);
@@ -45,7 +45,7 @@ func test_xxhash32_and_64_vectors() {
 
 @test
 func test_xxhash3_64_and_128_vectors() {
-    let buf = var @uninit([2243u]u8);
+    let buf = var @uninit(Array$[u8, 2243u]);
     let all = Slice$[u8]::from_array$[2243u](buf);
     xxh_fill_sanity(all);
     let ro = Slice$[u8]::as_view(all);

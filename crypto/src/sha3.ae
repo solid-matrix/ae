@@ -2,7 +2,7 @@
 // Sha3_224, Sha3_256, Sha3_384, Sha3_512, Keccak256, Shake128, Shake256.
 
 @internal @const
-let KECCAK_RC: &readonly [24u]u64 = var [24u]u64{
+let KECCAK_RC: &readonly Array$[u64, 24u] = var Array$[u64, 24u]{
     0x0000_0000_0000_0001_u64,
     0x0000_0000_0000_8082_u64,
     0x8000_0000_0000_808A_u64,
@@ -30,7 +30,7 @@ let KECCAK_RC: &readonly [24u]u64 = var [24u]u64{
 };
 
 @internal @const
-let KECCAK_ROT: &readonly [24u]u8 = var [24u]u8{
+let KECCAK_ROT: &readonly Array$[u8, 24u] = var Array$[u8, 24u]{
     1_u8,
     3_u8,
     6_u8,
@@ -58,7 +58,7 @@ let KECCAK_ROT: &readonly [24u]u8 = var [24u]u8{
 };
 
 @internal @const
-let KECCAK_PILN: &readonly [24u]u8 = var [24u]u8{
+let KECCAK_PILN: &readonly Array$[u8, 24u] = var Array$[u8, 24u]{
     10_u8,
     7_u8,
     11_u8,
@@ -86,7 +86,7 @@ let KECCAK_PILN: &readonly [24u]u8 = var [24u]u8{
 };
 
 @internal
-func keccak_f1600(st: &[25u]u64) {
+func keccak_f1600(st: &Array$[u64, 25u]) {
     let r = var 0u;
     while (*r < 24u) {
         // Theta (unrolled, zero modulo operations)
@@ -147,8 +147,8 @@ func keccak_f1600(st: &[25u]u64) {
 
 @internal
 struct KeccakSponge {
-    state: [25u]u64,
-    buf: [168u]u8,
+    state: Array$[u64, 25u],
+    buf: Array$[u8, 168u],
     pos: usize,
     rate: usize,
     pad: u8,
@@ -158,8 +158,8 @@ struct KeccakSponge {
 @internal
 func keccak_sponge_make(rate: usize, pad: u8): KeccakSponge {
     return KeccakSponge{
-        state = @zeroed([25u]u64),
-        buf = @zeroed([168u]u8),
+        state = @zeroed(Array$[u64, 25u]),
+        buf = @zeroed(Array$[u8, 168u]),
         pos = 0u,
         rate = rate,
         pad = pad,
@@ -168,7 +168,7 @@ func keccak_sponge_make(rate: usize, pad: u8): KeccakSponge {
 }
 
 @internal
-func keccak_xor_block(state: &[25u]u64, block: &readonly u8, rate: usize) {
+func keccak_xor_block(state: &Array$[u64, 25u], block: &readonly u8, rate: usize) {
     let words = rate >> 3u;
     let i = var 0u;
     while (*i < words) {
@@ -178,7 +178,7 @@ func keccak_xor_block(state: &[25u]u64, block: &readonly u8, rate: usize) {
 }
 
 @internal
-func keccak_extract_block(state: &readonly [25u]u64, dst: &writeonly u8, rate: usize) {
+func keccak_extract_block(state: &readonly Array$[u64, 25u], dst: &writeonly u8, rate: usize) {
     let words = rate >> 3u;
     let i = var 0u;
     while (*i < words) {
@@ -304,16 +304,16 @@ func Sha3_224::as_writer(h: &Sha3_224): Writer {
 
 /// 计算当前 SHA3-224 摘要（不修改 `h` 的内部状态）。
 @public
-func Sha3_224::finish(h: &readonly Sha3_224): [28u]u8 {
+func Sha3_224::finish(h: &readonly Sha3_224): Array$[u8, 28u] {
     let copy = var *(h.sponge);
-    let out = var @uninit([28u]u8);
+    let out = var @uninit(Array$[u8, 28u]);
     keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[28u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-224 摘要。
 @public
-func Sha3_224::hash(data: View$[u8]): [28u]u8 {
+func Sha3_224::hash(data: View$[u8]): Array$[u8, 28u] {
     let h = var Sha3_224::make();
     Sha3_224::update(h, data);
     return Sha3_224::finish(h);
@@ -359,16 +359,16 @@ func Sha3_256::as_writer(h: &Sha3_256): Writer {
 
 /// 计算当前 SHA3-256 摘要（不修改 `h` 的内部状态）。
 @public
-func Sha3_256::finish(h: &readonly Sha3_256): [32u]u8 {
+func Sha3_256::finish(h: &readonly Sha3_256): Array$[u8, 32u] {
     let copy = var *(h.sponge);
-    let out = var @uninit([32u]u8);
+    let out = var @uninit(Array$[u8, 32u]);
     keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-256 摘要。
 @public
-func Sha3_256::hash(data: View$[u8]): [32u]u8 {
+func Sha3_256::hash(data: View$[u8]): Array$[u8, 32u] {
     let h = var Sha3_256::make();
     Sha3_256::update(h, data);
     return Sha3_256::finish(h);
@@ -414,16 +414,16 @@ func Sha3_384::as_writer(h: &Sha3_384): Writer {
 
 /// 计算当前 SHA3-384 摘要（不修改 `h` 的内部状态）。
 @public
-func Sha3_384::finish(h: &readonly Sha3_384): [48u]u8 {
+func Sha3_384::finish(h: &readonly Sha3_384): Array$[u8, 48u] {
     let copy = var *(h.sponge);
-    let out = var @uninit([48u]u8);
+    let out = var @uninit(Array$[u8, 48u]);
     keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[48u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-384 摘要。
 @public
-func Sha3_384::hash(data: View$[u8]): [48u]u8 {
+func Sha3_384::hash(data: View$[u8]): Array$[u8, 48u] {
     let h = var Sha3_384::make();
     Sha3_384::update(h, data);
     return Sha3_384::finish(h);
@@ -469,16 +469,16 @@ func Sha3_512::as_writer(h: &Sha3_512): Writer {
 
 /// 计算当前 SHA3-512 摘要（不修改 `h` 的内部状态）。
 @public
-func Sha3_512::finish(h: &readonly Sha3_512): [64u]u8 {
+func Sha3_512::finish(h: &readonly Sha3_512): Array$[u8, 64u] {
     let copy = var *(h.sponge);
-    let out = var @uninit([64u]u8);
+    let out = var @uninit(Array$[u8, 64u]);
     keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[64u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 SHA3-512 摘要。
 @public
-func Sha3_512::hash(data: View$[u8]): [64u]u8 {
+func Sha3_512::hash(data: View$[u8]): Array$[u8, 64u] {
     let h = var Sha3_512::make();
     Sha3_512::update(h, data);
     return Sha3_512::finish(h);
@@ -524,16 +524,16 @@ func Keccak256::as_writer(h: &Keccak256): Writer {
 
 /// 计算当前 Keccak-256 摘要（不修改 `h` 的内部状态）。
 @public
-func Keccak256::finish(h: &readonly Keccak256): [32u]u8 {
+func Keccak256::finish(h: &readonly Keccak256): Array$[u8, 32u] {
     let copy = var *(h.sponge);
-    let out = var @uninit([32u]u8);
+    let out = var @uninit(Array$[u8, 32u]);
     keccak_sponge_squeeze(copy, Slice$[u8]::from_array$[32u](out));
     return *out;
 }
 
 /// 一次性计算输入切片的 Keccak-256 摘要。
 @public
-func Keccak256::hash(data: View$[u8]): [32u]u8 {
+func Keccak256::hash(data: View$[u8]): Array$[u8, 32u] {
     let h = var Keccak256::make();
     Keccak256::update(h, data);
     return Keccak256::finish(h);

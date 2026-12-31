@@ -22,14 +22,14 @@ struct OsCondition {
 @internal
 let OS_MUTEX_INIT: OsMutex = OsMutex{
     raw = macos::PthreadMutex{
-        raw = [8u]usize{ 0x32AA_ABA7u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
+        raw = Array$[usize, 8u]{ 0x32AA_ABA7u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
     },
 };
 
 @internal
 let OS_RWLOCK_INIT: OsRwLock = OsRwLock{
     raw = macos::PthreadRwLock{
-        raw = [25u]usize{
+        raw = Array$[usize, 25u]{
             0x2DA8_B3B4u,
             0u,
             0u,
@@ -62,7 +62,7 @@ let OS_RWLOCK_INIT: OsRwLock = OsRwLock{
 @internal
 let OS_CONDITION_INIT: OsCondition = OsCondition{
     raw = macos::PthreadCond{
-        raw = [6u]usize{ 0x3CB0_B1BBu, 0u, 0u, 0u, 0u, 0u },
+        raw = Array$[usize, 6u]{ 0x3CB0_B1BBu, 0u, 0u, 0u, 0u, 0u },
     },
 };
 

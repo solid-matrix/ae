@@ -2,13 +2,13 @@
 // ChaCha20Poly1305 (RFC 8439) and XChaCha20Poly1305 (draft-irtf-cfrg-xchacha).
 
 @internal
-func chacha_poly1305_tag(key: &readonly [32u]u8, nonce: [12u]u8, ad: View$[u8], ciphertext: View$[u8]): [16u]u8 {
-    let poly_key = var @zeroed([32u]u8);
+func chacha_poly1305_tag(key: &readonly Array$[u8, 32u], nonce: Array$[u8, 12u], ad: View$[u8], ciphertext: View$[u8]): Array$[u8, 16u] {
+    let poly_key = var @zeroed(Array$[u8, 32u]);
     let kgen = var ChaCha20::make(key, nonce, 0_u32);
     ChaCha20::apply_keystream(kgen, Slice$[u8]::from_array$[32u](poly_key));
 
     let mac = var Poly1305::make(poly_key);
-    let zeros = var @zeroed([16u]u8);
+    let zeros = var @zeroed(Array$[u8, 16u]);
     Poly1305::update(mac, ad);
     let ad_rem = ad.len & 15u;
     if (ad_rem != 0u) {
@@ -19,13 +19,13 @@ func chacha_poly1305_tag(key: &readonly [32u]u8, nonce: [12u]u8, ad: View$[u8], 
     if (ct_rem != 0u) {
         Poly1305::update(mac, View$[u8]{ data = zeros[0u], len = 16u - ct_rem });
     }
-    let lens = var @uninit([16u]u8);
+    let lens = var @uninit(Array$[u8, 16u]);
     store_le_u64(lens[0u], @itoi(u64, ad.len));
     store_le_u64(lens[8u], @itoi(u64, ciphertext.len));
     Poly1305::update(mac, View$[u8]::from_array$[16u](lens));
 
     let tag = Poly1305::finish(mac);
-    secure_zero$[[32u]u8](poly_key);
+    secure_zero$[Array$[u8, 32u]](poly_key);
     secure_zero$[ChaCha20](kgen);
     secure_zero$[Poly1305](mac);
     return tag;
@@ -36,7 +36,7 @@ func chacha_poly1305_tag(key: &readonly [32u]u8, nonce: [12u]u8, ad: View$[u8], 
 /// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(aead); }` 擦除密钥。
 @public
 struct ChaCha20Poly1305 {
-    @internal key: [32u]u8,
+    @internal key: Array$[u8, 32u],
 }
 
 /// ChaCha20-Poly1305 密钥长度（32 字节）。
@@ -53,7 +53,7 @@ let ChaCha20Poly1305::TAG_SIZE: usize = 16u;
 
 /// 使用 32 字节密钥引用构造 ChaCha20-Poly1305 认证加密器。
 @public
-func ChaCha20Poly1305::make(key: &readonly [32u]u8): ChaCha20Poly1305 {
+func ChaCha20Poly1305::make(key: &readonly Array$[u8, 32u]): ChaCha20Poly1305 {
     return ChaCha20Poly1305{ key = *key };
 }
 
@@ -64,10 +64,10 @@ let CHACHA_POLY1305_MAX_PT_LEN: u64 = 0xFFFF_FFFF_u64 * 64_u64;
 @public
 func ChaCha20Poly1305::seal_in_place(
     aead: &readonly ChaCha20Poly1305,
-    nonce: [12u]u8,
+    nonce: Array$[u8, 12u],
     ad: View$[u8],
     buffer: Slice$[u8]
-): [16u]u8 {
+): Array$[u8, 16u] {
     if (@itoi(u64, buffer.len) > CHACHA_POLY1305_MAX_PT_LEN) {
         trap(@location("ChaCha20Poly1305::seal_in_place plaintext exceeds RFC 8439 counter limit"));
     }
@@ -82,10 +82,10 @@ func ChaCha20Poly1305::seal_in_place(
 @public
 func ChaCha20Poly1305::open_in_place(
     aead: &readonly ChaCha20Poly1305,
-    nonce: [12u]u8,
+    nonce: Array$[u8, 12u],
     ad: View$[u8],
     buffer: Slice$[u8],
-    tag: [16u]u8
+    tag: Array$[u8, 16u]
 ): Status {
     if (@itoi(u64, buffer.len) > CHACHA_POLY1305_MAX_PT_LEN) {
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
@@ -93,7 +93,7 @@ func ChaCha20Poly1305::open_in_place(
     let expected = var chacha_poly1305_tag(aead.key, nonce, ad, Slice$[u8]::as_view(buffer));
     let given = var tag;
     let ok = ct_equal(View$[u8]::from_array$[16u](expected), View$[u8]::from_array$[16u](given));
-    secure_zero$[[16u]u8](expected);
+    secure_zero$[Array$[u8, 16u]](expected);
     if (!ok) {
         return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
     }
@@ -107,7 +107,7 @@ func ChaCha20Poly1305::open_in_place(
 @public
 func ChaCha20Poly1305::seal(
     aead: &readonly ChaCha20Poly1305,
-    nonce: [12u]u8,
+    nonce: Array$[u8, 12u],
     ad: View$[u8],
     plaintext: View$[u8],
     dst: Slice$[u8]
@@ -134,7 +134,7 @@ func ChaCha20Poly1305::seal(
 @public
 func ChaCha20Poly1305::open(
     aead: &readonly ChaCha20Poly1305,
-    nonce: [12u]u8,
+    nonce: Array$[u8, 12u],
     ad: View$[u8],
     ciphertext_and_tag: View$[u8],
     dst: Slice$[u8]
@@ -153,11 +153,11 @@ func ChaCha20Poly1305::open(
         return Status::Error{ crypto_err(ERR_INVALID_INPUT_LEN, ErrorKind::InvalidLength) };
     }
     let ct_in = View$[u8]::sub(ciphertext_and_tag, 0u, ct_len);
-    let tag = var @uninit([16u]u8);
+    let tag = var @uninit(Array$[u8, 16u]);
     Memory::copy_bytes(tag[0u], @offset(ciphertext_and_tag.data, @itoi(isize, ct_len)), 16u);
     let expected = var chacha_poly1305_tag(aead.key, nonce, ad, ct_in);
     let ok = ct_equal(View$[u8]::from_array$[16u](expected), View$[u8]::from_array$[16u](tag));
-    secure_zero$[[16u]u8](expected);
+    secure_zero$[Array$[u8, 16u]](expected);
     if (!ok) {
         secure_zero_bytes(dst);
         return Status::Error{ crypto_err(ERR_AUTH_FAILED, ErrorKind::VerificationFailed) };
@@ -180,7 +180,7 @@ func ChaCha20Poly1305::open(
 /// > 安全提示：使用完毕后建议通过 `defer { crypto::secure_zero(aead); }` 擦除密钥。
 @public
 struct XChaCha20Poly1305 {
-    @internal key: [32u]u8,
+    @internal key: Array$[u8, 32u],
 }
 
 /// XChaCha20-Poly1305 密钥长度（32 字节）。
@@ -197,18 +197,18 @@ let XChaCha20Poly1305::TAG_SIZE: usize = 16u;
 
 /// 使用 32 字节密钥引用构造 XChaCha20-Poly1305 认证加密器。
 @public
-func XChaCha20Poly1305::make(key: &readonly [32u]u8): XChaCha20Poly1305 {
+func XChaCha20Poly1305::make(key: &readonly Array$[u8, 32u]): XChaCha20Poly1305 {
     return XChaCha20Poly1305{ key = *key };
 }
 
 @internal
-func xchacha_derive_sub_aead(key: &readonly [32u]u8, nonce: [24u]u8, out_n12: &[12u]u8): ChaCha20Poly1305 {
+func xchacha_derive_sub_aead(key: &readonly Array$[u8, 32u], nonce: Array$[u8, 24u], out_n12: &Array$[u8, 12u]): ChaCha20Poly1305 {
     let nb = var nonce;
     let subkey = var hchacha20_subkey(key, View$[u8]{ data = nb[0u], len = 16u });
-    set out_n12 = @zeroed([12u]u8);
+    set out_n12 = @zeroed(Array$[u8, 12u]);
     Memory::copy_bytes(out_n12[4u], nb[16u], 8u);
     let inner = ChaCha20Poly1305::make(subkey);
-    secure_zero$[[32u]u8](subkey);
+    secure_zero$[Array$[u8, 32u]](subkey);
     return inner;
 }
 
@@ -216,11 +216,11 @@ func xchacha_derive_sub_aead(key: &readonly [32u]u8, nonce: [24u]u8, out_n12: &[
 @public
 func XChaCha20Poly1305::seal_in_place(
     aead: &readonly XChaCha20Poly1305,
-    nonce: [24u]u8,
+    nonce: Array$[u8, 24u],
     ad: View$[u8],
     buffer: Slice$[u8]
-): [16u]u8 {
-    let n12 = var @zeroed([12u]u8);
+): Array$[u8, 16u] {
+    let n12 = var @zeroed(Array$[u8, 12u]);
     let sub = var xchacha_derive_sub_aead(aead.key, nonce, n12);
     let tag = ChaCha20Poly1305::seal_in_place(sub, *n12, ad, buffer);
     secure_zero$[ChaCha20Poly1305](sub);
@@ -231,12 +231,12 @@ func XChaCha20Poly1305::seal_in_place(
 @public
 func XChaCha20Poly1305::open_in_place(
     aead: &readonly XChaCha20Poly1305,
-    nonce: [24u]u8,
+    nonce: Array$[u8, 24u],
     ad: View$[u8],
     buffer: Slice$[u8],
-    tag: [16u]u8
+    tag: Array$[u8, 16u]
 ): Status {
-    let n12 = var @zeroed([12u]u8);
+    let n12 = var @zeroed(Array$[u8, 12u]);
     let sub = var xchacha_derive_sub_aead(aead.key, nonce, n12);
     let st = ChaCha20Poly1305::open_in_place(sub, *n12, ad, buffer, tag);
     secure_zero$[ChaCha20Poly1305](sub);
@@ -247,12 +247,12 @@ func XChaCha20Poly1305::open_in_place(
 @public
 func XChaCha20Poly1305::seal(
     aead: &readonly XChaCha20Poly1305,
-    nonce: [24u]u8,
+    nonce: Array$[u8, 24u],
     ad: View$[u8],
     plaintext: View$[u8],
     dst: Slice$[u8]
 ): Status {
-    let n12 = var @zeroed([12u]u8);
+    let n12 = var @zeroed(Array$[u8, 12u]);
     let sub = var xchacha_derive_sub_aead(aead.key, nonce, n12);
     let st = ChaCha20Poly1305::seal(sub, *n12, ad, plaintext, dst);
     secure_zero$[ChaCha20Poly1305](sub);
@@ -263,12 +263,12 @@ func XChaCha20Poly1305::seal(
 @public
 func XChaCha20Poly1305::open(
     aead: &readonly XChaCha20Poly1305,
-    nonce: [24u]u8,
+    nonce: Array$[u8, 24u],
     ad: View$[u8],
     ciphertext_and_tag: View$[u8],
     dst: Slice$[u8]
 ): Status {
-    let n12 = var @zeroed([12u]u8);
+    let n12 = var @zeroed(Array$[u8, 12u]);
     let sub = var xchacha_derive_sub_aead(aead.key, nonce, n12);
     let st = ChaCha20Poly1305::open(sub, *n12, ad, ciphertext_and_tag, dst);
     secure_zero$[ChaCha20Poly1305](sub);

@@ -56,22 +56,22 @@ func timespec_nanos(ts: Timespec): u32 {
 
 @public
 struct PthreadMutex {
-    raw: [6u]u32,
+    raw: Array$[u32, 6u],
 }
 
 @public
 struct PthreadRwLock {
-    raw: [8u]u32,
+    raw: Array$[u32, 8u],
 }
 
 @public
 struct PthreadCond {
-    raw: [6u]u64,
+    raw: Array$[u64, 6u],
 }
 
 @public
 struct PthreadAttr {
-    raw: [9u]u32,
+    raw: Array$[u32, 9u],
 }
 
 @public @import(libc, "open64")

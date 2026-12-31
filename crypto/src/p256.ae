@@ -13,7 +13,7 @@ let P256_N0_INV: u64 = 0xCCD1_C8AA_EE00_BC4F_u64;
 
 @internal
 let P256_P: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0xFFFF_FFFF_FFFF_FFFF_u64,
         0x0000_0000_FFFF_FFFF_u64,
         0x0000_0000_0000_0000_u64,
@@ -23,7 +23,7 @@ let P256_P: U256 = U256{
 
 @internal
 let P256_P_R1: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0x0000_0000_0000_0001_u64,
         0xFFFF_FFFF_0000_0000_u64,
         0xFFFF_FFFF_FFFF_FFFF_u64,
@@ -33,7 +33,7 @@ let P256_P_R1: U256 = U256{
 
 @internal
 let P256_P_R2: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0x0000_0000_0000_0003_u64,
         0xFFFF_FFFB_FFFF_FFFF_u64,
         0xFFFF_FFFF_FFFF_FFFE_u64,
@@ -43,7 +43,7 @@ let P256_P_R2: U256 = U256{
 
 @internal
 let P256_B_MONT: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0xD89C_DF62_29C4_BDDF_u64,
         0xACF0_05CD_7884_3090_u64,
         0xE5A2_20AB_F721_2ED6_u64,
@@ -53,7 +53,7 @@ let P256_B_MONT: U256 = U256{
 
 @internal
 let P256_GX_MONT: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0x79E7_30D4_18A9_143C_u64,
         0x75BA_95FC_5FED_B601_u64,
         0x79FB_732B_7762_2510_u64,
@@ -63,7 +63,7 @@ let P256_GX_MONT: U256 = U256{
 
 @internal
 let P256_GY_MONT: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0xDDF2_5357_CE95_560A_u64,
         0x8B4A_B8E4_BA19_E45C_u64,
         0xD2E8_8688_DD21_F325_u64,
@@ -73,7 +73,7 @@ let P256_GY_MONT: U256 = U256{
 
 @internal
 let P256_P_MINUS_2: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0xFFFF_FFFF_FFFF_FFFD_u64,
         0x0000_0000_FFFF_FFFF_u64,
         0x0000_0000_0000_0000_u64,
@@ -83,7 +83,7 @@ let P256_P_MINUS_2: U256 = U256{
 
 @internal
 let P256_P_PLUS_1_DIV_4: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0x0000_0000_0000_0000_u64,
         0x0000_0000_4000_0000_u64,
         0x4000_0000_0000_0000_u64,
@@ -93,7 +93,7 @@ let P256_P_PLUS_1_DIV_4: U256 = U256{
 
 @internal
 let P256_N: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0xF3B9_CAC2_FC63_2551_u64,
         0xBCE6_FAAD_A717_9E84_u64,
         0xFFFF_FFFF_FFFF_FFFF_u64,
@@ -103,7 +103,7 @@ let P256_N: U256 = U256{
 
 @internal
 let P256_N_R1: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0x0C46_353D_039C_DAAF_u64,
         0x4319_0552_58E8_617B_u64,
         0x0000_0000_0000_0000_u64,
@@ -113,7 +113,7 @@ let P256_N_R1: U256 = U256{
 
 @internal
 let P256_N_R2: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0x8324_4C95_BE79_EEA2_u64,
         0x4699_799C_49BD_6FA6_u64,
         0x2845_B239_2B6B_EC59_u64,
@@ -123,7 +123,7 @@ let P256_N_R2: U256 = U256{
 
 @internal
 let P256_N_MINUS_2: U256 = U256{
-    l = [4u]u64{
+    l = Array$[u64, 4u]{
         0xF3B9_CAC2_FC63_254F_u64,
         0xBCE6_FAAD_A717_9E84_u64,
         0xFFFF_FFFF_FFFF_FFFF_u64,
@@ -162,7 +162,7 @@ func p256_fe_to_mont(a: U256): U256 {
 
 @internal
 func p256_fe_from_mont(a: U256): U256 {
-    return p256_fe_mul(a, U256{ l = [4u]u64{ 1_u64, 0_u64, 0_u64, 0_u64 } });
+    return p256_fe_mul(a, U256{ l = Array$[u64, 4u]{ 1_u64, 0_u64, 0_u64, 0_u64 } });
 }
 
 @internal
@@ -187,7 +187,7 @@ func p256_sc_to_mont(a: U256): U256 {
 
 @internal
 func p256_sc_from_mont(a: U256): U256 {
-    return p256_sc_mul(a, U256{ l = [4u]u64{ 1_u64, 0_u64, 0_u64, 0_u64 } });
+    return p256_sc_mul(a, U256{ l = Array$[u64, 4u]{ 1_u64, 0_u64, 0_u64, 0_u64 } });
 }
 
 @internal
@@ -313,7 +313,7 @@ func p256_point_double(p: P256Point): P256Point {
 // Constant-time 4-bit fixed-window scalar multiplication: returns k * P.
 @internal
 func p256_point_mul(p: P256Point, k: U256): P256Point {
-    let tbl = var @uninit([16u]P256Point);
+    let tbl = var @uninit(Array$[P256Point, 16u]);
     set tbl[0u] = p256_point_identity();
     set tbl[1u] = p;
     let i = var 2u;
@@ -347,7 +347,7 @@ func p256_point_mul(p: P256Point, k: U256): P256Point {
 }
 
 @internal
-func p256_point_to_affine_bytes(p: P256Point, x_out: &[32u]u8, y_out: &[32u]u8): bool {
+func p256_point_to_affine_bytes(p: P256Point, x_out: &Array$[u8, 32u], y_out: &Array$[u8, 32u]): bool {
     if (u256_is_zero(p.z)) {
         return false;
     }
@@ -360,10 +360,10 @@ func p256_point_to_affine_bytes(p: P256Point, x_out: &[32u]u8, y_out: &[32u]u8):
 }
 
 @internal
-func p256_point_to_uncompressed(p: P256Point): [65u]u8 {
-    let out = var @uninit([65u]u8);
-    let xb = var @uninit([32u]u8);
-    let yb = var @uninit([32u]u8);
+func p256_point_to_uncompressed(p: P256Point): Array$[u8, 65u] {
+    let out = var @uninit(Array$[u8, 65u]);
+    let xb = var @uninit(Array$[u8, 32u]);
+    let yb = var @uninit(Array$[u8, 32u]);
     let _ok = p256_point_to_affine_bytes(p, xb, yb);
     set out[0u] = 0x04_u8;
     Memory::copy_bytes(out[1u], xb[0u], 32u);
@@ -372,10 +372,10 @@ func p256_point_to_uncompressed(p: P256Point): [65u]u8 {
 }
 
 @internal
-func p256_point_to_compressed(p: P256Point): [33u]u8 {
-    let out = var @uninit([33u]u8);
-    let xb = var @uninit([32u]u8);
-    let yb = var @uninit([32u]u8);
+func p256_point_to_compressed(p: P256Point): Array$[u8, 33u] {
+    let out = var @uninit(Array$[u8, 33u]);
+    let xb = var @uninit(Array$[u8, 32u]);
+    let yb = var @uninit(Array$[u8, 32u]);
     let _ok = p256_point_to_affine_bytes(p, xb, yb);
     set out[0u] = 0x02_u8 | (*(yb[31u]) & 1_u8);
     Memory::copy_bytes(out[1u], xb[0u], 32u);
@@ -390,8 +390,8 @@ func p256_parse_public_point(pub_bytes: View$[u8]): Result$[P256Point] {
         if (prefix != 0x04_u8) {
             return Result$[P256Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        let xb = var @uninit([32u]u8);
-        let yb = var @uninit([32u]u8);
+        let xb = var @uninit(Array$[u8, 32u]);
+        let yb = var @uninit(Array$[u8, 32u]);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
         Memory::copy_bytes(yb[0u], @offset(pub_bytes.data, 33i), 32u);
         let x = u256_from_be_bytes(xb);
@@ -416,7 +416,7 @@ func p256_parse_public_point(pub_bytes: View$[u8]): Result$[P256Point] {
         if (prefix != 0x02_u8 && prefix != 0x03_u8) {
             return Result$[P256Point]::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
         }
-        let xb = var @uninit([32u]u8);
+        let xb = var @uninit(Array$[u8, 32u]);
         Memory::copy_bytes(xb[0u], @offset(pub_bytes.data, 1i), 32u);
         let x = u256_from_be_bytes(xb);
         if (u256_gte(x, P256_P)) {
@@ -441,10 +441,10 @@ func p256_parse_public_point(pub_bytes: View$[u8]): Result$[P256Point] {
 }
 
 @internal
-func p256_sign_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]): Result$[[64u]u8] {
+func p256_sign_core(secret: &readonly Array$[u8, 32u], digest: Array$[u8, 32u], extra: View$[u8]): Result$[Array$[u8, 64u]] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, P256_N)) {
-        return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[Array$[u8, 64u]]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let db = var digest;
     let z = u256_reduce_once(u256_from_be_bytes(db), P256_N);
@@ -455,8 +455,8 @@ func p256_sign_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]
     while (true) {
         let k = rfc6979_sha256_next_k(drbg, P256_N);
         let pt = p256_point_mul(p256_point_generator(), k);
-        let rx_b = var @uninit([32u]u8);
-        let ry_b = var @uninit([32u]u8);
+        let rx_b = var @uninit(Array$[u8, 32u]);
+        let ry_b = var @uninit(Array$[u8, 32u]);
         if (!p256_point_to_affine_bytes(pt, rx_b, ry_b)) {
             continue;
         }
@@ -472,17 +472,17 @@ func p256_sign_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]
         if (u256_is_zero(s)) {
             continue;
         }
-        let sig = var @uninit([64u]u8);
-        let rb = var @uninit([32u]u8);
-        let sb_out = var @uninit([32u]u8);
+        let sig = var @uninit(Array$[u8, 64u]);
+        let rb = var @uninit(Array$[u8, 32u]);
+        let sb_out = var @uninit(Array$[u8, 32u]);
         u256_to_be_bytes(r, rb);
         u256_to_be_bytes(s, sb_out);
         Memory::copy_bytes(sig[0u], rb[0u], 32u);
         Memory::copy_bytes(sig[32u], sb_out[0u], 32u);
         secure_zero$[Rfc6979Sha256](drbg);
-        return Result$[[64u]u8]::Value{ *sig };
+        return Result$[Array$[u8, 64u]]::Value{ *sig };
     }
-    return Result$[[64u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+    return Result$[Array$[u8, 64u]]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
 }
 
 // =========================================================================
@@ -496,8 +496,8 @@ func p256_sign_core(secret: &readonly [32u]u8, digest: [32u]u8, extra: View$[u8]
 /// - `public`: 65 字节未压缩 SEC 1 公钥（`0x04 || x || y`）。
 @public
 struct P256Keypair {
-    secret: [32u]u8,
-    public: [65u]u8,
+    secret: Array$[u8, 32u],
+    public: Array$[u8, 65u],
 }
 
 /// NIST P-256（`secp256r1`）椭圆曲线 ECDH 与 ECDSA 算法（FIPS 186-5 / RFC 6979）。
@@ -534,35 +534,35 @@ func P256::generate_keypair(rng: &Random): P256Keypair {
         secret = *secret,
         public = p256_point_to_uncompressed(pt),
     };
-    secure_zero$[[32u]u8](secret);
+    secure_zero$[Array$[u8, 32u]](secret);
     return kp;
 }
 
 /// 从 32 字节大端私钥引用派生 65 字节未压缩 SEC 1 公钥；私钥为 0 或 `>= n` 时返回 `ERR_INVALID_PARAM`。
 @public
-func P256::public_from_secret(secret: &readonly [32u]u8): Result$[[65u]u8] {
+func P256::public_from_secret(secret: &readonly Array$[u8, 32u]): Result$[Array$[u8, 65u]] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, P256_N)) {
-        return Result$[[65u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[Array$[u8, 65u]]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = p256_point_mul(p256_point_generator(), d);
-    return Result$[[65u]u8]::Value{ p256_point_to_uncompressed(pt) };
+    return Result$[Array$[u8, 65u]]::Value{ p256_point_to_uncompressed(pt) };
 }
 
 /// 从 32 字节大端私钥引用派生 33 字节压缩 SEC 1 公钥；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P256::public_compressed_from_secret(secret: &readonly [32u]u8): Result$[[33u]u8] {
+func P256::public_compressed_from_secret(secret: &readonly Array$[u8, 32u]): Result$[Array$[u8, 33u]] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, P256_N)) {
-        return Result$[[33u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[Array$[u8, 33u]]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt = p256_point_mul(p256_point_generator(), d);
-    return Result$[[33u]u8]::Value{ p256_point_to_compressed(pt) };
+    return Result$[Array$[u8, 33u]]::Value{ p256_point_to_compressed(pt) };
 }
 
 /// 从 32 字节私钥引用构造 P-256 密钥对；私钥非法时返回 `ERR_INVALID_PARAM`。
 @public
-func P256::keypair_from_secret(secret: &readonly [32u]u8): Result$[P256Keypair] {
+func P256::keypair_from_secret(secret: &readonly Array$[u8, 32u]): Result$[P256Keypair] {
     let pub_res = P256::public_from_secret(secret);
     if ((pub_res is ::Error)) {
         return Result$[P256Keypair]::Error{ (pub_res as ::Error) };
@@ -577,74 +577,74 @@ func P256::keypair_from_secret(secret: &readonly [32u]u8): Result$[P256Keypair] 
 
 /// 校验并转换 P-256 公钥（兼容 33 字节压缩与 65 字节未压缩格式）为 33 字节压缩 SEC 1 编码。
 @public
-func P256::compress_public(public_key: View$[u8]): Result$[[33u]u8] {
+func P256::compress_public(public_key: View$[u8]): Result$[Array$[u8, 33u]] {
     let pt_res = p256_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[[33u]u8]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 33u]]::Error{ (pt_res as ::Error) };
     }
-    return Result$[[33u]u8]::Value{ p256_point_to_compressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 33u]]::Value{ p256_point_to_compressed((pt_res as ::Value)) };
 }
 
 /// 校验并转换 P-256 公钥（兼容 33 字节压缩与 65 字节未压缩格式）为 65 字节未压缩 SEC 1 编码。
 @public
-func P256::decompress_public(public_key: View$[u8]): Result$[[65u]u8] {
+func P256::decompress_public(public_key: View$[u8]): Result$[Array$[u8, 65u]] {
     let pt_res = p256_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[[65u]u8]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 65u]]::Error{ (pt_res as ::Error) };
     }
-    return Result$[[65u]u8]::Value{ p256_point_to_uncompressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 65u]]::Value{ p256_point_to_uncompressed((pt_res as ::Value)) };
 }
 
 /// 执行 P-256 ECDH 密钥交换（按只读引用接收私钥，自动校验私钥与对端曲线点，兼容压缩/未压缩 SEC 1 公钥），返回 32 字节共享 `x` 坐标。
 @public
-func P256::diffie_hellman(secret: &readonly [32u]u8, peer_public: View$[u8]): Result$[[32u]u8] {
+func P256::diffie_hellman(secret: &readonly Array$[u8, 32u], peer_public: View$[u8]): Result$[Array$[u8, 32u]] {
     let d = u256_from_be_bytes(secret);
     if (!u256_is_valid_scalar(d, P256_N)) {
-        return Result$[[32u]u8]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
+        return Result$[Array$[u8, 32u]]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
     let pt_res = p256_parse_public_point(peer_public);
     if ((pt_res is ::Error)) {
-        return Result$[[32u]u8]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ (pt_res as ::Error) };
     }
     let shared_pt = p256_point_mul((pt_res as ::Value), d);
-    let x_out = var @uninit([32u]u8);
-    let y_out = var @uninit([32u]u8);
+    let x_out = var @uninit(Array$[u8, 32u]);
+    let y_out = var @uninit(Array$[u8, 32u]);
     if (!p256_point_to_affine_bytes(shared_pt, x_out, y_out)) {
-        return Result$[[32u]u8]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
+        return Result$[Array$[u8, 32u]]::Error{ crypto_err(ERR_LOW_ORDER_POINT, ErrorKind::InvalidData) };
     }
     let out = *x_out;
-    secure_zero$[[32u]u8](x_out);
-    secure_zero$[[32u]u8](y_out);
-    return Result$[[32u]u8]::Value{ out };
+    secure_zero$[Array$[u8, 32u]](x_out);
+    secure_zero$[Array$[u8, 32u]](y_out);
+    return Result$[Array$[u8, 32u]]::Value{ out };
 }
 
 /// 使用 SHA-256 与 RFC 6979 确定性 Nonce 对 `message` 生成 64 字节 P-256 ECDSA 签名（`r || s`）。
 @public
-func P256::sign(secret: &readonly [32u]u8, message: View$[u8]): Result$[[64u]u8] {
+func P256::sign(secret: &readonly Array$[u8, 32u], message: View$[u8]): Result$[Array$[u8, 64u]] {
     let digest = Sha256::hash(message);
     return p256_sign_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 RFC 6979 确定性 Nonce 对预哈希 32 字节摘要 `digest` 生成 64 字节 P-256 ECDSA 签名（`r || s`）。
 @public
-func P256::sign_prehashed(secret: &readonly [32u]u8, digest: [32u]u8): Result$[[64u]u8] {
+func P256::sign_prehashed(secret: &readonly Array$[u8, 32u], digest: Array$[u8, 32u]): Result$[Array$[u8, 64u]] {
     return p256_sign_core(secret, digest, View$[u8]::empty());
 }
 
 /// 使用 SHA-256 与 RFC 6979 §3.6 混合随机熵（Hedged Nonce）对 `message` 生成 P-256 ECDSA 签名。
 @public
-func P256::sign_with_random(secret: &readonly [32u]u8, message: View$[u8], rng: &Random): Result$[[64u]u8] {
-    let extra = var @uninit([32u]u8);
+func P256::sign_with_random(secret: &readonly Array$[u8, 32u], message: View$[u8], rng: &Random): Result$[Array$[u8, 64u]] {
+    let extra = var @uninit(Array$[u8, 32u]);
     Random::fill(rng, Slice$[u8]::from_array$[32u](extra));
     let digest = Sha256::hash(message);
     let res = p256_sign_core(secret, digest, View$[u8]::from_array$[32u](extra));
-    secure_zero$[[32u]u8](extra);
+    secure_zero$[Array$[u8, 32u]](extra);
     return res;
 }
 
 /// 校验预哈希 32 字节摘要 `digest` 的 P-256 ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
 @public
-func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [64u]u8): Status {
+func P256::verify_prehashed(public_key: View$[u8], digest: Array$[u8, 32u], signature: Array$[u8, 64u]): Status {
     let pt_res = p256_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
         return Status::Error{ (pt_res as ::Error) };
@@ -652,8 +652,8 @@ func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [
     let q_pt = (pt_res as ::Value);
 
     let sig_buf = var signature;
-    let rb = var @uninit([32u]u8);
-    let sb = var @uninit([32u]u8);
+    let rb = var @uninit(Array$[u8, 32u]);
+    let sb = var @uninit(Array$[u8, 32u]);
     Memory::copy_bytes(rb[0u], sig_buf[0u], 32u);
     Memory::copy_bytes(sb[0u], sig_buf[32u], 32u);
     let r = u256_from_be_bytes(rb);
@@ -672,8 +672,8 @@ func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [
     let p2 = p256_point_mul(q_pt, u2);
     let sum_pt = p256_point_add(p1, p2);
 
-    let x_out = var @uninit([32u]u8);
-    let y_out = var @uninit([32u]u8);
+    let x_out = var @uninit(Array$[u8, 32u]);
+    let y_out = var @uninit(Array$[u8, 32u]);
     if (!p256_point_to_affine_bytes(sum_pt, x_out, y_out)) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
@@ -686,7 +686,7 @@ func P256::verify_prehashed(public_key: View$[u8], digest: [32u]u8, signature: [
 
 /// 使用 SHA-256 校验 `message` 的 P-256 ECDSA 签名（公钥兼容 33/65 字节 SEC 1 格式）。
 @public
-func P256::verify(public_key: View$[u8], message: View$[u8], signature: [64u]u8): Status {
+func P256::verify(public_key: View$[u8], message: View$[u8], signature: Array$[u8, 64u]): Status {
     let digest = Sha256::hash(message);
     return P256::verify_prehashed(public_key, digest, signature);
 }

@@ -14,7 +14,7 @@ struct SincosF64 {
 
 // 1280 bits of 2 / pi (40 x 32-bit big-endian words) for exact Payne-Hanek reduction.
 @internal @const
-let TWO_OVER_PI_U32: &readonly [40u]u32 = var [40u]u32{
+let TWO_OVER_PI_U32: &readonly Array$[u32, 40u] = var Array$[u32, 40u]{
     0xA2F9_836E_u32,
     0x4E44_1529_u32,
     0xFC27_57D1_u32,
@@ -203,7 +203,7 @@ let ASIN_QS4: f64 = @bitcast(f64, 0x3FB3_36F7_ACC2_BC43_u64);
 
 // atan coefficients and breakpoint tables (0.5, 1.0, 1.5, +Inf)
 @internal @const
-let ATAN_HI: &readonly [4u]f64 = var [4u]f64{
+let ATAN_HI: &readonly Array$[f64, 4u] = var Array$[f64, 4u]{
     @bitcast(f64, 0x3FDD_AC67_0561_BB4F_u64),
     @bitcast(f64, 0x3FE9_21FB_5444_2D18_u64),
     @bitcast(f64, 0x3FEF_730B_D281_F69B_u64),
@@ -211,7 +211,7 @@ let ATAN_HI: &readonly [4u]f64 = var [4u]f64{
 };
 
 @internal @const
-let ATAN_LO: &readonly [4u]f64 = var [4u]f64{
+let ATAN_LO: &readonly Array$[f64, 4u] = var Array$[f64, 4u]{
     @bitcast(f64, 0x3C7A_2B7F_222F_65E2_u64),
     @bitcast(f64, 0x3C81_A626_3314_5C07_u64),
     @bitcast(f64, 0x3C70_0788_7AF0_CBBD_u64),
@@ -276,7 +276,7 @@ struct RemPio2F64 {
 // Extract a 64-bit window [top_bit .. top_bit - 63] from big-endian 11-limb array P[0..10]
 // where bit 0 is LSB of P[10] and bit 351 is MSB of P[0].
 @internal
-func limbs_extract_u64(limbs: &readonly [11u]u32, top_bit: usize): u64 {
+func limbs_extract_u64(limbs: &readonly Array$[u32, 11u], top_bit: usize): u64 {
     let w = top_bit >> 5u;
     let b = top_bit & 31u;
     let idx = 10u - w;
@@ -304,7 +304,7 @@ func rem_pio2_payne_hanek(ax: f64): RemPio2F64 {
     let j0 = @itoi(usize, *j0_i);
 
     // Multiply 53-bit m by 9 words W[j0..j0+8] (288 bits) -> 11 big-endian u32 limbs P[0..10].
-    let limbs = var [11u]u32{ 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32 };
+    let limbs = var Array$[u32, 11u]{ 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32, 0_u32 };
     let carry = var 0_u64;
     let k = var 9u;
     while (*k > 0u) {
@@ -499,12 +499,12 @@ func k_cos_f64(x: f64, y: f64): f64 {
 func k_sincos_f64(x: f64, y: f64): SincosF64 {
     let z = x * x;
     let vz = Simd$[f64, 2u]::splat(z);
-    let p = var Simd$[f64, 2u]::from_array([2u]f64{ 0.0_f64, COS_C6 });
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S6, COS_C5 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S5, COS_C4 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S4, COS_C3 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S3, COS_C2 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array([2u]f64{ SIN_S2, COS_C1 }));
+    let p = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ 0.0_f64, COS_C6 });
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S6, COS_C5 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S5, COS_C4 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S4, COS_C3 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S3, COS_C2 }));
+    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S2, COS_C1 }));
 
     let r_sin = Simd$[f64, 2u]::extract(*p, 0u);
     let r_cos = z * Simd$[f64, 2u]::extract(*p, 1u);
@@ -544,12 +544,12 @@ func k_tan_f64(x: f64, y: f64, odd: bool): f64 {
     let z = *rx * *rx;
     let w = z * z;
     let vw = Simd$[f64, 2u]::splat(w);
-    let p = var Simd$[f64, 2u]::from_array([2u]f64{ TAN_T11, TAN_T12 });
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T9, TAN_T10 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T7, TAN_T8 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T5, TAN_T6 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T3, TAN_T4 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array([2u]f64{ TAN_T1, TAN_T2 }));
+    let p = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T11, TAN_T12 });
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T9, TAN_T10 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T7, TAN_T8 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T5, TAN_T6 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T3, TAN_T4 }));
+    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T1, TAN_T2 }));
     let r = Simd$[f64, 2u]::extract(*p, 0u);
     let v = z * Simd$[f64, 2u]::extract(*p, 1u);
     let s = z * *rx;
@@ -770,12 +770,12 @@ func cospi_f64(x: f64): f64 {
 @internal
 func asin_rat_f64(z: f64): f64 {
     let vz = Simd$[f64, 2u]::splat(z);
-    let v = var Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS5, 0.0_f64 });
-    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS4, ASIN_QS4 }));
-    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS3, ASIN_QS3 }));
-    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS2, ASIN_QS2 }));
-    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS1, ASIN_QS1 }));
-    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array([2u]f64{ ASIN_PS0, 1.0_f64 }));
+    let v = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ASIN_PS5, 0.0_f64 });
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ASIN_PS4, ASIN_QS4 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ASIN_PS3, ASIN_QS3 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ASIN_PS2, ASIN_QS2 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ASIN_PS1, ASIN_QS1 }));
+    set v = Simd$[f64, 2u]::mul_add(vz, *v, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ASIN_PS0, 1.0_f64 }));
     return (z * Simd$[f64, 2u]::extract(*v, 0u)) / Simd$[f64, 2u]::extract(*v, 1u);
 }
 
@@ -895,13 +895,13 @@ func atan_f64(x: f64): f64 {
     let z = *t * *t;
     let w = z * z;
     let vw = Simd$[f64, 2u]::splat(w);
-    let vp = var Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T10, 0.0_f64 });
-    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T8, ATAN_T9 }));
-    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T6, ATAN_T7 }));
-    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T4, ATAN_T5 }));
-    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T2, ATAN_T3 }));
-    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array([2u]f64{ ATAN_T0, ATAN_T1 }));
-    let vs = Simd$[f64, 2u]::mul(Simd$[f64, 2u]::from_array([2u]f64{ z, w }), *vp);
+    let vp = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ATAN_T10, 0.0_f64 });
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ATAN_T8, ATAN_T9 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ATAN_T6, ATAN_T7 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ATAN_T4, ATAN_T5 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ATAN_T2, ATAN_T3 }));
+    set vp = Simd$[f64, 2u]::mul_add(vw, *vp, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ ATAN_T0, ATAN_T1 }));
+    let vs = Simd$[f64, 2u]::mul(Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ z, w }), *vp);
     let s12 = Simd$[f64, 2u]::extract(vs, 0u) + Simd$[f64, 2u]::extract(vs, 1u);
     let res = var 0.0_f64;
     if (!*has_id) {

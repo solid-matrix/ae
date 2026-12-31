@@ -82,7 +82,7 @@ func w_msg_suffix(w: &Writer, msg: String) {
 
 @internal
 func emit_simple_failure(fatal: bool, label: String, msg: String) {
-    let buf = var @uninit([512u]u8);
+    let buf = var @uninit(Array$[u8, 512u]);
     let w = var Writer::truncating(Slice$[u8]::from_array$[512u](buf));
     w_str(w, label);
     w_msg_suffix(w, msg);

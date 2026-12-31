@@ -3,7 +3,7 @@
 @test
 func test_poly1305_rfc8439_vectors() {
     // RFC 8439 Section 2.5.2
-    let key = var @uninit([32u]u8);
+    let key = var @uninit(Array$[u8, 32u]);
     hex_decode_into(
         "85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b",
         Slice$[u8]::from_array$[32u](key)
@@ -28,7 +28,7 @@ func test_poly1305_rfc8439_vectors() {
     assert_hex_eq(View$[u8]::from_array$[16u](tag_rst), "a8061dc1305136c6c22b8baf0c0127a9", "poly1305 reset");
 
     // Empty message with key = (r, s) always produces s
-    let k_empty = var @uninit([32u]u8);
+    let k_empty = var @uninit(Array$[u8, 32u]);
     hex_decode_into(
         "000000000000000000000000000000000102030405060708090a0b0c0d0e0f10",
         Slice$[u8]::from_array$[32u](k_empty)
@@ -37,9 +37,9 @@ func test_poly1305_rfc8439_vectors() {
     assert_hex_eq(View$[u8]::from_array$[16u](te), "0102030405060708090a0b0c0d0e0f10", "poly1305 empty == s");
 
     // Exact mod 2^130 - 5 reduction: r=1, s=0, 2 blocks of (2^129 - 2) sum to 2^130 - 4 === 1 (mod 2^130 - 5)
-    let edge_key = var @zeroed([32u]u8);
+    let edge_key = var @zeroed(Array$[u8, 32u]);
     set edge_key[0u] = 1_u8;
-    let blk_fe = var [32u]u8{
+    let blk_fe = var Array$[u8, 32u]{
         0xFE_u8,
         0xFF_u8,
         0xFF_u8,

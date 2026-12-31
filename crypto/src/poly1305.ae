@@ -13,7 +13,7 @@ struct Poly1305 {
     @internal h2: u64,
     @internal pad0: u64,
     @internal pad1: u64,
-    @internal buf: [16u]u8,
+    @internal buf: Array$[u8, 16u],
     @internal buf_len: usize,
 }
 
@@ -95,7 +95,7 @@ func poly1305_block(p: &Poly1305, block: &readonly u8, hibit: u64) {
 
 /// 使用 32 字节一次性密钥引用构造 Poly1305 状态。
 @public
-func Poly1305::make(key: &readonly [32u]u8): Poly1305 {
+func Poly1305::make(key: &readonly Array$[u8, 32u]): Poly1305 {
     let t0 = load_le_u64(key[0u]) & 0x0FFF_FFFC_0FFF_FFFF_u64;
     let t1 = load_le_u64(key[8u]) & 0x0FFF_FFFC_0FFF_FFFC_u64;
     let pad0 = load_le_u64(key[16u]);
@@ -109,7 +109,7 @@ func Poly1305::make(key: &readonly [32u]u8): Poly1305 {
         h2 = 0_u64,
         pad0 = pad0,
         pad1 = pad1,
-        buf = @zeroed([16u]u8),
+        buf = @zeroed(Array$[u8, 16u]),
         buf_len = 0u,
     };
 }
@@ -122,7 +122,7 @@ func Poly1305::reset(p: &Poly1305) {
     set p.h0 = 0_u64;
     set p.h1 = 0_u64;
     set p.h2 = 0_u64;
-    secure_zero$[[16u]u8](p.buf);
+    secure_zero$[Array$[u8, 16u]](p.buf);
     set p.buf_len = 0u;
 }
 
@@ -164,11 +164,11 @@ func Poly1305::as_writer(p: &Poly1305): Writer {
 
 /// 计算 16 字节 Poly1305 认证标签（不修改 `p` 的内部状态）。
 @public
-func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
+func Poly1305::finish(p: &readonly Poly1305): Array$[u8, 16u] {
     let copy = var *p;
     let rem = *(copy.buf_len);
     if (rem > 0u) {
-        let last = var @zeroed([16u]u8);
+        let last = var @zeroed(Array$[u8, 16u]);
         Memory::copy_bytes(last[0u], copy.buf[0u], rem);
         set last[rem] = 1_u8;
         poly1305_block(copy, last[0u], 0_u64);
@@ -219,7 +219,7 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
     let carry = @itoi(u64, @bitcast(u8, out0 < f0));
     let out1 = f1 + *(copy.pad1) + carry;
 
-    let out = var @uninit([16u]u8);
+    let out = var @uninit(Array$[u8, 16u]);
     store_le_u64(out[0u], out0);
     store_le_u64(out[8u], out1);
     secure_zero$[Poly1305](copy);
@@ -228,7 +228,7 @@ func Poly1305::finish(p: &readonly Poly1305): [16u]u8 {
 
 /// 一次性计算 Poly1305 认证标签。
 @public
-func Poly1305::mac(key: &readonly [32u]u8, data: View$[u8]): [16u]u8 {
+func Poly1305::mac(key: &readonly Array$[u8, 32u], data: View$[u8]): Array$[u8, 16u] {
     let p = var Poly1305::make(key);
     Poly1305::update(p, data);
     let tag = Poly1305::finish(p);
@@ -238,10 +238,10 @@ func Poly1305::mac(key: &readonly [32u]u8, data: View$[u8]): [16u]u8 {
 
 /// 以常量时间验证 `expected_tag` 是否与 `Poly1305::mac(key, data)` 一致。
 @public
-func Poly1305::verify(key: &readonly [32u]u8, data: View$[u8], expected_tag: [16u]u8): bool {
+func Poly1305::verify(key: &readonly Array$[u8, 32u], data: View$[u8], expected_tag: Array$[u8, 16u]): bool {
     let actual = var Poly1305::mac(key, data);
     let exp = var expected_tag;
     let ok = ct_equal(View$[u8]::from_array$[16u](actual), View$[u8]::from_array$[16u](exp));
-    secure_zero$[[16u]u8](actual);
+    secure_zero$[Array$[u8, 16u]](actual);
     return ok;
 }

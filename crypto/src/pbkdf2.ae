@@ -23,9 +23,9 @@ func Pbkdf2Sha1::derive(
         return Status::Success;
     }
     let base = var HmacSha1::make(password);
-    let u = var @uninit([20u]u8);
-    let t = var @uninit([20u]u8);
-    let be_blk = var @uninit([4u]u8);
+    let u = var @uninit(Array$[u8, 20u]);
+    let t = var @uninit(Array$[u8, 20u]);
+    let be_blk = var @uninit(Array$[u8, 4u]);
     let offset = var 0u;
     let blk = var 1_u32;
 
@@ -57,8 +57,8 @@ func Pbkdf2Sha1::derive(
         set blk = *blk + 1_u32;
     }
     secure_zero$[HmacSha1](base);
-    secure_zero$[[20u]u8](u);
-    secure_zero$[[20u]u8](t);
+    secure_zero$[Array$[u8, 20u]](u);
+    secure_zero$[Array$[u8, 20u]](t);
     return Status::Success;
 }
 
@@ -84,9 +84,9 @@ func Pbkdf2Sha256::derive(
         return Status::Success;
     }
     let base = var HmacSha256::make(password);
-    let u = var @uninit([32u]u8);
-    let t = var @uninit([32u]u8);
-    let be_blk = var @uninit([4u]u8);
+    let u = var @uninit(Array$[u8, 32u]);
+    let t = var @uninit(Array$[u8, 32u]);
+    let be_blk = var @uninit(Array$[u8, 4u]);
     let offset = var 0u;
     let blk = var 1_u32;
 
@@ -119,8 +119,8 @@ func Pbkdf2Sha256::derive(
         set blk = *blk + 1_u32;
     }
     secure_zero$[HmacSha256](base);
-    secure_zero$[[32u]u8](u);
-    secure_zero$[[32u]u8](t);
+    secure_zero$[Array$[u8, 32u]](u);
+    secure_zero$[Array$[u8, 32u]](t);
     return Status::Success;
 }
 
@@ -146,9 +146,9 @@ func Pbkdf2Sha512::derive(
         return Status::Success;
     }
     let base = var HmacSha512::make(password);
-    let u = var @uninit([64u]u8);
-    let t = var @uninit([64u]u8);
-    let be_blk = var @uninit([4u]u8);
+    let u = var @uninit(Array$[u8, 64u]);
+    let t = var @uninit(Array$[u8, 64u]);
+    let be_blk = var @uninit(Array$[u8, 4u]);
     let offset = var 0u;
     let blk = var 1_u32;
 
@@ -183,7 +183,7 @@ func Pbkdf2Sha512::derive(
         set blk = *blk + 1_u32;
     }
     secure_zero$[HmacSha512](base);
-    secure_zero$[[64u]u8](u);
-    secure_zero$[[64u]u8](t);
+    secure_zero$[Array$[u8, 64u]](u);
+    secure_zero$[Array$[u8, 64u]](t);
     return Status::Success;
 }

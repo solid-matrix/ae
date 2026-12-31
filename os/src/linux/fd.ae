@@ -51,10 +51,10 @@ func dup(oldfd: i32) cdecl: i32;
 func dup2(oldfd: i32, newfd: i32) cdecl: i32;
 
 @public @import(libc, "pipe")
-func pipe(fds: &[2u]i32) cdecl: i32;
+func pipe(fds: &Array$[i32, 2u]) cdecl: i32;
 
 @public @import(libc, "pipe2")
-func pipe2(fds: &[2u]i32, flags: i32) cdecl: i32;
+func pipe2(fds: &Array$[i32, 2u], flags: i32) cdecl: i32;
 
 @public @import(libc, "fcntl")
 func fcntl(fd: i32, cmd: i32, arg: isize) cdecl: i32;

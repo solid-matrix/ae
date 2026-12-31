@@ -46,7 +46,7 @@ func assert_hex_eq(actual: View$[u8], expected_hex: String, msg: String) {
     if (actual.len > 512u) {
         trap(@location("assert_hex_eq max 512 bytes"));
     }
-    let buf = var @uninit([1024u]u8);
+    let buf = var @uninit(Array$[u8, 1024u]);
     let i = var 0u;
     while (*i < actual.len) {
         let b = *@offset(actual.data, @itoi(isize, *i));

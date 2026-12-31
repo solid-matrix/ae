@@ -81,8 +81,8 @@ func test_bernoulli_and_weighted_sampling() {
     testing::assert(*trues > 2300u && *trues < 2700u, "bernoulli(0.25) count in [2300, 2700]");
 
     // Zero-alloc weighted u64 sampling with zero weights included
-    let wu = var [4u]u64{ 0_u64, 10_u64, 0_u64, 30_u64 };
-    let counts_u = var @zeroed([4u]usize);
+    let wu = var Array$[u64, 4u]{ 0_u64, 10_u64, 0_u64, 30_u64 };
+    let counts_u = var @zeroed(Array$[usize, 4u]);
     set i = 0u;
     while (*i < 10000u) {
         let idx = (sample_weighted_u64(rng, View$[u64]::from_array$[4u](wu)) as ::Value);
@@ -97,20 +97,20 @@ func test_bernoulli_and_weighted_sampling() {
     // Zero-alloc weighted f64 validation
     let empty_f = View$[f64]::empty();
     testing::assert((sample_weighted_f64(rng, empty_f) is ::Error), "weighted_f64 empty");
-    let bad_f = var [2u]f64{ 1.0_f64, -0.5_f64 };
+    let bad_f = var Array$[f64, 2u]{ 1.0_f64, -0.5_f64 };
     testing::assert((sample_weighted_f64(rng, View$[f64]::from_array$[2u](bad_f)) is ::Error), "weighted_f64 negative");
 
     // O(1) Vose Alias Table backed by FixedArena
-    let arena_buf = var @zeroed([4096u]u8);
+    let arena_buf = var @zeroed(Array$[u8, 4096u]);
     let arena = var FixedArena::from_array$[4096u](arena_buf);
-    let wf = var [5u]f64{ 0.0_f64, 1.0_f64, 2.0_f64, 7.0_f64, 0.0_f64 };
+    let wf = var Array$[f64, 5u]{ 0.0_f64, 1.0_f64, 2.0_f64, 7.0_f64, 0.0_f64 };
     let table_res = WeightedAliasTable::new(FixedArena::as_allocator(arena), View$[f64]::from_array$[5u](wf));
     testing::assert((table_res is ::Value), "alias table build ok");
     let table = var (table_res as ::Value);
     testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::len(table)), 5_u64, "alias table len");
 
-    let counts_a = var @zeroed([5u]usize);
-    let counts_f = var @zeroed([5u]usize);
+    let counts_a = var @zeroed(Array$[usize, 5u]);
+    let counts_f = var @zeroed(Array$[usize, 5u]);
     set i = 0u;
     while (*i < 20000u) {
         let ia = WeightedAliasTable::sample(table, rng);
@@ -135,9 +135,9 @@ func test_bernoulli_and_weighted_sampling() {
     testing::assert_u64_eq(@itoi(u64, WeightedAliasTable::len(table)), 0_u64, "destroyed alias table len == 0");
 
     // Regression: tiny positive weight alongside zero must not overflow n / total -> 0 * Inf = NaN
-    let tiny_buf = var @zeroed([4096u]u8);
+    let tiny_buf = var @zeroed(Array$[u8, 4096u]);
     let tiny_arena = var FixedArena::from_array$[4096u](tiny_buf);
-    let w_tiny = var [3u]f64{ 0.0_f64, 1.0e-308_f64, 0.0_f64 };
+    let w_tiny = var Array$[f64, 3u]{ 0.0_f64, 1.0e-308_f64, 0.0_f64 };
     let t_tiny_res = WeightedAliasTable::new(FixedArena::as_allocator(tiny_arena), View$[f64]::from_array$[3u](w_tiny));
     testing::assert((t_tiny_res is ::Value), "tiny weight alias table ok");
     let t_tiny = var (t_tiny_res as ::Value);

@@ -5,7 +5,7 @@ func test_page_protect_equal_and_format() {
     testing::assert(PageProtect::equal(PageProtect::None, PageProtect::None), @location());
     testing::assert(!PageProtect::equal(PageProtect::Read, PageProtect::ReadWrite), @location());
 
-    let raw = var @uninit([64u]u8);
+    let raw = var @uninit(Array$[u8, 64u]);
     let buf_slice = Slice$[u8]::from_array$[64u](raw);
     let w = var Writer::from_slice(buf_slice);
 
@@ -70,7 +70,7 @@ func test_page_allocator_basic_and_overaligned() {
     Allocator::free_raw(alloc, p1, ps + 123u, 8u);
 
     // Over-aligned allocations exceeding both page_size (4 KiB) and Windows granularity (64 KiB).
-    let aligns = [4u]usize{ ps, 65536u, 131072u, 262144u };
+    let aligns = Array$[usize, 4u]{ ps, 65536u, 131072u, 262144u };
     let idx = var 0u;
     while (*idx < 4u) {
         let al = aligns[*idx];
@@ -132,7 +132,7 @@ func test_page_allocator_resize_remap_and_buffer() {
     defer {
         Buffer::destroy(buf);
     }
-    let chunk = var @uninit([1024u]u8);
+    let chunk = var @uninit(Array$[u8, 1024u]);
     Slice$[u8]::fill(Slice$[u8]::from_array$[1024u](chunk), 0x77_u8);
     let v = View$[u8]::from_array$[1024u](chunk);
     let k = var 0u;

@@ -193,7 +193,7 @@ func File::read_all(file: &File, dst: &Buffer): Result$[usize] {
         }
     }
 
-    let chunk = var @uninit([4096u]u8);
+    let chunk = var @uninit(Array$[u8, 4096u]);
     let chunk_slice = Slice$[u8]::from_array$[4096u](chunk);
     while (true) {
         let res = os_file_read(*(file.inner), chunk_slice);
