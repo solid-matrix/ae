@@ -1,13 +1,14 @@
 // Target-dispatched, zero-libm SIMD floating-point math operations for
 // `Simd$[T, N]` (`T` in `{f32, f64}`, total vector width 16 / 32 / 64 bytes).
 //
-// - When hardware rounding (SSE4.1+ / AArch64) or hardware FMA (FMA3 / AArch64)
-//   is enabled, compile-time dead-branch pruning eliminates all software fallbacks
-//   and lowers directly to native SIMD instructions via `Intrinsics::simd_*`.
-// - On baseline targets lacking those instructions (e.g. x86-64 SSE2), rounding
-//   and sign operations execute as pure vectorized IEEE 754 bit/FP kernels and
-//   exact FMA falls back to the 0-ULP pure-aelang scalar kernels, emitting zero
-//   `libm` calls.
+// - When hardware square root (SSE2+ / NEON), rounding (SSE4.1+ / NEON), or
+//   exact FMA (FMA3 / AArch64) is enabled, compile-time dead-branch pruning
+//   eliminates all software fallbacks and lowers directly to native SIMD
+//   instructions via `Intrinsics::simd_*`.
+// - On baseline or future targets lacking those instructions (including no-FPU
+//   soft-float targets), rounding and sign operations execute as pure vectorized
+//   IEEE 754 bit/FP kernels and `sqrt`/`fma` fall back to exact pure-aelang
+//   kernels, emitting zero `libm` calls.
 
 // =========================================================================
 // Internal vectorized IEEE 754 rounding fallbacks (SSE2 baseline, 0 ULP)
@@ -115,6 +116,34 @@ func trunc_f64_simd_soft$[N: usize](v: Simd$[f64, N]): Simd$[f64, N]
     let mag = SimdMask$[f64, N]::select(too_high, Simd$[f64, N]::sub(r, Simd$[f64, N]::splat(1.0_f64)), r);
     let signed_t = @bitcast(Simd$[f64, N], Simd$[u64, N]::bit_or(@bitcast(Simd$[u64, N], mag), sign));
     return SimdMask$[f64, N]::select(in_range, signed_t, v);
+}
+
+@internal
+func sqrt_f32_simd_soft$[N: usize](v: Simd$[f32, N]): Simd$[f32, N]
+    require (N == 4u || N == 8u || N == 16u)
+{
+    let va = Simd$[f32, N]::to_array(v);
+    let out = var @uninit(Array$[f32, N]);
+    let i = var 0u;
+    while (*i < N) {
+        set out[*i] = sqrt_f32_soft(va[*i]);
+        set i = *i + 1u;
+    }
+    return Simd$[f32, N]::from_array(*out);
+}
+
+@internal
+func sqrt_f64_simd_soft$[N: usize](v: Simd$[f64, N]): Simd$[f64, N]
+    require (N == 2u || N == 4u || N == 8u)
+{
+    let va = Simd$[f64, N]::to_array(v);
+    let out = var @uninit(Array$[f64, N]);
+    let i = var 0u;
+    while (*i < N) {
+        set out[*i] = sqrt_f64_soft(va[*i]);
+        set i = *i + 1u;
+    }
+    return Simd$[f64, N]::from_array(*out);
 }
 
 @internal
@@ -287,6 +316,24 @@ func fract$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
     return copysign$[T, N](Simd$[T, N]::sub(v, trunc$[T, N](v)), v);
 }
 
+/// 向量平方根（逐通道 IEEE 754 0.5 ULP 精确舍入；`-0.0` 返回 `-0.0`，负数返回 `NaN`；全目标含无 FPU 零 `libm`）。
+@public
+func sqrt$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (HAS_HW_SQRT) {
+        return Intrinsics::simd_sqrt$[T, N](v);
+    }
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        return @bitcast(Simd$[T, N], sqrt_f32_simd_soft$[n32](@bitcast(Simd$[f32, n32], v)));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    return @bitcast(Simd$[T, N], sqrt_f64_simd_soft$[n64](@bitcast(Simd$[f64, n64], v)));
+}
+
 /// 向量严格融合乘加 `a * b + c`（逐通道 IEEE 754 单次舍入，0 ULP 误差；全目标零 `libm`）。
 @public
 func fma$[T, N: usize](a: Simd$[T, N], b: Simd$[T, N], c: Simd$[T, N]): Simd$[T, N]
@@ -294,7 +341,7 @@ func fma$[T, N: usize](a: Simd$[T, N], b: Simd$[T, N], c: Simd$[T, N]): Simd$[T,
     require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
     require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
 {
-    if (@target_feature("fma")) {
+    if (HAS_HW_FMA) {
         return Intrinsics::simd_fma$[T, N](a, b, c);
     }
     if (@is_type(T, f32)) {

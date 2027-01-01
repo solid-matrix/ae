@@ -278,3 +278,106 @@ func test_simd_fma_exact() {
     }
     check_f32_lane_exact(vr32[7u], f32::EPSILON * f32::EPSILON, "simd::fma f32x8 exact eps^2");
 }
+
+@test
+func test_simd_and_soft_sqrt_exact() {
+    // f32x16: specials, subnormals, normal odd/even exponents, rounding boundaries
+    let c32 = Array$[f32, 16u]{
+        0.0_f32,
+        -0.0_f32,
+        f32::from_bits(1_u32),
+        f32::from_bits(2_u32),
+        f32::from_bits(0x007F_FFFF_u32),
+        f32::MIN_POSITIVE,
+        0.25_f32,
+        0.5_f32,
+        1.0_f32,
+        2.0_f32,
+        3.0_f32,
+        4.0_f32,
+        f32::MAX,
+        f32::INF,
+        -1.0_f32,
+        f32::NAN,
+    };
+    let v32 = Simd$[f32, 16u]::from_array(c32);
+    let r32 = Simd$[f32, 16u]::to_array(simd::sqrt$[f32, 16u](v32));
+    let rs32 = Simd$[f32, 16u]::to_array(simd::sqrt_f32_simd_soft$[16u](v32));
+    let i = var 0u;
+    while (*i < 16u) {
+        let x = c32[*i];
+        let hw = Intrinsics::sqrt_f32(x);
+        check_f32_lane_exact(sqrt_f32(x), hw, "sqrt_f32 == hw");
+        check_f32_lane_exact(sqrt_f32_soft(x), hw, "sqrt_f32_soft == hw 0-ULP");
+        check_f32_lane_exact(r32[*i], hw, "simd::sqrt f32x16 == hw");
+        check_f32_lane_exact(rs32[*i], hw, "simd::sqrt_f32_simd_soft f32x16 == hw");
+        set i = *i + 1u;
+    }
+
+    // f32x4 and f32x8 widths
+    let v32_4 = Simd$[f32, 4u]::from_array(Array$[f32, 4u]{ 9.0_f32, 16.0_f32, 2.0_f32, -0.0_f32 });
+    let r32_4 = Simd$[f32, 4u]::to_array(simd::sqrt$[f32, 4u](v32_4));
+    check_f32_lane_exact(r32_4[0u], 3.0_f32, "simd::sqrt f32x4[0]");
+    check_f32_lane_exact(r32_4[1u], 4.0_f32, "simd::sqrt f32x4[1]");
+    check_f32_lane_exact(r32_4[2u], Intrinsics::sqrt_f32(2.0_f32), "simd::sqrt f32x4[2]");
+    check_f32_lane_exact(r32_4[3u], -0.0_f32, "simd::sqrt f32x4[-0.0]");
+
+    // f64x8: specials, subnormals, normal odd/even exponents, rounding boundaries
+    let c64 = Array$[f64, 8u]{
+        0.0_f64,
+        -0.0_f64,
+        f64::from_bits(1_u64),
+        f64::from_bits(0x000F_FFFF_FFFF_FFFF_u64),
+        f64::MIN_POSITIVE,
+        2.0_f64,
+        f64::MAX,
+        f64::INF,
+    };
+    let v64 = Simd$[f64, 8u]::from_array(c64);
+    let r64 = Simd$[f64, 8u]::to_array(simd::sqrt$[f64, 8u](v64));
+    let rs64 = Simd$[f64, 8u]::to_array(simd::sqrt_f64_simd_soft$[8u](v64));
+    set i = 0u;
+    while (*i < 8u) {
+        let x = c64[*i];
+        let hw = Intrinsics::sqrt_f64(x);
+        check_f64_lane_exact(sqrt_f64(x), hw, "sqrt_f64 == hw");
+        check_f64_lane_exact(sqrt_f64_soft(x), hw, "sqrt_f64_soft == hw 0-ULP");
+        check_f64_lane_exact(r64[*i], hw, "simd::sqrt f64x8 == hw");
+        check_f64_lane_exact(rs64[*i], hw, "simd::sqrt_f64_simd_soft f64x8 == hw");
+        set i = *i + 1u;
+    }
+
+    // f64x2 negative & NaN + f64x4
+    let v64_2 = Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ -4.0_f64, f64::NEG_INF });
+    let r64_2 = Simd$[f64, 2u]::to_array(simd::sqrt$[f64, 2u](v64_2));
+    testing::assert(f64::is_nan(r64_2[0u]), "simd::sqrt f64x2(-4) = NaN");
+    testing::assert(f64::is_nan(r64_2[1u]), "simd::sqrt f64x2(-inf) = NaN");
+    testing::assert(f64::is_nan(sqrt_f64_soft(-4.0_f64)), "sqrt_f64_soft(-4) = NaN");
+    testing::assert(f64::is_nan(sqrt_f64_soft(f64::NEG_INF)), "sqrt_f64_soft(-inf) = NaN");
+    testing::assert(f64::is_nan(sqrt_f64_soft(f64::NAN)), "sqrt_f64_soft(NaN) = NaN");
+
+    // Verify pure-integer isqrt_u32_soft & isqrt_u64_soft exactness across boundaries
+    let u32_cases = Array$[u32, 8u]{ 0_u32, 1_u32, 2_u32, 3_u32, 4_u32, 65535_u32, 0xFFFF_FFFE_u32, u32::MAX };
+    set i = 0u;
+    while (*i < 8u) {
+        let n = u32_cases[*i];
+        testing::assert_u64_eq(@itoi(u64, isqrt_u32_soft(n)), @itoi(u64, isqrt_u32(n)), "isqrt_u32_soft exact");
+        set i = *i + 1u;
+    }
+    let u64_cases = Array$[u64, 8u]{
+        0_u64,
+        1_u64,
+        2_u64,
+        3_u64,
+        0xFFFF_FFFF_u64 * 0xFFFF_FFFF_u64 - 1_u64,
+        0xFFFF_FFFF_u64 * 0xFFFF_FFFF_u64,
+        0xFFFF_FFFF_FFFF_FFFE_u64,
+        u64::MAX,
+    };
+    set i = 0u;
+    while (*i < 8u) {
+        let n = u64_cases[*i];
+        testing::assert_u64_eq(isqrt_u64_soft(n), isqrt_u64(n), "isqrt_u64_soft exact");
+        set i = *i + 1u;
+    }
+}

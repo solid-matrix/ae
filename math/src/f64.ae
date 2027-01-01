@@ -471,7 +471,7 @@ func rem_euclid_f64(x: f64, y: f64): f64 {
 /// 精确计算融合乘加 `a * b + c`（单次 IEEE 754 舍入，0 ULP 误差）。
 @public
 func fma_f64(a: f64, b: f64, c: f64): f64 {
-    if (@target_feature("fma")) {
+    if (HAS_HW_FMA) {
         return Intrinsics::fma_f64(a, b, c);
     }
     return fma_f64_soft(a, b, c);
@@ -631,7 +631,7 @@ func fast_two_sum_f64(a: f64, b: f64): DdF64 {
 @internal
 func two_prod_f64(a: f64, b: f64): DdF64 {
     let p = a * b;
-    if (@target_feature("fma")) {
+    if (HAS_HW_FMA) {
         return DdF64{ hi = p, lo = Intrinsics::fma_f64(a, b, -p) };
     }
     let split = 134217729.0_f64;

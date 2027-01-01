@@ -1,13 +1,16 @@
 // IEEE 754 f64 roots and powers: sqrt, cbrt, hypot, hypot3, powi, and pow.
 
 // =========================================================================
-// Square root (delegates directly to core hardware @intrinsic)
+// Square root (compile-time dispatched: HW intrinsic or pure-integer 0.5-ULP soft)
 // =========================================================================
 
-/// 计算 `x` 的平方根（转发至 `Intrinsics::sqrt_f64`，遵循 IEEE 754 0.5 ULP 精确舍入）。
+/// 计算 `x` 的平方根（遵循 IEEE 754 0.5 ULP 精确舍入；`-0.0` 返回 `-0.0`，负数返回 `NaN`；全目标零 `libm`）。
 @public
 func sqrt_f64(x: f64): f64 {
-    return Intrinsics::sqrt_f64(x);
+    if (HAS_HW_SQRT) {
+        return Intrinsics::sqrt_f64(x);
+    }
+    return sqrt_f64_soft(x);
 }
 
 // =========================================================================
@@ -98,7 +101,7 @@ func hypot_f64(x: f64, y: f64): f64 {
     let bb_err = fma_f64(*b, *b, -bb);
     let s = aa + bb;
     let s_err = ((aa - s) + bb) + aa_err + bb_err;
-    let r = Intrinsics::sqrt_f64(s);
+    let r = sqrt_f64(s);
     let r_err = fma_f64(r, r, -s);
     let refined = r + (s_err - r_err) / (2.0_f64 * r);
     return ldexp_f64(refined, *scale_exp);
@@ -132,7 +135,7 @@ func hypot3_f64(x: f64, y: f64, z: f64): f64 {
     let sy = ldexp_f64(ay, -*scale_exp);
     let sz = ldexp_f64(az, -*scale_exp);
     let sum = Intrinsics::mul_add_f64(sx, sx, Intrinsics::mul_add_f64(sy, sy, sz * sz));
-    return ldexp_f64(Intrinsics::sqrt_f64(sum), *scale_exp);
+    return ldexp_f64(sqrt_f64(sum), *scale_exp);
 }
 
 // =========================================================================
@@ -321,7 +324,7 @@ func pow_f64_slow(x: f64, y: f64): f64 {
     } else if (y == 2.0_f64) {
         set mag = *base * *base;
     } else if (y == 0.5_f64) {
-        set mag = Intrinsics::sqrt_f64(*base);
+        set mag = sqrt_f64(*base);
     } else if (y == -1.0_f64) {
         set mag = 1.0_f64 / *base;
     } else {
