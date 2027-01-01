@@ -1,0 +1,444 @@
+// Compile-time target feature predicate and exact pure-aelang IEEE 754 software
+// implementations for rounding (trunc / floor / ceil / round_even) and exact FMA
+// (fma_f32 / fma_f64).
+//
+// When hardware instructions exist (SSE4.1+ / AArch64 for rounding; FMA3 / AArch64
+// for exact FMA), dead-branch pruning eliminates these software fallbacks to 0 bytes.
+// When hardware instructions are absent (e.g., x86-64 baseline), ae/math inlines
+// these pure-aelang kernels directly with zero libm calls.
+
+@internal
+let HAS_HW_ROUND: bool = @target_feature("sse4.1") || @target_arch("aarch64");
+
+// =========================================================================
+// Exact IEEE 754 rounding software fallbacks (0 ULP, preserves ±0.0 & NaN)
+// =========================================================================
+
+@internal
+func trunc_f64_soft(value: f64): f64 {
+    let u = @bitcast(u64, value);
+    let exp = @itoi(i32, (u >> 52u) & 0x7FF_u64) - 1023_i32;
+    if (exp >= 52_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        return @bitcast(f64, u & 0x8000_0000_0000_0000_u64);
+    }
+    let mask = (1_u64 << @itoi(usize, 52_i32 - exp)) - 1_u64;
+    return @bitcast(f64, u & ~mask);
+}
+
+@internal
+func floor_f64_soft(value: f64): f64 {
+    let u = @bitcast(u64, value);
+    let exp = @itoi(i32, (u >> 52u) & 0x7FF_u64) - 1023_i32;
+    if (exp >= 52_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        if ((u & 0x7FFF_FFFF_FFFF_FFFF_u64) == 0_u64) {
+            return value;
+        }
+        if ((u >> 63u) != 0_u64) {
+            return -1.0_f64;
+        }
+        return 0.0_f64;
+    }
+    let mask = (1_u64 << @itoi(usize, 52_i32 - exp)) - 1_u64;
+    if ((u & mask) == 0_u64) {
+        return value;
+    }
+    if ((u >> 63u) != 0_u64) {
+        return @bitcast(f64, (u & ~mask) + (mask + 1_u64));
+    }
+    return @bitcast(f64, u & ~mask);
+}
+
+@internal
+func ceil_f64_soft(value: f64): f64 {
+    let u = @bitcast(u64, value);
+    let exp = @itoi(i32, (u >> 52u) & 0x7FF_u64) - 1023_i32;
+    if (exp >= 52_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        if ((u & 0x7FFF_FFFF_FFFF_FFFF_u64) == 0_u64) {
+            return value;
+        }
+        if ((u >> 63u) != 0_u64) {
+            return @bitcast(f64, 0x8000_0000_0000_0000_u64);
+        }
+        return 1.0_f64;
+    }
+    let mask = (1_u64 << @itoi(usize, 52_i32 - exp)) - 1_u64;
+    if ((u & mask) == 0_u64) {
+        return value;
+    }
+    if ((u >> 63u) == 0_u64) {
+        return @bitcast(f64, (u & ~mask) + (mask + 1_u64));
+    }
+    return @bitcast(f64, u & ~mask);
+}
+
+@internal
+func round_even_f64_soft(value: f64): f64 {
+    let u = @bitcast(u64, value);
+    let sign = u & 0x8000_0000_0000_0000_u64;
+    let exp = @itoi(i32, (u >> 52u) & 0x7FF_u64) - 1023_i32;
+    if (exp >= 52_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        if (exp == -1_i32 && (u & 0x000F_FFFF_FFFF_FFFF_u64) != 0_u64) {
+            return @bitcast(f64, sign | 0x3FF0_0000_0000_0000_u64);
+        }
+        return @bitcast(f64, sign);
+    }
+    let frac_bits = @itoi(usize, 52_i32 - exp);
+    let half = 1_u64 << (frac_bits - 1u);
+    let mask = (1_u64 << frac_bits) - 1_u64;
+    let frac = u & mask;
+    let is_odd = exp == 0_i32 || (((u >> frac_bits) & 1_u64) != 0_u64);
+    if (frac > half || (frac == half && is_odd)) {
+        return @bitcast(f64, (u & ~mask) + (mask + 1_u64));
+    }
+    return @bitcast(f64, u & ~mask);
+}
+
+@internal
+func trunc_f32_soft(value: f32): f32 {
+    let u = @bitcast(u32, value);
+    let exp = @itoi(i32, (u >> 23u) & 0xFF_u32) - 127_i32;
+    if (exp >= 23_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        return @bitcast(f32, u & 0x8000_0000_u32);
+    }
+    let mask = (1_u32 << @itoi(usize, 23_i32 - exp)) - 1_u32;
+    return @bitcast(f32, u & ~mask);
+}
+
+@internal
+func floor_f32_soft(value: f32): f32 {
+    let u = @bitcast(u32, value);
+    let exp = @itoi(i32, (u >> 23u) & 0xFF_u32) - 127_i32;
+    if (exp >= 23_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        if ((u & 0x7FFF_FFFF_u32) == 0_u32) {
+            return value;
+        }
+        if ((u >> 31u) != 0_u32) {
+            return -1.0_f32;
+        }
+        return 0.0_f32;
+    }
+    let mask = (1_u32 << @itoi(usize, 23_i32 - exp)) - 1_u32;
+    if ((u & mask) == 0_u32) {
+        return value;
+    }
+    if ((u >> 31u) != 0_u32) {
+        return @bitcast(f32, (u & ~mask) + (mask + 1_u32));
+    }
+    return @bitcast(f32, u & ~mask);
+}
+
+@internal
+func ceil_f32_soft(value: f32): f32 {
+    let u = @bitcast(u32, value);
+    let exp = @itoi(i32, (u >> 23u) & 0xFF_u32) - 127_i32;
+    if (exp >= 23_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        if ((u & 0x7FFF_FFFF_u32) == 0_u32) {
+            return value;
+        }
+        if ((u >> 31u) != 0_u32) {
+            return @bitcast(f32, 0x8000_0000_u32);
+        }
+        return 1.0_f32;
+    }
+    let mask = (1_u32 << @itoi(usize, 23_i32 - exp)) - 1_u32;
+    if ((u & mask) == 0_u32) {
+        return value;
+    }
+    if ((u >> 31u) == 0_u32) {
+        return @bitcast(f32, (u & ~mask) + (mask + 1_u32));
+    }
+    return @bitcast(f32, u & ~mask);
+}
+
+@internal
+func round_even_f32_soft(value: f32): f32 {
+    let u = @bitcast(u32, value);
+    let sign = u & 0x8000_0000_u32;
+    let exp = @itoi(i32, (u >> 23u) & 0xFF_u32) - 127_i32;
+    if (exp >= 23_i32) {
+        return value;
+    }
+    if (exp < 0_i32) {
+        if (exp == -1_i32 && (u & 0x007F_FFFF_u32) != 0_u32) {
+            return @bitcast(f32, sign | 0x3F80_0000_u32);
+        }
+        return @bitcast(f32, sign);
+    }
+    let frac_bits = @itoi(usize, 23_i32 - exp);
+    let half = 1_u32 << (frac_bits - 1u);
+    let mask = (1_u32 << frac_bits) - 1_u32;
+    let frac = u & mask;
+    let is_odd = exp == 0_i32 || (((u >> frac_bits) & 1_u32) != 0_u32);
+    if (frac > half || (frac == half && is_odd)) {
+        return @bitcast(f32, (u & ~mask) + (mask + 1_u32));
+    }
+    return @bitcast(f32, u & ~mask);
+}
+
+// =========================================================================
+// Exact IEEE 754 single-rounding FMA software fallbacks (0 ULP)
+// =========================================================================
+
+@internal
+func fma_f32_soft(a: f32, b: f32, c: f32): f32 {
+    let xy = @ftof(f64, a) * @ftof(f64, b);
+    let cd = @ftof(f64, c);
+    let res = xy + cd;
+    let u = var @bitcast(u64, res);
+    let e = (*u >> 52u) & 0x7FF_u64;
+    let need_fix = var false;
+    if (e >= 897_u64) {
+        if ((*u & 0x1FFF_FFFF_u64) == 0x1000_0000_u64 && e != 0x7FF_u64) {
+            set need_fix = true;
+        }
+    } else if (e >= 873_u64 && (*u & 1_u64) == 0_u64) {
+        // Subnormal f32 or 2^-150 underflow boundary: Boldo-Melquiond round-to-odd in f64.
+        set need_fix = true;
+    }
+    if (*need_fix) {
+        let err = var 0.0_f64;
+        if (f64::abs(xy) >= f64::abs(cd)) {
+            set err = (xy - res) + cd;
+        } else {
+            set err = (cd - res) + xy;
+        }
+        if ((*err < 0.0_f64 && res > 0.0_f64) || (*err > 0.0_f64 && res < 0.0_f64)) {
+            set u = *u - 1_u64;
+        } else if (*err != 0.0_f64) {
+            set u = *u + 1_u64;
+        }
+    }
+    return @ftof(f32, @bitcast(f64, *u));
+}
+
+@internal
+struct F64FmaParts {
+    neg: bool,
+    exp: i32,
+    sig: u64,
+}
+
+@internal
+func f64_decode_nonzero(x: f64): F64FmaParts {
+    let u = @bitcast(u64, x);
+    let neg = (u >> 63u) != 0_u64;
+    let be = @itoi(i32, (u >> 52u) & 0x7FF_u64);
+    let frac = u & 0x000F_FFFF_FFFF_FFFF_u64;
+    if (be == 0_i32) {
+        let lz = @itoi(i32, u64::leading_zeros(frac));
+        let sh = lz - 11_i32;
+        return F64FmaParts{ neg = neg, exp = -1022_i32 - sh, sig = frac << @itoi(usize, sh) };
+    }
+    return F64FmaParts{ neg = neg, exp = be - 1023_i32, sig = frac | 0x0010_0000_0000_0000_u64 };
+}
+
+@internal
+func fma_f64_soft(a: f64, b: f64, c: f64): f64 {
+    if (!f64::is_finite(a) || !f64::is_finite(b) || !f64::is_finite(c)) {
+        if (f64::is_finite(a) && f64::is_finite(b) && f64::is_infinite(c)) {
+            return c;
+        }
+        return a * b + c;
+    }
+    if (a == 0.0_f64 || b == 0.0_f64 || c == 0.0_f64) {
+        return a * b + c;
+    }
+
+    let pa = f64_decode_nonzero(a);
+    let pb = f64_decode_nonzero(b);
+    let pc = f64_decode_nonzero(c);
+
+    let raw_hi = Intrinsics::mul_high_u64(pa.sig, pb.sig);
+    let raw_lo = pa.sig * pb.sig;
+    let p_neg = pa.neg != pb.neg;
+    let p_exp = var pa.exp + pb.exp;
+    let p_hi = var 0_u64;
+    let p_lo = var 0_u64;
+    if ((raw_hi >> 41u) != 0_u64) {
+        set p_hi = (raw_hi << 21u) | (raw_lo >> 43u);
+        set p_lo = raw_lo << 21u;
+        set p_exp = *p_exp + 1_i32;
+    } else {
+        set p_hi = (raw_hi << 22u) | (raw_lo >> 42u);
+        set p_lo = raw_lo << 22u;
+    }
+
+    let c_neg = pc.neg;
+    let c_exp = pc.exp;
+    let c_hi = pc.sig << 10u;
+    let c_lo = 0_u64;
+
+    let big_neg = var p_neg;
+    let big_exp = var *p_exp;
+    let big_hi = var *p_hi;
+    let big_lo = var *p_lo;
+    let sm_neg = var c_neg;
+    let sm_exp = var c_exp;
+    let sm_hi = var c_hi;
+    let sm_lo = var c_lo;
+
+    let c_larger = (c_exp > *p_exp)
+        || (c_exp == *p_exp && (c_hi > *p_hi || (c_hi == *p_hi && c_lo > *p_lo)));
+    if (c_larger) {
+        set big_neg = c_neg;
+        set big_exp = c_exp;
+        set big_hi = c_hi;
+        set big_lo = c_lo;
+        set sm_neg = p_neg;
+        set sm_exp = *p_exp;
+        set sm_hi = *p_hi;
+        set sm_lo = *p_lo;
+    }
+
+    let d = *big_exp - *sm_exp;
+    let sticky = var false;
+    if (d >= 127_i32) {
+        set sm_hi = 0_u64;
+        set sm_lo = 0_u64;
+        set sticky = true;
+    } else if (d >= 64_i32) {
+        let s = @itoi(usize, d - 64_i32);
+        let lost_hi = var 0_u64;
+        if (s != 0u) {
+            set lost_hi = *sm_hi << (64u - s);
+        }
+        set sticky = (*sm_lo != 0_u64) || (*lost_hi != 0_u64);
+        set sm_lo = *sm_hi >> s;
+        set sm_hi = 0_u64;
+    } else if (d > 0_i32) {
+        let s = @itoi(usize, d);
+        set sticky = (*sm_lo << (64u - s)) != 0_u64;
+        set sm_lo = (*sm_lo >> s) | (*sm_hi << (64u - s));
+        set sm_hi = *sm_hi >> s;
+    }
+
+    let r_exp = var *big_exp;
+    let r_hi = var 0_u64;
+    let r_lo = var 0_u64;
+    let r_sticky = var *sticky;
+
+    if (*big_neg == *sm_neg) {
+        set r_lo = *big_lo + *sm_lo;
+        let carry = var 0_u64;
+        if (*r_lo < *big_lo) {
+            set carry = 1_u64;
+        }
+        set r_hi = *big_hi + *sm_hi + *carry;
+        if ((*r_hi >> 63u) != 0_u64) {
+            if ((*r_lo & 1_u64) != 0_u64) {
+                set r_sticky = true;
+            }
+            set r_lo = (*r_lo >> 1u) | (*r_hi << 63u);
+            set r_hi = *r_hi >> 1u;
+            set r_exp = *r_exp + 1_i32;
+        }
+    } else {
+        let borrow0 = var 0_u64;
+        if (*sticky) {
+            set borrow0 = 1_u64;
+        }
+        let sub_lo = *sm_lo + *borrow0;
+        let borrow1 = var 0_u64;
+        if (sub_lo < *sm_lo) {
+            set borrow1 = 1_u64;
+        }
+        let borrow2 = var 0_u64;
+        if (*big_lo < sub_lo) {
+            set borrow2 = 1_u64;
+        }
+        set r_lo = *big_lo - sub_lo;
+        set r_hi = *big_hi - *sm_hi - *borrow1 - *borrow2;
+
+        if (*r_hi == 0_u64 && *r_lo == 0_u64 && !*r_sticky) {
+            return 0.0_f64;
+        }
+
+        if (*r_hi == 0_u64) {
+            set r_hi = *r_lo;
+            set r_lo = 0_u64;
+            set r_exp = *r_exp - 64_i32;
+        }
+        let lz = @itoi(i32, u64::leading_zeros(*r_hi));
+        let sh = lz - 1_i32;
+        if (sh > 0_i32) {
+            let su = @itoi(usize, sh);
+            set r_hi = (*r_hi << su) | (*r_lo >> (64u - su));
+            set r_lo = *r_lo << su;
+            set r_exp = *r_exp - sh;
+        } else if (sh < 0_i32) {
+            set r_lo = *r_hi << 63u;
+            set r_hi = *r_hi >> 1u;
+            set r_exp = *r_exp + 1_i32;
+        }
+    }
+
+    let sign_bit = var 0_u64;
+    if (*big_neg) {
+        set sign_bit = 0x8000_0000_0000_0000_u64;
+    }
+
+    if (*r_exp > 1023_i32) {
+        return @bitcast(f64, *sign_bit | 0x7FF0_0000_0000_0000_u64);
+    }
+
+    if (*r_exp >= -1022_i32) {
+        let mant = var *r_hi >> 10u;
+        let rb = (*r_hi >> 9u) & 1_u64;
+        let st = ((*r_hi & 0x1FF_u64) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
+        if (rb != 0_u64 && (st || ((*mant & 1_u64) != 0_u64))) {
+            set mant = *mant + 1_u64;
+            if (*mant == 0x0020_0000_0000_0000_u64) {
+                set mant = *mant >> 1u;
+                set r_exp = *r_exp + 1_i32;
+                if (*r_exp > 1023_i32) {
+                    return @bitcast(f64, *sign_bit | 0x7FF0_0000_0000_0000_u64);
+                }
+            }
+        }
+        let be = @itoi(u64, *r_exp + 1023_i32);
+        return @bitcast(f64, *sign_bit | (be << 52u) | (*mant & 0x000F_FFFF_FFFF_FFFF_u64));
+    }
+
+    let sub_shift = -1022_i32 - *r_exp;
+    if (sub_shift > 53_i32) {
+        return @bitcast(f64, *sign_bit);
+    }
+    if (sub_shift == 53_i32) {
+        let st = ((*r_hi & 0x3FFF_FFFF_FFFF_FFFF_u64) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
+        if (st) {
+            return @bitcast(f64, *sign_bit | 1_u64);
+        }
+        return @bitcast(f64, *sign_bit);
+    }
+
+    let shift = @itoi(usize, 10_i32 + sub_shift);
+    let mant = var *r_hi >> shift;
+    let rb = (*r_hi >> (shift - 1u)) & 1_u64;
+    let low_mask = (1_u64 << (shift - 1u)) - 1_u64;
+    let st = ((*r_hi & low_mask) != 0_u64) || (*r_lo != 0_u64) || *r_sticky;
+    if (rb != 0_u64 && (st || ((*mant & 1_u64) != 0_u64))) {
+        set mant = *mant + 1_u64;
+    }
+    return @bitcast(f64, *sign_bit | *mant);
+}

@@ -55,9 +55,16 @@ func test_exp_exp2_expm1() {
     test_assert_ulp_f64(expm1_f64(38.0_f64), 0x435C_4B33_4617_CC67_u64, 1_u64, "expm1(38) 20<=k<=56");
     test_assert_ulp_f64(expm1_f64(45.0_f64), 0x43FE_4CF7_66FE_49BE_u64, 1_u64, "expm1(45) k>56");
 
-    // f32 smoke
+    // f32 fast & slow paths
     testing::assert_near_f32(exp_f32(1.0_f32), E_F32, 1.0e-6_f32, "exp_f32(1)");
+    testing::assert(exp_f32(0.0_f32) == 1.0_f32, "exp_f32(0)");
+    testing::assert(exp_f32(90.0_f32) == f32::INF, "exp_f32(90) overflow");
+    testing::assert(exp_f32(-110.0_f32) == 0.0_f32, "exp_f32(-110) underflow");
+    testing::assert_near_f32(exp_f32(-95.0_f32), @ftof(f32, exp_f64(-95.0_f64)), 1.0e-44_f32, "exp_f32(-95) subnormal");
+    testing::assert(f32::is_nan(exp_f32(f32::NAN)), "exp_f32(nan)");
     testing::assert(exp2_f32(8.0_f32) == 256.0_f32, "exp2_f32(8)");
+    test_assert_bits_f32(exp2_f32(-149.0_f32), 1_u32, "exp2_f32(-149) exact subnormal");
+    testing::assert(exp2_f32(128.0_f32) == f32::INF, "exp2_f32(128) overflow");
     testing::assert_near_f32(expm1_f32(1.0e-6_f32), 1.0000005e-6_f32, 1.0e-12_f32, "expm1_f32(1e-6)");
 
     // exp10 exact integers + ULP <= 1
@@ -127,12 +134,18 @@ func test_ln_log1p_log2_log10_log() {
     testing::assert(f64::is_nan(log_f64(10.0_f64, 1.0_f64)), "log base 1 -> NaN");
     testing::assert(f64::is_nan(log_f64(10.0_f64, -2.0_f64)), "log base < 0 -> NaN");
     testing::assert_near_f32(ln_f32(E_F32), 1.0_f32, 1.0e-6_f32, "ln_f32(e)");
+    testing::assert(ln_f32(1.0_f32) == 0.0_f32, "ln_f32(1)");
+    testing::assert(ln_f32(0.0_f32) == f32::NEG_INF, "ln_f32(0)");
+    testing::assert(f32::is_nan(ln_f32(-1.0_f32)), "ln_f32(-1)");
+    testing::assert_near_f32(ln_f32(1.0e-40_f32), @ftof(f32, ln_f64(@ftof(f64, 1.0e-40_f32))), 1.0e-5_f32, "ln_f32 subnormal");
     testing::assert_near_f32(log1p_f32(1.0e-6_f32), 9.999995e-7_f32, 1.0e-12_f32, "log1p_f32(1e-6)");
     test_assert_bits_f32(log1p_f32(-0.0_f32), 0x8000_0000_u32, "log1p_f32(-0.0)");
     testing::assert(log1p_f32(-1.0_f32) == f32::NEG_INF, "log1p_f32(-1.0)");
     testing::assert(f32::is_nan(log1p_f32(-2.0_f32)), "log1p_f32(-2.0)");
     testing::assert(log2_f32(16.0_f32) == 4.0_f32, "log2_f32(16)");
+    testing::assert(log2_f32(0.125_f32) == -3.0_f32, "log2_f32(0.125)");
     testing::assert_near_f32(log10_f32(1000.0_f32), 3.0_f32, 1.0e-6_f32, "log10_f32(1000)");
+    testing::assert(log10_f32(1.0_f32) == 0.0_f32, "log10_f32(1)");
     testing::assert_near_f32(log_f32(25.0_f32, 5.0_f32), 2.0_f32, 1.0e-6_f32, "log_f32(25, 5)");
 }
 
@@ -207,6 +220,12 @@ func test_sqrt_cbrt_hypot_powi_pow() {
     test_assert_ulp_f64(pow_f64(10.0_f64, 300.0_f64), 0x7E37_E43C_8800_759C_u64, 1_u64, "pow(10, 300)");
     test_assert_ulp_f64(pow_f64(1.0e-100_f64, 3.0_f64), 0x01A5_6E1F_C2F8_F359_u64, 1_u64, "pow(1e-100, 3)");
     testing::assert_near_f32(pow_f32(2.0_f32, 0.5_f32), SQRT_2_F32, 1.0e-6_f32, "pow_f32(2, 0.5)");
+    testing::assert(pow_f32(2.0_f32, 10.0_f32) == 1024.0_f32, "pow_f32(2, 10)");
+    testing::assert(pow_f32(-2.0_f32, 3.0_f32) == -8.0_f32, "pow_f32(-2, 3)");
+    testing::assert(pow_f32(f32::NAN, 0.0_f32) == 1.0_f32, "pow_f32(nan, 0)");
+    testing::assert(pow_f32(1.0_f32, f32::NAN) == 1.0_f32, "pow_f32(1, nan)");
+    testing::assert_near_f32(pow_f32(1.0001_f32, 10000.0_f32), @ftof(f32, pow_f64(@ftof(f64, 1.0001_f32), 10000.0_f64)), 1.0e-5_f32, "pow_f32(1.0001, 1e4)");
+    test_assert_bits_f32(pow_f32(2.0_f32, -149.0_f32), 1_u32, "pow_f32(2, -149) subnormal");
 
     // Regressions: log2_dd_f64 full double-double precision, log2/log10 split mask, log_f64(1, <1) sign
     test_assert_ulp_f64(

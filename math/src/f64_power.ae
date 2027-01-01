@@ -1,17 +1,5 @@
 // IEEE 754 f64 roots and powers: sqrt, cbrt, hypot, hypot3, powi, and pow.
 
-@internal
-let POW_INV_LN2_HI: f64 = @bitcast(f64, 0x3FF7_1547_652B_82FE_u64);
-
-@internal
-let POW_INV_LN2_LO: f64 = @bitcast(f64, 0x3C77_77D0_FFDA_0D24_u64);
-
-@internal
-let POW_LOG2_1P5_HI: f64 = @bitcast(f64, 0x3FE2_B803_473F_7AD1_u64);
-
-@internal
-let POW_LOG2_1P5_LO: f64 = @bitcast(f64, 0xBC58_17FD_3B7D_7E5D_u64);
-
 // =========================================================================
 // Square root (delegates directly to core hardware @intrinsic)
 // =========================================================================
@@ -179,101 +167,87 @@ func powi_f64(base: f64, exp: i32): f64 {
 // General floating-point power (pow_f64)
 // =========================================================================
 
-// High-precision log2(x) for positive finite x, accurate to ~70 bits (double-double).
+// High-precision log2(x) for positive normal x (~83 bits, zero division).
 @internal
-func log2_dd_f64(x: f64): DdF64 {
-    let k = var 0_i32;
-    let u = var @bitcast(u64, x);
-    if (*u < 0x0010_0000_0000_0000_u64) {
-        set k = -54_i32;
-        set u = @bitcast(u64, x * @bitcast(f64, 0x4350_0000_0000_0000_u64));
-    }
-    let be = @itoi(i32, *u >> 52u);
-    set k = *k + (be - 1023_i32);
-    let mant = *u & 0x000F_FFFF_FFFF_FFFF_u64;
-    let m = var 0.0_f64;
-    if (mant > 0x0006_A09E_667F_3BCD_u64) {
-        set k = *k + 1_i32;
-        set m = @bitcast(f64, 0x3FE0_0000_0000_0000_u64 | mant);
+func log2_dd_normal_f64(u: u64, k_bias: i32): DdF64 {
+    let tmp = u - 0x3FE6_1000_0000_0000_u64;
+    let k = @itoi(i32, @bitcast(i64, tmp) >> 52u) + k_bias;
+    let idx = @itoi(usize, (tmp >> 45u) & 127_u64);
+    let m = @bitcast(f64, 0x3FE6_1000_0000_0000_u64 + (tmp & 0x000F_FFFF_FFFF_FFFF_u64));
+    let tab = *(LOG128_L2_TAB[idx]);
+    let r_dd = var DdF64{ hi = 0.0_f64, lo = 0.0_f64 };
+    if (@target_feature("fma")) {
+        let p_hi = m * tab.invc;
+        let p_lo = Intrinsics::fma_f64(m, tab.invc, -p_hi);
+        set r_dd = fast_two_sum_f64(p_hi - 1.0_f64, p_lo);
     } else {
-        set m = @bitcast(f64, 0x3FF0_0000_0000_0000_u64 | mant);
+        let m_hi = @bitcast(f64, @bitcast(u64, m) & 0xFFFF_FFFF_FFFE_0000_u64);
+        let m_lo = m - m_hi;
+        set r_dd = two_sum_f64(m_hi * tab.invc - 1.0_f64, m_lo * tab.invc);
     }
-
-    // Center around 1.0 or 1.5 so |s| <= 0.10102.
-    // a = m - c is exact by Sterbenz's lemma; b = c + m is captured in double-double.
-    let use_1p5 = var false;
-    let a = var 0.0_f64;
-    let b_dd = var DdF64{ hi = 0.0_f64, lo = 0.0_f64 };
-    if (*m > 1.224744871391589_f64) {
-        set use_1p5 = true;
-        set a = *m - 1.5_f64;
-        set b_dd = two_sum_f64(1.5_f64, *m);
-    } else if (*m < 0.816496580927726_f64) {
-        set use_1p5 = true;
-        set k = *k - 1_i32;
-        let m2 = *m * 2.0_f64;
-        set a = m2 - 1.5_f64;
-        set b_dd = two_sum_f64(1.5_f64, m2);
-    } else {
-        set a = *m - 1.0_f64;
-        set b_dd = two_sum_f64(1.0_f64, *m);
-    }
-
-    // Exact s = a / (b_hi + b_lo) to ~105 bits via FMA.
-    let b_hi = (*b_dd).hi;
-    let b_lo = (*b_dd).lo;
-    let s_hi = *a / b_hi;
-    let s_lo = (fma_f64(-s_hi, b_hi, *a) - s_hi * b_lo) / b_hi;
-    let s_dd = two_sum_f64(s_hi, s_lo);
-    let s2_dd = dd_mul_f64(s_dd, s_dd);
-    let s3_dd = dd_mul_f64(s2_dd, s_dd);
-
-    // 2*s + (2/3)*s^3 in double-double + 2*s^5*(1/5 + s^2/7 + ... + s^14/19), error < 2^-71.
-    let two_s = DdF64{ hi = 2.0_f64 * s_dd.hi, lo = 2.0_f64 * s_dd.lo };
-    let two_thirds = DdF64{
-        hi = @bitcast(f64, 0x3FE5_5555_5555_5555_u64),
-        lo = @bitcast(f64, 0x3C85_5555_5555_5555_u64),
-    };
-    let lead = dd_mul_f64(s3_dd, two_thirds);
-    let s2 = s2_dd.hi;
-    let tail_poly = Intrinsics::mul_add_f64(
-        s2,
-        Intrinsics::mul_add_f64(
-            s2,
-            Intrinsics::mul_add_f64(
-                s2,
-                Intrinsics::mul_add_f64(
-                    s2,
-                    Intrinsics::mul_add_f64(
-                        s2,
-                        Intrinsics::mul_add_f64(
-                            s2,
-                            Intrinsics::mul_add_f64(s2, 1.0_f64 / 19.0_f64, 1.0_f64 / 17.0_f64),
-                            1.0_f64 / 15.0_f64
-                        ),
-                        1.0_f64 / 13.0_f64
-                    ),
-                    1.0_f64 / 11.0_f64
-                ),
-                1.0_f64 / 9.0_f64
-            ),
-            1.0_f64 / 7.0_f64
-        ),
-        1.0_f64 / 5.0_f64
+    let r_hi = (*r_dd).hi;
+    let r_lo = (*r_dd).lo;
+    let r2_dd = two_prod_f64(r_hi, r_hi);
+    let r2 = r2_dd.hi;
+    let r2_lo = Intrinsics::mul_add_f64(2.0_f64 * r_hi, r_lo, r2_dd.lo);
+    let r4 = r2 * r2;
+    let a0 = Intrinsics::mul_add_f64(r_hi, LOG_C4, LOG_C3);
+    let a1 = Intrinsics::mul_add_f64(r_hi, LOG_C6, LOG_C5);
+    let a2 = Intrinsics::mul_add_f64(r_hi, LOG_C8, LOG_C7);
+    let tail = r_hi * r2 * Intrinsics::mul_add_f64(
+        r4,
+        Intrinsics::mul_add_f64(r2, LOG_C9, a2),
+        Intrinsics::mul_add_f64(r2, a1, a0)
     );
-    let tail = 2.0_f64 * s3_dd.hi * s2 * tail_poly;
-    let ln_dd = dd_add_f64(dd_add_f64(two_s, lead), DdF64{ hi = tail, lo = 0.0_f64 });
-    let inv_ln2 = DdF64{ hi = POW_INV_LN2_HI, lo = POW_INV_LN2_LO };
-    let res = var dd_mul_f64(ln_dd, inv_ln2);
-    if (*use_1p5) {
-        set res = dd_add_f64(*res, DdF64{ hi = POW_LOG2_1P5_HI, lo = POW_LOG2_1P5_LO });
-    }
-    return dd_add_f64(DdF64{ hi = @itof(f64, *k), lo = 0.0_f64 }, *res);
+    let s0 = two_sum_f64(r_hi, -0.5_f64 * r2);
+    let s = fast_two_sum_f64(s0.hi, s0.lo + r_lo - 0.5_f64 * r2_lo + tail);
+    let pr = two_prod_f64(s.hi, LOG_INV_LN2_HI);
+    let pl = Intrinsics::mul_add_f64(
+        s.hi,
+        LOG_INV_LN2_LO,
+        Intrinsics::mul_add_f64(s.lo, LOG_INV_LN2_HI, pr.lo)
+    );
+    let h1 = fast_two_sum_f64(@itof(f64, k), tab.hi);
+    let h2 = fast_two_sum_f64(h1.hi, pr.hi);
+    return fast_two_sum_f64(h2.hi, tab.lo + pl + h1.lo + h2.lo);
 }
 
-/// 计算一般实数幂 `x^y`，完整遵循 IEEE 754 边界规则，目标精度 ≤ 1 ULP。
-@public
-func pow_f64(x: f64, y: f64): f64 {
+// High-precision log2(x) for any positive finite x (including subnormals).
+@internal
+func log2_dd_f64(x: f64): DdF64 {
+    let u = @bitcast(u64, x);
+    if (u < 0x0010_0000_0000_0000_u64) {
+        let su = @bitcast(u64, x * @bitcast(f64, 0x4350_0000_0000_0000_u64));
+        return log2_dd_normal_f64(su, -54_i32);
+    }
+    return log2_dd_normal_f64(u, 0_i32);
+}
+
+@internal @cold @noinline
+func pow_exp2_slow_f64(p_hi: f64, p_lo: f64): f64 {
+    if (p_hi > 1025.0_f64) {
+        return f64::INF;
+    }
+    if (p_hi < -1076.0_f64) {
+        return 0.0_f64;
+    }
+    let z = p_hi + EXP2_SHIFT_64;
+    let kd = z - EXP2_SHIFT_64;
+    let n_signed = @ftoi(i32, kd * 64.0_f64);
+    let eidx = @itoi(usize, n_signed & 63_i32);
+    let ek = n_signed >> 6u;
+    let er = (p_hi - kd) + p_lo;
+    let er2 = er * er;
+    let ep01 = Intrinsics::mul_add_f64(er, EXP2_C2, EXP2_C1);
+    let ep23 = Intrinsics::mul_add_f64(er, EXP2_C4, EXP2_C3);
+    let ep = er * Intrinsics::mul_add_f64(er2 * er2, EXP2_C5, Intrinsics::mul_add_f64(er2, ep23, ep01));
+    let tab = *(EXP64_TAB[eidx]);
+    let yy = tab.hi + Intrinsics::mul_add_f64(tab.hi, ep, tab.lo);
+    return ldexp_f64(yy, ek);
+}
+
+@internal @cold @noinline
+func pow_f64_slow(x: f64, y: f64): f64 {
     // IEEE 754 special cases that override NaN.
     if (y == 0.0_f64) {
         return 1.0_f64;
@@ -360,18 +334,7 @@ func pow_f64(x: f64, y: f64): f64 {
         } else {
             let prod_lo = fma_f64(y, l2.hi, -prod_hi) + y * l2.lo;
             let p = two_sum_f64(prod_hi, prod_lo);
-            let kf = round_even_f64(p.hi);
-            let k = @ftoi(i32, kf);
-            let fr = two_sum_f64(p.hi - kf, p.lo);
-            if (fr.hi == 0.0_f64 && fr.lo == 0.0_f64) {
-                set mag = ldexp_f64(1.0_f64, k);
-            } else {
-                let r_hi = fr.hi * EXP_LN2_FULL_HI;
-                let r_err = fma_f64(fr.hi, EXP_LN2_FULL_HI, -r_hi)
-                    + fr.hi * EXP_LN2_FULL_LO
-                    + fr.lo * EXP_LN2_FULL_HI;
-                set mag = exp_kernel_f64(r_hi, -r_err, k);
-            }
+            set mag = pow_exp2_slow_f64(p.hi, p.lo);
         }
     }
 
@@ -379,4 +342,97 @@ func pow_f64(x: f64, y: f64): f64 {
         return -*mag;
     }
     return *mag;
+}
+
+// Fast ~75-bit ln(x) for positive normal x (base-e, zero division, minimal EFT).
+@internal
+func ln_dd_normal_f64(u: u64): DdF64 {
+    let tmp = u - 0x3FE6_1000_0000_0000_u64;
+    let k = @itoi(i32, @bitcast(i64, tmp) >> 52u);
+    let idx = @itoi(usize, (tmp >> 45u) & 127_u64);
+    let m = @bitcast(f64, 0x3FE6_1000_0000_0000_u64 + (tmp & 0x000F_FFFF_FFFF_FFFF_u64));
+    let tab = *(LOG128_LN_TAB[idx]);
+    let r_dd = var DdF64{ hi = 0.0_f64, lo = 0.0_f64 };
+    if (@target_feature("fma")) {
+        let p_hi = m * tab.invc;
+        let p_lo = Intrinsics::fma_f64(m, tab.invc, -p_hi);
+        let t = p_hi - 1.0_f64;
+        let rh = t + p_lo;
+        set r_dd = DdF64{ hi = rh, lo = (t - rh) + p_lo };
+    } else {
+        let m_hi = @bitcast(f64, @bitcast(u64, m) & 0xFFFF_FFFF_FFFE_0000_u64);
+        let m_lo = m - m_hi;
+        set r_dd = two_sum_f64(m_hi * tab.invc - 1.0_f64, m_lo * tab.invc);
+    }
+    let r = (*r_dd).hi;
+    let r_lo = (*r_dd).lo;
+    let r2 = r * r;
+    let r4 = r2 * r2;
+    let a0 = Intrinsics::mul_add_f64(r, LOG_C4, LOG_C3);
+    let a1 = Intrinsics::mul_add_f64(r, LOG_C6, LOG_C5);
+    let a2 = Intrinsics::mul_add_f64(r, LOG_C8, LOG_C7);
+    let tail = r * r2 * Intrinsics::mul_add_f64(
+        r4,
+        Intrinsics::mul_add_f64(r2, LOG_C9, a2),
+        Intrinsics::mul_add_f64(r2, a1, a0)
+    );
+    let kd = @itof(f64, k);
+    let h0 = fast_two_sum_f64(kd * EXP_LN2_HI, tab.hi);
+    let h1 = fast_two_sum_f64(h0.hi, r);
+    let lo = Intrinsics::mul_add_f64(kd, EXP_LN2_LO, tab.lo + h0.lo + h1.lo + r_lo + (-0.5_f64 * r2 + tail));
+    return fast_two_sum_f64(h1.hi, lo);
+}
+
+@internal @cold @noinline
+func pow_exp_slow_f64(qh: f64, ql: f64): f64 {
+    if (qh > 710.0_f64) {
+        return f64::INF;
+    }
+    if (qh < -746.0_f64) {
+        return 0.0_f64;
+    }
+    let z = Intrinsics::mul_add_f64(qh, EXP_INV_LN2_64, EXP_SHIFT_64);
+    let kd = z - EXP_SHIFT_64;
+    let n_signed = @ftoi(i32, kd);
+    let eidx = @itoi(usize, n_signed & 63_i32);
+    let ek = n_signed >> 6u;
+    let er = Intrinsics::mul_add_f64(-kd, EXP_LN2_64_LO, Intrinsics::mul_add_f64(-kd, EXP_LN2_64_HI, qh)) + ql;
+    let er2 = er * er;
+    let ep01 = Intrinsics::mul_add_f64(er, EXP_C3, EXP_C2);
+    let ep23 = Intrinsics::mul_add_f64(er, EXP_C5, EXP_C4);
+    let ep = Intrinsics::mul_add_f64(er2, Intrinsics::mul_add_f64(er2, ep23, ep01), er);
+    let tab = *(EXP64_TAB[eidx]);
+    let yy = tab.hi + Intrinsics::mul_add_f64(tab.hi, ep, tab.lo);
+    return ldexp_f64(yy, ek);
+}
+
+/// 计算一般实数幂 `x^y`，完整遵循 IEEE 754 边界规则，目标精度 ≤ 1 ULP。
+@public
+func pow_f64(x: f64, y: f64): f64 {
+    let ux = @bitcast(u64, x);
+    let ay = @bitcast(u64, y) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ux - 0x0010_0000_0000_0000_u64 >= 0x7FE0_0000_0000_0000_u64
+        || ay - 0x3C00_0000_0000_0000_u64 >= 0x43F0_0000_0000_0000_u64 - 0x3C00_0000_0000_0000_u64) {
+        return pow_f64_slow(x, y);
+    }
+    let ln_x = ln_dd_normal_f64(ux);
+    let pr = two_prod_f64(y, ln_x.hi);
+    let qh = pr.hi;
+    let ql = Intrinsics::mul_add_f64(y, ln_x.lo, pr.lo);
+    if (!(f64::abs(qh) < 707.0_f64)) {
+        return pow_exp_slow_f64(qh, ql);
+    }
+    let z = Intrinsics::mul_add_f64(qh, EXP_INV_LN2_64, EXP_SHIFT_64);
+    let ki = @bitcast(u64, z);
+    let kd = z - EXP_SHIFT_64;
+    let eidx = @itoi(usize, ki & 63_u64);
+    let top = (ki >> 6u) << 52u;
+    let er = Intrinsics::mul_add_f64(-kd, EXP_LN2_64_LO, Intrinsics::mul_add_f64(-kd, EXP_LN2_64_HI, qh)) + ql;
+    let er2 = er * er;
+    let ep01 = Intrinsics::mul_add_f64(er, EXP_C3, EXP_C2);
+    let ep23 = Intrinsics::mul_add_f64(er, EXP_C5, EXP_C4);
+    let ep = Intrinsics::mul_add_f64(er2, Intrinsics::mul_add_f64(er2, ep23, ep01), er);
+    let tab = *(EXP64_TAB[eidx]);
+    let yy = tab.hi + Intrinsics::mul_add_f64(tab.hi, ep, tab.lo);
+    return @bitcast(f64, @bitcast(u64, yy) + top);
 }

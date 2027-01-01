@@ -141,19 +141,28 @@ struct LgammaF32 {
 /// 向零截断 `x` 的小数部分，返回整数部分（保留 `±0.0` 符号）。
 @public
 func trunc_f32(x: f32): f32 {
-    return Intrinsics::trunc_f32(x);
+    if (HAS_HW_ROUND) {
+        return Intrinsics::trunc_f32(x);
+    }
+    return trunc_f32_soft(x);
 }
 
 /// 向下取整，返回不大于 `x` 的最大整数（保留 `±0.0` 符号）。
 @public
 func floor_f32(x: f32): f32 {
-    return Intrinsics::floor_f32(x);
+    if (HAS_HW_ROUND) {
+        return Intrinsics::floor_f32(x);
+    }
+    return floor_f32_soft(x);
 }
 
 /// 向上取整，返回不小于 `x` 的最小整数（保留 `±0.0` 符号）。
 @public
 func ceil_f32(x: f32): f32 {
-    return Intrinsics::ceil_f32(x);
+    if (HAS_HW_ROUND) {
+        return Intrinsics::ceil_f32(x);
+    }
+    return ceil_f32_soft(x);
 }
 
 /// 四舍五入到最近整数，中点值（`.5`）远离零方向舍入（保留 `±0.0` 符号）。
@@ -180,7 +189,10 @@ func round_f32(x: f32): f32 {
 /// 舍入到最近整数，中点值（`.5`）向最近偶数舍入（IEEE 754 银行家舍入）。
 @public
 func round_even_f32(x: f32): f32 {
-    return Intrinsics::round_even_f32(x);
+    if (HAS_HW_ROUND) {
+        return Intrinsics::round_even_f32(x);
+    }
+    return round_even_f32_soft(x);
 }
 
 /// 返回 `x` 的小数部分 `x - trunc_f32(x)`（与 `x` 同号；`±Inf` 与 `NaN` 返回 `NaN`）。
@@ -479,7 +491,10 @@ func rem_euclid_f32(x: f32, y: f32): f32 {
 /// 精确计算融合乘加 `a * b + c`（单次 IEEE 754 舍入，0 ULP 误差）。
 @public
 func fma_f32(a: f32, b: f32, c: f32): f32 {
-    return Intrinsics::fma_f32(a, b, c);
+    if (@target_feature("fma")) {
+        return Intrinsics::fma_f32(a, b, c);
+    }
+    return fma_f32_soft(a, b, c);
 }
 
 /// 宽松乘加 `a * b + c`：目标支持硬件 FMA 时发射融合乘加，否则退化为 `a * b + c`（零 `libm`）。
@@ -661,26 +676,98 @@ func powi_f32(base: f32, exp: i32): f32 {
     return @ftof(f32, powi_f64(@ftof(f64, base), exp));
 }
 
-/// 计算一般实数幂 `x^y`，完整遵循 IEEE 754 边界规则。
-@public
-func pow_f32(x: f32, y: f32): f32 {
+@internal @cold @noinline
+func pow_f32_slow(x: f32, y: f32): f32 {
     return @ftof(f32, pow_f64(@ftof(f64, x), @ftof(f64, y)));
 }
 
+/// 计算一般实数幂 `x^y`，完整遵循 IEEE 754 边界规则。
+@public
+func pow_f32(x: f32, y: f32): f32 {
+    let ux = @bitcast(u32, x);
+    let ay = @bitcast(u32, y) & 0x7FFF_FFFF_u32;
+    if (ux - 0x0080_0000_u32 >= 0x7F00_0000_u32 || ay - 1_u32 >= 0x4F7F_FFFF_u32) {
+        return pow_f32_slow(x, y);
+    }
+    let tmp = ux - 0x3F30_8000_u32;
+    let k = @bitcast(i32, tmp) >> 23u;
+    let idx = @itoi(usize, (tmp >> 16u) & 127_u32);
+    let m = @ftof(f64, @bitcast(f32, 0x3F30_8000_u32 + (tmp & 0x007F_FFFF_u32)));
+    let ltab = *(LOG128_L2_TAB[idx]);
+    let r = Intrinsics::mul_add_f64(m, ltab.invc, -1.0_f64);
+    let r2 = r * r;
+    let a0 = Intrinsics::mul_add_f64(r, L2_C3, L2_C2);
+    let a1 = Intrinsics::mul_add_f64(r, L2_C5, L2_C4);
+    let p_l = Intrinsics::mul_add_f64(r2, a1, a0);
+    let l2 = @itof(f64, k) + ltab.hi + Intrinsics::mul_add_f64(r2, p_l, r * LOG_INV_LN2_HI);
+    let q = @ftof(f64, y) * l2;
+    if (!(f64::abs(q) < 125.0_f64)) {
+        return pow_f32_slow(x, y);
+    }
+    let z = q + EXP2_SHIFT_64;
+    let ki = @bitcast(u64, z);
+    let kd = z - EXP2_SHIFT_64;
+    let eidx = @itoi(usize, ki & 63_u64);
+    let top = (ki >> 6u) << 52u;
+    let er = q - kd;
+    let ep = Intrinsics::mul_add_f64(er * er, EXP2_C3, Intrinsics::mul_add_f64(er, EXP2_C2, EXP2_C1));
+    let es = (*(EXP64_TAB[eidx])).hi;
+    let ey = Intrinsics::mul_add_f64(es * er, ep, es);
+    return @ftof(f32, @bitcast(f64, @bitcast(u64, ey) + top));
+}
+
 // =========================================================================
-// Exponential and logarithmic functions (evaluated via f64, <= 0.51 ULP)
+// Exponential and logarithmic functions (fast f64-evaluated kernels, <= 1 ULP)
 // =========================================================================
+
+@internal @cold @noinline
+func exp_f32_slow(x: f32): f32 {
+    return @ftof(f32, exp_f64(@ftof(f64, x)));
+}
 
 /// 计算自然指数 `e^x`。
 @public
 func exp_f32(x: f32): f32 {
-    return @ftof(f32, exp_f64(@ftof(f64, x)));
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax >= 0x42AE_0000_u32) {
+        return exp_f32_slow(x);
+    }
+    let xd = @ftof(f64, x);
+    let z = Intrinsics::mul_add_f64(xd, EXP_INV_LN2_64, EXP_SHIFT_64);
+    let ki = @bitcast(u64, z);
+    let kd = z - EXP_SHIFT_64;
+    let idx = @itoi(usize, ki & 63_u64);
+    let top = (ki >> 6u) << 52u;
+    let r = Intrinsics::mul_add_f64(-kd, EXP_LN2_64_FULL, xd);
+    let p = Intrinsics::mul_add_f64(r, Intrinsics::mul_add_f64(r, EXP_C3, EXP_C2), 1.0_f64);
+    let s = (*(EXP64_TAB[idx])).hi;
+    let y = Intrinsics::mul_add_f64(s * r, p, s);
+    return @ftof(f32, @bitcast(f64, @bitcast(u64, y) + top));
+}
+
+@internal @cold @noinline
+func exp2_f32_slow(x: f32): f32 {
+    return @ftof(f32, exp2_f64(@ftof(f64, x)));
 }
 
 /// 计算以 2 为底的指数 `2^x`（对整数幂为 0 ULP 精确值）。
 @public
 func exp2_f32(x: f32): f32 {
-    return @ftof(f32, exp2_f64(@ftof(f64, x)));
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax >= 0x42FA_0000_u32) {
+        return exp2_f32_slow(x);
+    }
+    let xd = @ftof(f64, x);
+    let z = xd + EXP2_SHIFT_64;
+    let ki = @bitcast(u64, z);
+    let kd = z - EXP2_SHIFT_64;
+    let idx = @itoi(usize, ki & 63_u64);
+    let top = (ki >> 6u) << 52u;
+    let r = xd - kd;
+    let p = Intrinsics::mul_add_f64(r, Intrinsics::mul_add_f64(r, EXP2_C3, EXP2_C2), EXP2_C1);
+    let s = (*(EXP64_TAB[idx])).hi;
+    let y = Intrinsics::mul_add_f64(s * r, p, s);
+    return @ftof(f32, @bitcast(f64, @bitcast(u64, y) + top));
 }
 
 /// 计算以 10 为底的指数 `10^x`。
@@ -695,10 +782,27 @@ func expm1_f32(x: f32): f32 {
     return @ftof(f32, expm1_f64(@ftof(f64, x)));
 }
 
+@internal @cold @noinline
+func ln_f32_slow(x: f32): f32 {
+    return @ftof(f32, ln_f64(@ftof(f64, x)));
+}
+
 /// 计算自然对数 `ln(x)`（`x == 0` 返回 `-Inf`，`x < 0` 返回 `NaN`）。
 @public
 func ln_f32(x: f32): f32 {
-    return @ftof(f32, ln_f64(@ftof(f64, x)));
+    let u = @bitcast(u32, x);
+    if (u - 0x0080_0000_u32 >= 0x7F00_0000_u32) {
+        return ln_f32_slow(x);
+    }
+    let tmp = u - 0x3F30_8000_u32;
+    let k = @bitcast(i32, tmp) >> 23u;
+    let idx = @itoi(usize, (tmp >> 16u) & 127_u32);
+    let m = @ftof(f64, @bitcast(f32, 0x3F30_8000_u32 + (tmp & 0x007F_FFFF_u32)));
+    let tab = *(LOG128_LN_TAB[idx]);
+    let r = Intrinsics::mul_add_f64(m, tab.invc, -1.0_f64);
+    let p = Intrinsics::mul_add_f64(r, Intrinsics::mul_add_f64(r, LOG_C4, LOG_C3), LOG_C2);
+    let res = Intrinsics::mul_add_f64(@itof(f64, k), LN_2_F64, tab.hi) + Intrinsics::mul_add_f64(r * r, p, r);
+    return @ftof(f32, res);
 }
 
 /// 精确计算 `ln(1 + x)`，在 `x` 接近 0 时避免有效数字相消。
@@ -707,16 +811,50 @@ func log1p_f32(x: f32): f32 {
     return @ftof(f32, log1p_f64(@ftof(f64, x)));
 }
 
+@internal @cold @noinline
+func log2_f32_slow(x: f32): f32 {
+    return @ftof(f32, log2_f64(@ftof(f64, x)));
+}
+
 /// 计算以 2 为底的对数 `log₂(x)`（对 2 的精确整数次幂为 0 ULP）。
 @public
 func log2_f32(x: f32): f32 {
-    return @ftof(f32, log2_f64(@ftof(f64, x)));
+    let u = @bitcast(u32, x);
+    if (u - 0x0080_0000_u32 >= 0x7F00_0000_u32) {
+        return log2_f32_slow(x);
+    }
+    let tmp = u - 0x3F30_8000_u32;
+    let k = @bitcast(i32, tmp) >> 23u;
+    let idx = @itoi(usize, (tmp >> 16u) & 127_u32);
+    let m = @ftof(f64, @bitcast(f32, 0x3F30_8000_u32 + (tmp & 0x007F_FFFF_u32)));
+    let tab = *(LOG128_L2_TAB[idx]);
+    let r = Intrinsics::mul_add_f64(m, tab.invc, -1.0_f64);
+    let p = Intrinsics::mul_add_f64(r, Intrinsics::mul_add_f64(r, L2_C4, L2_C3), L2_C2);
+    let res = @itof(f64, k) + tab.hi + Intrinsics::mul_add_f64(r * r, p, r * LOG_INV_LN2_HI);
+    return @ftof(f32, res);
+}
+
+@internal @cold @noinline
+func log10_f32_slow(x: f32): f32 {
+    return @ftof(f32, log10_f64(@ftof(f64, x)));
 }
 
 /// 计算以 10 为底的对数 `log₁₀(x)`。
 @public
 func log10_f32(x: f32): f32 {
-    return @ftof(f32, log10_f64(@ftof(f64, x)));
+    let u = @bitcast(u32, x);
+    if (u - 0x0080_0000_u32 >= 0x7F00_0000_u32) {
+        return log10_f32_slow(x);
+    }
+    let tmp = u - 0x3F30_8000_u32;
+    let k = @bitcast(i32, tmp) >> 23u;
+    let idx = @itoi(usize, (tmp >> 16u) & 127_u32);
+    let m = @ftof(f64, @bitcast(f32, 0x3F30_8000_u32 + (tmp & 0x007F_FFFF_u32)));
+    let tab = *(LOG128_LN_TAB[idx]);
+    let r = Intrinsics::mul_add_f64(m, tab.invc, -1.0_f64);
+    let p = Intrinsics::mul_add_f64(r, Intrinsics::mul_add_f64(r, LOG_C4, LOG_C3), LOG_C2);
+    let ln_val = Intrinsics::mul_add_f64(@itof(f64, k), LN_2_F64, tab.hi) + Intrinsics::mul_add_f64(r * r, p, r);
+    return @ftof(f32, ln_val * LOG_INV_LN10_HI);
 }
 
 /// 计算以 `base` 为底的对数 `log_base(x)`；当 `base <= 0` 或 `base == 1` 时返回 `NaN`。
@@ -729,29 +867,169 @@ func log_f32(x: f32, base: f32): f32 {
 // Trigonometric and inverse trigonometric functions
 // =========================================================================
 
+// Exact Taylor coefficients for sin(r) on [-pi/2, pi/2] evaluated in f64 (<= 0.51 ULP in f32).
+@internal
+let SIN_PI_T1: f64 = @bitcast(f64, 0xBFC5_5555_5555_5555_u64);
+
+@internal
+let SIN_PI_T2: f64 = @bitcast(f64, 0x3F81_1111_1111_1111_u64);
+
+@internal
+let SIN_PI_T3: f64 = @bitcast(f64, 0xBF2A_01A0_1A01_A01A_u64);
+
+@internal
+let SIN_PI_T4: f64 = @bitcast(f64, 0x3EC7_1DE3_A556_C734_u64);
+
+@internal
+let SIN_PI_T5: f64 = @bitcast(f64, 0xBE5A_E645_67F5_44E4_u64);
+
+@internal
+let SIN_PI_T6: f64 = @bitcast(f64, 0x3DE6_1246_13A8_6D09_u64);
+
+@internal
+func eval_sin_modpi_f32(r: f64, ki: u64): f32 {
+    let z = r * r;
+    let z2 = z * z;
+    let z4 = z2 * z2;
+    let p0 = Intrinsics::mul_add_f64(z, SIN_PI_T2, SIN_PI_T1);
+    let p1 = Intrinsics::mul_add_f64(z, SIN_PI_T4, SIN_PI_T3);
+    let p2 = Intrinsics::mul_add_f64(z, SIN_PI_T6, SIN_PI_T5);
+    let p = Intrinsics::mul_add_f64(z4, p2, Intrinsics::mul_add_f64(z2, p1, p0));
+    let s = Intrinsics::mul_add_f64(r * z, p, r);
+    return @ftof(f32, @bitcast(f64, @bitcast(u64, s) ^ ((ki & 1_u64) << 63u)));
+}
+
+@internal
+func eval_sincos_f32_in_f64(r: f64): SincosF64 {
+    let z = r * r;
+    let vz = Simd$[f64, 2u]::splat(z);
+    let vz2 = Simd$[f64, 2u]::mul(vz, vz);
+    let p0 = Simd$[f64, 2u]::mul_add(
+        vz,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S2, COS_C2 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S1, COS_C1 })
+    );
+    let p1 = Simd$[f64, 2u]::mul_add(
+        vz,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S4, COS_C4 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S3, COS_C3 })
+    );
+    let poly = Simd$[f64, 2u]::mul_add(vz2, p1, p0);
+    let v_mul = Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ r * z, z * z });
+    let v_add = Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ r, 1.0_f64 - 0.5_f64 * z });
+    let v_sc = Simd$[f64, 2u]::mul_add(v_mul, poly, v_add);
+    return SincosF64{
+        sin = Simd$[f64, 2u]::extract(v_sc, 0u),
+        cos = Simd$[f64, 2u]::extract(v_sc, 1u),
+    };
+}
+
+@internal @cold @noinline
+func sin_f32_slow(x: f32): f32 {
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax < 0x3980_0000_u32) {
+        return x;
+    }
+    return @ftof(f32, sin_f64(@ftof(f64, x)));
+}
+
 /// 计算正弦 `sin(x)`（`x` 为弧度）。
 @public
 func sin_f32(x: f32): f32 {
-    return @ftof(f32, sin_f64(@ftof(f64, x)));
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax - 0x3980_0000_u32 >= 0x4980_0000_u32 - 0x3980_0000_u32) {
+        return sin_f32_slow(x);
+    }
+    let xd = @ftof(f64, x);
+    let z = Intrinsics::mul_add_f64(xd, FRAC_1_PI_F64, TRIG_MAGIC_SHIFT);
+    let ki = @bitcast(u64, z);
+    let fn_val = z - TRIG_MAGIC_SHIFT;
+    let r = Intrinsics::mul_add_f64(-fn_val, TRIG_PI_LO, Intrinsics::mul_add_f64(-fn_val, TRIG_PI_HI, xd));
+    return eval_sin_modpi_f32(r, ki);
+}
+
+@internal @cold @noinline
+func cos_f32_slow(x: f32): f32 {
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax < 0x3980_0000_u32) {
+        return 1.0_f32;
+    }
+    return @ftof(f32, cos_f64(@ftof(f64, x)));
 }
 
 /// 计算余弦 `cos(x)`（`x` 为弧度）。
 @public
 func cos_f32(x: f32): f32 {
-    return @ftof(f32, cos_f64(@ftof(f64, x)));
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax - 0x3980_0000_u32 >= 0x4980_0000_u32 - 0x3980_0000_u32) {
+        return cos_f32_slow(x);
+    }
+    let xd = @ftof(f64, x);
+    let z = Intrinsics::mul_add_f64(xd, FRAC_1_PI_F64, -0.5_f64) + TRIG_MAGIC_SHIFT;
+    let ki = @bitcast(u64, z);
+    let fn_val = (z - TRIG_MAGIC_SHIFT) + 0.5_f64;
+    let r = Intrinsics::mul_add_f64(fn_val, TRIG_PI_LO, Intrinsics::mul_add_f64(fn_val, TRIG_PI_HI, -xd));
+    return eval_sin_modpi_f32(r, ki);
+}
+
+@internal @cold @noinline
+func sincos_f32_slow(x: f32): SincosF32 {
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax < 0x3980_0000_u32) {
+        return SincosF32{ sin = x, cos = 1.0_f32 };
+    }
+    let sc = sincos_f64(@ftof(f64, x));
+    return SincosF32{ sin = @ftof(f32, sc.sin), cos = @ftof(f32, sc.cos) };
 }
 
 /// 一次归约同时计算 `sin(x)` 与 `cos(x)`（`x` 为弧度）。
 @public
 func sincos_f32(x: f32): SincosF32 {
-    let sc = sincos_f64(@ftof(f64, x));
-    return SincosF32{ sin = @ftof(f32, sc.sin), cos = @ftof(f32, sc.cos) };
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax - 0x3980_0000_u32 >= 0x4980_0000_u32 - 0x3980_0000_u32) {
+        return sincos_f32_slow(x);
+    }
+    let xd = @ftof(f64, x);
+    let z = Intrinsics::mul_add_f64(xd, FRAC_2_PI_F64, TRIG_MAGIC_SHIFT);
+    let ki = @bitcast(u64, z);
+    let fn_val = z - TRIG_MAGIC_SHIFT;
+    let r = Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_LO, Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_HI, xd));
+    let sc = eval_sincos_f32_in_f64(r);
+    return SincosF32{
+        sin = @ftof(f32, select_trig_f64(sc, ki)),
+        cos = @ftof(f32, select_trig_f64(sc, ki + 1_u64)),
+    };
+}
+
+@internal @cold @noinline
+func tan_f32_slow(x: f32): f32 {
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax < 0x3980_0000_u32) {
+        return x;
+    }
+    return @ftof(f32, tan_f64(@ftof(f64, x)));
 }
 
 /// 计算正切 `tan(x)`（`x` 为弧度）。
 @public
 func tan_f32(x: f32): f32 {
-    return @ftof(f32, tan_f64(@ftof(f64, x)));
+    let ax = @bitcast(u32, x) & 0x7FFF_FFFF_u32;
+    if (ax - 0x3980_0000_u32 >= 0x4980_0000_u32 - 0x3980_0000_u32) {
+        return tan_f32_slow(x);
+    }
+    let xd = @ftof(f64, x);
+    let z = Intrinsics::mul_add_f64(xd, FRAC_2_PI_F64, TRIG_MAGIC_SHIFT);
+    let ki = @bitcast(u64, z);
+    let fn_val = z - TRIG_MAGIC_SHIFT;
+    let r = Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_LO, Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_HI, xd));
+    let sc = eval_sincos_f32_in_f64(r);
+    let num = var sc.sin;
+    let den = var sc.cos;
+    if ((ki & 1_u64) != 0_u64) {
+        set num = -sc.cos;
+        set den = sc.sin;
+    }
+    return @ftof(f32, *num / *den);
 }
 
 /// 计算精确半周期正弦 `sin(π * x)`（对任意整数严格返回 `±0.0`）。
