@@ -1,0 +1,280 @@
+// Comprehensive bit-exact tests for `math::simd` (`floor`, `ceil`, `trunc`,
+// `round`, `round_even`, `fract`, `copysign`, `fma`) across `f32` and `f64`
+// vector widths (128-bit, 256-bit, 512-bit), verified against scalar `ae/math`.
+
+@internal
+func check_f32_lane_exact(actual: f32, expected: f32, msg: String) {
+    if (f32::is_nan(expected)) {
+        testing::assert(f32::is_nan(actual), msg);
+    } else {
+        testing::assert_u64_eq(@itoi(u64, f32::to_bits(actual)), @itoi(u64, f32::to_bits(expected)), msg);
+    }
+}
+
+@internal
+func check_f64_lane_exact(actual: f64, expected: f64, msg: String) {
+    if (f64::is_nan(expected)) {
+        testing::assert(f64::is_nan(actual), msg);
+    } else {
+        testing::assert_u64_eq(f64::to_bits(actual), f64::to_bits(expected), msg);
+    }
+}
+
+@test
+func test_simd_rounding_f32_all_widths() {
+    let below_half = f32::from_bits(0x3EFF_FFFF_u32); // 0.5 - 2^-25
+    let above_half = f32::from_bits(0x3F00_0001_u32); // 0.5 + 2^-24
+    let near_max_half = f32::from_bits(0x4AFF_FFFF_u32); // 2^23 - 0.5
+    let near_max_int = f32::from_bits(0x4AFF_FFFE_u32); // 2^23 - 1.0
+    let two_23 = 8388608.0_f32;
+    let sub_pos = f32::from_bits(1_u32);
+    let sub_neg = f32::from_bits(0x8000_0001_u32);
+
+    let cases16 = Array$[f32, 16u]{
+        0.0_f32,
+        -0.0_f32,
+        sub_pos,
+        sub_neg,
+        below_half,
+        -below_half,
+        0.5_f32,
+        -0.5_f32,
+        above_half,
+        -above_half,
+        1.5_f32,
+        -1.5_f32,
+        2.5_f32,
+        -2.5_f32,
+        near_max_half,
+        -near_max_half,
+    };
+    let v16 = Simd$[f32, 16u]::from_array(cases16);
+    let fl16 = Simd$[f32, 16u]::to_array(simd::floor$[f32, 16u](v16));
+    let ce16 = Simd$[f32, 16u]::to_array(simd::ceil$[f32, 16u](v16));
+    let tr16 = Simd$[f32, 16u]::to_array(simd::trunc$[f32, 16u](v16));
+    let rd16 = Simd$[f32, 16u]::to_array(simd::round$[f32, 16u](v16));
+    let re16 = Simd$[f32, 16u]::to_array(simd::round_even$[f32, 16u](v16));
+    let fr16 = Simd$[f32, 16u]::to_array(simd::fract$[f32, 16u](v16));
+
+    let i = var 0u;
+    while (*i < 16u) {
+        let x = cases16[*i];
+        check_f32_lane_exact(fl16[*i], floor_f32(x), "simd::floor f32x16");
+        check_f32_lane_exact(ce16[*i], ceil_f32(x), "simd::ceil f32x16");
+        check_f32_lane_exact(tr16[*i], trunc_f32(x), "simd::trunc f32x16");
+        check_f32_lane_exact(rd16[*i], round_f32(x), "simd::round f32x16");
+        check_f32_lane_exact(re16[*i], round_even_f32(x), "simd::round_even f32x16");
+        check_f32_lane_exact(fr16[*i], fract_f32(x), "simd::fract f32x16");
+        set i = *i + 1u;
+    }
+
+    // 256-bit f32x8: special values, large integers, and non-half fractions
+    let cases8 = Array$[f32, 8u]{
+        near_max_int,
+        -near_max_int,
+        two_23,
+        -two_23,
+        3.75_f32,
+        -3.75_f32,
+        f32::INF,
+        f32::NEG_INF,
+    };
+    let v8 = Simd$[f32, 8u]::from_array(cases8);
+    let fl8 = Simd$[f32, 8u]::to_array(simd::floor$[f32, 8u](v8));
+    let ce8 = Simd$[f32, 8u]::to_array(simd::ceil$[f32, 8u](v8));
+    let tr8 = Simd$[f32, 8u]::to_array(simd::trunc$[f32, 8u](v8));
+    let rd8 = Simd$[f32, 8u]::to_array(simd::round$[f32, 8u](v8));
+    let re8 = Simd$[f32, 8u]::to_array(simd::round_even$[f32, 8u](v8));
+    let fr8 = Simd$[f32, 8u]::to_array(simd::fract$[f32, 8u](v8));
+
+    set i = 0u;
+    while (*i < 8u) {
+        let x = cases8[*i];
+        check_f32_lane_exact(fl8[*i], floor_f32(x), "simd::floor f32x8");
+        check_f32_lane_exact(ce8[*i], ceil_f32(x), "simd::ceil f32x8");
+        check_f32_lane_exact(tr8[*i], trunc_f32(x), "simd::trunc f32x8");
+        check_f32_lane_exact(rd8[*i], round_f32(x), "simd::round f32x8");
+        check_f32_lane_exact(re8[*i], round_even_f32(x), "simd::round_even f32x8");
+        check_f32_lane_exact(fr8[*i], fract_f32(x), "simd::fract f32x8");
+        set i = *i + 1u;
+    }
+
+    // 128-bit f32x4: NaN + copysign + exact integers
+    let cases4 = Array$[f32, 4u]{ f32::NAN, -2.0_f32, 1.0e20_f32, -0.75_f32 };
+    let signs4 = Array$[f32, 4u]{ -1.0_f32, 1.0_f32, -0.0_f32, 0.0_f32 };
+    let v4 = Simd$[f32, 4u]::from_array(cases4);
+    let s4 = Simd$[f32, 4u]::from_array(signs4);
+    let fl4 = Simd$[f32, 4u]::to_array(simd::floor$[f32, 4u](v4));
+    let ce4 = Simd$[f32, 4u]::to_array(simd::ceil$[f32, 4u](v4));
+    let tr4 = Simd$[f32, 4u]::to_array(simd::trunc$[f32, 4u](v4));
+    let rd4 = Simd$[f32, 4u]::to_array(simd::round$[f32, 4u](v4));
+    let re4 = Simd$[f32, 4u]::to_array(simd::round_even$[f32, 4u](v4));
+    let fr4 = Simd$[f32, 4u]::to_array(simd::fract$[f32, 4u](v4));
+    let cs4 = Simd$[f32, 4u]::to_array(simd::copysign$[f32, 4u](v4, s4));
+
+    set i = 0u;
+    while (*i < 4u) {
+        let x = cases4[*i];
+        check_f32_lane_exact(fl4[*i], floor_f32(x), "simd::floor f32x4");
+        check_f32_lane_exact(ce4[*i], ceil_f32(x), "simd::ceil f32x4");
+        check_f32_lane_exact(tr4[*i], trunc_f32(x), "simd::trunc f32x4");
+        check_f32_lane_exact(rd4[*i], round_f32(x), "simd::round f32x4");
+        check_f32_lane_exact(re4[*i], round_even_f32(x), "simd::round_even f32x4");
+        check_f32_lane_exact(fr4[*i], fract_f32(x), "simd::fract f32x4");
+        check_f32_lane_exact(cs4[*i], f32::copysign(x, signs4[*i]), "simd::copysign f32x4");
+        set i = *i + 1u;
+    }
+}
+
+@test
+func test_simd_rounding_f64_all_widths() {
+    let below_half = f64::from_bits(0x3FDF_FFFF_FFFF_FFFF_u64); // 0.5 - 2^-54
+    let above_half = f64::from_bits(0x3FE0_0000_0000_0001_u64); // 0.5 + 2^-53
+    let near_max_half = f64::from_bits(0x432F_FFFF_FFFF_FFFF_u64); // 2^52 - 0.5
+    let near_max_int = f64::from_bits(0x432F_FFFF_FFFF_FFFE_u64); // 2^52 - 1.0
+    let two_52 = 4503599627370496.0_f64;
+    let sub_pos = f64::from_bits(1_u64);
+    let sub_neg = f64::from_bits(0x8000_0000_0000_0001_u64);
+
+    // 512-bit f64x8
+    let cases8 = Array$[f64, 8u]{
+        0.0_f64,
+        -0.0_f64,
+        sub_pos,
+        sub_neg,
+        below_half,
+        -below_half,
+        0.5_f64,
+        -0.5_f64,
+    };
+    let v8 = Simd$[f64, 8u]::from_array(cases8);
+    let fl8 = Simd$[f64, 8u]::to_array(simd::floor$[f64, 8u](v8));
+    let ce8 = Simd$[f64, 8u]::to_array(simd::ceil$[f64, 8u](v8));
+    let tr8 = Simd$[f64, 8u]::to_array(simd::trunc$[f64, 8u](v8));
+    let rd8 = Simd$[f64, 8u]::to_array(simd::round$[f64, 8u](v8));
+    let re8 = Simd$[f64, 8u]::to_array(simd::round_even$[f64, 8u](v8));
+    let fr8 = Simd$[f64, 8u]::to_array(simd::fract$[f64, 8u](v8));
+
+    let i = var 0u;
+    while (*i < 8u) {
+        let x = cases8[*i];
+        check_f64_lane_exact(fl8[*i], floor_f64(x), "simd::floor f64x8");
+        check_f64_lane_exact(ce8[*i], ceil_f64(x), "simd::ceil f64x8");
+        check_f64_lane_exact(tr8[*i], trunc_f64(x), "simd::trunc f64x8");
+        check_f64_lane_exact(rd8[*i], round_f64(x), "simd::round f64x8");
+        check_f64_lane_exact(re8[*i], round_even_f64(x), "simd::round_even f64x8");
+        check_f64_lane_exact(fr8[*i], fract_f64(x), "simd::fract f64x8");
+        set i = *i + 1u;
+    }
+
+    // 256-bit f64x4
+    let cases4 = Array$[f64, 4u]{ above_half, -0.75_f64, near_max_half, -near_max_int };
+    let v4 = Simd$[f64, 4u]::from_array(cases4);
+    let fl4 = Simd$[f64, 4u]::to_array(simd::floor$[f64, 4u](v4));
+    let ce4 = Simd$[f64, 4u]::to_array(simd::ceil$[f64, 4u](v4));
+    let tr4 = Simd$[f64, 4u]::to_array(simd::trunc$[f64, 4u](v4));
+    let rd4 = Simd$[f64, 4u]::to_array(simd::round$[f64, 4u](v4));
+    let re4 = Simd$[f64, 4u]::to_array(simd::round_even$[f64, 4u](v4));
+    let fr4 = Simd$[f64, 4u]::to_array(simd::fract$[f64, 4u](v4));
+
+    set i = 0u;
+    while (*i < 4u) {
+        let x = cases4[*i];
+        check_f64_lane_exact(fl4[*i], floor_f64(x), "simd::floor f64x4");
+        check_f64_lane_exact(ce4[*i], ceil_f64(x), "simd::ceil f64x4");
+        check_f64_lane_exact(tr4[*i], trunc_f64(x), "simd::trunc f64x4");
+        check_f64_lane_exact(rd4[*i], round_f64(x), "simd::round f64x4");
+        check_f64_lane_exact(re4[*i], round_even_f64(x), "simd::round_even f64x4");
+        check_f64_lane_exact(fr4[*i], fract_f64(x), "simd::fract f64x4");
+        set i = *i + 1u;
+    }
+
+    // 128-bit f64x2: special values + copysign
+    let cases2a = Array$[f64, 2u]{ two_52, f64::INF };
+    let cases2b = Array$[f64, 2u]{ f64::NEG_INF, f64::NAN };
+    let v2a = Simd$[f64, 2u]::from_array(cases2a);
+    let v2b = Simd$[f64, 2u]::from_array(cases2b);
+    let fl2a = Simd$[f64, 2u]::to_array(simd::floor$[f64, 2u](v2a));
+    let ce2b = Simd$[f64, 2u]::to_array(simd::ceil$[f64, 2u](v2b));
+    let cs2 = Simd$[f64, 2u]::to_array(simd::copysign$[f64, 2u](v2a, Simd$[f64, 2u]::splat(-1.0_f64)));
+
+    check_f64_lane_exact(fl2a[0u], two_52, "simd::floor f64x2 2^52");
+    check_f64_lane_exact(fl2a[1u], f64::INF, "simd::floor f64x2 +inf");
+    check_f64_lane_exact(ce2b[0u], f64::NEG_INF, "simd::ceil f64x2 -inf");
+    testing::assert(f64::is_nan(ce2b[1u]), "simd::ceil f64x2 NaN");
+    check_f64_lane_exact(cs2[0u], -two_52, "simd::copysign f64x2[0]");
+    check_f64_lane_exact(cs2[1u], f64::NEG_INF, "simd::copysign f64x2[1]");
+}
+
+@test
+func test_simd_fma_exact() {
+    // f64x4 exact cancellation & subnormal/overflow boundary
+    let a64 = 1.0_f64 + f64::EPSILON;
+    let b64 = 1.0_f64 + f64::EPSILON;
+    let p64 = a64 * b64;
+    let va64 = Simd$[f64, 4u]::from_array(Array$[f64, 4u]{
+        a64,
+        1.0e308_f64,
+        f64::from_bits(1_u64),
+        0.0_f64,
+    });
+    let vb64 = Simd$[f64, 4u]::from_array(Array$[f64, 4u]{
+        b64,
+        2.0_f64,
+        0.5_f64,
+        f64::INF,
+    });
+    let vc64 = Simd$[f64, 4u]::from_array(Array$[f64, 4u]{
+        -p64,
+        -1.0e308_f64,
+        f64::from_bits(1_u64),
+        1.0_f64,
+    });
+    let vr64 = Simd$[f64, 4u]::to_array(simd::fma$[f64, 4u](va64, vb64, vc64));
+    check_f64_lane_exact(vr64[0u], f64::EPSILON * f64::EPSILON, "simd::fma f64x4 exact eps^2");
+    check_f64_lane_exact(vr64[1u], 1.0e308_f64, "simd::fma f64x4 no intermediate overflow");
+    check_f64_lane_exact(vr64[2u], fma_f64(f64::from_bits(1_u64), 0.5_f64, f64::from_bits(1_u64)), "simd::fma f64x4 subnormal");
+    testing::assert(f64::is_nan(vr64[3u]), "simd::fma f64x4 0*inf+1 = NaN");
+
+    // f32x8: includes all 8 Boldo-Melquiond subnormal double-rounding regression vectors!
+    let va32 = Simd$[f32, 8u]::from_array(Array$[f32, 8u]{
+        f32::from_bits(0x0080_0001_u32),
+        f32::from_bits(0x0080_0001_u32),
+        f32::from_bits(0x0080_0001_u32),
+        f32::from_bits(0x0080_0001_u32),
+        f32::from_bits(0x0080_0003_u32),
+        f32::from_bits(0x0080_0005_u32),
+        f32::from_bits(0x0000_0001_u32),
+        1.0_f32 + f32::EPSILON,
+    });
+    let vb32 = Simd$[f32, 8u]::from_array(Array$[f32, 8u]{
+        f32::from_bits(0x3F00_0001_u32),
+        f32::from_bits(0x3E80_0001_u32),
+        f32::from_bits(0x3E00_0001_u32),
+        f32::from_bits(0x3F00_0003_u32),
+        f32::from_bits(0x3F00_0001_u32),
+        f32::from_bits(0x3F00_0001_u32),
+        f32::from_bits(0x3F00_0000_u32),
+        1.0_f32 + f32::EPSILON,
+    });
+    let vc32 = Simd$[f32, 8u]::from_array(Array$[f32, 8u]{
+        f32::from_bits(0x0000_0001_u32),
+        f32::from_bits(0x0000_0001_u32),
+        f32::from_bits(0x0000_0001_u32),
+        f32::from_bits(0x0000_0001_u32),
+        f32::from_bits(0x0000_0001_u32),
+        f32::from_bits(0x0000_0001_u32),
+        f32::from_bits(0x0000_0001_u32),
+        -((1.0_f32 + f32::EPSILON) * (1.0_f32 + f32::EPSILON)),
+    });
+    let vr32 = Simd$[f32, 8u]::to_array(simd::fma$[f32, 8u](va32, vb32, vc32));
+    let aa32 = Simd$[f32, 8u]::to_array(va32);
+    let ba32 = Simd$[f32, 8u]::to_array(vb32);
+    let ca32 = Simd$[f32, 8u]::to_array(vc32);
+    let i = var 0u;
+    while (*i < 8u) {
+        check_f32_lane_exact(vr32[*i], fma_f32(aa32[*i], ba32[*i], ca32[*i]), "simd::fma f32x8 exact");
+        set i = *i + 1u;
+    }
+    check_f32_lane_exact(vr32[7u], f32::EPSILON * f32::EPSILON, "simd::fma f32x8 exact eps^2");
+}

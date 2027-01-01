@@ -1,0 +1,312 @@
+// Target-dispatched, zero-libm SIMD floating-point math operations for
+// `Simd$[T, N]` (`T` in `{f32, f64}`, total vector width 16 / 32 / 64 bytes).
+//
+// - When hardware rounding (SSE4.1+ / AArch64) or hardware FMA (FMA3 / AArch64)
+//   is enabled, compile-time dead-branch pruning eliminates all software fallbacks
+//   and lowers directly to native SIMD instructions via `Intrinsics::simd_*`.
+// - On baseline targets lacking those instructions (e.g. x86-64 SSE2), rounding
+//   and sign operations execute as pure vectorized IEEE 754 bit/FP kernels and
+//   exact FMA falls back to the 0-ULP pure-aelang scalar kernels, emitting zero
+//   `libm` calls.
+
+// =========================================================================
+// Internal vectorized IEEE 754 rounding fallbacks (SSE2 baseline, 0 ULP)
+// =========================================================================
+
+@internal
+func round_even_f32_simd_soft$[N: usize](v: Simd$[f32, N]): Simd$[f32, N]
+    require (N == 4u || N == 8u || N == 16u)
+{
+    let bits = @bitcast(Simd$[u32, N], v);
+    let sign = Simd$[u32, N]::bit_and(bits, Simd$[u32, N]::splat(0x8000_0000_u32));
+    let ax = Simd$[f32, N]::abs(v);
+    let big = Simd$[f32, N]::splat(8388608.0_f32);
+    let in_range = Simd$[f32, N]::lanes_less_than(ax, big);
+    let rounded = Simd$[f32, N]::sub(Simd$[f32, N]::add(ax, big), big);
+    let signed_r = @bitcast(Simd$[f32, N], Simd$[u32, N]::bit_or(@bitcast(Simd$[u32, N], rounded), sign));
+    return SimdMask$[f32, N]::select(in_range, signed_r, v);
+}
+
+@internal
+func round_even_f64_simd_soft$[N: usize](v: Simd$[f64, N]): Simd$[f64, N]
+    require (N == 2u || N == 4u || N == 8u)
+{
+    let bits = @bitcast(Simd$[u64, N], v);
+    let sign = Simd$[u64, N]::bit_and(bits, Simd$[u64, N]::splat(0x8000_0000_0000_0000_u64));
+    let ax = Simd$[f64, N]::abs(v);
+    let big = Simd$[f64, N]::splat(4503599627370496.0_f64);
+    let in_range = Simd$[f64, N]::lanes_less_than(ax, big);
+    let rounded = Simd$[f64, N]::sub(Simd$[f64, N]::add(ax, big), big);
+    let signed_r = @bitcast(Simd$[f64, N], Simd$[u64, N]::bit_or(@bitcast(Simd$[u64, N], rounded), sign));
+    return SimdMask$[f64, N]::select(in_range, signed_r, v);
+}
+
+@internal
+func floor_f32_simd_soft$[N: usize](v: Simd$[f32, N]): Simd$[f32, N]
+    require (N == 4u || N == 8u || N == 16u)
+{
+    let r = round_even_f32_simd_soft$[N](v);
+    let too_high = Simd$[f32, N]::lanes_greater_than(r, v);
+    return SimdMask$[f32, N]::select(too_high, Simd$[f32, N]::sub(r, Simd$[f32, N]::splat(1.0_f32)), r);
+}
+
+@internal
+func floor_f64_simd_soft$[N: usize](v: Simd$[f64, N]): Simd$[f64, N]
+    require (N == 2u || N == 4u || N == 8u)
+{
+    let r = round_even_f64_simd_soft$[N](v);
+    let too_high = Simd$[f64, N]::lanes_greater_than(r, v);
+    return SimdMask$[f64, N]::select(too_high, Simd$[f64, N]::sub(r, Simd$[f64, N]::splat(1.0_f64)), r);
+}
+
+@internal
+func ceil_f32_simd_soft$[N: usize](v: Simd$[f32, N]): Simd$[f32, N]
+    require (N == 4u || N == 8u || N == 16u)
+{
+    let r = round_even_f32_simd_soft$[N](v);
+    let too_low = Simd$[f32, N]::lanes_less_than(r, v);
+    let bumped = Simd$[f32, N]::add(r, Simd$[f32, N]::splat(1.0_f32));
+    let bits = @bitcast(Simd$[u32, N], v);
+    let sign = Simd$[u32, N]::bit_and(bits, Simd$[u32, N]::splat(0x8000_0000_u32));
+    let signed_b = @bitcast(Simd$[f32, N], Simd$[u32, N]::bit_or(@bitcast(Simd$[u32, N], bumped), sign));
+    return SimdMask$[f32, N]::select(too_low, signed_b, r);
+}
+
+@internal
+func ceil_f64_simd_soft$[N: usize](v: Simd$[f64, N]): Simd$[f64, N]
+    require (N == 2u || N == 4u || N == 8u)
+{
+    let r = round_even_f64_simd_soft$[N](v);
+    let too_low = Simd$[f64, N]::lanes_less_than(r, v);
+    let bumped = Simd$[f64, N]::add(r, Simd$[f64, N]::splat(1.0_f64));
+    let bits = @bitcast(Simd$[u64, N], v);
+    let sign = Simd$[u64, N]::bit_and(bits, Simd$[u64, N]::splat(0x8000_0000_0000_0000_u64));
+    let signed_b = @bitcast(Simd$[f64, N], Simd$[u64, N]::bit_or(@bitcast(Simd$[u64, N], bumped), sign));
+    return SimdMask$[f64, N]::select(too_low, signed_b, r);
+}
+
+@internal
+func trunc_f32_simd_soft$[N: usize](v: Simd$[f32, N]): Simd$[f32, N]
+    require (N == 4u || N == 8u || N == 16u)
+{
+    let bits = @bitcast(Simd$[u32, N], v);
+    let sign = Simd$[u32, N]::bit_and(bits, Simd$[u32, N]::splat(0x8000_0000_u32));
+    let ax = Simd$[f32, N]::abs(v);
+    let big = Simd$[f32, N]::splat(8388608.0_f32);
+    let in_range = Simd$[f32, N]::lanes_less_than(ax, big);
+    let r = Simd$[f32, N]::sub(Simd$[f32, N]::add(ax, big), big);
+    let too_high = Simd$[f32, N]::lanes_greater_than(r, ax);
+    let mag = SimdMask$[f32, N]::select(too_high, Simd$[f32, N]::sub(r, Simd$[f32, N]::splat(1.0_f32)), r);
+    let signed_t = @bitcast(Simd$[f32, N], Simd$[u32, N]::bit_or(@bitcast(Simd$[u32, N], mag), sign));
+    return SimdMask$[f32, N]::select(in_range, signed_t, v);
+}
+
+@internal
+func trunc_f64_simd_soft$[N: usize](v: Simd$[f64, N]): Simd$[f64, N]
+    require (N == 2u || N == 4u || N == 8u)
+{
+    let bits = @bitcast(Simd$[u64, N], v);
+    let sign = Simd$[u64, N]::bit_and(bits, Simd$[u64, N]::splat(0x8000_0000_0000_0000_u64));
+    let ax = Simd$[f64, N]::abs(v);
+    let big = Simd$[f64, N]::splat(4503599627370496.0_f64);
+    let in_range = Simd$[f64, N]::lanes_less_than(ax, big);
+    let r = Simd$[f64, N]::sub(Simd$[f64, N]::add(ax, big), big);
+    let too_high = Simd$[f64, N]::lanes_greater_than(r, ax);
+    let mag = SimdMask$[f64, N]::select(too_high, Simd$[f64, N]::sub(r, Simd$[f64, N]::splat(1.0_f64)), r);
+    let signed_t = @bitcast(Simd$[f64, N], Simd$[u64, N]::bit_or(@bitcast(Simd$[u64, N], mag), sign));
+    return SimdMask$[f64, N]::select(in_range, signed_t, v);
+}
+
+@internal
+func fma_f32_simd_soft$[N: usize](a: Simd$[f32, N], b: Simd$[f32, N], c: Simd$[f32, N]): Simd$[f32, N]
+    require (N == 4u || N == 8u || N == 16u)
+{
+    let aa = Simd$[f32, N]::to_array(a);
+    let ba = Simd$[f32, N]::to_array(b);
+    let ca = Simd$[f32, N]::to_array(c);
+    let out = var @uninit(Array$[f32, N]);
+    let i = var 0u;
+    while (*i < N) {
+        set out[*i] = fma_f32_soft(aa[*i], ba[*i], ca[*i]);
+        set i = *i + 1u;
+    }
+    return Simd$[f32, N]::from_array(*out);
+}
+
+@internal
+func fma_f64_simd_soft$[N: usize](a: Simd$[f64, N], b: Simd$[f64, N], c: Simd$[f64, N]): Simd$[f64, N]
+    require (N == 2u || N == 4u || N == 8u)
+{
+    let aa = Simd$[f64, N]::to_array(a);
+    let ba = Simd$[f64, N]::to_array(b);
+    let ca = Simd$[f64, N]::to_array(c);
+    let out = var @uninit(Array$[f64, N]);
+    let i = var 0u;
+    while (*i < N) {
+        set out[*i] = fma_f64_soft(aa[*i], ba[*i], ca[*i]);
+        set i = *i + 1u;
+    }
+    return Simd$[f64, N]::from_array(*out);
+}
+
+// =========================================================================
+// Public SIMD sign, rounding, fractional part, and exact FMA APIs
+// =========================================================================
+
+/// 逐通道组合 `v` 的幅值与 `sign` 的符号位（纯位操作，保留 `NaN` 载荷与 `±0.0`）。
+@public
+func copysign$[T, N: usize](v: Simd$[T, N], sign: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        let vb = @bitcast(Simd$[u32, n32], v);
+        let sb = @bitcast(Simd$[u32, n32], sign);
+        let mag = Simd$[u32, n32]::bit_and(vb, Simd$[u32, n32]::splat(0x7FFF_FFFF_u32));
+        let sgn = Simd$[u32, n32]::bit_and(sb, Simd$[u32, n32]::splat(0x8000_0000_u32));
+        return @bitcast(Simd$[T, N], Simd$[u32, n32]::bit_or(mag, sgn));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    let vb = @bitcast(Simd$[u64, n64], v);
+    let sb = @bitcast(Simd$[u64, n64], sign);
+    let mag = Simd$[u64, n64]::bit_and(vb, Simd$[u64, n64]::splat(0x7FFF_FFFF_FFFF_FFFF_u64));
+    let sgn = Simd$[u64, n64]::bit_and(sb, Simd$[u64, n64]::splat(0x8000_0000_0000_0000_u64));
+    return @bitcast(Simd$[T, N], Simd$[u64, n64]::bit_or(mag, sgn));
+}
+
+/// 向量向零截断小数部分，逐通道返回整数部分（保留 `±0.0` 符号；全目标零 `libm`）。
+@public
+func trunc$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (HAS_HW_ROUND) {
+        return Intrinsics::simd_trunc$[T, N](v);
+    }
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        return @bitcast(Simd$[T, N], trunc_f32_simd_soft$[n32](@bitcast(Simd$[f32, n32], v)));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    return @bitcast(Simd$[T, N], trunc_f64_simd_soft$[n64](@bitcast(Simd$[f64, n64], v)));
+}
+
+/// 向量向下取整，逐通道返回不大于 `v` 的最大整数（保留 `±0.0` 符号；全目标零 `libm`）。
+@public
+func floor$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (HAS_HW_ROUND) {
+        return Intrinsics::simd_floor$[T, N](v);
+    }
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        return @bitcast(Simd$[T, N], floor_f32_simd_soft$[n32](@bitcast(Simd$[f32, n32], v)));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    return @bitcast(Simd$[T, N], floor_f64_simd_soft$[n64](@bitcast(Simd$[f64, n64], v)));
+}
+
+/// 向量向上取整，逐通道返回不小于 `v` 的最小整数（保留 `±0.0` 符号；全目标零 `libm`）。
+@public
+func ceil$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (HAS_HW_ROUND) {
+        return Intrinsics::simd_ceil$[T, N](v);
+    }
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        return @bitcast(Simd$[T, N], ceil_f32_simd_soft$[n32](@bitcast(Simd$[f32, n32], v)));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    return @bitcast(Simd$[T, N], ceil_f64_simd_soft$[n64](@bitcast(Simd$[f64, n64], v)));
+}
+
+/// 向量舍入到最近整数，中点值（`.5`）向最近偶数舍入（IEEE 754 银行家舍入；全目标零 `libm`）。
+@public
+func round_even$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (HAS_HW_ROUND) {
+        return Intrinsics::simd_round_even$[T, N](v);
+    }
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        return @bitcast(Simd$[T, N], round_even_f32_simd_soft$[n32](@bitcast(Simd$[f32, n32], v)));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    return @bitcast(Simd$[T, N], round_even_f64_simd_soft$[n64](@bitcast(Simd$[f64, n64], v)));
+}
+
+/// 向量四舍五入到最近整数，中点值（`.5`）远离零方向舍入（保留 `±0.0` 符号；全目标零 `libm`）。
+@public
+func round$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        let vf = @bitcast(Simd$[f32, n32], v);
+        let ax = Simd$[f32, n32]::abs(vf);
+        let big = Simd$[f32, n32]::splat(8388608.0_f32);
+        let in_range = Simd$[f32, n32]::lanes_less_than(ax, big);
+        let below_half = Simd$[f32, n32]::splat(@bitcast(f32, 0x3EFF_FFFF_u32));
+        let shifted = Simd$[f32, n32]::add(vf, copysign$[f32, n32](below_half, vf));
+        let rounded = trunc$[f32, n32](shifted);
+        return @bitcast(Simd$[T, N], SimdMask$[f32, n32]::select(in_range, rounded, vf));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    let vd = @bitcast(Simd$[f64, n64], v);
+    let ax = Simd$[f64, n64]::abs(vd);
+    let big = Simd$[f64, n64]::splat(4503599627370496.0_f64);
+    let in_range = Simd$[f64, n64]::lanes_less_than(ax, big);
+    let below_half = Simd$[f64, n64]::splat(@bitcast(f64, 0x3FDF_FFFF_FFFF_FFFF_u64));
+    let shifted = Simd$[f64, n64]::add(vd, copysign$[f64, n64](below_half, vd));
+    let rounded = trunc$[f64, n64](shifted);
+    return @bitcast(Simd$[T, N], SimdMask$[f64, n64]::select(in_range, rounded, vd));
+}
+
+/// 逐通道返回 `v` 的小数部分 `v - trunc(v)`（与 `v` 同号；`±Inf` 与 `NaN` 返回 `NaN`）。
+@public
+func fract$[T, N: usize](v: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    return copysign$[T, N](Simd$[T, N]::sub(v, trunc$[T, N](v)), v);
+}
+
+/// 向量严格融合乘加 `a * b + c`（逐通道 IEEE 754 单次舍入，0 ULP 误差；全目标零 `libm`）。
+@public
+func fma$[T, N: usize](a: Simd$[T, N], b: Simd$[T, N], c: Simd$[T, N]): Simd$[T, N]
+    require (@is_type(T, f32, f64))
+    require (N >= 2u && N <= 64u && (N & (N - 1u)) == 0u)
+    require (@sizeof(T) * N == 16u || @sizeof(T) * N == 32u || @sizeof(T) * N == 64u)
+{
+    if (@target_feature("fma")) {
+        return Intrinsics::simd_fma$[T, N](a, b, c);
+    }
+    if (@is_type(T, f32)) {
+        let n32: usize = @sizeof(T) * N / 4u;
+        let va = @bitcast(Simd$[f32, n32], a);
+        let vb = @bitcast(Simd$[f32, n32], b);
+        let vc = @bitcast(Simd$[f32, n32], c);
+        return @bitcast(Simd$[T, N], fma_f32_simd_soft$[n32](va, vb, vc));
+    }
+    let n64: usize = @sizeof(T) * N / 8u;
+    let va = @bitcast(Simd$[f64, n64], a);
+    let vb = @bitcast(Simd$[f64, n64], b);
+    let vc = @bitcast(Simd$[f64, n64], c);
+    return @bitcast(Simd$[T, N], fma_f64_simd_soft$[n64](va, vb, vc));
+}
