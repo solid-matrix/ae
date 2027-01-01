@@ -1,14 +1,127 @@
-// Compile-time target feature predicate and exact pure-aelang IEEE 754 software
-// implementations for rounding (trunc / floor / ceil / round_even) and exact FMA
-// (fma_f32 / fma_f64).
+// Compile-time target feature predicates and exact pure-aelang IEEE 754 software
+// implementations for square root (sqrt_f32 / sqrt_f64), rounding (trunc / floor /
+// ceil / round_even), and exact FMA (fma_f32 / fma_f64).
 //
-// When hardware instructions exist (SSE4.1+ / AArch64 for rounding; FMA3 / AArch64
-// for exact FMA), dead-branch pruning eliminates these software fallbacks to 0 bytes.
-// When hardware instructions are absent (e.g., x86-64 baseline), ae/math inlines
-// these pure-aelang kernels directly with zero libm calls.
+// All predicates are positive feature whitelists: any future target (including
+// no-FPU / soft-float targets) defaults to `false` and falls back to pure-aelang
+// implementations with zero `libm` calls until its hardware feature is enabled.
+// When hardware instructions exist, dead-branch pruning eliminates these software
+// fallbacks to 0 bytes.
 
 @internal
-let HAS_HW_ROUND: bool = @target_feature("sse4.1") || @target_arch("aarch64");
+let HAS_HW_SQRT: bool = @target_feature("sse2") || @target_feature("neon");
+
+@internal
+let HAS_HW_ROUND: bool = @target_feature("sse4.1") || @target_feature("neon");
+
+@internal
+let HAS_HW_FMA: bool = @target_feature("fma");
+
+// =========================================================================
+// Exact IEEE 754 pure-integer square root fallbacks (0.5 ULP, zero libm)
+// =========================================================================
+
+@internal
+func sqrt_f32_soft(value: f32): f32 {
+    let ix = @bitcast(u32, value);
+    if ((ix & 0x7F80_0000_u32) == 0x7F80_0000_u32) {
+        if ((ix & 0x007F_FFFF_u32) != 0_u32 || ix == 0x7F80_0000_u32) {
+            return value;
+        }
+        return f32::NAN;
+    }
+    if ((ix & 0x7FFF_FFFF_u32) == 0_u32) {
+        return value;
+    }
+    if ((ix & 0x8000_0000_u32) != 0_u32) {
+        return f32::NAN;
+    }
+
+    let e = var @itoi(i32, ix >> 23u);
+    let m = var ix & 0x007F_FFFF_u32;
+    if (*e == 0_i32) {
+        let sh = @itoi(i32, u32::leading_zeros(*m)) - 8_i32;
+        set m = *m << @itoi(usize, sh);
+        set e = 1_i32 - sh;
+    } else {
+        set m = *m | 0x0080_0000_u32;
+    }
+
+    let unb = var *e - 127_i32;
+    if ((*unb & 1_i32) != 0_i32) {
+        set m = *m << 1u;
+        set unb = *unb - 1_i32;
+    }
+    let res_exp = @itoi(u32, (*unb >> 1u) + 127_i32);
+
+    let rem = var *m << 1u;
+    let q = var 0_u32;
+    let s = var 0_u32;
+    let r = var 0x0100_0000_u32;
+    while (*r != 0_u32) {
+        let t = *s + *r;
+        if (t <= *rem) {
+            set rem = *rem - t;
+            set s = t + *r;
+            set q = *q + *r;
+        }
+        set rem = *rem << 1u;
+        set r = *r >> 1u;
+    }
+    let mant = (*q >> 1u) + (*q & 1_u32);
+    return @bitcast(f32, (res_exp << 23u) | (mant & 0x007F_FFFF_u32));
+}
+
+@internal
+func sqrt_f64_soft(value: f64): f64 {
+    let ix = @bitcast(u64, value);
+    if ((ix & 0x7FF0_0000_0000_0000_u64) == 0x7FF0_0000_0000_0000_u64) {
+        if ((ix & 0x000F_FFFF_FFFF_FFFF_u64) != 0_u64 || ix == 0x7FF0_0000_0000_0000_u64) {
+            return value;
+        }
+        return f64::NAN;
+    }
+    if ((ix & 0x7FFF_FFFF_FFFF_FFFF_u64) == 0_u64) {
+        return value;
+    }
+    if ((ix & 0x8000_0000_0000_0000_u64) != 0_u64) {
+        return f64::NAN;
+    }
+
+    let e = var @itoi(i32, ix >> 52u);
+    let m = var ix & 0x000F_FFFF_FFFF_FFFF_u64;
+    if (*e == 0_i32) {
+        let sh = @itoi(i32, u64::leading_zeros(*m)) - 11_i32;
+        set m = *m << @itoi(usize, sh);
+        set e = 1_i32 - sh;
+    } else {
+        set m = *m | 0x0010_0000_0000_0000_u64;
+    }
+
+    let unb = var *e - 1023_i32;
+    if ((*unb & 1_i32) != 0_i32) {
+        set m = *m << 1u;
+        set unb = *unb - 1_i32;
+    }
+    let res_exp = @itoi(u64, (*unb >> 1u) + 1023_i32);
+
+    let rem = var *m << 1u;
+    let q = var 0_u64;
+    let s = var 0_u64;
+    let r = var 0x0020_0000_0000_0000_u64;
+    while (*r != 0_u64) {
+        let t = *s + *r;
+        if (t <= *rem) {
+            set rem = *rem - t;
+            set s = t + *r;
+            set q = *q + *r;
+        }
+        set rem = *rem << 1u;
+        set r = *r >> 1u;
+    }
+    let mant = (*q >> 1u) + (*q & 1_u64);
+    return @bitcast(f64, (res_exp << 52u) | (mant & 0x000F_FFFF_FFFF_FFFF_u64));
+}
 
 // =========================================================================
 // Exact IEEE 754 rounding software fallbacks (0 ULP, preserves ±0.0 & NaN)

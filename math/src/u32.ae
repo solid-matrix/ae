@@ -33,10 +33,33 @@ func lcm_u32(a: u32, b: u32): Result$[u32] {
     return u32::checked_mul(a / gcd_u32(a, b), b);
 }
 
+@internal
+func isqrt_u32_soft(n: u32): u32 {
+    let rem = var n;
+    let root = var 0_u32;
+    let bit = var 0x4000_0000_u32;
+    while (*bit > *rem) {
+        set bit = *bit >> 2u;
+    }
+    while (*bit != 0_u32) {
+        if (*rem >= *root + *bit) {
+            set rem = *rem - (*root + *bit);
+            set root = (*root >> 1u) + *bit;
+        } else {
+            set root = *root >> 1u;
+        }
+        set bit = *bit >> 2u;
+    }
+    return *root;
+}
+
 /// 返回不大于 √`n` 的最大整数（精确整数平方根，全值域无溢出）。
 @public
 func isqrt_u32(n: u32): u32 {
-    return @ftoi(u32, Intrinsics::sqrt_f64(@itof(f64, n)));
+    if (HAS_HW_SQRT) {
+        return @ftoi(u32, Intrinsics::sqrt_f64(@itof(f64, n)));
+    }
+    return isqrt_u32_soft(n);
 }
 
 /// 返回 `⌊log₂(n)⌋`；当 `n == 0` 时返回 `ErrorKind::InvalidArgument`。

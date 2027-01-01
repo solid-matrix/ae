@@ -876,7 +876,7 @@ func asin_f64(x: f64): f64 {
     }
 
     let z = 0.5_f64 * (1.0_f64 - ax);
-    let s = Intrinsics::sqrt_f64(z);
+    let s = sqrt_f64(z);
     let r = asin_rat_f64(z);
     let t = var 0.0_f64;
     if (ax > 0.975_f64) {
@@ -915,13 +915,13 @@ func acos_f64(x: f64): f64 {
     }
     if (x < 0.0_f64) {
         let z = 0.5_f64 * (1.0_f64 + x);
-        let s = Intrinsics::sqrt_f64(z);
+        let s = sqrt_f64(z);
         let p = s * asin_rat_f64(z);
         let q = TRIG_PIO2_LO - p;
         return 2.0_f64 * (TRIG_PIO2_HI - (s - q));
     }
     let z = 0.5_f64 * (1.0_f64 - x);
-    let s = Intrinsics::sqrt_f64(z);
+    let s = sqrt_f64(z);
     let df = @bitcast(f64, @bitcast(u64, s) & 0xFFFF_FFFF_0000_0000_u64);
     let c = (z - df * df) / (s + df);
     let p = s * asin_rat_f64(z) + c;

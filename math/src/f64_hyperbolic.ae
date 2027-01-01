@@ -112,10 +112,10 @@ func asinh_f64(x: f64): f64 {
         // |x| > 2^28
         set w = ln_f64(ax) + LN_2_F64;
     } else if (ax > 2.0_f64) {
-        set w = ln_f64(2.0_f64 * ax + 1.0_f64 / (Intrinsics::sqrt_f64(ax * ax + 1.0_f64) + ax));
+        set w = ln_f64(2.0_f64 * ax + 1.0_f64 / (sqrt_f64(ax * ax + 1.0_f64) + ax));
     } else {
         let t = ax * ax;
-        set w = log1p_f64(ax + t / (1.0_f64 + Intrinsics::sqrt_f64(1.0_f64 + t)));
+        set w = log1p_f64(ax + t / (1.0_f64 + sqrt_f64(1.0_f64 + t)));
     }
     return f64::copysign(*w, x);
 }
@@ -140,10 +140,10 @@ func acosh_f64(x: f64): f64 {
         return ln_f64(x) + LN_2_F64;
     }
     if (x > 2.0_f64) {
-        return ln_f64(2.0_f64 * x - 1.0_f64 / (x + Intrinsics::sqrt_f64(x * x - 1.0_f64)));
+        return ln_f64(2.0_f64 * x - 1.0_f64 / (x + sqrt_f64(x * x - 1.0_f64)));
     }
     let t = x - 1.0_f64;
-    return log1p_f64(t + Intrinsics::sqrt_f64(2.0_f64 * t + t * t));
+    return log1p_f64(t + sqrt_f64(2.0_f64 * t + t * t));
 }
 
 /// 计算反双曲正切 `atanh(x)`（`|x| > 1.0` 返回 `NaN`，`x == ±1.0` 返回 `±Inf`，保留 `±0.0` 符号）。
