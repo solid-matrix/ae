@@ -108,7 +108,7 @@ func os_page_alloc_raw(len: usize, align: usize): &u8 {
     if (aligned_res is ::Error) {
         return @null(&u8);
     }
-    let aligned_len = aligned_res as ::Value;
+    let aligned_len = aligned_res->value_or_trap();
 
     if (align <= ps) {
         let raw = macos::mmap(
@@ -130,7 +130,7 @@ func os_page_alloc_raw(len: usize, align: usize): &u8 {
     if (total_res is ::Error) {
         return @null(&u8);
     }
-    let total_len = total_res as ::Value;
+    let total_len = total_res->value_or_trap();
     let raw = macos::mmap(
         @null(&Opaque),
         total_len,
@@ -148,7 +148,7 @@ func os_page_alloc_raw(len: usize, align: usize): &u8 {
         let _rc = macos::munmap(raw, total_len);
         return @null(&u8);
     }
-    let aligned_addr = aligned_addr_res as ::Value;
+    let aligned_addr = aligned_addr_res->value_or_trap();
     let prefix = aligned_addr - raw_addr;
     if (prefix > 0u) {
         let _rc = macos::munmap(raw, prefix);
@@ -174,8 +174,8 @@ func os_page_resize_raw(
     if (old_aligned_res is ::Error || new_aligned_res is ::Error) {
         return @null(&u8);
     }
-    let old_aligned = old_aligned_res as ::Value;
-    let new_aligned = new_aligned_res as ::Value;
+    let old_aligned = old_aligned_res->value_or_trap();
+    let new_aligned = new_aligned_res->value_or_trap();
     if (new_aligned > old_aligned) {
         return @null(&u8);
     }
@@ -202,7 +202,7 @@ func os_page_free_raw(old_ref: &u8, old_len: usize, align: usize) {
     if (aligned_res is ::Value) {
         let _rc = macos::munmap(
             @bitcast(&Opaque, old_ref),
-            aligned_res as ::Value
+            aligned_res->value_or_trap()
         );
     }
 }

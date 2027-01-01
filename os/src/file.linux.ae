@@ -22,7 +22,7 @@ func os_file_open(
     let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
-        return Result$[OsFile]::Error{ st as ::Error };
+        return Result$[OsFile]::Error{ st->error_or_trap() };
     }
     defer {
         linux_cpath_destroy(cp);
@@ -150,7 +150,7 @@ func os_file_size(inner: OsFile): Result$[u64] {
     let stx = var @zeroed(linux::Statx);
     let st = os_file_statx(inner, stx);
     if (st is ::Error) {
-        return Result$[u64]::Error{ st as ::Error };
+        return Result$[u64]::Error{ st->error_or_trap() };
     }
     return Result$[u64]::Value{ *(stx.stx_size) };
 }
@@ -205,7 +205,7 @@ func os_file_meta(inner: OsFile): Result$[FileMeta] {
     let stx = var @zeroed(linux::Statx);
     let st = os_file_statx(inner, stx);
     if (st is ::Error) {
-        return Result$[FileMeta]::Error{ st as ::Error };
+        return Result$[FileMeta]::Error{ st->error_or_trap() };
     }
     return Result$[FileMeta]::Value{ linux_meta_from_statx(stx) };
 }

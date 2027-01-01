@@ -365,7 +365,7 @@ func List$[T]::reserve(l: &List$[T], additional: usize): Status {
     if (req_res is ::Error) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
-    let required = req_res as ::Value;
+    let required = req_res->value_or_trap();
     if (required <= cur_cap) {
         return Status::Success;
     }
@@ -532,7 +532,7 @@ func List$[T]::push(l: &List$[T], value: T): Status {
 func List$[T]::push_zeroed(l: &List$[T]): Result$[&T] {
     let st = l->reserve(1u);
     if (st is ::Error) {
-        return Result$[&T]::Error{ st as ::Error };
+        return Result$[&T]::Error{ st->error_or_trap() };
     }
     let cur_len = *l.item_len;
     let slot = @offset(*l.data, cur_len);
@@ -546,7 +546,7 @@ func List$[T]::push_zeroed(l: &List$[T]): Result$[&T] {
 func List$[T]::push_uninit(l: &List$[T]): Result$[&T] {
     let st = l->reserve(1u);
     if (st is ::Error) {
-        return Result$[&T]::Error{ st as ::Error };
+        return Result$[&T]::Error{ st->error_or_trap() };
     }
     let cur_len = *l.item_len;
     let slot = @offset(*l.data, cur_len);

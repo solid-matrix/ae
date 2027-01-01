@@ -210,7 +210,7 @@ func Scrypt::derive(
     if (block_bytes_res is ::Error) {
         return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let block_bytes = block_bytes_res as ::Value;
+    let block_bytes = block_bytes_res->value_or_trap();
 
     let b_len_res = usize::checked_mul(block_bytes, p);
     let v_bytes_res = usize::checked_mul(block_bytes, n);
@@ -220,15 +220,15 @@ func Scrypt::derive(
         || xy_bytes_res is ::Error) {
         return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let b_len = b_len_res as ::Value;
-    let v_bytes = v_bytes_res as ::Value;
-    let xy_bytes = xy_bytes_res as ::Value;
+    let b_len = b_len_res->value_or_trap();
+    let v_bytes = v_bytes_res->value_or_trap();
+    let xy_bytes = xy_bytes_res->value_or_trap();
 
     let b_res = Allocator::alloc_raw(alloc, b_len, 4u);
     if (b_res is ::Error) {
         return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let b_ptr = b_res as ::Value;
+    let b_ptr = b_res->value_or_trap();
     let b_buf = Slice$[u8]{ data = b_ptr, len = b_len };
     defer {
         Memory::volatile_zero_bytes(b_ptr, b_len);
@@ -239,7 +239,7 @@ func Scrypt::derive(
     if (v_res is ::Error) {
         return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let v_raw = v_res as ::Value;
+    let v_raw = v_res->value_or_trap();
     defer {
         Memory::volatile_zero_bytes(v_raw, v_bytes);
         Allocator::free_raw(alloc, v_raw, v_bytes, 4u);
@@ -249,7 +249,7 @@ func Scrypt::derive(
     if (xy_res is ::Error) {
         return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let xy_raw = xy_res as ::Value;
+    let xy_raw = xy_res->value_or_trap();
     defer {
         Memory::volatile_zero_bytes(xy_raw, xy_bytes);
         Allocator::free_raw(alloc, xy_raw, xy_bytes, 4u);

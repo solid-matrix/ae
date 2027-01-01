@@ -131,7 +131,7 @@ func linux_child_resolve_program(
     let path_str = var String::empty();
     let has_custom_path = var false;
     if (env_opt is ::Some) {
-        let entries = env_opt as ::Some;
+        let entries = env_opt->value_or_trap();
         let idx = var 0u;
         while (*idx < entries.len) {
             let e = *View$[EnvEntry]::at(entries, *idx);
@@ -158,13 +158,13 @@ func linux_child_resolve_program(
             if (raw_len > 0u) {
                 let st_p = Buffer::push_view(path_env_buf, View$[u8]{ data = raw_path, len = raw_len });
                 if (st_p is ::Error) {
-                    set copy_err = Option$[Error]::Some{ st_p as ::Error };
+                    set copy_err = Option$[Error]::Some{ st_p->error_or_trap() };
                 }
             }
         }
         RwLock::unlock_read(g_posix_env_lock);
         if (*copy_err is ::Some) {
-            return Status::Error{ *copy_err as ::Some };
+            return Status::Error{ (*copy_err)->value_or_trap() };
         }
         if (*found_env_path) {
             set path_str = Buffer::as_string(path_env_buf);
@@ -227,7 +227,7 @@ func linux_child_resolve_program(
 
         let probe_ptr = var Buffer::as_view(dst).data;
         if (*is_rel_seg && cwd_opt is ::Some) {
-            let cwd = cwd_opt as ::Some;
+            let cwd = cwd_opt->value_or_trap();
             Buffer::clear(probe_buf);
             let p1 = Buffer::push_string(probe_buf, cwd);
             if (p1 is ::Error) {
@@ -325,7 +325,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     }
     let r_st = linux_child_resolve_program(options.program, options.env, options.current_dir, exec_buf);
     if (r_st is ::Error) {
-        return Result$[OsChild]::Error{ r_st as ::Error };
+        return Result$[OsChild]::Error{ r_st->error_or_trap() };
     }
 
     // 2. Build NUL-terminated argv string pool and pointer table.
@@ -336,9 +336,9 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     }
     let argv_offs_res = Allocator::alloc$[usize](page_alloc, argc);
     if (argv_offs_res is ::Error) {
-        return Result$[OsChild]::Error{ argv_offs_res as ::Error };
+        return Result$[OsChild]::Error{ argv_offs_res->error_or_trap() };
     }
-    let argv_offs = argv_offs_res as ::Value;
+    let argv_offs = argv_offs_res->value_or_trap();
     defer {
         Allocator::free$[usize](page_alloc, argv_offs, argc);
     }
@@ -346,11 +346,11 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     set @offset(argv_offs, 0u) = 0u;
     let st_p0 = Buffer::push_string(argv_buf, options.program);
     if (st_p0 is ::Error) {
-        return Result$[OsChild]::Error{ st_p0 as ::Error };
+        return Result$[OsChild]::Error{ st_p0->error_or_trap() };
     }
     let st_p1 = Buffer::push_byte(argv_buf, b'\0');
     if (st_p1 is ::Error) {
-        return Result$[OsChild]::Error{ st_p1 as ::Error };
+        return Result$[OsChild]::Error{ st_p1->error_or_trap() };
     }
 
     let ai = var 0u;
@@ -358,20 +358,20 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         set @offset(argv_offs, *ai + 1u) = Buffer::len(argv_buf);
         let st_a = Buffer::push_string(argv_buf, *View$[String]::at(options.args, *ai));
         if (st_a is ::Error) {
-            return Result$[OsChild]::Error{ st_a as ::Error };
+            return Result$[OsChild]::Error{ st_a->error_or_trap() };
         }
         let st_z = Buffer::push_byte(argv_buf, b'\0');
         if (st_z is ::Error) {
-            return Result$[OsChild]::Error{ st_z as ::Error };
+            return Result$[OsChild]::Error{ st_z->error_or_trap() };
         }
         set ai = *ai + 1u;
     }
 
     let argv_ptrs_res = Allocator::alloc$[&readonly u8](page_alloc, argc + 1u);
     if (argv_ptrs_res is ::Error) {
-        return Result$[OsChild]::Error{ argv_ptrs_res as ::Error };
+        return Result$[OsChild]::Error{ argv_ptrs_res->error_or_trap() };
     }
-    let argv_ptrs = argv_ptrs_res as ::Value;
+    let argv_ptrs = argv_ptrs_res->value_or_trap();
     defer {
         Allocator::free$[&readonly u8](page_alloc, argv_ptrs, argc + 1u);
     }
@@ -400,13 +400,13 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     let inherit_env = !(options.env is ::Some);
     let envp = var LINUX_EMPTY_ENVP[0u];
     if (options.env is ::Some) {
-        let entries = options.env as ::Some;
+        let entries = options.env->value_or_trap();
         if (entries.len > 0u) {
             let env_offs_res = Allocator::alloc$[usize](page_alloc, entries.len);
             if (env_offs_res is ::Error) {
-                return Result$[OsChild]::Error{ env_offs_res as ::Error };
+                return Result$[OsChild]::Error{ env_offs_res->error_or_trap() };
             }
-            let env_offs = env_offs_res as ::Value;
+            let env_offs = env_offs_res->value_or_trap();
             defer {
                 Allocator::free$[usize](page_alloc, env_offs, entries.len);
             }
@@ -417,28 +417,28 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
                 set @offset(env_offs, *ei) = Buffer::len(env_buf);
                 let s1 = Buffer::push_string(env_buf, e.name);
                 if (s1 is ::Error) {
-                    return Result$[OsChild]::Error{ s1 as ::Error };
+                    return Result$[OsChild]::Error{ s1->error_or_trap() };
                 }
                 let s2 = Buffer::push_byte(env_buf, b'=');
                 if (s2 is ::Error) {
-                    return Result$[OsChild]::Error{ s2 as ::Error };
+                    return Result$[OsChild]::Error{ s2->error_or_trap() };
                 }
                 let s3 = Buffer::push_string(env_buf, e.value);
                 if (s3 is ::Error) {
-                    return Result$[OsChild]::Error{ s3 as ::Error };
+                    return Result$[OsChild]::Error{ s3->error_or_trap() };
                 }
                 let s4 = Buffer::push_byte(env_buf, b'\0');
                 if (s4 is ::Error) {
-                    return Result$[OsChild]::Error{ s4 as ::Error };
+                    return Result$[OsChild]::Error{ s4->error_or_trap() };
                 }
                 set ei = *ei + 1u;
             }
 
             let ep_res = Allocator::alloc$[&readonly u8](page_alloc, entries.len + 1u);
             if (ep_res is ::Error) {
-                return Result$[OsChild]::Error{ ep_res as ::Error };
+                return Result$[OsChild]::Error{ ep_res->error_or_trap() };
             }
-            let ep = ep_res as ::Value;
+            let ep = ep_res->value_or_trap();
             set env_ptrs_alloc = ep;
             set env_ptrs_cap = entries.len + 1u;
 
@@ -462,9 +462,9 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         linux_cpath_destroy(cwd_cp);
     }
     if (options.current_dir is ::Some) {
-        let st_cwd = linux_cpath_init(cwd_cp, options.current_dir as ::Some);
+        let st_cwd = linux_cpath_init(cwd_cp, options.current_dir->value_or_trap());
         if (st_cwd is ::Error) {
-            return Result$[OsChild]::Error{ st_cwd as ::Error };
+            return Result$[OsChild]::Error{ st_cwd->error_or_trap() };
         }
         set cwd_ptr = linux_cpath_ptr(cwd_cp);
     }
@@ -582,9 +582,9 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
     // 6. Create O_CLOEXEC exec-error reporting pipe.
     let err_pipe_res = Pipe::open();
     if (err_pipe_res is ::Error) {
-        return Result$[OsChild]::Error{ err_pipe_res as ::Error };
+        return Result$[OsChild]::Error{ err_pipe_res->error_or_trap() };
     }
-    let err_pipe = var err_pipe_res as ::Value;
+    let err_pipe = var err_pipe_res->value_or_trap();
     defer {
         let _ce = Pipe::close(err_pipe);
     }
@@ -684,7 +684,7 @@ func os_child_spawn(options: ChildOptions): Result$[OsChild] {
         if (rd is ::Error) {
             break;
         }
-        let n = rd as ::Value;
+        let n = rd->value_or_trap();
         if (n == 0u) {
             break;
         }
@@ -787,9 +787,9 @@ func os_child_capture_output(
 ): Result$[ExitStatus] {
     let spawn_res = os_child_spawn(options);
     if (spawn_res is ::Error) {
-        return Result$[ExitStatus]::Error{ spawn_res as ::Error };
+        return Result$[ExitStatus]::Error{ spawn_res->error_or_trap() };
     }
-    let child = var Child{ inner = spawn_res as ::Value };
+    let child = var Child{ inner = spawn_res->value_or_trap() };
     defer {
         if (Child::is_valid(child)) {
             let _k = Child::kill(child);
@@ -831,16 +831,16 @@ func os_child_capture_output(
             } else {
                 let rd = Pipe::read(child.inner.stdout_pipe, chunk_slice);
                 if (rd is ::Error) {
-                    return Result$[ExitStatus]::Error{ rd as ::Error };
+                    return Result$[ExitStatus]::Error{ rd->error_or_trap() };
                 }
-                let n = rd as ::Value;
+                let n = rd->value_or_trap();
                 if (n == 0u) {
                     let _sh = Pipe::shutdown_read(child.inner.stdout_pipe);
                     set fds[0u].fd = -1_i32;
                 } else {
                     let st = Buffer::push_view(stdout, View$[u8]{ data = chunk[0u], len = n });
                     if (st is ::Error) {
-                        return Result$[ExitStatus]::Error{ st as ::Error };
+                        return Result$[ExitStatus]::Error{ st->error_or_trap() };
                     }
                 }
             }
@@ -853,16 +853,16 @@ func os_child_capture_output(
             } else {
                 let rd = Pipe::read(child.inner.stderr_pipe, chunk_slice);
                 if (rd is ::Error) {
-                    return Result$[ExitStatus]::Error{ rd as ::Error };
+                    return Result$[ExitStatus]::Error{ rd->error_or_trap() };
                 }
-                let n = rd as ::Value;
+                let n = rd->value_or_trap();
                 if (n == 0u) {
                     let _sh = Pipe::shutdown_read(child.inner.stderr_pipe);
                     set fds[1u].fd = -1_i32;
                 } else {
                     let st = Buffer::push_view(stderr, View$[u8]{ data = chunk[0u], len = n });
                     if (st is ::Error) {
-                        return Result$[ExitStatus]::Error{ st as ::Error };
+                        return Result$[ExitStatus]::Error{ st->error_or_trap() };
                     }
                 }
             }

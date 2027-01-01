@@ -565,12 +565,12 @@ func P256::public_compressed_from_secret(secret: &readonly Array$[u8, 32u]): Res
 func P256::keypair_from_secret(secret: &readonly Array$[u8, 32u]): Result$[P256Keypair] {
     let pub_res = P256::public_from_secret(secret);
     if ((pub_res is ::Error)) {
-        return Result$[P256Keypair]::Error{ (pub_res as ::Error) };
+        return Result$[P256Keypair]::Error{ pub_res->error_or_trap() };
     }
     return Result$[P256Keypair]::Value{
         P256Keypair{
             secret = *secret,
-            public = (pub_res as ::Value),
+            public = pub_res->value_or_trap(),
         },
     };
 }
@@ -580,9 +580,9 @@ func P256::keypair_from_secret(secret: &readonly Array$[u8, 32u]): Result$[P256K
 func P256::compress_public(public_key: View$[u8]): Result$[Array$[u8, 33u]] {
     let pt_res = p256_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 33u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 33u]]::Error{ pt_res->error_or_trap() };
     }
-    return Result$[Array$[u8, 33u]]::Value{ p256_point_to_compressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 33u]]::Value{ p256_point_to_compressed(pt_res->value_or_trap()) };
 }
 
 /// 校验并转换 P-256 公钥（兼容 33 字节压缩与 65 字节未压缩格式）为 65 字节未压缩 SEC 1 编码。
@@ -590,9 +590,9 @@ func P256::compress_public(public_key: View$[u8]): Result$[Array$[u8, 33u]] {
 func P256::decompress_public(public_key: View$[u8]): Result$[Array$[u8, 65u]] {
     let pt_res = p256_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 65u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 65u]]::Error{ pt_res->error_or_trap() };
     }
-    return Result$[Array$[u8, 65u]]::Value{ p256_point_to_uncompressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 65u]]::Value{ p256_point_to_uncompressed(pt_res->value_or_trap()) };
 }
 
 /// 执行 P-256 ECDH 密钥交换（按只读引用接收私钥，自动校验私钥与对端曲线点，兼容压缩/未压缩 SEC 1 公钥），返回 32 字节共享 `x` 坐标。
@@ -604,9 +604,9 @@ func P256::diffie_hellman(secret: &readonly Array$[u8, 32u], peer_public: View$[
     }
     let pt_res = p256_parse_public_point(peer_public);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 32u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ pt_res->error_or_trap() };
     }
-    let shared_pt = p256_point_mul((pt_res as ::Value), d);
+    let shared_pt = p256_point_mul(pt_res->value_or_trap(), d);
     let x_out = var @uninit(Array$[u8, 32u]);
     let y_out = var @uninit(Array$[u8, 32u]);
     if (!p256_point_to_affine_bytes(shared_pt, x_out, y_out)) {
@@ -647,9 +647,9 @@ func P256::sign_with_random(secret: &readonly Array$[u8, 32u], message: View$[u8
 func P256::verify_prehashed(public_key: View$[u8], digest: Array$[u8, 32u], signature: Array$[u8, 64u]): Status {
     let pt_res = p256_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Status::Error{ (pt_res as ::Error) };
+        return Status::Error{ pt_res->error_or_trap() };
     }
-    let q_pt = (pt_res as ::Value);
+    let q_pt = pt_res->value_or_trap();
 
     let sig_buf = var signature;
     let rb = var @uninit(Array$[u8, 32u]);

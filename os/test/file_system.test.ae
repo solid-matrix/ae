@@ -583,13 +583,13 @@ func test_dir_iteration_create_remove_all_and_working_dir() {
         testing::assert_status_ok(Buffer::push_string(name_buf, "pfx:"), @location());
         let res = Dir::next(dir, name_buf);
         if (res is ::Error) {
-            let err = res as ::Error;
+            let err = res->error_or_trap();
             testing::assert_error_kind(err, ErrorKind::EndOfStream, @location());
             // Error rollback leaves "pfx:" untouched.
             testing::assert_str_eq(Buffer::as_string(name_buf), "pfx:", @location());
             break;
         }
-        let entry = res as ::Value;
+        let entry = res->value_or_trap();
         testing::assert(!String::equal(entry.name, "."), @location());
         testing::assert(!String::equal(entry.name, ".."), @location());
         if (String::equal(entry.name, "alpha.txt")) {
@@ -783,13 +783,13 @@ func test_long_path_create_io_dir_and_remove() {
         let next_res = Dir::next(dir, entry_buf);
         if (next_res is ::Error) {
             testing::assert_error_kind(
-                next_res as ::Error,
+                next_res->error_or_trap(),
                 ErrorKind::EndOfStream,
                 @location()
             );
             break;
         }
-        let e = next_res as ::Value;
+        let e = next_res->value_or_trap();
         if (String::equal(e.name, "payload.txt")) {
             testing::assert_eq_fmt$[FileKind](e.kind, FileKind::File, @location());
             set saw_f1 = true;

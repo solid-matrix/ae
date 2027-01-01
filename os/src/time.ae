@@ -71,7 +71,7 @@ func Instant::duration_since(later: Instant, earlier: Instant): Result$[Duration
 func Instant::saturating_duration_since(later: Instant, earlier: Instant): Duration {
     let res = Instant::duration_since(later, earlier);
     if (res is ::Value) {
-        return res as ::Value;
+        return res->value_or_trap();
     }
     return Duration::zero();
 }
@@ -93,13 +93,13 @@ func Instant::checked_add(t: Instant, d: Duration): Result$[Instant] {
     if (s1 is ::Error) {
         return Result$[Instant]::Error{ Error::from_kind(ErrorKind::Overflow) };
     }
-    let s2 = u64::checked_add(s1 as ::Value, *carry);
+    let s2 = u64::checked_add(s1->value_or_trap(), *carry);
     if (s2 is ::Error) {
         return Result$[Instant]::Error{ Error::from_kind(ErrorKind::Overflow) };
     }
     return Result$[Instant]::Value{
         Instant{
-            secs_val = s2 as ::Value,
+            secs_val = s2->value_or_trap(),
             nanos_val = *n,
         },
     };
@@ -121,13 +121,13 @@ func Instant::checked_sub(t: Instant, d: Duration): Result$[Instant] {
     if (s1 is ::Error) {
         return Result$[Instant]::Error{ Error::from_kind(ErrorKind::Underflow) };
     }
-    let s2 = u64::checked_sub(s1 as ::Value, *borrow);
+    let s2 = u64::checked_sub(s1->value_or_trap(), *borrow);
     if (s2 is ::Error) {
         return Result$[Instant]::Error{ Error::from_kind(ErrorKind::Underflow) };
     }
     return Result$[Instant]::Value{
         Instant{
-            secs_val = s2 as ::Value,
+            secs_val = s2->value_or_trap(),
             nanos_val = *n,
         },
     };

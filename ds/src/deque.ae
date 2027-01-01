@@ -412,7 +412,7 @@ func Deque$[T]::reserve(d: &Deque$[T], additional: usize): Status {
     if (req_res is ::Error) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
-    let required = req_res as ::Value;
+    let required = req_res->value_or_trap();
     let cur_cap = *d.item_cap;
     if (required <= cur_cap) {
         return Status::Success;

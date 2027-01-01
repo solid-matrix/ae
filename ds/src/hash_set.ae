@@ -47,7 +47,7 @@ func hashset_table_bytes$[T](bucket_cap: usize): Result$[usize] {
     if (ctrl_bytes_res is ::Error) {
         return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
-    match ((entry_bytes_res as ::Value)->checked_add(ctrl_bytes_res as ::Value))
+    match (entry_bytes_res->value_or_trap()->checked_add(ctrl_bytes_res->value_or_trap()))
     ::Value as total {
         return Result$[usize]::Value{ total };
     }
@@ -97,14 +97,14 @@ func hashset_find_slot$[T](
 func hashset_alloc_empty_table$[T](s: &HashSet$[T], new_cap: usize): Status {
     let total_res = hashset_table_bytes$[T](new_cap);
     if (total_res is ::Error) {
-        return Status::Error{ total_res as ::Error };
+        return Status::Error{ total_res->error_or_trap() };
     }
     let align = @alignof(T);
-    let raw_res = (*s.alloc)->alloc_raw(total_res as ::Value, align);
+    let raw_res = (*s.alloc)->alloc_raw(total_res->value_or_trap(), align);
     if (raw_res is ::Error) {
-        return Status::Error{ raw_res as ::Error };
+        return Status::Error{ raw_res->error_or_trap() };
     }
-    let raw = raw_res as ::Value;
+    let raw = raw_res->value_or_trap();
     let new_entries = @bitcast(&T, raw);
     let new_ctrl = @offset(raw, new_cap * @sizeof(T));
     Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
@@ -121,14 +121,14 @@ func hashset_rehash_to$[T](s: &HashSet$[T], new_cap: usize): Status
 {
     let total_res = hashset_table_bytes$[T](new_cap);
     if (total_res is ::Error) {
-        return Status::Error{ total_res as ::Error };
+        return Status::Error{ total_res->error_or_trap() };
     }
     let align = @alignof(T);
-    let raw_res = (*s.alloc)->alloc_raw(total_res as ::Value, align);
+    let raw_res = (*s.alloc)->alloc_raw(total_res->value_or_trap(), align);
     if (raw_res is ::Error) {
-        return Status::Error{ raw_res as ::Error };
+        return Status::Error{ raw_res->error_or_trap() };
     }
-    let raw = raw_res as ::Value;
+    let raw = raw_res->value_or_trap();
     let new_entries = @bitcast(&T, raw);
     let new_ctrl = @offset(raw, new_cap * @sizeof(T));
     Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
@@ -342,11 +342,11 @@ func HashSet$[T]::reserve(s: &HashSet$[T], additional: usize): Status
     if (req_res is ::Error) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
-    let buckets_res = hashmap_min_buckets_for(req_res as ::Value);
+    let buckets_res = hashmap_min_buckets_for(req_res->value_or_trap());
     if (buckets_res is ::Error) {
-        return Status::Error{ buckets_res as ::Error };
+        return Status::Error{ buckets_res->error_or_trap() };
     }
-    let target = var buckets_res as ::Value;
+    let target = var buckets_res->value_or_trap();
     if (*target < *s.bucket_cap) {
         set target = *s.bucket_cap;
     }
@@ -372,9 +372,9 @@ func HashSet$[T]::shrink_to_fit(s: &HashSet$[T]): Status
     }
     let target_res = hashmap_min_buckets_for(cur_len);
     if (target_res is ::Error) {
-        return Status::Error{ target_res as ::Error };
+        return Status::Error{ target_res->error_or_trap() };
     }
-    let target = target_res as ::Value;
+    let target = target_res->value_or_trap();
     if (target >= cur_cap) {
         return Status::Success;
     }
@@ -431,7 +431,7 @@ func HashSet$[T]::insert(s: &HashSet$[T], value: T): Result$[bool]
     }
     let st = hashset_ensure_slot$[T](s);
     if (st is ::Error) {
-        return Result$[bool]::Error{ st as ::Error };
+        return Result$[bool]::Error{ st->error_or_trap() };
     }
     let cap = *s.bucket_cap;
     let ctrl = *s.ctrl;
@@ -536,7 +536,7 @@ func HashSet$[T]::union_with(dst: &HashSet$[T], other: &readonly HashSet$[T]): S
         ::Some as ep {
             let res = dst->insert(*ep);
             if (res is ::Error) {
-                return Status::Error{ res as ::Error };
+                return Status::Error{ res->error_or_trap() };
             }
         }
         ::None {

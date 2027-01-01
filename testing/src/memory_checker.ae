@@ -367,14 +367,14 @@ func mc_ensure_slot(mc: &MemoryChecker): bool {
         if (doubled is ::Error) {
             return false;
         }
-        set new_cap = doubled as ::Value;
+        set new_cap = doubled->value_or_trap();
     }
 
     let alloc_res = Allocator::alloc_zeroed$[McRecord](*(mc.meta), *new_cap);
     if (alloc_res is ::Error) {
         return false;
     }
-    let new_slots = alloc_res as ::Value;
+    let new_slots = alloc_res->value_or_trap();
     let old_slots = mc_table_mut(mc);
     let i = var 0u;
     while (*i < cap) {
@@ -404,7 +404,7 @@ func mc_insert_record(mc: &MemoryChecker, rec: McRecord) {
         let st = *(slot.state);
         if (st == MC_SLOT_EMPTY) {
             if (*first_tombstone is ::Some) {
-                let t_idx = *first_tombstone as ::Some;
+                let t_idx = (*first_tombstone)->value_or_trap();
                 set @offset(slots, t_idx) = rec;
             } else {
                 set slot = rec;
@@ -605,7 +605,7 @@ func mc_handle_alloc(
     if (*(mc.has_max_bytes)) {
         let next_bytes_res = usize::checked_add(cur_bytes, len);
         if (next_bytes_res is ::Error
-            || (next_bytes_res as ::Value) > *(mc.max_bytes_limit)) {
+            || next_bytes_res->value_or_trap() > *(mc.max_bytes_limit)) {
             mc_stat_inc_locked(mc.failed_allocs);
             return @null(&u8);
         }
@@ -632,12 +632,12 @@ func mc_handle_alloc(
             mc_stat_inc_locked(mc.failed_allocs);
             return @null(&u8);
         }
-        let r2 = usize::checked_add(r1 as ::Value, MC_GUARD_BYTES);
+        let r2 = usize::checked_add(r1->value_or_trap(), MC_GUARD_BYTES);
         if (r2 is ::Error) {
             mc_stat_inc_locked(mc.failed_allocs);
             return @null(&u8);
         }
-        set raw_len = r2 as ::Value;
+        set raw_len = r2->value_or_trap();
         set raw_align = *prefix_len;
     }
 
@@ -653,7 +653,7 @@ func mc_handle_alloc(
         return @null(&u8);
     }
 
-    let raw_ptr = *res as ::Value;
+    let raw_ptr = (*res)->value_or_trap();
     let user_ptr = var raw_ptr;
     if (use_guard) {
         set user_ptr = @offset(raw_ptr, *prefix_len);
@@ -724,7 +724,7 @@ func mc_handle_resize_or_remap(
         let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
         let freed_opt = mc_find_freed(mc, addr);
         if (freed_opt is ::Some) {
-            let fr = freed_opt as ::Some;
+            let fr = freed_opt->value_or_trap();
             mc_stat_inc_locked(mc.double_free_violations);
             w_str(w, "MemoryChecker violation: ");
             w_str(w, *op_label);
@@ -754,7 +754,7 @@ func mc_handle_resize_or_remap(
         return @null(&u8);
     }
 
-    let slot_idx = slot_opt as ::Some;
+    let slot_idx = slot_opt->value_or_trap();
     let slot_ptr = @offset(mc_table_mut(mc), slot_idx);
     let rec = *slot_ptr;
 
@@ -827,7 +827,7 @@ func mc_handle_resize_or_remap(
         if (*(mc.has_max_bytes)) {
             let next_res = usize::checked_add(base_bytes, new_len);
             if (next_res is ::Error
-                || (next_res as ::Value) > *(mc.max_bytes_limit)) {
+                || next_res->value_or_trap() > *(mc.max_bytes_limit)) {
                 if (!is_remap) {
                     mc_stat_inc_locked(mc.failed_allocs);
                 }
@@ -852,14 +852,14 @@ func mc_handle_resize_or_remap(
             }
             return @null(&u8);
         }
-        let nr2 = usize::checked_add(nr1 as ::Value, MC_GUARD_BYTES);
+        let nr2 = usize::checked_add(nr1->value_or_trap(), MC_GUARD_BYTES);
         if (nr2 is ::Error) {
             if (!is_remap) {
                 mc_stat_inc_locked(mc.failed_allocs);
             }
             return @null(&u8);
         }
-        set new_raw_len = nr2 as ::Value;
+        set new_raw_len = nr2->value_or_trap();
         set raw_align = *prefix_len;
     }
 
@@ -909,7 +909,7 @@ func mc_handle_resize_or_remap(
         return @null(&u8);
     }
 
-    let new_raw_ptr = new_raw_res as ::Value;
+    let new_raw_ptr = new_raw_res->value_or_trap();
     let new_user_ptr = var new_raw_ptr;
     if (rec.guarded != 0_u8) {
         set new_user_ptr = @offset(new_raw_ptr, *prefix_len);
@@ -919,7 +919,7 @@ func mc_handle_resize_or_remap(
     // Re-locate old slot after mc_ensure_slot (which may have compacted or reallocated the table).
     let fresh_slot_opt = mc_find_slot(mc, addr);
     if (fresh_slot_opt is ::Some) {
-        let fresh_idx = fresh_slot_opt as ::Some;
+        let fresh_idx = fresh_slot_opt->value_or_trap();
         let fresh_slot = @offset(mc_table_mut(mc), fresh_idx);
         set fresh_slot.state = MC_SLOT_TOMBSTONE;
     }
@@ -979,7 +979,7 @@ func mc_handle_free(
         let w = var Writer::truncating(Slice$[u8]::from_array$[1024u](diag_buf));
         let freed_opt = mc_find_freed(mc, addr);
         if (freed_opt is ::Some) {
-            let fr = freed_opt as ::Some;
+            let fr = freed_opt->value_or_trap();
             mc_stat_inc_locked(mc.double_free_violations);
             w_str(w, "MemoryChecker violation: double free of ptr=");
             mc_write_hex_usize(w, addr);
@@ -1005,7 +1005,7 @@ func mc_handle_free(
         return;
     }
 
-    let slot_idx = slot_opt as ::Some;
+    let slot_idx = slot_opt->value_or_trap();
     let slot_ptr = @offset(mc_table_mut(mc), slot_idx);
     let rec = *slot_ptr;
 
@@ -1211,7 +1211,7 @@ func MemoryChecker::new_with_options(
 ): MemoryChecker {
     let meta = var backing;
     if (options.meta_allocator is ::Some) {
-        set meta = options.meta_allocator as ::Some;
+        set meta = options.meta_allocator->value_or_trap();
     }
     return MemoryChecker{
         backing = backing,

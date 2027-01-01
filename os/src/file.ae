@@ -83,9 +83,9 @@ func file_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status {
         let pending = Writer::buffered(w);
         let res = File::write(f, pending);
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
@@ -108,7 +108,7 @@ func file_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status {
 func File::open(path: String, access: FileAccess, create: FileCreate): Result$[File] {
     let pv = fs_validate_path(path);
     if (pv is ::Error) {
-        return Result$[File]::Error{ pv as ::Error };
+        return Result$[File]::Error{ pv->error_or_trap() };
     }
     if (access == FileAccess::Read && (create == FileCreate::CreateTruncate || create == FileCreate::CreateNew)) {
         return Result$[File]::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
@@ -118,10 +118,10 @@ func File::open(path: String, access: FileAccess, create: FileCreate): Result$[F
     }
     let res = os_file_open(path, access, create);
     if (res is ::Error) {
-        return Result$[File]::Error{ res as ::Error };
+        return Result$[File]::Error{ res->error_or_trap() };
     }
     return Result$[File]::Value{
-        File{ inner = res as ::Value },
+        File{ inner = res->value_or_trap() },
     };
 }
 
@@ -163,9 +163,9 @@ func File::read_exact(file: &File, dst: Slice$[u8]): Status {
         let rem = Slice$[u8]::sub(dst, *offset, dst.len - *offset);
         let res = os_file_read(*(file.inner), rem);
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::UnexpectedEnd) };
         }
@@ -183,8 +183,8 @@ func File::read_all(file: &File, dst: &Buffer): Result$[usize] {
     let size_res = File::size(file);
     let pos_res = File::pos(file);
     if (size_res is ::Value && pos_res is ::Value) {
-        let sz = size_res as ::Value;
-        let cur = pos_res as ::Value;
+        let sz = size_res->value_or_trap();
+        let cur = pos_res->value_or_trap();
         if (sz > cur) {
             let rem = sz - cur;
             if (rem <= @itoi(u64, usize::MAX)) {
@@ -199,16 +199,16 @@ func File::read_all(file: &File, dst: &Buffer): Result$[usize] {
         let res = os_file_read(*(file.inner), chunk_slice);
         if (res is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize]::Error{ res as ::Error };
+            return Result$[usize]::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             break;
         }
         let st = Buffer::push_view(dst, View$[u8]{ data = chunk[0u], len = n });
         if (st is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize]::Error{ st as ::Error };
+            return Result$[usize]::Error{ st->error_or_trap() };
         }
     }
     return Result$[usize]::Value{ Buffer::len(dst) - start_len };
@@ -235,9 +235,9 @@ func File::write_all(file: &File, data: View$[u8]): Status {
         let rem = View$[u8]::sub(data, *offset, data.len - *offset);
         let res = os_file_write(*(file.inner), rem);
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
@@ -255,9 +255,13 @@ func File::seek(file: &File, pos: SeekPos): Result$[u64] {
     if (!File::is_valid(file)) {
         return Result$[u64]::Error{ Error::from_kind(ErrorKind::Closed) };
     }
-    if (pos is ::Start && (pos as ::Start) > @itoi(u64, i64::MAX)) {
-        return Result$[u64]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
+    match (pos)
+    ::Start as off {
+        if (off > @itoi(u64, i64::MAX)) {
+            return Result$[u64]::Error{ Error::from_kind(ErrorKind::OutOfRange) };
+        }
     }
+    else {}
     return os_file_seek(*(file.inner), pos);
 }
 

@@ -950,12 +950,12 @@ func P384::public_compressed_from_secret(secret: &readonly Array$[u8, 48u]): Res
 func P384::keypair_from_secret(secret: &readonly Array$[u8, 48u]): Result$[P384Keypair] {
     let pub_res = P384::public_from_secret(secret);
     if ((pub_res is ::Error)) {
-        return Result$[P384Keypair]::Error{ (pub_res as ::Error) };
+        return Result$[P384Keypair]::Error{ pub_res->error_or_trap() };
     }
     return Result$[P384Keypair]::Value{
         P384Keypair{
             secret = *secret,
-            public = (pub_res as ::Value),
+            public = pub_res->value_or_trap(),
         },
     };
 }
@@ -965,9 +965,9 @@ func P384::keypair_from_secret(secret: &readonly Array$[u8, 48u]): Result$[P384K
 func P384::compress_public(public_key: View$[u8]): Result$[Array$[u8, 49u]] {
     let pt_res = p384_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 49u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 49u]]::Error{ pt_res->error_or_trap() };
     }
-    return Result$[Array$[u8, 49u]]::Value{ p384_point_to_compressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 49u]]::Value{ p384_point_to_compressed(pt_res->value_or_trap()) };
 }
 
 /// 校验并转换 P-384 公钥（兼容 49/97 字节 SEC 1 格式）为 97 字节未压缩 SEC 1 编码。
@@ -975,9 +975,9 @@ func P384::compress_public(public_key: View$[u8]): Result$[Array$[u8, 49u]] {
 func P384::decompress_public(public_key: View$[u8]): Result$[Array$[u8, 97u]] {
     let pt_res = p384_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 97u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 97u]]::Error{ pt_res->error_or_trap() };
     }
-    return Result$[Array$[u8, 97u]]::Value{ p384_point_to_uncompressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 97u]]::Value{ p384_point_to_uncompressed(pt_res->value_or_trap()) };
 }
 
 /// 执行 P-384 ECDH 密钥交换（按只读引用接收私钥，自动校验私钥与对端曲线点，兼容 49/97 字节公钥），返回 48 字节共享 `x` 坐标。
@@ -989,9 +989,9 @@ func P384::diffie_hellman(secret: &readonly Array$[u8, 48u], peer_public: View$[
     }
     let pt_res = p384_parse_public_point(peer_public);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 48u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 48u]]::Error{ pt_res->error_or_trap() };
     }
-    let shared_pt = p384_point_mul((pt_res as ::Value), d);
+    let shared_pt = p384_point_mul(pt_res->value_or_trap(), d);
     let x_out = var @uninit(Array$[u8, 48u]);
     let y_out = var @uninit(Array$[u8, 48u]);
     if (!p384_point_to_affine_bytes(shared_pt, x_out, y_out)) {
@@ -1032,9 +1032,9 @@ func P384::sign_with_random(secret: &readonly Array$[u8, 48u], message: View$[u8
 func P384::verify_prehashed(public_key: View$[u8], digest: Array$[u8, 48u], signature: Array$[u8, 96u]): Status {
     let pt_res = p384_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Status::Error{ (pt_res as ::Error) };
+        return Status::Error{ pt_res->error_or_trap() };
     }
-    let q_pt = (pt_res as ::Value);
+    let q_pt = pt_res->value_or_trap();
 
     let sig_buf = var signature;
     let rb = var @uninit(Array$[u8, 48u]);

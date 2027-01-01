@@ -27,9 +27,9 @@ func pipe_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status {
         let pending = Writer::buffered(w);
         let res = Pipe::write(p, pending);
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
@@ -53,10 +53,10 @@ func pipe_writer_drain(ctx: &Opaque, w: &Writer, data: View$[u8]): Status {
 func Pipe::open(): Result$[Pipe] {
     let res = os_pipe_open();
     if (res is ::Error) {
-        return Result$[Pipe]::Error{ res as ::Error };
+        return Result$[Pipe]::Error{ res->error_or_trap() };
     }
     return Result$[Pipe]::Value{
-        Pipe{ inner = res as ::Value },
+        Pipe{ inner = res->value_or_trap() },
     };
 }
 
@@ -127,9 +127,9 @@ func Pipe::read_exact(pipe: &Pipe, dst: Slice$[u8]): Status {
     while (*off < dst.len) {
         let res = os_pipe_read(pipe.inner, Slice$[u8]::sub(dst, *off, dst.len - *off));
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::UnexpectedEnd) };
         }
@@ -152,16 +152,16 @@ func Pipe::read_all(pipe: &Pipe, dst: &Buffer): Result$[usize] {
         let res = os_pipe_read(pipe.inner, chunk_slice);
         if (res is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize]::Error{ res as ::Error };
+            return Result$[usize]::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             break;
         }
         let st = Buffer::push_view(dst, View$[u8]{ data = chunk[0u], len = n });
         if (st is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[usize]::Error{ st as ::Error };
+            return Result$[usize]::Error{ st->error_or_trap() };
         }
     }
     return Result$[usize]::Value{ Buffer::len(dst) - start_len };
@@ -189,9 +189,9 @@ func Pipe::write_all(pipe: &Pipe, data: View$[u8]): Status {
     while (*off < data.len) {
         let res = os_pipe_write(pipe.inner, View$[u8]::sub(data, *off, data.len - *off));
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }

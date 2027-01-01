@@ -28,7 +28,7 @@ func counting_backing_proc(
         set cb.live_alloc_count = *(cb.live_alloc_count) + 1u;
         set cb.live_bytes = *(cb.live_bytes) + new_len;
         set cb.total_allocs = *(cb.total_allocs) + 1u;
-        return res as ::Value;
+        return res->value_or_trap();
     }
     if (op == Allocator::OP_ALLOC_ZEROED) {
         let res = Allocator::alloc_raw_zeroed(inner, new_len, align);
@@ -38,7 +38,7 @@ func counting_backing_proc(
         set cb.live_alloc_count = *(cb.live_alloc_count) + 1u;
         set cb.live_bytes = *(cb.live_bytes) + new_len;
         set cb.total_allocs = *(cb.total_allocs) + 1u;
-        return res as ::Value;
+        return res->value_or_trap();
     }
     if (op == Allocator::OP_RESIZE) {
         if (Allocator::resize_raw(inner, old_ref, old_len, new_len, align)) {
@@ -53,7 +53,7 @@ func counting_backing_proc(
             return @null(&u8);
         }
         set cb.live_bytes = *(cb.live_bytes) - old_len + new_len;
-        return res as ::Value;
+        return res->value_or_trap();
     }
     if (op == Allocator::OP_FREE) {
         Allocator::free_raw(inner, old_ref, old_len, align);
@@ -622,7 +622,7 @@ func last_alloc_tracker_proc(
         }
         set tr.live_alloc_count = *(tr.live_alloc_count) + 1u;
         set tr.live_bytes = *(tr.live_bytes) + new_len;
-        return res as ::Value;
+        return res->value_or_trap();
     }
     if (op == Allocator::OP_ALLOC_ZEROED) {
         set tr.last_alloc_len = new_len;
@@ -633,7 +633,7 @@ func last_alloc_tracker_proc(
         }
         set tr.live_alloc_count = *(tr.live_alloc_count) + 1u;
         set tr.live_bytes = *(tr.live_bytes) + new_len;
-        return res as ::Value;
+        return res->value_or_trap();
     }
     if (op == Allocator::OP_RESIZE) {
         if (Allocator::resize_raw(inner, old_ref, old_len, new_len, align)) {
@@ -648,7 +648,7 @@ func last_alloc_tracker_proc(
             return @null(&u8);
         }
         set tr.live_bytes = *(tr.live_bytes) - old_len + new_len;
-        return res as ::Value;
+        return res->value_or_trap();
     }
     if (op == Allocator::OP_FREE) {
         Allocator::free_raw(inner, old_ref, old_len, align);

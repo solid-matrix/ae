@@ -15,7 +15,7 @@ func os_dir_open(path: String): Result$[OsDir] {
     let cp = var @uninit(LinuxCPath);
     let st = linux_cpath_init(cp, path);
     if (st is ::Error) {
-        return Result$[OsDir]::Error{ st as ::Error };
+        return Result$[OsDir]::Error{ st->error_or_trap() };
     }
     defer {
         linux_cpath_destroy(cp);
@@ -106,7 +106,7 @@ func os_dir_next(inner: &OsDir, dst: &Buffer): Result$[FileKind] {
         }
         let st = Buffer::push_view(dst, View$[u8]{ data = name_ptr, len = name_len });
         if (st is ::Error) {
-            return Result$[FileKind]::Error{ st as ::Error };
+            return Result$[FileKind]::Error{ st->error_or_trap() };
         }
         return Result$[FileKind]::Value{ linux_dirent_kind(dirp, ent) };
     }

@@ -47,7 +47,7 @@ func os_dylib_open(path: String): Result$[OsDynamicLibrary] {
     let cp = var @uninit(LinuxCPath);
     let cst = linux_cpath_init(cp, path);
     if (cst is ::Error) {
-        return Result$[OsDynamicLibrary]::Error{ cst as ::Error };
+        return Result$[OsDynamicLibrary]::Error{ cst->error_or_trap() };
     }
     defer {
         linux_cpath_destroy(cp);
@@ -88,7 +88,7 @@ func os_dylib_get_symbol_raw(
     let cp = var @uninit(LinuxCPath);
     let cst = linux_cpath_init(cp, name);
     if (cst is ::Error) {
-        return Result$[&Opaque]::Error{ cst as ::Error };
+        return Result$[&Opaque]::Error{ cst->error_or_trap() };
     }
     defer {
         linux_cpath_destroy(cp);

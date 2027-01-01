@@ -85,10 +85,22 @@ func ExitStatus::signal(status: ExitStatus): Option$[i32] {
 func ExitStatus::equal(left: ExitStatus, right: ExitStatus): bool {
     match (left)
     ::Exited as lc {
-        return right is ::Exited && lc == (right as ::Exited);
+        match (right)
+        ::Exited as rc {
+            return lc == rc;
+        }
+        ::Signaled {
+            return false;
+        }
     }
     ::Signaled as ls {
-        return right is ::Signaled && ls == (right as ::Signaled);
+        match (right)
+        ::Signaled as rs {
+            return ls == rs;
+        }
+        ::Exited {
+            return false;
+        }
     }
 }
 
@@ -187,13 +199,13 @@ func child_validate_options(options: ChildOptions): Status {
         set i = *i + 1u;
     }
     if (options.current_dir is ::Some) {
-        let dir = options.current_dir as ::Some;
+        let dir = options.current_dir->value_or_trap();
         if (dir.len == 0u || Memory::find_byte(dir.data, dir.len, b'\0') is ::Some) {
             return Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) };
         }
     }
     if (options.env is ::Some) {
-        let entries = options.env as ::Some;
+        let entries = options.env->value_or_trap();
         let j = var 0u;
         while (*j < entries.len) {
             let e = *View$[EnvEntry]::at(entries, *j);
@@ -229,7 +241,7 @@ func Child::spawn(program: String, args: View$[String]): Result$[Child] {
 func Child::spawn_with_options(options: ChildOptions): Result$[Child] {
     let vst = child_validate_options(options);
     if (vst is ::Error) {
-        return Result$[Child]::Error{ vst as ::Error };
+        return Result$[Child]::Error{ vst->error_or_trap() };
     }
     match (os_child_spawn(options))
     ::Value as inner {
@@ -331,7 +343,7 @@ func Child::capture_output(
     };
     let vst = child_validate_options(eff);
     if (vst is ::Error) {
-        return Result$[ExitStatus]::Error{ vst as ::Error };
+        return Result$[ExitStatus]::Error{ vst->error_or_trap() };
     }
     let out_start = Buffer::len(stdout);
     let err_start = Buffer::len(stderr);

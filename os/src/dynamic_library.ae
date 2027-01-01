@@ -39,14 +39,14 @@ func dylib_validate_symbol_name(name: String): Status {
 func DynamicLibrary::open(path: String): Result$[DynamicLibrary] {
     let pv = fs_validate_path(path);
     if (pv is ::Error) {
-        return Result$[DynamicLibrary]::Error{ pv as ::Error };
+        return Result$[DynamicLibrary]::Error{ pv->error_or_trap() };
     }
     let res = os_dylib_open(path);
     if (res is ::Error) {
-        return Result$[DynamicLibrary]::Error{ res as ::Error };
+        return Result$[DynamicLibrary]::Error{ res->error_or_trap() };
     }
     return Result$[DynamicLibrary]::Value{
-        DynamicLibrary{ inner = res as ::Value },
+        DynamicLibrary{ inner = res->value_or_trap() },
     };
 }
 
@@ -87,7 +87,7 @@ func DynamicLibrary::get_symbol_raw(
     }
     let nv = dylib_validate_symbol_name(name);
     if (nv is ::Error) {
-        return Result$[&Opaque]::Error{ nv as ::Error };
+        return Result$[&Opaque]::Error{ nv->error_or_trap() };
     }
     return os_dylib_get_symbol_raw(lib.inner, name);
 }
@@ -102,7 +102,7 @@ func DynamicLibrary::get_symbol$[T](
 {
     let res = DynamicLibrary::get_symbol_raw(lib, name);
     if (res is ::Error) {
-        return Result$[T]::Error{ res as ::Error };
+        return Result$[T]::Error{ res->error_or_trap() };
     }
-    return Result$[T]::Value{ @bitcast(T, res as ::Value) };
+    return Result$[T]::Value{ @bitcast(T, res->value_or_trap()) };
 }

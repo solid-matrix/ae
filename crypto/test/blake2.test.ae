@@ -76,7 +76,7 @@ func test_blake2s_vectors() {
     let d1_reset = var Blake2s::finish(h);
     testing::assert(ct_equal(View$[u8]::from_array$[32u](d1_reset), View$[u8]::from_array$[32u](d1)), "blake2s unkeyed reset");
 
-    let h2s_k = var (Blake2s::with_len(16u, String::as_view("secret-key")) as ::Value);
+    let h2s_k = var Blake2s::with_len(16u, String::as_view("secret-key"))->value_or_trap();
     Blake2s::update(h2s_k, String::as_view("discard me first"));
     Blake2s::reset(h2s_k);
     Blake2s::update(h2s_k, String::as_view("The quick brown fox"));
@@ -95,7 +95,7 @@ func test_blake2s_vectors() {
         "blake2b unkeyed reset"
     );
 
-    let h2b_k = var (Blake2b::with_len(32u, String::as_view("secret-key")) as ::Value);
+    let h2b_k = var Blake2b::with_len(32u, String::as_view("secret-key"))->value_or_trap();
     Blake2b::update(h2b_k, String::as_view("some earlier payload"));
     Blake2b::reset(h2b_k);
     Blake2b::update(h2b_k, String::as_view("The quick brown fox"));

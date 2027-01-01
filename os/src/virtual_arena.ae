@@ -60,7 +60,7 @@ func virtual_arena_alloc(a: &VirtualArena, align: usize, len: usize, zeroed: boo
     if (aligned_res is ::Error) {
         return @null(&u8);
     }
-    let rel_start = (aligned_res as ::Value) - base_addr;
+    let rel_start = aligned_res->value_or_trap() - base_addr;
     let reserved = VirtualRegion::len(a.region);
     if (rel_start > reserved || len > reserved - rel_start) {
         return @null(&u8);
@@ -193,15 +193,15 @@ func VirtualArena::new_with_step(
     }
     let step_res = Memory::align_up(commit_step, Page::size());
     if (step_res is ::Error) {
-        return Result$[VirtualArena]::Error{ step_res as ::Error };
+        return Result$[VirtualArena]::Error{ step_res->error_or_trap() };
     }
     let reg_res = VirtualRegion::reserve(reserve_len);
     if (reg_res is ::Error) {
-        return Result$[VirtualArena]::Error{ reg_res as ::Error };
+        return Result$[VirtualArena]::Error{ reg_res->error_or_trap() };
     }
-    let reg = var reg_res as ::Value;
+    let reg = var reg_res->value_or_trap();
     let reserved = VirtualRegion::len(reg);
-    let eff_step = usize::min(step_res as ::Value, reserved);
+    let eff_step = usize::min(step_res->value_or_trap(), reserved);
     return Result$[VirtualArena]::Value{
         VirtualArena{
             region = *reg,
@@ -254,7 +254,7 @@ func VirtualArena::reclaim(a: &VirtualArena): Status {
     if (keep_res is ::Error) {
         return Status::Success;
     }
-    let keep = keep_res as ::Value;
+    let keep = keep_res->value_or_trap();
     if (keep >= cur_comm) {
         return Status::Success;
     }

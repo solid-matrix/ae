@@ -15,7 +15,7 @@ func checked_pow_i64(base: i64, exp: u32): Result$[i64] {
                 }
                 return Result$[i64]::Error{ Error::from_kind(ErrorKind::Overflow) };
             }
-            set acc = next as ::Value;
+            set acc = next->value_or_trap();
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
@@ -26,7 +26,7 @@ func checked_pow_i64(base: i64, exp: u32): Result$[i64] {
                 }
                 return Result$[i64]::Error{ Error::from_kind(ErrorKind::Overflow) };
             }
-            set b = sq as ::Value;
+            set b = sq->value_or_trap();
         }
     }
     return Result$[i64]::Value{ *acc };

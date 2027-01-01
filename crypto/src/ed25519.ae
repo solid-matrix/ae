@@ -488,7 +488,7 @@ func Ed25519::verify(public_key: Array$[u8, 32u], message: View$[u8], signature:
     if (a_opt is ::None) {
         return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
-    let a_pt = a_opt as ::Some;
+    let a_pt = a_opt->value_or_trap();
 
     let sig_buf = var signature;
     let r_bytes = var @uninit(Array$[u8, 32u]);
@@ -503,7 +503,7 @@ func Ed25519::verify(public_key: Array$[u8, 32u], message: View$[u8], signature:
     if (r_opt is ::None) {
         return Status::Error{ crypto_err(ERR_INVALID_SIGNATURE, ErrorKind::VerificationFailed) };
     }
-    let r_pt = r_opt as ::Some;
+    let r_pt = r_opt->value_or_trap();
 
     let kh = var Sha512::make();
     Sha512::update(kh, View$[u8]::from_array$[32u](r_bytes));

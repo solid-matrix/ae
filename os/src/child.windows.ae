@@ -316,9 +316,9 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
     let page_alloc = Page::allocator();
     let order_res = Allocator::alloc$[usize](page_alloc, entries.len);
     if (order_res is ::Error) {
-        return Status::Error{ order_res as ::Error };
+        return Status::Error{ order_res->error_or_trap() };
     }
-    let order = order_res as ::Value;
+    let order = order_res->value_or_trap();
     defer {
         Allocator::free$[usize](page_alloc, order, entries.len);
     }
@@ -349,33 +349,33 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
         let e = *View$[EnvEntry]::at(entries, *@offset(order, *k));
         let nl = win_utf8_wide_len(e.name);
         if (nl is ::Error) {
-            return Status::Error{ nl as ::Error };
+            return Status::Error{ nl->error_or_trap() };
         }
         let vl = win_utf8_wide_len(e.value);
         if (vl is ::Error) {
-            return Status::Error{ vl as ::Error };
+            return Status::Error{ vl->error_or_trap() };
         }
-        let s1 = usize::checked_add(*total, nl as ::Value);
+        let s1 = usize::checked_add(*total, nl->value_or_trap());
         if (s1 is ::Error) {
             return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
         }
-        let s2 = usize::checked_add(s1 as ::Value, vl as ::Value);
+        let s2 = usize::checked_add(s1->value_or_trap(), vl->value_or_trap());
         if (s2 is ::Error) {
             return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
         }
-        let s3 = usize::checked_add(s2 as ::Value, 2u);
+        let s3 = usize::checked_add(s2->value_or_trap(), 2u);
         if (s3 is ::Error) {
             return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
         }
-        set total = s3 as ::Value;
+        set total = s3->value_or_trap();
         set k = *k + 1u;
     }
 
     let mem_res = Allocator::alloc$[u16](page_alloc, *total);
     if (mem_res is ::Error) {
-        return Status::Error{ mem_res as ::Error };
+        return Status::Error{ mem_res->error_or_trap() };
     }
-    let mem = mem_res as ::Value;
+    let mem = mem_res->value_or_trap();
     set out.ptr = mem;
     set out.cap = *total;
 
@@ -387,18 +387,18 @@ func win_build_env_block(entries: View$[EnvEntry], out: &WinEnvBlock): Status {
         let nw = win_utf8_encode_wide(e.name, @offset(mem, *pos), *total - *pos);
         if (nw is ::Error) {
             win_env_block_destroy(out);
-            return Status::Error{ nw as ::Error };
+            return Status::Error{ nw->error_or_trap() };
         }
-        set pos = *pos + (nw as ::Value);
+        set pos = *pos + nw->value_or_trap();
         set @offset(mem, *pos) = 0x003D_u16; // '='
         set pos = *pos + 1u;
         if (e.value.len > 0u) {
             let vw = win_utf8_encode_wide(e.value, @offset(mem, *pos), *total - *pos);
             if (vw is ::Error) {
                 win_env_block_destroy(out);
-                return Status::Error{ vw as ::Error };
+                return Status::Error{ vw->error_or_trap() };
             }
-            set pos = *pos + (vw as ::Value);
+            set pos = *pos + vw->value_or_trap();
         }
         set @offset(mem, *pos) = 0_u16;
         set pos = *pos + 1u;
@@ -565,12 +565,12 @@ func win_spawn_core(
     }
     let cst = win_build_command_line(options.program, options.args, cmd_utf8);
     if (cst is ::Error) {
-        return Result$[OsChild]::Error{ cst as ::Error };
+        return Result$[OsChild]::Error{ cst->error_or_trap() };
     }
     let cmd_w = var @uninit(WinWidePath);
     let wst = win_wide_path_init(cmd_w, Buffer::as_string(cmd_utf8), "");
     if (wst is ::Error) {
-        return Result$[OsChild]::Error{ wst as ::Error };
+        return Result$[OsChild]::Error{ wst->error_or_trap() };
     }
     defer {
         win_wide_path_destroy(cmd_w);
@@ -584,9 +584,9 @@ func win_spawn_core(
         win_wide_path_destroy(cwd_w);
     }
     if (options.current_dir is ::Some) {
-        let st_cwd = win_wide_fs_path_init(cwd_w, options.current_dir as ::Some, "");
+        let st_cwd = win_wide_fs_path_init(cwd_w, options.current_dir->value_or_trap(), "");
         if (st_cwd is ::Error) {
-            return Result$[OsChild]::Error{ st_cwd as ::Error };
+            return Result$[OsChild]::Error{ st_cwd->error_or_trap() };
         }
         set cwd_ptr = win_wide_path_ptr(cwd_w);
     }
@@ -599,14 +599,14 @@ func win_spawn_core(
     let env_ptr = var @null(&readonly Opaque);
     let flags = var 0_u32;
     if (options.env is ::Some) {
-        let entries = options.env as ::Some;
+        let entries = options.env->value_or_trap();
         set flags = *flags | windows::CREATE_UNICODE_ENVIRONMENT;
         if (entries.len == 0u) {
             set env_ptr = @bitcast(&readonly Opaque, WIN_EMPTY_ENV_WIDE[0u]);
         } else {
             let est = win_build_env_block(entries, env_blk);
             if (est is ::Error) {
-                return Result$[OsChild]::Error{ est as ::Error };
+                return Result$[OsChild]::Error{ est->error_or_trap() };
             }
             set env_ptr = @bitcast(&readonly Opaque, *(env_blk.ptr));
         }
@@ -627,9 +627,9 @@ func win_spawn_core(
 
     let in_res = win_prepare_stdio_handle(options.stdin, windows::STD_INPUT_HANDLE, true, stdin_pipe);
     if (in_res is ::Error) {
-        return Result$[OsChild]::Error{ in_res as ::Error };
+        return Result$[OsChild]::Error{ in_res->error_or_trap() };
     }
-    let in_h = in_res as ::Value;
+    let in_h = in_res->value_or_trap();
     defer {
         if (in_h.close_after_spawn && os_pipe_handle_valid(in_h.handle)) {
             let _c = windows::CloseHandle(in_h.handle);
@@ -640,9 +640,9 @@ func win_spawn_core(
     if (!os_pipe_handle_valid(ext_out_handle)) {
         let out_res = win_prepare_stdio_handle(options.stdout, windows::STD_OUTPUT_HANDLE, false, stdout_pipe);
         if (out_res is ::Error) {
-            return Result$[OsChild]::Error{ out_res as ::Error };
+            return Result$[OsChild]::Error{ out_res->error_or_trap() };
         }
-        set out_h = out_res as ::Value;
+        set out_h = out_res->value_or_trap();
     }
     defer {
         if ((*(out_h.close_after_spawn)) && os_pipe_handle_valid(*(out_h.handle))) {
@@ -654,9 +654,9 @@ func win_spawn_core(
     if (!os_pipe_handle_valid(ext_err_handle)) {
         let err_res = win_prepare_stdio_handle(options.stderr, windows::STD_ERROR_HANDLE, false, stderr_pipe);
         if (err_res is ::Error) {
-            return Result$[OsChild]::Error{ err_res as ::Error };
+            return Result$[OsChild]::Error{ err_res->error_or_trap() };
         }
-        set err_h = err_res as ::Value;
+        set err_h = err_res->value_or_trap();
     }
     defer {
         if ((*(err_h.close_after_spawn)) && os_pipe_handle_valid(*(err_h.handle))) {
@@ -801,7 +801,7 @@ func win_create_capture_pipe(slot: u32): Result$[WinCapturePipe] {
         let name_w = var @uninit(WinWidePath);
         let nst = win_wide_path_init(name_w, Writer::buffered_string(w), "");
         if (nst is ::Error) {
-            return Result$[WinCapturePipe]::Error{ nst as ::Error };
+            return Result$[WinCapturePipe]::Error{ nst->error_or_trap() };
         }
         defer {
             win_wide_path_destroy(name_w);
@@ -963,9 +963,9 @@ func os_child_capture_output(
 
     let out_pair_res = win_create_capture_pipe(0_u32);
     if (out_pair_res is ::Error) {
-        return Result$[ExitStatus]::Error{ out_pair_res as ::Error };
+        return Result$[ExitStatus]::Error{ out_pair_res->error_or_trap() };
     }
-    let out_pair = var out_pair_res as ::Value;
+    let out_pair = var out_pair_res->value_or_trap();
     defer {
         if (os_pipe_handle_valid(*(out_pair.server_read))) {
             let _c = windows::CloseHandle(*(out_pair.server_read));
@@ -977,9 +977,9 @@ func os_child_capture_output(
 
     let err_pair_res = win_create_capture_pipe(1_u32);
     if (err_pair_res is ::Error) {
-        return Result$[ExitStatus]::Error{ err_pair_res as ::Error };
+        return Result$[ExitStatus]::Error{ err_pair_res->error_or_trap() };
     }
-    let err_pair = var err_pair_res as ::Value;
+    let err_pair = var err_pair_res->value_or_trap();
     defer {
         if (os_pipe_handle_valid(*(err_pair.server_read))) {
             let _c = windows::CloseHandle(*(err_pair.server_read));
@@ -1025,9 +1025,9 @@ func os_child_capture_output(
     Mutex::unlock(g_win_spawn_mutex);
 
     if (spawn_res is ::Error) {
-        return Result$[ExitStatus]::Error{ spawn_res as ::Error };
+        return Result$[ExitStatus]::Error{ spawn_res->error_or_trap() };
     }
-    let child = var Child{ inner = spawn_res as ::Value };
+    let child = var Child{ inner = spawn_res->value_or_trap() };
     defer {
         if (Child::is_valid(child)) {
             let _k = Child::kill(child);
@@ -1063,7 +1063,7 @@ func os_child_capture_output(
         out_done
     );
     if (st0 is ::Error) {
-        return Result$[ExitStatus]::Error{ st0 as ::Error };
+        return Result$[ExitStatus]::Error{ st0->error_or_trap() };
     }
     let st1 = win_capture_issue_reads(
         *(err_pair.server_read),
@@ -1075,7 +1075,7 @@ func os_child_capture_output(
         err_done
     );
     if (st1 is ::Error) {
-        return Result$[ExitStatus]::Error{ st1 as ::Error };
+        return Result$[ExitStatus]::Error{ st1->error_or_trap() };
     }
 
     while (!(*out_done) || !(*err_done)) {
@@ -1111,7 +1111,7 @@ func os_child_capture_output(
                 out_done
             );
             if (cs is ::Error) {
-                return Result$[ExitStatus]::Error{ cs as ::Error };
+                return Result$[ExitStatus]::Error{ cs->error_or_trap() };
             }
             let is_st = win_capture_issue_reads(
                 *(out_pair.server_read),
@@ -1123,7 +1123,7 @@ func os_child_capture_output(
                 out_done
             );
             if (is_st is ::Error) {
-                return Result$[ExitStatus]::Error{ is_st as ::Error };
+                return Result$[ExitStatus]::Error{ is_st->error_or_trap() };
             }
         } else {
             let cs = win_capture_complete_read(
@@ -1135,7 +1135,7 @@ func os_child_capture_output(
                 err_done
             );
             if (cs is ::Error) {
-                return Result$[ExitStatus]::Error{ cs as ::Error };
+                return Result$[ExitStatus]::Error{ cs->error_or_trap() };
             }
             let is_st = win_capture_issue_reads(
                 *(err_pair.server_read),
@@ -1147,7 +1147,7 @@ func os_child_capture_output(
                 err_done
             );
             if (is_st is ::Error) {
-                return Result$[ExitStatus]::Error{ is_st as ::Error };
+                return Result$[ExitStatus]::Error{ is_st->error_or_trap() };
             }
         }
     }

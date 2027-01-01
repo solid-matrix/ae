@@ -141,7 +141,7 @@ func hashmap_table_bytes$[K, V](bucket_cap: usize): Result$[usize] {
     if (ctrl_bytes_res is ::Error) {
         return Result$[usize]::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
-    match ((entry_bytes_res as ::Value)->checked_add(ctrl_bytes_res as ::Value))
+    match (entry_bytes_res->value_or_trap()->checked_add(ctrl_bytes_res->value_or_trap()))
     ::Value as total {
         return Result$[usize]::Value{ total };
     }
@@ -261,14 +261,14 @@ func hashmap_find_insert_slot(
 func hashmap_alloc_empty_table$[K, V](m: &HashMap$[K, V], new_cap: usize): Status {
     let total_res = hashmap_table_bytes$[K, V](new_cap);
     if (total_res is ::Error) {
-        return Status::Error{ total_res as ::Error };
+        return Status::Error{ total_res->error_or_trap() };
     }
     let align = @alignof(HashMapEntry$[K, V]);
-    let raw_res = (*m.alloc)->alloc_raw(total_res as ::Value, align);
+    let raw_res = (*m.alloc)->alloc_raw(total_res->value_or_trap(), align);
     if (raw_res is ::Error) {
-        return Status::Error{ raw_res as ::Error };
+        return Status::Error{ raw_res->error_or_trap() };
     }
-    let raw = raw_res as ::Value;
+    let raw = raw_res->value_or_trap();
     let new_entries = @bitcast(&HashMapEntry$[K, V], raw);
     let new_ctrl = @offset(raw, new_cap * @sizeof(HashMapEntry$[K, V]));
     Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
@@ -285,14 +285,14 @@ func hashmap_rehash_to$[K, V](m: &HashMap$[K, V], new_cap: usize): Status
 {
     let total_res = hashmap_table_bytes$[K, V](new_cap);
     if (total_res is ::Error) {
-        return Status::Error{ total_res as ::Error };
+        return Status::Error{ total_res->error_or_trap() };
     }
     let align = @alignof(HashMapEntry$[K, V]);
-    let raw_res = (*m.alloc)->alloc_raw(total_res as ::Value, align);
+    let raw_res = (*m.alloc)->alloc_raw(total_res->value_or_trap(), align);
     if (raw_res is ::Error) {
-        return Status::Error{ raw_res as ::Error };
+        return Status::Error{ raw_res->error_or_trap() };
     }
-    let raw = raw_res as ::Value;
+    let raw = raw_res->value_or_trap();
     let new_entries = @bitcast(&HashMapEntry$[K, V], raw);
     let new_ctrl = @offset(raw, new_cap * @sizeof(HashMapEntry$[K, V]));
     Memory::fill_bytes(new_ctrl, HASHMAP_CTRL_EMPTY, new_cap + HASHMAP_GROUP_WIDTH);
@@ -361,7 +361,7 @@ func hashmap_insert_vacant$[K, V](
 {
     let st = hashmap_ensure_slot$[K, V](m);
     if (st is ::Error) {
-        return Result$[usize]::Error{ st as ::Error };
+        return Result$[usize]::Error{ st->error_or_trap() };
     }
     let cap = *m.bucket_cap;
     let ctrl = *m.ctrl;
@@ -545,11 +545,11 @@ func HashMap$[K, V]::reserve(m: &HashMap$[K, V], additional: usize): Status
     if (req_res is ::Error) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
     }
-    let buckets_res = hashmap_min_buckets_for(req_res as ::Value);
+    let buckets_res = hashmap_min_buckets_for(req_res->value_or_trap());
     if (buckets_res is ::Error) {
-        return Status::Error{ buckets_res as ::Error };
+        return Status::Error{ buckets_res->error_or_trap() };
     }
-    let target = var buckets_res as ::Value;
+    let target = var buckets_res->value_or_trap();
     if (*target < *m.bucket_cap) {
         set target = *m.bucket_cap;
     }
@@ -575,9 +575,9 @@ func HashMap$[K, V]::shrink_to_fit(m: &HashMap$[K, V]): Status
     }
     let target_res = hashmap_min_buckets_for(cur_len);
     if (target_res is ::Error) {
-        return Status::Error{ target_res as ::Error };
+        return Status::Error{ target_res->error_or_trap() };
     }
-    let target = target_res as ::Value;
+    let target = target_res->value_or_trap();
     if (target >= cur_cap) {
         return Status::Success;
     }

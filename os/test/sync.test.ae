@@ -463,16 +463,16 @@ func test_lazy_cond_timeout_racer(ctx: &TestLazyCondCtx) {
     while (true) {
         let rem = var Duration::from_milliseconds(20_u64);
         if (deadline is ::Value) {
-            let left = Instant::duration_since(deadline as ::Value, Instant::now());
+            let left = Instant::duration_since(deadline->value_or_trap(), Instant::now());
             if (left is ::Value) {
-                set rem = left as ::Value;
+                set rem = left->value_or_trap();
             } else {
                 set rem = Duration::zero();
             }
         }
         let st = Condition::wait_for(ctx.cond, ctx.lock, *rem);
         if (st is ::Error) {
-            if ((st as ::Error).kind == ErrorKind::TimedOut) {
+            if (st->error_or_trap().kind == ErrorKind::TimedOut) {
                 let _old = Atomic::fetch_add_relaxed$[u32](ctx.timed_out_count, 1_u32);
             }
             break;

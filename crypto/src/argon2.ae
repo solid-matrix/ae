@@ -177,7 +177,7 @@ func argon2_h_prime(input: View$[u8], dst: Slice$[u8]) {
 
     if (dst.len <= 64u) {
         let res = Blake2b::with_len(dst.len, View$[u8]::empty());
-        let h = var res as ::Value;
+        let h = var res->value_or_trap();
         Blake2b::update(h, View$[u8]::from_array$[4u](le_len));
         Blake2b::update(h, input);
         let _ = Blake2b::finish_to(h, dst);
@@ -321,13 +321,13 @@ func Argon2::derive(
     if (mem_bytes_res is ::Error) {
         return Status::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
     }
-    let mem_bytes = mem_bytes_res as ::Value;
+    let mem_bytes = mem_bytes_res->value_or_trap();
 
     let mem_res = Allocator::alloc_raw(alloc, mem_bytes, 8u);
     if (mem_res is ::Error) {
         return Status::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let mem_ptr = mem_res as ::Value;
+    let mem_ptr = mem_res->value_or_trap();
     defer {
         Memory::volatile_zero_bytes(mem_ptr, mem_bytes);
         Allocator::free_raw(alloc, mem_ptr, mem_bytes, 8u);

@@ -1160,7 +1160,7 @@ func MlKem512::encapsulate_deterministic(
     let out = var @uninit(MlKem512Encaps);
     let st = mlkem_encaps_core(MLKEM_512_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
     if ((st is ::Error)) {
-        return Result$[MlKem512Encaps]::Error{ (st as ::Error) };
+        return Result$[MlKem512Encaps]::Error{ st->error_or_trap() };
     }
     return Result$[MlKem512Encaps]::Value{ *out };
 }
@@ -1186,7 +1186,7 @@ func MlKem512::decapsulate(
     let ss = var @uninit(Array$[u8, 32u]);
     let st = mlkem_decaps_core(MLKEM_512_PARAMS, dk[0u], ciphertext[0u], ss);
     if ((st is ::Error)) {
-        return Result$[Array$[u8, 32u]]::Error{ (st as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ st->error_or_trap() };
     }
     return Result$[Array$[u8, 32u]]::Value{ *ss };
 }
@@ -1268,7 +1268,7 @@ func MlKem768::encapsulate_deterministic(
     let out = var @uninit(MlKem768Encaps);
     let st = mlkem_encaps_core(MLKEM_768_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
     if ((st is ::Error)) {
-        return Result$[MlKem768Encaps]::Error{ (st as ::Error) };
+        return Result$[MlKem768Encaps]::Error{ st->error_or_trap() };
     }
     return Result$[MlKem768Encaps]::Value{ *out };
 }
@@ -1292,7 +1292,7 @@ func MlKem768::decapsulate(
     let ss = var @uninit(Array$[u8, 32u]);
     let st = mlkem_decaps_core(MLKEM_768_PARAMS, dk[0u], ciphertext[0u], ss);
     if ((st is ::Error)) {
-        return Result$[Array$[u8, 32u]]::Error{ (st as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ st->error_or_trap() };
     }
     return Result$[Array$[u8, 32u]]::Value{ *ss };
 }
@@ -1374,7 +1374,7 @@ func MlKem1024::encapsulate_deterministic(
     let out = var @uninit(MlKem1024Encaps);
     let st = mlkem_encaps_core(MLKEM_1024_PARAMS, ek[0u], randomness, out.ciphertext[0u], out.shared_secret);
     if ((st is ::Error)) {
-        return Result$[MlKem1024Encaps]::Error{ (st as ::Error) };
+        return Result$[MlKem1024Encaps]::Error{ st->error_or_trap() };
     }
     return Result$[MlKem1024Encaps]::Value{ *out };
 }
@@ -1398,7 +1398,7 @@ func MlKem1024::decapsulate(
     let ss = var @uninit(Array$[u8, 32u]);
     let st = mlkem_decaps_core(MLKEM_1024_PARAMS, dk[0u], ciphertext[0u], ss);
     if ((st is ::Error)) {
-        return Result$[Array$[u8, 32u]]::Error{ (st as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ st->error_or_trap() };
     }
     return Result$[Array$[u8, 32u]]::Value{ *ss };
 }
