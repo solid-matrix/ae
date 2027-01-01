@@ -1,0 +1,456 @@
+// Shared lookup tables and polynomial constants for fast IEEE 754 f64/f32
+// exponential, logarithmic, and power kernels (<= 1 ULP).
+
+@internal
+struct LogEntryF64 {
+    invc: f64,
+    hi: f64,
+    lo: f64,
+}
+
+// === SCALAR CONSTANTS ===
+@internal
+let EXP_SHIFT_64: f64 = @bitcast(f64, 0x4338_0000_0000_0000_u64);
+
+@internal
+let EXP2_SHIFT_64: f64 = @bitcast(f64, 0x42D8_0000_0000_0000_u64);
+
+@internal
+let EXP_INV_LN2_64: f64 = @bitcast(f64, 0x4057_1547_652B_82FE_u64);
+
+@internal
+let EXP_LN2_64_HI: f64 = @bitcast(f64, 0x3F86_2E42_FEE0_0000_u64);
+
+@internal
+let EXP_LN2_64_LO: f64 = @bitcast(f64, 0x3D8A_39EF_3579_3C76_u64);
+
+@internal
+let EXP_LN2_64_FULL: f64 = @bitcast(f64, 0x3F86_2E42_FEFA_39EF_u64);
+
+@internal
+let EXP_C2: f64 = @bitcast(f64, 0x3FE0_0000_0000_0000_u64);
+
+@internal
+let EXP_C3: f64 = @bitcast(f64, 0x3FC5_5555_5555_5555_u64);
+
+@internal
+let EXP_C4: f64 = @bitcast(f64, 0x3FA5_5555_5555_5555_u64);
+
+@internal
+let EXP_C5: f64 = @bitcast(f64, 0x3F81_1111_1111_1111_u64);
+
+@internal
+let EXP2_C1: f64 = @bitcast(f64, 0x3FE6_2E42_FEFA_39EF_u64);
+
+@internal
+let EXP2_C2: f64 = @bitcast(f64, 0x3FCE_BFBD_FF82_C58F_u64);
+
+@internal
+let EXP2_C3: f64 = @bitcast(f64, 0x3FAC_6B08_D704_A0C0_u64);
+
+@internal
+let EXP2_C4: f64 = @bitcast(f64, 0x3F83_B2AB_6FBA_4E77_u64);
+
+@internal
+let EXP2_C5: f64 = @bitcast(f64, 0x3F55_D87F_E78A_6731_u64);
+
+@internal
+let LOG_C2: f64 = @bitcast(f64, 0xBFE0_0000_0000_0000_u64);
+
+@internal
+let LOG_C3: f64 = @bitcast(f64, 0x3FD5_5555_5555_5555_u64);
+
+@internal
+let LOG_C4: f64 = @bitcast(f64, 0xBFD0_0000_0000_0000_u64);
+
+@internal
+let LOG_C5: f64 = @bitcast(f64, 0x3FC9_9999_9999_999A_u64);
+
+@internal
+let LOG_C6: f64 = @bitcast(f64, 0xBFC5_5555_5555_5555_u64);
+
+@internal
+let LOG_C7: f64 = @bitcast(f64, 0x3FC2_4924_9249_2492_u64);
+
+@internal
+let LOG_C8: f64 = @bitcast(f64, 0xBFC0_0000_0000_0000_u64);
+
+@internal
+let LOG_C9: f64 = @bitcast(f64, 0x3FBC_71C7_1C71_C71C_u64);
+
+@internal
+let L2_C2: f64 = @bitcast(f64, 0xBFE7_1547_652B_82FE_u64);
+
+@internal
+let L2_C3: f64 = @bitcast(f64, 0x3FDE_C709_DC3A_03FD_u64);
+
+@internal
+let L2_C4: f64 = @bitcast(f64, 0xBFD7_1547_652B_82FE_u64);
+
+@internal
+let L2_C5: f64 = @bitcast(f64, 0x3FD2_776C_50EF_9BFE_u64);
+
+@internal
+let L2_C6: f64 = @bitcast(f64, 0xBFCE_C709_DC3A_03FD_u64);
+
+@internal
+let L2_C7: f64 = @bitcast(f64, 0x3FCA_6176_2A7A_DED9_u64);
+
+@internal
+let LOG_INV_LN2_HI: f64 = @bitcast(f64, 0x3FF7_1547_652B_82FE_u64);
+
+@internal
+let LOG_INV_LN2_LO: f64 = @bitcast(f64, 0x3C77_77D0_FFDA_0D24_u64);
+
+@internal
+let LOG_INV_LN2_H32: f64 = @bitcast(f64, 0x3FF7_1547_6520_0000_u64);
+
+@internal
+let LOG_INV_LN2_L32: f64 = @bitcast(f64, 0x3DE7_05FC_2EEF_A200_u64);
+
+@internal
+let LOG_INV_LN10_HI: f64 = @bitcast(f64, 0x3FDB_CB7B_1526_E50E_u64);
+
+@internal
+let LOG_INV_LN10_LO: f64 = @bitcast(f64, 0x3C69_5355_BAAA_FAD3_u64);
+
+@internal
+let LOG_INV_LN10_H32: f64 = @bitcast(f64, 0x3FDB_CB7B_1520_0000_u64);
+
+@internal
+let LOG_INV_LN10_L32: f64 = @bitcast(f64, 0x3DBB_9438_CA9A_ADD5_u64);
+
+// === EXP64_TAB (64 x DdF64 = 1 KB) ===
+@internal @const
+let EXP64_TAB: &readonly Array$[DdF64, 64u] = var Array$[DdF64, 64u]{
+    DdF64{ hi = @bitcast(f64, 0x3FF0_0000_0000_0000_u64), lo = @bitcast(f64, 0x0000_0000_0000_0000_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF0_2C9A_3E77_8061_u64), lo = @bitcast(f64, 0xBC71_9083_535B_085D_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF0_59B0_D315_8574_u64), lo = @bitcast(f64, 0x3C8D_73E2_A475_B465_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF0_8745_1875_9BC8_u64), lo = @bitcast(f64, 0x3C61_86BE_4BB2_84FF_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF0_B558_6CF9_890F_u64), lo = @bitcast(f64, 0x3C98_A62E_4ADC_610B_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF0_E3EC_32D3_D1A2_u64), lo = @bitcast(f64, 0x3C40_3A17_27C5_7B53_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF1_1301_D012_5B51_u64), lo = @bitcast(f64, 0xBC96_C510_3944_9B3A_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF1_429A_AEA9_2DE0_u64), lo = @bitcast(f64, 0xBC93_2FBF_9AF1_369E_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF1_72B8_3C7D_517B_u64), lo = @bitcast(f64, 0xBC81_9041_B9D7_8A76_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF1_A35B_EB6F_CB75_u64), lo = @bitcast(f64, 0x3C8E_5B4C_7B49_68E4_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF1_D487_3168_B9AA_u64), lo = @bitcast(f64, 0x3C9E_016E_00A2_643C_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF2_063B_8862_8CD6_u64), lo = @bitcast(f64, 0x3C8D_C775_814A_8495_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF2_387A_6E75_6238_u64), lo = @bitcast(f64, 0x3C99_B07E_B6C7_0573_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF2_6B45_65E2_7CDD_u64), lo = @bitcast(f64, 0x3C82_BD33_9940_E9D9_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF2_9E9D_F51F_DEE1_u64), lo = @bitcast(f64, 0x3C86_12E8_AFAD_1255_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF2_D285_A6E4_030B_u64), lo = @bitcast(f64, 0x3C90_0247_54DB_41D5_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF3_06FE_0A31_B715_u64), lo = @bitcast(f64, 0x3C86_F46A_D231_82E4_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF3_3C08_B264_16FF_u64), lo = @bitcast(f64, 0x3C93_2721_8436_59A6_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF3_71A7_373A_A9CB_u64), lo = @bitcast(f64, 0xBC96_3AEA_BF42_EAE2_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF3_A7DB_34E5_9FF7_u64), lo = @bitcast(f64, 0xBC75_E436_D661_F5E3_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF3_DEA6_4C12_3422_u64), lo = @bitcast(f64, 0x3C8A_DA09_11F0_9EBC_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF4_160A_21F7_2E2A_u64), lo = @bitcast(f64, 0xBC5E_F369_1C30_9278_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF4_4E08_6061_892D_u64), lo = @bitcast(f64, 0x3C48_9B7A_04EF_80D0_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF4_86A2_B5C1_3CD0_u64), lo = @bitcast(f64, 0x3C73_C1A3_B690_62F0_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF4_BFDA_D536_2A27_u64), lo = @bitcast(f64, 0x3C7D_4397_AFEC_42E2_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF4_F9B2_769D_2CA7_u64), lo = @bitcast(f64, 0xBC94_B309_D259_57E3_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF5_342B_569D_4F82_u64), lo = @bitcast(f64, 0xBC80_7ABE_1DB1_3CAD_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF5_6F47_36B5_27DA_u64), lo = @bitcast(f64, 0x3C99_BB2C_011D_93AD_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF5_AB07_DD48_5429_u64), lo = @bitcast(f64, 0x3C96_324C_0546_47AD_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF5_E76F_15AD_2148_u64), lo = @bitcast(f64, 0x3C9B_A6F9_3080_E65E_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF6_247E_B03A_5585_u64), lo = @bitcast(f64, 0xBC93_83C1_7E40_B497_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF6_6238_8255_2225_u64), lo = @bitcast(f64, 0xBC9B_B609_8759_1C34_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF6_A09E_667F_3BCD_u64), lo = @bitcast(f64, 0xBC9B_DD34_13B2_6456_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF6_DFB2_3C65_1A2F_u64), lo = @bitcast(f64, 0xBC6B_BE3A_683C_88AB_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF7_1F75_E8EC_5F74_u64), lo = @bitcast(f64, 0xBC81_6E47_8688_7A99_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF7_5FEB_5642_67C9_u64), lo = @bitcast(f64, 0xBC90_2459_5731_6DD3_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF7_A114_73EB_0187_u64), lo = @bitcast(f64, 0xBC84_1577_EE04_992F_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF7_E2F3_36CF_4E62_u64), lo = @bitcast(f64, 0x3C70_5D02_BA15_797E_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF8_2589_994C_CE13_u64), lo = @bitcast(f64, 0xBC9D_4C1D_D415_32D8_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF8_68D9_9B44_92ED_u64), lo = @bitcast(f64, 0xBC9F_C6F8_9BD4_F6BA_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF8_ACE5_422A_A0DB_u64), lo = @bitcast(f64, 0x3C96_E9F1_5686_4B27_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF8_F1AE_9915_7736_u64), lo = @bitcast(f64, 0x3C85_CC13_A2E3_976C_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF9_3737_B0CD_C5E5_u64), lo = @bitcast(f64, 0xBC67_5FC7_81B5_7EBC_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF9_7D82_9FDE_4E50_u64), lo = @bitcast(f64, 0xBC9D_185B_7C1B_85D1_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FF9_C491_82A3_F090_u64), lo = @bitcast(f64, 0x3C7C_7C46_B071_F2BE_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFA_0C66_7B5D_E565_u64), lo = @bitcast(f64, 0xBC93_5949_5D1C_D533_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFA_5503_B23E_255D_u64), lo = @bitcast(f64, 0xBC9D_2F6E_DB8D_41E1_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFA_9E6B_5579_FDBF_u64), lo = @bitcast(f64, 0x3C90_FAC9_0EF7_FD31_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFA_E89F_995A_D3AD_u64), lo = @bitcast(f64, 0x3C97_A1CD_345D_CC81_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFB_33A2_B84F_15FB_u64), lo = @bitcast(f64, 0xBC62_805E_3084_D708_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFB_7F76_F2FB_5E47_u64), lo = @bitcast(f64, 0xBC75_584F_7E54_AC3B_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFB_CC1E_904B_C1D2_u64), lo = @bitcast(f64, 0x3C82_3DD0_7A2D_9E84_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFC_199B_DD85_529C_u64), lo = @bitcast(f64, 0x3C81_1065_8950_48DD_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFC_67F1_2E57_D14B_u64), lo = @bitcast(f64, 0x3C92_884D_FF48_3CAD_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFC_B720_DCEF_9069_u64), lo = @bitcast(f64, 0x3C75_03CB_D1E9_49DB_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFD_072D_4A07_897C_u64), lo = @bitcast(f64, 0xBC9C_BC37_4379_7A9C_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFD_5818_DCFB_A487_u64), lo = @bitcast(f64, 0x3C82_ED02_D75B_3707_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFD_A9E6_03DB_3285_u64), lo = @bitcast(f64, 0x3C9C_2300_696D_B532_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFD_FC97_337B_9B5F_u64), lo = @bitcast(f64, 0xBC91_A5CD_4F18_4B5C_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFE_502E_E78B_3FF6_u64), lo = @bitcast(f64, 0x3C83_9E89_80A9_CC8F_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFE_A4AF_A2A4_90DA_u64), lo = @bitcast(f64, 0xBC9E_9C23_179C_2893_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFE_FA1B_EE61_5A27_u64), lo = @bitcast(f64, 0x3C9D_C7F4_86A4_B6B0_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFF_5076_5B6E_4540_u64), lo = @bitcast(f64, 0x3C99_D3E1_2DD8_A18B_u64) },
+    DdF64{ hi = @bitcast(f64, 0x3FFF_A7C1_819E_90D8_u64), lo = @bitcast(f64, 0x3C87_4853_F3A5_931E_u64) },
+};
+
+// === LOG128_LN_TAB (128 x LogEntryF64 = 3 KB) ===
+@internal @const
+let LOG128_LN_TAB: &readonly Array$[LogEntryF64, 128u] = var Array$[LogEntryF64, 128u]{
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF7_2420_0000_0000_u64), hi = @bitcast(f64, 0xBFD7_9E0E_E878_AABD_u64), lo = @bitcast(f64, 0x3C7F_AE70_09EF_4C49_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF7_02E0_0000_0000_u64), hi = @bitcast(f64, 0xBFD7_41D7_76C6_79B1_u64), lo = @bitcast(f64, 0xBC78_48F9_8DAC_402D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_E200_0000_0000_u64), hi = @bitcast(f64, 0xBFD6_E626_E6AA_9973_u64), lo = @bitcast(f64, 0xBC6B_2BB8_9178_5AC9_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_C160_0000_0000_u64), hi = @bitcast(f64, 0xBFD6_8AA6_3E93_6211_u64), lo = @bitcast(f64, 0x3C58_71B0_B96B_FC87_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_A140_0000_0000_u64), hi = @bitcast(f64, 0xBFD6_300C_0B3A_0A49_u64), lo = @bitcast(f64, 0xBC72_ACC6_0C0C_0B55_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_8160_0000_0000_u64), hi = @bitcast(f64, 0xBFD5_D5A6_DF55_3D2F_u64), lo = @bitcast(f64, 0x3C75_B2CD_07FF_4C68_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_61E0_0000_0000_u64), hi = @bitcast(f64, 0xBFD5_7BD3_D3BE_F977_u64), lo = @bitcast(f64, 0xBC6D_6706_5ED6_4182_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_42C0_0000_0000_u64), hi = @bitcast(f64, 0xBFD5_2296_0734_23D7_u64), lo = @bitcast(f64, 0x3C74_7C09_19CB_47F2_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_2400_0000_0000_u64), hi = @bitcast(f64, 0xBFD4_C9F0_9E15_2C3C_u64), lo = @bitcast(f64, 0xBC71_0C78_FE91_038B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_0580_0000_0000_u64), hi = @bitcast(f64, 0xBFD4_7189_C271_A41B_u64), lo = @bitcast(f64, 0xBC33_A5F6_7F70_1666_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_E760_0000_0000_u64), hi = @bitcast(f64, 0xBFD4_19C0_A3D4_B047_u64), lo = @bitcast(f64, 0xBC72_9A02_4EF3_E00E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_C980_0000_0000_u64), hi = @bitcast(f64, 0xBFD3_C23A_772E_B183_u64), lo = @bitcast(f64, 0x3C7A_AD3C_2510_A1FB_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_AC00_0000_0000_u64), hi = @bitcast(f64, 0xBFD3_6B57_76BC_1117_u64), lo = @bitcast(f64, 0x3C7A_1E95_8F77_0386_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_8EE0_0000_0000_u64), hi = @bitcast(f64, 0xBFD3_151A_E1C6_3AE9_u64), lo = @bitcast(f64, 0xBC73_1F65_2899_4AC9_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_71E0_0000_0000_u64), hi = @bitcast(f64, 0xBFD2_BEC8_FCD0_62CF_u64), lo = @bitcast(f64, 0x3C79_2B6C_BFFC_A835_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_5560_0000_0000_u64), hi = @bitcast(f64, 0xBFD2_6982_112C_DB95_u64), lo = @bitcast(f64, 0xBC61_72CB_10C3_E8C9_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_3900_0000_0000_u64), hi = @bitcast(f64, 0xBFD2_1429_6D08_98D2_u64), lo = @bitcast(f64, 0xBC7D_67F9_B413_5C44_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_1D00_0000_0000_u64), hi = @bitcast(f64, 0xBFD1_BF81_6355_EB94_u64), lo = @bitcast(f64, 0x3C70_958A_0218_5C47_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_0160_0000_0000_u64), hi = @bitcast(f64, 0xBFD1_6B8D_4B9A_9AFD_u64), lo = @bitcast(f64, 0x3C77_6169_E234_CFAA_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_E5E0_0000_0000_u64), hi = @bitcast(f64, 0xBFD1_178C_8227_DC7C_u64), lo = @bitcast(f64, 0x3C60_FB8F_B4D7_1BE9_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_CAC0_0000_0000_u64), hi = @bitcast(f64, 0xBFD0_C444_675D_40E4_u64), lo = @bitcast(f64, 0xBC4D_BA5B_EC16_C1EF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_AFE0_0000_0000_u64), hi = @bitcast(f64, 0xBFD0_7155_6046_C664_u64), lo = @bitcast(f64, 0xBC7B_E196_6CC4_E1F3_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_9540_0000_0000_u64), hi = @bitcast(f64, 0xBFD0_1EC1_5623_F492_u64), lo = @bitcast(f64, 0x3C7E_7704_B691_ED6A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_7AE0_0000_0000_u64), hi = @bitcast(f64, 0xBFCF_9914_6CB3_7379_u64), lo = @bitcast(f64, 0xBC6E_BBA5_B44E_D590_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_60C0_0000_0000_u64), hi = @bitcast(f64, 0xBFCE_F563_E4C7_9BDE_u64), lo = @bitcast(f64, 0x3C67_E8E8_E17F_FEAA_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_4700_0000_0000_u64), hi = @bitcast(f64, 0xBFCE_533E_FFDE_1014_u64), lo = @bitcast(f64, 0xBC64_89AF_9089_3273_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_2D60_0000_0000_u64), hi = @bitcast(f64, 0xBFCD_B116_B0CE_983F_u64), lo = @bitcast(f64, 0xBBE3_7CFE_87E8_FC8B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_1420_0000_0000_u64), hi = @bitcast(f64, 0xBFCD_1083_F24E_CE84_u64), lo = @bitcast(f64, 0xBC61_9A7F_F172_ADF8_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_FB00_0000_0000_u64), hi = @bitcast(f64, 0xBFCC_6FF3_C6EF_CF71_u64), lo = @bitcast(f64, 0x3C69_9035_DF02_4FB6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_E220_0000_0000_u64), hi = @bitcast(f64, 0xBFCB_D035_3821_94A2_u64), lo = @bitcast(f64, 0x3C54_6887_1072_F65A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_C9A0_0000_0000_u64), hi = @bitcast(f64, 0xBFCB_321B_574A_4543_u64), lo = @bitcast(f64, 0x3C5D_2EFE_3732_E61E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_B140_0000_0000_u64), hi = @bitcast(f64, 0xBFCA_940D_3C86_D9E4_u64), lo = @bitcast(f64, 0xBC49_D675_2256_D91E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_9920_0000_0000_u64), hi = @bitcast(f64, 0xBFC9_F6DD_0706_2564_u64), lo = @bitcast(f64, 0xBC69_2ED8_B27C_E687_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_8140_0000_0000_u64), hi = @bitcast(f64, 0xBFC9_5A8E_DCEC_7182_u64), lo = @bitcast(f64, 0x3C02_5FFB_C6B3_1A2C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_6980_0000_0000_u64), hi = @bitcast(f64, 0xBFC8_BE53_EB17_EE7C_u64), lo = @bitcast(f64, 0xBC64_C087_1EE7_CB70_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_5220_0000_0000_u64), hi = @bitcast(f64, 0xBFC8_23D5_6550_13C2_u64), lo = @bitcast(f64, 0x3C4A_E20D_D384_571B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_3AE0_0000_0000_u64), hi = @bitcast(f64, 0xBFC7_8970_8541_0373_u64), lo = @bitcast(f64, 0x3C60_4534_9A2C_4C0B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_23E0_0000_0000_u64), hi = @bitcast(f64, 0xBFC6_EFFC_8B73_86BB_u64), lo = @bitcast(f64, 0xBC69_444F_1F04_5555_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_0D20_0000_0000_u64), hi = @bitcast(f64, 0xBFC6_577D_BE83_723C_u64), lo = @bitcast(f64, 0xBC3C_473A_8C46_B646_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_F680_0000_0000_u64), hi = @bitcast(f64, 0xBFC5_BF20_6B50_3DB1_u64), lo = @bitcast(f64, 0xBC64_35F2_1092_DC3D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_E020_0000_0000_u64), hi = @bitcast(f64, 0xBFC5_27BE_E49B_C48C_u64), lo = @bitcast(f64, 0x3C5D_5D76_1D30_C63F_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_CA00_0000_0000_u64), hi = @bitcast(f64, 0xBFC4_915D_832F_B562_u64), lo = @bitcast(f64, 0x3C6D_C00D_79EC_3456_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_B400_0000_0000_u64), hi = @bitcast(f64, 0xBFC3_FB25_A595_28CB_u64), lo = @bitcast(f64, 0x3C50_6532_9C02_2936_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_9E40_0000_0000_u64), hi = @bitcast(f64, 0xBFC3_65F4_B015_5016_u64), lo = @bitcast(f64, 0xBC56_7EBC_4063_EE8B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_88C0_0000_0000_u64), hi = @bitcast(f64, 0xBFC2_D1CF_0C57_3D55_u64), lo = @bitcast(f64, 0x3C44_FA11_422B_82D6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_7360_0000_0000_u64), hi = @bitcast(f64, 0xBFC2_3DDB_2A1D_DE1A_u64), lo = @bitcast(f64, 0x3C50_33DE_7573_585E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_5E20_0000_0000_u64), hi = @bitcast(f64, 0xBFC1_AA1A_7E22_D62A_u64), lo = @bitcast(f64, 0x3C5B_02CF_886F_EFBF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_4920_0000_0000_u64), hi = @bitcast(f64, 0xBFC1_176E_8223_E47B_u64), lo = @bitcast(f64, 0xBC59_C460_4BA5_B0E6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_3460_0000_0000_u64), hi = @bitcast(f64, 0xBFC0_85DB_B58C_B10D_u64), lo = @bitcast(f64, 0x3C66_3945_0115_88F4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_1FC0_0000_0000_u64), hi = @bitcast(f64, 0xBFBF_E909_39BF_B56E_u64), lo = @bitcast(f64, 0xBC57_B546_1DEA_94B0_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_0B40_0000_0000_u64), hi = @bitcast(f64, 0xBFBE_C6D5_82F6_891B_u64), lo = @bitcast(f64, 0x3C52_9BB1_7C3F_2964_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_F700_0000_0000_u64), hi = @bitcast(f64, 0xBFBD_A6E7_637C_46A1_u64), lo = @bitcast(f64, 0x3C15_36AE_3E55_8707_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_E2E0_0000_0000_u64), hi = @bitcast(f64, 0xBFBC_877E_015F_78EF_u64), lo = @bitcast(f64, 0x3C52_4849_41DC_A053_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_CF00_0000_0000_u64), hi = @bitcast(f64, 0xBFBB_6A68_8D9B_5B17_u64), lo = @bitcast(f64, 0xBC57_FCEF_8959_605C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_BB40_0000_0000_u64), hi = @bitcast(f64, 0xBFBA_4DE2_4086_F427_u64), lo = @bitcast(f64, 0xBC46_062D_F511_91E8_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_A7C0_0000_0000_u64), hi = @bitcast(f64, 0xBFB9_33BE_5D47_498D_u64), lo = @bitcast(f64, 0xBC47_0E0D_5227_001D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_9460_0000_0000_u64), hi = @bitcast(f64, 0xBFB8_1A34_2F00_320F_u64), lo = @bitcast(f64, 0x3C4D_5F40_6406_F798_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_8120_0000_0000_u64), hi = @bitcast(f64, 0xBFB7_0147_0AD0_78E9_u64), lo = @bitcast(f64, 0x3C3B_2ABB_1931_62DF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_6E00_0000_0000_u64), hi = @bitcast(f64, 0xBFB5_E8FA_4D85_91C7_u64), lo = @bitcast(f64, 0x3C08_FB94_7780_F93D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_5B20_0000_0000_u64), hi = @bitcast(f64, 0xBFB4_D329_5D1F_5EAC_u64), lo = @bitcast(f64, 0xBC5B_E9F3_DB78_48DF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_4860_0000_0000_u64), hi = @bitcast(f64, 0xBFB3_BE03_A7D1_8C64_u64), lo = @bitcast(f64, 0xBC49_72CC_1649_0A87_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_35C0_0000_0000_u64), hi = @bitcast(f64, 0xBFB2_A98C_A42A_F79C_u64), lo = @bitcast(f64, 0x3C4F_2D32_9CF3_98E8_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_2360_0000_0000_u64), hi = @bitcast(f64, 0xBFB1_97A5_D130_636D_u64), lo = @bitcast(f64, 0x3C3F_DF93_121C_7D66_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_1120_0000_0000_u64), hi = @bitcast(f64, 0xBFB0_8678_B53C_3A40_u64), lo = @bitcast(f64, 0x3C53_35B6_E7C7_661E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_FF00_0000_0000_u64), hi = @bitcast(f64, 0xBFAE_EC11_BF25_B908_u64), lo = @bitcast(f64, 0xBC44_024B_5ED2_5318_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_ED00_0000_0000_u64), hi = @bitcast(f64, 0xBFAC_CCB3_CD79_B2F5_u64), lo = @bitcast(f64, 0xBC38_B99B_5035_7323_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_DB20_0000_0000_u64), hi = @bitcast(f64, 0xBFAA_AEDE_D0FA_ACFC_u64), lo = @bitcast(f64, 0xBC27_9A90_F5FB_5F96_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_C980_0000_0000_u64), hi = @bitcast(f64, 0xBFA8_966A_13DB_B3B6_u64), lo = @bitcast(f64, 0x3C4D_7777_E258_FCB9_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_B7E0_0000_0000_u64), hi = @bitcast(f64, 0xBFA6_7BC0_F2A8_D74C_u64), lo = @bitcast(f64, 0xBC31_B345_DB52_EF13_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_A680_0000_0000_u64), hi = @bitcast(f64, 0xBFA4_668E_D42C_E3EA_u64), lo = @bitcast(f64, 0x3C4F_881A_49F4_BFC2_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_9540_0000_0000_u64), hi = @bitcast(f64, 0xBFA2_530B_2F8C_883F_u64), lo = @bitcast(f64, 0x3C48_27F7_9C81_58B5_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_8420_0000_0000_u64), hi = @bitcast(f64, 0xBFA0_413D_89E6_4444_u64), lo = @bitcast(f64, 0xBC49_5B24_52CA_89DE_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_7320_0000_0000_u64), hi = @bitcast(f64, 0xBF9C_625A_EBCF_A2E1_u64), lo = @bitcast(f64, 0x3C36_5EAF_D137_8FF0_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_6240_0000_0000_u64), hi = @bitcast(f64, 0xBF98_45C5_275C_49F2_u64), lo = @bitcast(f64, 0x3C3F_399C_DFFF_147F_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_51A0_0000_0000_u64), hi = @bitcast(f64, 0xBF94_34A1_251C_04E9_u64), lo = @bitcast(f64, 0xBC33_D68F_4C76_5374_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_4100_0000_0000_u64), hi = @bitcast(f64, 0xBF90_1F56_5873_5842_u64), lo = @bitcast(f64, 0x3C06_C836_8A59_D82F_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_30A0_0000_0000_u64), hi = @bitcast(f64, 0xBF88_2B58_A06A_9480_u64), lo = @bitcast(f64, 0x3C17_9B12_A56A_9D69_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_2040_0000_0000_u64), hi = @bitcast(f64, 0xBF80_0FD5_7587_DE71_u64), lo = @bitcast(f64, 0xBC11_BBB8_196D_23BF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_1020_0000_0000_u64), hi = @bitcast(f64, 0xBF70_17E5_5178_706B_u64), lo = @bitcast(f64, 0xBBEF_47B8_E3E6_5AE4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_0000_0000_0000_u64), hi = @bitcast(f64, 0x0000_0000_0000_0000_u64), lo = @bitcast(f64, 0x0000_0000_0000_0000_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_C080_0000_0000_u64), hi = @bitcast(f64, 0x3F7F_DFAA_6B12_6789_u64), lo = @bitcast(f64, 0xBBEC_E682_CE31_A038_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_8200_0000_0000_u64), hi = @bitcast(f64, 0x3F8F_BEA8_B13C_03D9_u64), lo = @bitcast(f64, 0x3C12_7B17_E4E1_34E1_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_4460_0000_0000_u64), hi = @bitcast(f64, 0x3F97_B9D3_07E6_391D_u64), lo = @bitcast(f64, 0xBC36_F89C_4307_DB2E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_07C0_0000_0000_u64), hi = @bitcast(f64, 0x3F9F_82DB_0E7A_3300_u64), lo = @bitcast(f64, 0x3C38_9394_9A47_47AB_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_CC00_0000_0000_u64), hi = @bitcast(f64, 0x3FA3_9F07_BA0E_BD62_u64), lo = @bitcast(f64, 0x3C44_EB21_72BB_BF58_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_9140_0000_0000_u64), hi = @bitcast(f64, 0x3FA7_7368_F66B_1CEB_u64), lo = @bitcast(f64, 0xBC43_7137_D618_BDF0_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_5740_0000_0000_u64), hi = @bitcast(f64, 0x3FAB_4285_7121_01BE_u64), lo = @bitcast(f64, 0xBC2B_4823_F4FF_4D19_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_1E20_0000_0000_u64), hi = @bitcast(f64, 0x3FAF_0A10_C012_62A6_u64), lo = @bitcast(f64, 0x3C45_B487_D1B1_0E88_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_E5E0_0000_0000_u64), hi = @bitcast(f64, 0x3FB1_64E8_EEAF_5CDE_u64), lo = @bitcast(f64, 0x3C5F_9EBA_52A7_DA0E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_AE60_0000_0000_u64), hi = @bitcast(f64, 0x3FB3_41DB_961B_D9D1_u64), lo = @bitcast(f64, 0xBC5B_5449_CD16_9766_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_77C0_0000_0000_u64), hi = @bitcast(f64, 0x3FB5_1AB3_3F13_E03C_u64), lo = @bitcast(f64, 0x3C59_5A13_151E_1534_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_41E0_0000_0000_u64), hi = @bitcast(f64, 0x3FB6_F06A_8AFA_8B46_u64), lo = @bitcast(f64, 0xBC3C_C452_AD4E_9A10_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_0CC0_0000_0000_u64), hi = @bitcast(f64, 0x3FB8_C2E9_D642_231D_u64), lo = @bitcast(f64, 0xBBCE_729C_29A7_3D23_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_D860_0000_0000_u64), hi = @bitcast(f64, 0x3FBA_9219_3A58_9D60_u64), lo = @bitcast(f64, 0x3C58_5324_05AA_97F8_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_A4C0_0000_0000_u64), hi = @bitcast(f64, 0x3FBC_5DE0_8F76_0F3B_u64), lo = @bitcast(f64, 0x3C42_B70F_FC0E_2B07_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_71C0_0000_0000_u64), hi = @bitcast(f64, 0x3FBE_2747_6E32_F2E7_u64), lo = @bitcast(f64, 0x3C4F_A00E_AAA2_1061_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_3F80_0000_0000_u64), hi = @bitcast(f64, 0x3FBF_ED19_3200_0AC7_u64), lo = @bitcast(f64, 0x3C5D_622F_FD5E_4A93_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_0E00_0000_0000_u64), hi = @bitcast(f64, 0x3FC0_D79E_7CD4_8E5A_u64), lo = @bitcast(f64, 0x3C41_423C_24F1_D3C1_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_DD20_0000_0000_u64), hi = @bitcast(f64, 0x3FC1_B75F_D53A_60A3_u64), lo = @bitcast(f64, 0x3C58_36CF_F021_04B1_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_AD00_0000_0000_u64), hi = @bitcast(f64, 0x3FC2_9532_F823_F523_u64), lo = @bitcast(f64, 0xBC67_A92B_8E6B_C685_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_7D60_0000_0000_u64), hi = @bitcast(f64, 0x3FC3_7235_202B_4078_u64), lo = @bitcast(f64, 0x3BE6_B63A_A4BD_3A39_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_4E80_0000_0000_u64), hi = @bitcast(f64, 0x3FC4_4D33_6CCB_BD1E_u64), lo = @bitcast(f64, 0x3C6A_9FA1_06E8_CA99_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_2040_0000_0000_u64), hi = @bitcast(f64, 0x3FC5_26B7_E3A9_F836_u64), lo = @bitcast(f64, 0xBC66_0432_B69E_34BE_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_F280_0000_0000_u64), hi = @bitcast(f64, 0x3FC5_FF50_70AB_93D4_u64), lo = @bitcast(f64, 0x3C6C_C7AB_2D2E_0C8E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_C580_0000_0000_u64), hi = @bitcast(f64, 0x3FC6_D5C3_E730_6214_u64), lo = @bitcast(f64, 0xBC68_3F39_363B_0DCF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_98E0_0000_0000_u64), hi = @bitcast(f64, 0x3FC7_ABD3_0226_3D11_u64), lo = @bitcast(f64, 0x3C66_9C6A_3DF6_FBDB_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_6D00_0000_0000_u64), hi = @bitcast(f64, 0x3FC8_7FA8_6521_0911_u64), lo = @bitcast(f64, 0xBC6B_4D53_0CF5_E289_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_41A0_0000_0000_u64), hi = @bitcast(f64, 0x3FC9_526E_9CF5_E6B5_u64), lo = @bitcast(f64, 0xBC68_0507_FF87_0020_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_16E0_0000_0000_u64), hi = @bitcast(f64, 0x3FCA_2381_1FF0_4E5F_u64), lo = @bitcast(f64, 0xBC44_7627_2FD6_6D54_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_EC80_0000_0000_u64), hi = @bitcast(f64, 0x3FCA_F411_4E94_FFFA_u64), lo = @bitcast(f64, 0x3C6C_3465_0EAA_3702_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_C2E0_0000_0000_u64), hi = @bitcast(f64, 0x3FCB_C23D_7442_5DCE_u64), lo = @bitcast(f64, 0x3C5F_EDED_EBB7_B0EF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_99A0_0000_0000_u64), hi = @bitcast(f64, 0x3FCC_8FD7_C79E_9A21_u64), lo = @bitcast(f64, 0x3C07_B4D7_441E_EA9E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_70E0_0000_0000_u64), hi = @bitcast(f64, 0x3FCD_5C3A_6B52_2C92_u64), lo = @bitcast(f64, 0xBC64_C364_563B_6635_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_48C0_0000_0000_u64), hi = @bitcast(f64, 0x3FCE_26BB_6E41_82DD_u64), lo = @bitcast(f64, 0xBC21_9B4C_D55B_CAED_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_2100_0000_0000_u64), hi = @bitcast(f64, 0x3FCE_F095_CBDE_9936_u64), lo = @bitcast(f64, 0x3C34_31D0_E86B_06CB_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_F9C0_0000_0000_u64), hi = @bitcast(f64, 0x3FCF_B920_6D5E_7E2B_u64), lo = @bitcast(f64, 0xBC6C_0003_B247_6FBA_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_D300_0000_0000_u64), hi = @bitcast(f64, 0x3FD0_4029_94B4_F041_u64), lo = @bitcast(f64, 0xBC61_E417_64FA_571C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_ACC0_0000_0000_u64), hi = @bitcast(f64, 0x3FD0_A312_E276_18E3_u64), lo = @bitcast(f64, 0xBC5A_0BEE_BEED_542C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_86E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD1_059B_79B0_2B55_u64), lo = @bitcast(f64, 0x3C79_8D16_5B5E_C62F_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_6180_0000_0000_u64), hi = @bitcast(f64, 0x3FD1_676C_ABAD_A60E_u64), lo = @bitcast(f64, 0x3C76_3C8B_4AB2_63DB_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_3CA0_0000_0000_u64), hi = @bitcast(f64, 0x3FD1_C882_416D_8E7A_u64), lo = @bitcast(f64, 0x3C4C_F19A_0E7F_3FBF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_1820_0000_0000_u64), hi = @bitcast(f64, 0x3FD2_292C_FBD2_EB65_u64), lo = @bitcast(f64, 0xBC5E_AD4B_4755_196E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_F400_0000_0000_u64), hi = @bitcast(f64, 0x3FD2_896A_13E0_86A4_u64), lo = @bitcast(f64, 0xBC72_FD81_E96A_D9CF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_D060_0000_0000_u64), hi = @bitcast(f64, 0x3FD2_E8E0_BAE1_2531_u64), lo = @bitcast(f64, 0xBC78_FF78_63C9_68A5_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_AD20_0000_0000_u64), hi = @bitcast(f64, 0x3FD3_47E3_1A98_B9D5_u64), lo = @bitcast(f64, 0xBC63_21A1_90C5_ED56_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_8A40_0000_0000_u64), hi = @bitcast(f64, 0x3FD3_A66E_5572_4DED_u64), lo = @bitcast(f64, 0xBC37_E8BA_6EAF_D3DE_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_67E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD4_0428_0687_3864_u64), lo = @bitcast(f64, 0xBC73_EFD0_6447_EC6D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_45E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD4_6163_C228_DEBD_u64), lo = @bitcast(f64, 0x3C71_EE25_B849_59F0_u64) },
+};
+
+// === LOG128_L2_TAB (128 x LogEntryF64 = 3 KB, 42-bit exact hi) ===
+@internal @const
+let LOG128_L2_TAB: &readonly Array$[LogEntryF64, 128u] = var Array$[LogEntryF64, 128u]{
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF7_2420_0000_0000_u64), hi = @bitcast(f64, 0xBFE1_094F_223B_5800_u64), lo = @bitcast(f64, 0xBD2D_2AD2_7636_8ACA_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF7_02E0_0000_0000_u64), hi = @bitcast(f64, 0xBFE0_C6C9_F662_1800_u64), lo = @bitcast(f64, 0xBD1F_8928_A294_2A0A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_E200_0000_0000_u64), hi = @bitcast(f64, 0xBFE0_84A6_165D_D800_u64), lo = @bitcast(f64, 0xBD3E_9949_A5D3_D60B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_C160_0000_0000_u64), hi = @bitcast(f64, 0xBFE0_42A4_C4F8_2000_u64), lo = @bitcast(f64, 0x3D35_4AB9_96C7_D853_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_A140_0000_0000_u64), hi = @bitcast(f64, 0xBFE0_0149_B0B9_A000_u64), lo = @bitcast(f64, 0x3CFA_6745_2E86_699D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_8160_0000_0000_u64), hi = @bitcast(f64, 0xBFDF_8029_BA34_3000_u64), lo = @bitcast(f64, 0xBD34_CA37_5A91_31D3_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_61E0_0000_0000_u64), hi = @bitcast(f64, 0xBFDE_FE92_E3BC_8000_u64), lo = @bitcast(f64, 0xBD25_BBC7_E440_1915_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_42C0_0000_0000_u64), hi = @bitcast(f64, 0xBFDE_7DD3_5E61_F000_u64), lo = @bitcast(f64, 0xBD33_D15A_29DD_5AB6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_2400_0000_0000_u64), hi = @bitcast(f64, 0xBFDD_FDEF_B29C_F000_u64), lo = @bitcast(f64, 0xBD05_C367_5F82_DA80_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF6_0580_0000_0000_u64), hi = @bitcast(f64, 0xBFDD_7E66_456A_3000_u64), lo = @bitcast(f64, 0x3D1F_CADA_197E_D2C2_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_E760_0000_0000_u64), hi = @bitcast(f64, 0xBFDC_FFC0_69B8_D000_u64), lo = @bitcast(f64, 0xBD35_7804_A2FE_C8D4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_C980_0000_0000_u64), hi = @bitcast(f64, 0xBFDC_817B_22E2_D000_u64), lo = @bitcast(f64, 0x3D37_6AFF_6C05_5F56_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_AC00_0000_0000_u64), hi = @bitcast(f64, 0xBFDC_0421_4498_B000_u64), lo = @bitcast(f64, 0xBD37_7A42_F5FC_4F1E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_8EE0_0000_0000_u64), hi = @bitcast(f64, 0xBFDB_87B7_7E25_B000_u64), lo = @bitcast(f64, 0xBD16_04D1_F349_92D4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_71E0_0000_0000_u64), hi = @bitcast(f64, 0xBFDB_0B2E_F85A_9000_u64), lo = @bitcast(f64, 0xBCF5_D040_8A3F_CE7E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_5560_0000_0000_u64), hi = @bitcast(f64, 0xBFDA_9027_9C04_5000_u64), lo = @bitcast(f64, 0x3D37_AAEE_872C_8239_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_3900_0000_0000_u64), hi = @bitcast(f64, 0xBFDA_1506_AEE3_C000_u64), lo = @bitcast(f64, 0x3D36_00D8_489A_E700_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_1D00_0000_0000_u64), hi = @bitcast(f64, 0xBFD9_9AE4_8AA5_3000_u64), lo = @bitcast(f64, 0xBD0E_6ED7_003D_FDF6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF5_0160_0000_0000_u64), hi = @bitcast(f64, 0xBFD9_21C6_018A_C000_u64), lo = @bitcast(f64, 0xBD33_3083_F9CB_F371_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_E5E0_0000_0000_u64), hi = @bitcast(f64, 0xBFD8_A895_2816_C000_u64), lo = @bitcast(f64, 0xBD34_0948_6AD2_E22C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_CAC0_0000_0000_u64), hi = @bitcast(f64, 0xBFD8_306E_BF51_D000_u64), lo = @bitcast(f64, 0x3D34_6FB3_236F_F4D4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_AFE0_0000_0000_u64), hi = @bitcast(f64, 0xBFD7_B8C8_D957_1000_u64), lo = @bitcast(f64, 0xBD3D_C7EB_ED8C_D992_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_9540_0000_0000_u64), hi = @bitcast(f64, 0xBFD7_41A6_37FC_B000_u64), lo = @bitcast(f64, 0x3D3F_B416_C01F_CFE6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_7AE0_0000_0000_u64), hi = @bitcast(f64, 0xBFD6_CB09_A313_C000_u64), lo = @bitcast(f64, 0xBD17_491F_75A7_9381_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_60C0_0000_0000_u64), hi = @bitcast(f64, 0xBFD6_54F5_E853_E000_u64), lo = @bitcast(f64, 0x3D36_71FE_E76B_1AB1_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_4700_0000_0000_u64), hi = @bitcast(f64, 0xBFD5_DFFF_91D3_4000_u64), lo = @bitcast(f64, 0xBD3F_544E_D390_BA96_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_2D60_0000_0000_u64), hi = @bitcast(f64, 0xBFD5_6B06_C4C2_3000_u64), lo = @bitcast(f64, 0x3D2C_A59B_280F_3A10_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF4_1420_0000_0000_u64), hi = @bitcast(f64, 0xBFD4_F732_8548_1000_u64), lo = @bitcast(f64, 0x3D03_52B3_403A_37C6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_FB00_0000_0000_u64), hi = @bitcast(f64, 0xBFD4_8360_2143_D000_u64), lo = @bitcast(f64, 0xBCE0_9C59_9A32_7932_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_E220_0000_0000_u64), hi = @bitcast(f64, 0xBFD4_1024_F12A_0000_u64), lo = @bitcast(f64, 0xBD3C_0EF5_4223_10EF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_C9A0_0000_0000_u64), hi = @bitcast(f64, 0xBFD3_9E19_35D6_7000_u64), lo = @bitcast(f64, 0xBD34_97EF_F8B5_99A2_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_B140_0000_0000_u64), hi = @bitcast(f64, 0xBFD3_2C15_F8B5_7000_u64), lo = @bitcast(f64, 0xBD0D_6EE2_E01D_9232_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_9920_0000_0000_u64), hi = @bitcast(f64, 0xBFD2_BAB2_CBE9_E000_u64), lo = @bitcast(f64, 0xBD38_7A3A_1D9F_19E6_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_8140_0000_0000_u64), hi = @bitcast(f64, 0xBFD2_49F2_ADA0_3000_u64), lo = @bitcast(f64, 0xBD2A_7809_FEB5_9650_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_6980_0000_0000_u64), hi = @bitcast(f64, 0xBFD1_D940_6C90_1000_u64), lo = @bitcast(f64, 0x3D35_7251_82B0_7F9B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_5220_0000_0000_u64), hi = @bitcast(f64, 0xBFD1_69CE_C0AF_7000_u64), lo = @bitcast(f64, 0xBCC3_8B63_34C2_7379_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_3AE0_0000_0000_u64), hi = @bitcast(f64, 0xBFD0_FA6F_94F9_A000_u64), lo = @bitcast(f64, 0xBD0F_4037_91A0_E1D7_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_23E0_0000_0000_u64), hi = @bitcast(f64, 0xBFD0_8BBE_2EF3_8000_u64), lo = @bitcast(f64, 0xBD3E_2009_01CE_23C3_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF3_0D20_0000_0000_u64), hi = @bitcast(f64, 0xBFD0_1DBD_A435_0000_u64), lo = @bitcast(f64, 0xBD33_E38E_5F9A_C511_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_F680_0000_0000_u64), hi = @bitcast(f64, 0xBFCF_5FAA_7E71_A000_u64), lo = @bitcast(f64, 0xBD3D_1576_20C5_52C2_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_E020_0000_0000_u64), hi = @bitcast(f64, 0xBFCE_8544_F94F_8000_u64), lo = @bitcast(f64, 0x3D26_2B88_8B37_85AE_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_CA00_0000_0000_u64), hi = @bitcast(f64, 0xBFCD_AC50_FE6D_4000_u64), lo = @bitcast(f64, 0xBD2B_6484_BB8F_2009_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_B400_0000_0000_u64), hi = @bitcast(f64, 0xBFCC_D398_E83E_8000_u64), lo = @bitcast(f64, 0xBD05_F5CD_E492_C839_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_9E40_0000_0000_u64), hi = @bitcast(f64, 0xBFCB_FC5C_1D5B_E000_u64), lo = @bitcast(f64, 0xBD27_8490_0E42_B538_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_88C0_0000_0000_u64), hi = @bitcast(f64, 0xBFCB_26A0_FB84_0000_u64), lo = @bitcast(f64, 0x3D26_9198_5B82_5921_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_7360_0000_0000_u64), hi = @bitcast(f64, 0xBFCA_512D_A206_E000_u64), lo = @bitcast(f64, 0x3D37_273F_C735_47B9_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_5E20_0000_0000_u64), hi = @bitcast(f64, 0xBFC9_7C04_2A9F_0000_u64), lo = @bitcast(f64, 0xBD12_8E5F_F1B8_34CA_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_4920_0000_0000_u64), hi = @bitcast(f64, 0xBFC8_A869_E02B_2000_u64), lo = @bitcast(f64, 0xBD3B_1121_D61D_853C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_3460_0000_0000_u64), hi = @bitcast(f64, 0xBFC7_D665_3FD1_6000_u64), lo = @bitcast(f64, 0xBD2A_E583_8420_ED06_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_1FC0_0000_0000_u64), hi = @bitcast(f64, 0xBFC7_04B6_C17F_2000_u64), lo = @bitcast(f64, 0x3D3D_8AFF_2552_5223_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF2_0B40_0000_0000_u64), hi = @bitcast(f64, 0xBFC6_3360_9CB6_4000_u64), lo = @bitcast(f64, 0xBD33_F125_177E_C11D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_F700_0000_0000_u64), hi = @bitcast(f64, 0xBFC5_63AD_FF6B_2000_u64), lo = @bitcast(f64, 0x3D17_BE47_C35E_E9E4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_E2E0_0000_0000_u64), hi = @bitcast(f64, 0xBFC4_945B_227F_8000_u64), lo = @bitcast(f64, 0xBD32_5AC7_C389_AC79_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_CF00_0000_0000_u64), hi = @bitcast(f64, 0xBFC3_C6B6_2529_C000_u64), lo = @bitcast(f64, 0x3D3A_5A9E_FAD2_8148_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_BB40_0000_0000_u64), hi = @bitcast(f64, 0xBFC2_F978_6AD2_E000_u64), lo = @bitcast(f64, 0xBD3B_5188_C248_3623_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_A7C0_0000_0000_u64), hi = @bitcast(f64, 0xBFC2_2DF3_0274_6000_u64), lo = @bitcast(f64, 0xBD30_48E3_C250_5D3D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_9460_0000_0000_u64), hi = @bitcast(f64, 0xBFC1_62DC_7A5E_4000_u64), lo = @bitcast(f64, 0x3D00_7CC0_637C_CC2C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_8120_0000_0000_u64), hi = @bitcast(f64, 0xBFC0_9837_39F5_E000_u64), lo = @bitcast(f64, 0x3CD6_A123_9537_2CF4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_6E00_0000_0000_u64), hi = @bitcast(f64, 0xBFBF_9C0B_5C56_C000_u64), lo = @bitcast(f64, 0x3D16_5BE2_42D4_ED4B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_5B20_0000_0000_u64), hi = @bitcast(f64, 0xBFBE_0B3D_88DC_8000_u64), lo = @bitcast(f64, 0x3D24_CE83_E8AF_EC1F_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_4860_0000_0000_u64), hi = @bitcast(f64, 0xBFBC_7B66_BE0E_C000_u64), lo = @bitcast(f64, 0xBD3C_E8BC_9566_D2C3_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_35C0_0000_0000_u64), hi = @bitcast(f64, 0xBFBA_EC8B_FAF6_4000_u64), lo = @bitcast(f64, 0xBD3D_13CB_ABEA_0E44_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_2360_0000_0000_u64), hi = @bitcast(f64, 0xBFB9_6163_E685_0000_u64), lo = @bitcast(f64, 0xBD2A_06C4_CEA4_85DD_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF1_1120_0000_0000_u64), hi = @bitcast(f64, 0xBFB7_D747_C02A_0000_u64), lo = @bitcast(f64, 0x3D3E_5541_63A8_1036_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_FF00_0000_0000_u64), hi = @bitcast(f64, 0xBFB6_4E3C_AA93_0000_u64), lo = @bitcast(f64, 0xBD31_AAD2_031E_3ECB_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_ED00_0000_0000_u64), hi = @bitcast(f64, 0xBFB4_C647_D2EA_8000_u64), lo = @bitcast(f64, 0xBCEB_43C4_115C_4FB8_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_DB20_0000_0000_u64), hi = @bitcast(f64, 0xBFB3_3F6E_70C8_0000_u64), lo = @bitcast(f64, 0x3D38_03D0_FC14_0697_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_C980_0000_0000_u64), hi = @bitcast(f64, 0xBFB1_BC75_CF5A_8000_u64), lo = @bitcast(f64, 0x3D14_126F_630B_E345_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_B7E0_0000_0000_u64), hi = @bitcast(f64, 0xBFB0_37E6_0EB1_C000_u64), lo = @bitcast(f64, 0xBD3F_4512_B6BD_A374_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_A680_0000_0000_u64), hi = @bitcast(f64, 0xBFAD_6E8E_F48F_8000_u64), lo = @bitcast(f64, 0xBD38_293C_5176_5DBD_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_9540_0000_0000_u64), hi = @bitcast(f64, 0xBFAA_6FBE_D768_0000_u64), lo = @bitcast(f64, 0xBD2B_1C66_DB7C_D725_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_8420_0000_0000_u64), hi = @bitcast(f64, 0xBFA7_7366_9F49_0000_u64), lo = @bitcast(f64, 0xBD2D_29D2_3356_BAB3_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_7320_0000_0000_u64), hi = @bitcast(f64, 0xBFA4_7991_391E_8000_u64), lo = @bitcast(f64, 0xBD3F_EE39_CC9D_8FDF_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_6240_0000_0000_u64), hi = @bitcast(f64, 0xBFA1_8249_A537_0000_u64), lo = @bitcast(f64, 0x3D37_C9E5_4041_5969_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_51A0_0000_0000_u64), hi = @bitcast(f64, 0xBF9D_2686_E227_0000_u64), lo = @bitcast(f64, 0xBD2E_4CFE_8F12_241A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_4100_0000_0000_u64), hi = @bitcast(f64, 0xBF97_427D_317B_0000_u64), lo = @bitcast(f64, 0x3D31_FE1D_69F8_9ED8_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_30A0_0000_0000_u64), hi = @bitcast(f64, 0xBF91_6F3A_120C_0000_u64), lo = @bitcast(f64, 0xBD28_C19A_9B36_74BD_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_2040_0000_0000_u64), hi = @bitcast(f64, 0xBF87_2C1F_4CF0_0000_u64), lo = @bitcast(f64, 0xBD2B_4934_580F_E573_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_1020_0000_0000_u64), hi = @bitcast(f64, 0xBF77_37C0_D1E4_0000_u64), lo = @bitcast(f64, 0xBD11_300C_CF6E_33B0_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FF0_0000_0000_0000_u64), hi = @bitcast(f64, 0x0000_0000_0000_0000_u64), lo = @bitcast(f64, 0x0000_0000_0000_0000_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_C080_0000_0000_u64), hi = @bitcast(f64, 0x3F86_FDF4_61D2_0000_u64), lo = @bitcast(f64, 0x3D3C_9EFC_46D9_F6F7_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_8200_0000_0000_u64), hi = @bitcast(f64, 0x3F96_E625_317B_0000_u64), lo = @bitcast(f64, 0xBD35_81E3_3753_D649_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_4460_0000_0000_u64), hi = @bitcast(f64, 0x3FA1_1D56_8F79_8000_u64), lo = @bitcast(f64, 0x3D33_4657_35D4_894A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEF_07C0_0000_0000_u64), hi = @bitcast(f64, 0x3FA6_BB01_A01F_0000_u64), lo = @bitcast(f64, 0x3D3C_995E_7439_DB71_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_CC00_0000_0000_u64), hi = @bitcast(f64, 0x3FAC_4EB3_635D_0000_u64), lo = @bitcast(f64, 0xBD25_F9B5_08D4_A7DA_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_9140_0000_0000_u64), hi = @bitcast(f64, 0x3FB0_EA8B_8033_C000_u64), lo = @bitcast(f64, 0xBD0E_8686_BD0E_41A4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_5740_0000_0000_u64), hi = @bitcast(f64, 0x3FB3_A9F0_62A9_0000_u64), lo = @bitcast(f64, 0x3D30_11EF_2E15_5A44_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEE_1E20_0000_0000_u64), hi = @bitcast(f64, 0x3FB6_63DF_E582_8000_u64), lo = @bitcast(f64, 0xBD39_6AD2_BA29_F838_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_E5E0_0000_0000_u64), hi = @bitcast(f64, 0x3FB9_1830_E69B_4000_u64), lo = @bitcast(f64, 0x3D25_A174_D7ED_0E6A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_AE60_0000_0000_u64), hi = @bitcast(f64, 0x3FBB_C848_05FF_8000_u64), lo = @bitcast(f64, 0x3D30_8FE8_43A8_5091_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_77C0_0000_0000_u64), hi = @bitcast(f64, 0x3FBE_7272_E1DC_C000_u64), lo = @bitcast(f64, 0xBD27_455B_7331_768E_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_41E0_0000_0000_u64), hi = @bitcast(f64, 0x3FC0_8C0D_87C1_A000_u64), lo = @bitcast(f64, 0x3D3C_3C5B_609A_22CE_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FED_0CC0_0000_0000_u64), hi = @bitcast(f64, 0x3FC1_DC8F_3A33_E000_u64), lo = @bitcast(f64, 0xBD35_4CE6_A925_1766_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_D860_0000_0000_u64), hi = @bitcast(f64, 0x3FC3_2AAD_4AA7_4000_u64), lo = @bitcast(f64, 0xBD35_208B_D369_1438_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_A4C0_0000_0000_u64), hi = @bitcast(f64, 0x3FC4_7656_4C74_2000_u64), lo = @bitcast(f64, 0xBD11_E306_DB23_847C_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_71C0_0000_0000_u64), hi = @bitcast(f64, 0x3FC5_C048_6490_6000_u64), lo = @bitcast(f64, 0x3D28_C5D4_7E5F_3668_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_3F80_0000_0000_u64), hi = @bitcast(f64, 0x3FC7_07A4_EF78_8000_u64), lo = @bitcast(f64, 0xBCEE_4569_B886_41F5_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEC_0E00_0000_0000_u64), hi = @bitcast(f64, 0x3FC8_4C59_FAC3_A000_u64), lo = @bitcast(f64, 0xBD39_4659_5C9D_6B11_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_DD20_0000_0000_u64), hi = @bitcast(f64, 0x3FC9_8F29_7E0A_C000_u64), lo = @bitcast(f64, 0x3D22_2D27_893B_2532_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_AD00_0000_0000_u64), hi = @bitcast(f64, 0x3FCA_CF30_032B_E000_u64), lo = @bitcast(f64, 0x3D2E_3733_DEBF_9166_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_7D60_0000_0000_u64), hi = @bitcast(f64, 0x3FCC_0E09_09BA_0000_u64), lo = @bitcast(f64, 0xBD34_A0B6_6D65_6588_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_4E80_0000_0000_u64), hi = @bitcast(f64, 0x3FCD_49F9_D6D6_6000_u64), lo = @bitcast(f64, 0x3D30_B557_C2A1_2D2A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEB_2040_0000_0000_u64), hi = @bitcast(f64, 0x3FCE_83C9_8A2D_2000_u64), lo = @bitcast(f64, 0xBD37_AA14_5DE5_CE1B_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_F280_0000_0000_u64), hi = @bitcast(f64, 0x3FCF_BC44_E397_0000_u64), lo = @bitcast(f64, 0xBD30_980D_AF33_5791_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_C580_0000_0000_u64), hi = @bitcast(f64, 0x3FD0_78D4_0936_E000_u64), lo = @bitcast(f64, 0x3D38_F1F6_0812_5903_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_98E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD1_133D_3C17_9000_u64), lo = @bitcast(f64, 0x3D2C_4DAF_3B59_6FA5_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_6D00_0000_0000_u64), hi = @bitcast(f64, 0x3FD1_AC0B_77E3_F000_u64), lo = @bitcast(f64, 0x3D3F_9710_0B04_7EA4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_41A0_0000_0000_u64), hi = @bitcast(f64, 0x3FD2_4416_185B_C000_u64), lo = @bitcast(f64, 0x3D3B_FB3A_8E2C_0ABD_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FEA_16E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD2_DAE6_6D1B_C000_u64), lo = @bitcast(f64, 0x3D3C_9BC1_A25C_75BB_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_EC80_0000_0000_u64), hi = @bitcast(f64, 0x3FD3_7158_BE94_1000_u64), lo = @bitcast(f64, 0xBD27_A4BA_F470_2C84_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_C2E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD4_0611_929F_3000_u64), lo = @bitcast(f64, 0xBD39_DFA4_863B_17A0_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_99A0_0000_0000_u64), hi = @bitcast(f64, 0x3FD4_9A61_3688_A000_u64), lo = @bitcast(f64, 0xBD3B_E04C_AE2D_F2D0_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_70E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD5_2DD0_04EE_2000_u64), lo = @bitcast(f64, 0x3D02_AA29_3F0E_448D_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_48C0_0000_0000_u64), hi = @bitcast(f64, 0x3FD5_BFE3_6782_9000_u64), lo = @bitcast(f64, 0xBD2A_2A8F_0856_0A95_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE9_2100_0000_0000_u64), hi = @bitcast(f64, 0x3FD6_517E_9473_9000_u64), lo = @bitcast(f64, 0xBD07_5D7D_DC59_83BC_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_F9C0_0000_0000_u64), hi = @bitcast(f64, 0x3FD6_E227_92EF_1000_u64), lo = @bitcast(f64, 0x3D31_4F24_0E7E_9039_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_D300_0000_0000_u64), hi = @bitcast(f64, 0x3FD7_71D8_7FD1_0000_u64), lo = @bitcast(f64, 0x3D25_8AAF_31D3_6EDC_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_ACC0_0000_0000_u64), hi = @bitcast(f64, 0x3FD8_008B_6B29_7000_u64), lo = @bitcast(f64, 0x3D16_05B8_8CCA_D976_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_86E0_0000_0000_u64), hi = @bitcast(f64, 0x3FD8_8EB2_CF80_9000_u64), lo = @bitcast(f64, 0x3D15_F439_FC50_EDD4_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_6180_0000_0000_u64), hi = @bitcast(f64, 0x3FD9_1BD1_9E69_6000_u64), lo = @bitcast(f64, 0xBD12_2608_D849_CCC7_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_3CA0_0000_0000_u64), hi = @bitcast(f64, 0x3FD9_A7E1_C337_7000_u64), lo = @bitcast(f64, 0x3D1A_33C2_4E68_5993_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE8_1820_0000_0000_u64), hi = @bitcast(f64, 0x3FDA_3357_BE96_A000_u64), lo = @bitcast(f64, 0x3D2F_DB56_F369_9277_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_F400_0000_0000_u64), hi = @bitcast(f64, 0x3FDA_BE2F_8EC9_6000_u64), lo = @bitcast(f64, 0x3D3C_7731_90E2_CC83_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_D060_0000_0000_u64), hi = @bitcast(f64, 0x3FDB_47E9_148F_A000_u64), lo = @bitcast(f64, 0x3D18_5D72_9B3B_93B5_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_AD20_0000_0000_u64), hi = @bitcast(f64, 0x3FDB_D0FA_D938_7000_u64), lo = @bitcast(f64, 0x3D22_00DA_11C4_821A_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_8A40_0000_0000_u64), hi = @bitcast(f64, 0x3FDC_5960_BA6E_2000_u64), lo = @bitcast(f64, 0xBD38_9684_D268_FC03_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_67E0_0000_0000_u64), hi = @bitcast(f64, 0x3FDC_E098_4EED_4000_u64), lo = @bitcast(f64, 0xBD33_28E7_9638_7395_u64) },
+    LogEntryF64{ invc = @bitcast(f64, 0x3FE7_45E0_0000_0000_u64), hi = @bitcast(f64, 0x3FDD_671A_2B12_7000_u64), lo = @bitcast(f64, 0x3D36_E9E8_E47C_B741_u64) },
+};

@@ -94,6 +94,9 @@ let TRIG_PIO2_3: f64 = @bitcast(f64, 0x3BA3_198A_2E00_0000_u64);
 @internal
 let TRIG_PIO2_3T: f64 = @bitcast(f64, 0x397B_839A_2520_49C1_u64);
 
+@internal
+let TRIG_MAGIC_SHIFT: f64 = @bitcast(f64, 0x4338_0000_0000_0000_u64);
+
 // sin / cos / tan kernel polynomial coefficients
 @internal
 let SIN_S1: f64 = @bitcast(f64, 0xBFC5_5555_5555_5549_u64);
@@ -395,52 +398,25 @@ func rem_pio2_payne_hanek(ax: f64): RemPio2F64 {
     return RemPio2F64{ q = *q, hi = y_dd.hi, lo = y_dd.lo };
 }
 
-// Reduce any finite x into quadrant q (mod 4) and remainder hi + lo in [-pi/4, pi/4].
-@internal
-func rem_pio2_f64(x: f64): RemPio2F64 {
-    let ax = f64::abs(x);
-    let neg_x = f64::is_sign_negative(x);
-
-    // Fast medium-range Cody-Waite path for pi/4 < |x| < 2^19 * pi/2.
-    if (ax < 823549.6645826428_f64) {
-        let fn_val = round_even_f64(ax * FRAC_2_PI_F64);
-        let n = @ftoi(i32, fn_val);
-        let r = var ax - fn_val * TRIG_PIO2_1;
-        let w = var fn_val * TRIG_PIO2_1T;
-        let y0 = var *r - *w;
-        let y1 = var (*r - *y0) - *w;
-
-        // If significant cancellation occurred, perform 2nd/3rd Cody-Waite steps.
-        let er = @itoi(i32, (@bitcast(u64, ax) >> 52u) & 0x7FF_u64);
-        let ey = @itoi(i32, (@bitcast(u64, *y0) >> 52u) & 0x7FF_u64);
-        if (er - ey > 16_i32) {
-            let t = *r;
-            set w = fn_val * TRIG_PIO2_2;
-            set r = t - *w;
-            let w2 = fn_val * TRIG_PIO2_2T - ((t - *r) - *w);
-            set y0 = *r - w2;
-            set y1 = (*r - *y0) - w2;
-            let ey2 = @itoi(i32, (@bitcast(u64, *y0) >> 52u) & 0x7FF_u64);
-            if (er - ey2 > 49_i32) {
-                let t2 = *r;
-                set w = fn_val * TRIG_PIO2_3;
-                set r = t2 - *w;
-                let w3 = fn_val * TRIG_PIO2_3T - ((t2 - *r) - *w);
-                set y0 = *r - w3;
-                set y1 = (*r - *y0) - w3;
-            }
-        }
-        if (neg_x) {
-            return RemPio2F64{ q = (-n) & 3_i32, hi = -*y0, lo = -*y1 };
-        }
-        return RemPio2F64{ q = n & 3_i32, hi = *y0, lo = *y1 };
+// Signed 2nd/3rd Cody-Waite cancellation fallback (cold path for x near multiples of pi/2).
+@internal @cold @noinline
+func rem_pio2_cw_cancel(ax: u64, fn_val: f64, r_in: f64): DdF64 {
+    let t = r_in;
+    let w = var fn_val * TRIG_PIO2_2;
+    let r = var t - *w;
+    let w2 = fn_val * TRIG_PIO2_2T - ((t - *r) - *w);
+    let y0 = var *r - w2;
+    let y1 = var (*r - *y0) - w2;
+    let ay0 = @bitcast(u64, *y0) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (@bitcast(i64, ax) - @bitcast(i64, ay0) > 0x0310_0000_0000_0000_i64) {
+        let t2 = *r;
+        set w = fn_val * TRIG_PIO2_3;
+        set r = t2 - *w;
+        let w3 = fn_val * TRIG_PIO2_3T - ((t2 - *r) - *w);
+        set y0 = *r - w3;
+        set y1 = (*r - *y0) - w3;
     }
-
-    let ph = rem_pio2_payne_hanek(ax);
-    if (neg_x) {
-        return RemPio2F64{ q = (-ph.q) & 3_i32, hi = -ph.hi, lo = -ph.lo };
-    }
-    return ph;
+    return DdF64{ hi = *y0, lo = *y1 };
 }
 
 // =========================================================================
@@ -448,77 +424,71 @@ func rem_pio2_f64(x: f64): RemPio2F64 {
 // =========================================================================
 
 @internal
+func eval_sincos_estrin_f64(y0: f64, y1: f64): SincosF64 {
+    let z = y0 * y0;
+    let vz = Simd$[f64, 2u]::splat(z);
+    let vz2 = Simd$[f64, 2u]::mul(vz, vz);
+    let vz4 = Simd$[f64, 2u]::mul(vz2, vz2);
+    let p0 = Simd$[f64, 2u]::mul_add(
+        vz,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S2, COS_C2 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S1, COS_C1 })
+    );
+    let p1 = Simd$[f64, 2u]::mul_add(
+        vz,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S4, COS_C4 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S3, COS_C3 })
+    );
+    let p2 = Simd$[f64, 2u]::mul_add(
+        vz,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S6, COS_C6 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S5, COS_C5 })
+    );
+    let poly = Simd$[f64, 2u]::mul_add(vz4, p2, Simd$[f64, 2u]::mul_add(vz2, p1, p0));
+    let p_sin = Simd$[f64, 2u]::extract(poly, 0u);
+    let p_cos = Simd$[f64, 2u]::extract(poly, 1u);
+    let v = z * y0;
+    let hz = 0.5_f64 * z;
+    let s_val = y0 + (Intrinsics::mul_add_f64(v, p_sin, y1) - hz * y1);
+    let w1 = 1.0_f64 - hz;
+    let c_val = w1 + (((1.0_f64 - w1) - hz) + Intrinsics::mul_add_f64(z * z, p_cos, -y0 * y1));
+    return SincosF64{ sin = s_val, cos = c_val };
+}
+
+@internal
+func select_trig_f64(sc: SincosF64, q: u64): f64 {
+    let mask = 0_u64 - (q & 1_u64);
+    let bs = @bitcast(u64, sc.sin);
+    let bc = @bitcast(u64, sc.cos);
+    let bits = (bs ^ ((bs ^ bc) & mask)) ^ ((q & 2_u64) << 62u);
+    return @bitcast(f64, bits);
+}
+
+@internal
 func k_sin_f64(x: f64, y: f64): f64 {
     let z = x * x;
-    let r = Intrinsics::mul_add_f64(
-        z,
-        Intrinsics::mul_add_f64(
-            z,
-            Intrinsics::mul_add_f64(
-                z,
-                Intrinsics::mul_add_f64(z, SIN_S6, SIN_S5),
-                SIN_S4
-            ),
-            SIN_S3
-        ),
-        SIN_S2
-    );
+    let z2 = z * z;
+    let z4 = z2 * z2;
+    let p0 = Intrinsics::mul_add_f64(z, SIN_S2, SIN_S1);
+    let p1 = Intrinsics::mul_add_f64(z, SIN_S4, SIN_S3);
+    let p2 = Intrinsics::mul_add_f64(z, SIN_S6, SIN_S5);
+    let p_sin = Intrinsics::mul_add_f64(z4, p2, Intrinsics::mul_add_f64(z2, p1, p0));
     let v = z * x;
-    if (y == 0.0_f64) {
-        return Intrinsics::mul_add_f64(v, Intrinsics::mul_add_f64(z, r, SIN_S1), x);
-    }
-    return x - ((z * (0.5_f64 * y - v * r) - y) - v * SIN_S1);
+    return x + (Intrinsics::mul_add_f64(v, p_sin, y) - 0.5_f64 * z * y);
 }
 
 @internal
 func k_cos_f64(x: f64, y: f64): f64 {
     let z = x * x;
-    let r = z * Intrinsics::mul_add_f64(
-        z,
-        Intrinsics::mul_add_f64(
-            z,
-            Intrinsics::mul_add_f64(
-                z,
-                Intrinsics::mul_add_f64(
-                    z,
-                    Intrinsics::mul_add_f64(z, COS_C6, COS_C5),
-                    COS_C4
-                ),
-                COS_C3
-            ),
-            COS_C2
-        ),
-        COS_C1
-    );
+    let z2 = z * z;
+    let z4 = z2 * z2;
+    let p0 = Intrinsics::mul_add_f64(z, COS_C2, COS_C1);
+    let p1 = Intrinsics::mul_add_f64(z, COS_C4, COS_C3);
+    let p2 = Intrinsics::mul_add_f64(z, COS_C6, COS_C5);
+    let p_cos = Intrinsics::mul_add_f64(z4, p2, Intrinsics::mul_add_f64(z2, p1, p0));
     let hz = 0.5_f64 * z;
     let w1 = 1.0_f64 - hz;
-    return w1 + (((1.0_f64 - w1) - hz) + (z * r - x * y));
-}
-
-@internal
-func k_sincos_f64(x: f64, y: f64): SincosF64 {
-    let z = x * x;
-    let vz = Simd$[f64, 2u]::splat(z);
-    let p = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ 0.0_f64, COS_C6 });
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S6, COS_C5 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S5, COS_C4 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S4, COS_C3 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S3, COS_C2 }));
-    set p = Simd$[f64, 2u]::mul_add(vz, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ SIN_S2, COS_C1 }));
-
-    let r_sin = Simd$[f64, 2u]::extract(*p, 0u);
-    let r_cos = z * Simd$[f64, 2u]::extract(*p, 1u);
-    let v = z * x;
-    let s_val = var 0.0_f64;
-    if (y == 0.0_f64) {
-        set s_val = Intrinsics::mul_add_f64(v, Intrinsics::mul_add_f64(z, r_sin, SIN_S1), x);
-    } else {
-        set s_val = x - ((z * (0.5_f64 * y - v * r_sin) - y) - v * SIN_S1);
-    }
-    let hz = 0.5_f64 * z;
-    let w1 = 1.0_f64 - hz;
-    let c_val = w1 + (((1.0_f64 - w1) - hz) + (z * r_cos - x * y));
-    return SincosF64{ sin = *s_val, cos = c_val };
+    return w1 + (((1.0_f64 - w1) - hz) + Intrinsics::mul_add_f64(z2, p_cos, -x * y));
 }
 
 @internal
@@ -544,14 +514,26 @@ func k_tan_f64(x: f64, y: f64, odd: bool): f64 {
     let z = *rx * *rx;
     let w = z * z;
     let vw = Simd$[f64, 2u]::splat(w);
-    let p = var Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T11, TAN_T12 });
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T9, TAN_T10 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T7, TAN_T8 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T5, TAN_T6 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T3, TAN_T4 }));
-    set p = Simd$[f64, 2u]::mul_add(vw, *p, Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T1, TAN_T2 }));
-    let r = Simd$[f64, 2u]::extract(*p, 0u);
-    let v = z * Simd$[f64, 2u]::extract(*p, 1u);
+    let vw2 = Simd$[f64, 2u]::mul(vw, vw);
+    let vw4 = Simd$[f64, 2u]::mul(vw2, vw2);
+    let p0 = Simd$[f64, 2u]::mul_add(
+        vw,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T3, TAN_T4 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T1, TAN_T2 })
+    );
+    let p1 = Simd$[f64, 2u]::mul_add(
+        vw,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T7, TAN_T8 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T5, TAN_T6 })
+    );
+    let p2 = Simd$[f64, 2u]::mul_add(
+        vw,
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T11, TAN_T12 }),
+        Simd$[f64, 2u]::from_array(Array$[f64, 2u]{ TAN_T9, TAN_T10 })
+    );
+    let p = Simd$[f64, 2u]::mul_add(vw4, p2, Simd$[f64, 2u]::mul_add(vw2, p1, p0));
+    let r = Simd$[f64, 2u]::extract(p, 0u);
+    let v = z * Simd$[f64, 2u]::extract(p, 1u);
     let s = z * *rx;
     let r_adj = *ry + z * (s * (r + v) + *ry) + s * TAN_T0;
     let w_sum = *rx + r_adj;
@@ -581,106 +563,200 @@ func k_tan_f64(x: f64, y: f64, odd: bool): f64 {
 }
 
 // =========================================================================
+// Cold slow paths for tiny (< 2^-27), huge (>= 823549.5), Inf, and NaN
+// =========================================================================
+
+@internal @cold @noinline
+func sin_f64_slow(x: f64): f64 {
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax < 0x3E40_0000_0000_0000_u64) {
+        return x;
+    }
+    if (ax >= 0x7FF0_0000_0000_0000_u64) {
+        return f64::NAN;
+    }
+    let ph = rem_pio2_payne_hanek(f64::abs(x));
+    let q = var ph.q;
+    let hi = var ph.hi;
+    let lo = var ph.lo;
+    if (f64::is_sign_negative(x)) {
+        set q = (-*q) & 3_i32;
+        set hi = -*hi;
+        set lo = -*lo;
+    }
+    let sc = eval_sincos_estrin_f64(*hi, *lo);
+    return select_trig_f64(sc, @itoi(u64, *q));
+}
+
+@internal @cold @noinline
+func cos_f64_slow(x: f64): f64 {
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax < 0x3E40_0000_0000_0000_u64) {
+        return 1.0_f64;
+    }
+    if (ax >= 0x7FF0_0000_0000_0000_u64) {
+        return f64::NAN;
+    }
+    let ph = rem_pio2_payne_hanek(f64::abs(x));
+    let q = var ph.q;
+    let hi = var ph.hi;
+    let lo = var ph.lo;
+    if (f64::is_sign_negative(x)) {
+        set q = (-*q) & 3_i32;
+        set hi = -*hi;
+        set lo = -*lo;
+    }
+    let sc = eval_sincos_estrin_f64(*hi, *lo);
+    return select_trig_f64(sc, @itoi(u64, (*q + 1_i32) & 3_i32));
+}
+
+@internal @cold @noinline
+func sincos_f64_slow(x: f64): SincosF64 {
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax < 0x3E40_0000_0000_0000_u64) {
+        return SincosF64{ sin = x, cos = 1.0_f64 };
+    }
+    if (ax >= 0x7FF0_0000_0000_0000_u64) {
+        return SincosF64{ sin = f64::NAN, cos = f64::NAN };
+    }
+    let ph = rem_pio2_payne_hanek(f64::abs(x));
+    let q = var ph.q;
+    let hi = var ph.hi;
+    let lo = var ph.lo;
+    if (f64::is_sign_negative(x)) {
+        set q = (-*q) & 3_i32;
+        set hi = -*hi;
+        set lo = -*lo;
+    }
+    let sc = eval_sincos_estrin_f64(*hi, *lo);
+    let qu = @itoi(u64, *q);
+    return SincosF64{
+        sin = select_trig_f64(sc, qu),
+        cos = select_trig_f64(sc, qu + 1_u64),
+    };
+}
+
+@internal @cold @noinline
+func tan_f64_slow(x: f64): f64 {
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax < 0x3E40_0000_0000_0000_u64) {
+        return x;
+    }
+    if (ax >= 0x7FF0_0000_0000_0000_u64) {
+        return f64::NAN;
+    }
+    let ph = rem_pio2_payne_hanek(f64::abs(x));
+    let q = var ph.q;
+    let hi = var ph.hi;
+    let lo = var ph.lo;
+    if (f64::is_sign_negative(x)) {
+        set q = (-*q) & 3_i32;
+        set hi = -*hi;
+        set lo = -*lo;
+    }
+    return k_tan_f64(*hi, *lo, (*q & 1_i32) != 0_i32);
+}
+
+// =========================================================================
 // Primary trig functions (sin / cos / sincos / tan / sinpi / cospi)
 // =========================================================================
 
 /// 计算正弦 `sin(x)`（`x` 为弧度，任意有限大值均经 Payne-Hanek 精确归约）。
 @public
 func sin_f64(x: f64): f64 {
-    if (f64::is_nan(x) || f64::is_infinite(x)) {
-        return f64::NAN;
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax - 0x3E40_0000_0000_0000_u64 >= 0x4129_21FB_0000_0000_u64 - 0x3E40_0000_0000_0000_u64) {
+        return sin_f64_slow(x);
     }
-    let ax = f64::abs(x);
-    if (ax <= TRIG_PIO4_HI) {
-        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
-            // |x| < 2^-27: sin(x) == x (also preserves ±0.0).
-            return x;
-        }
-        return k_sin_f64(x, 0.0_f64);
+    let z = Intrinsics::mul_add_f64(x, FRAC_2_PI_F64, TRIG_MAGIC_SHIFT);
+    let ki = @bitcast(u64, z);
+    let fn_val = z - TRIG_MAGIC_SHIFT;
+    let r = Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_1, x);
+    let w = fn_val * TRIG_PIO2_1T;
+    let y0 = var r - w;
+    let y1 = var (r - *y0) - w;
+    let ay0 = @bitcast(u64, *y0) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (@bitcast(i64, ax) - @bitcast(i64, ay0) > 0x0100_0000_0000_0000_i64) {
+        let fixed = rem_pio2_cw_cancel(ax, fn_val, r);
+        set y0 = fixed.hi;
+        set y1 = fixed.lo;
     }
-    let rem = rem_pio2_f64(x);
-    if (rem.q == 0_i32) {
-        return k_sin_f64(rem.hi, rem.lo);
-    }
-    if (rem.q == 1_i32) {
-        return k_cos_f64(rem.hi, rem.lo);
-    }
-    if (rem.q == 2_i32) {
-        return -k_sin_f64(rem.hi, rem.lo);
-    }
-    return -k_cos_f64(rem.hi, rem.lo);
+    let sc = eval_sincos_estrin_f64(*y0, *y1);
+    return select_trig_f64(sc, ki);
 }
 
 /// 计算余弦 `cos(x)`（`x` 为弧度，任意有限大值均经 Payne-Hanek 精确归约）。
 @public
 func cos_f64(x: f64): f64 {
-    if (f64::is_nan(x) || f64::is_infinite(x)) {
-        return f64::NAN;
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax - 0x3E40_0000_0000_0000_u64 >= 0x4129_21FB_0000_0000_u64 - 0x3E40_0000_0000_0000_u64) {
+        return cos_f64_slow(x);
     }
-    let ax = f64::abs(x);
-    if (ax <= TRIG_PIO4_HI) {
-        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
-            return 1.0_f64;
-        }
-        return k_cos_f64(x, 0.0_f64);
+    let z = Intrinsics::mul_add_f64(x, FRAC_2_PI_F64, TRIG_MAGIC_SHIFT);
+    let ki = @bitcast(u64, z);
+    let fn_val = z - TRIG_MAGIC_SHIFT;
+    let r = Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_1, x);
+    let w = fn_val * TRIG_PIO2_1T;
+    let y0 = var r - w;
+    let y1 = var (r - *y0) - w;
+    let ay0 = @bitcast(u64, *y0) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (@bitcast(i64, ax) - @bitcast(i64, ay0) > 0x0100_0000_0000_0000_i64) {
+        let fixed = rem_pio2_cw_cancel(ax, fn_val, r);
+        set y0 = fixed.hi;
+        set y1 = fixed.lo;
     }
-    let rem = rem_pio2_f64(x);
-    if (rem.q == 0_i32) {
-        return k_cos_f64(rem.hi, rem.lo);
-    }
-    if (rem.q == 1_i32) {
-        return -k_sin_f64(rem.hi, rem.lo);
-    }
-    if (rem.q == 2_i32) {
-        return -k_cos_f64(rem.hi, rem.lo);
-    }
-    return k_sin_f64(rem.hi, rem.lo);
+    let sc = eval_sincos_estrin_f64(*y0, *y1);
+    return select_trig_f64(sc, ki + 1_u64);
 }
 
 /// 一次归约同时计算 `sin(x)` 与 `cos(x)`（`x` 为弧度）。
 @public
 func sincos_f64(x: f64): SincosF64 {
-    if (f64::is_nan(x) || f64::is_infinite(x)) {
-        return SincosF64{ sin = f64::NAN, cos = f64::NAN };
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax - 0x3E40_0000_0000_0000_u64 >= 0x4129_21FB_0000_0000_u64 - 0x3E40_0000_0000_0000_u64) {
+        return sincos_f64_slow(x);
     }
-    let ax = f64::abs(x);
-    if (ax <= TRIG_PIO4_HI) {
-        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
-            return SincosF64{ sin = x, cos = 1.0_f64 };
-        }
-        return k_sincos_f64(x, 0.0_f64);
+    let z = Intrinsics::mul_add_f64(x, FRAC_2_PI_F64, TRIG_MAGIC_SHIFT);
+    let ki = @bitcast(u64, z);
+    let fn_val = z - TRIG_MAGIC_SHIFT;
+    let r = Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_1, x);
+    let w = fn_val * TRIG_PIO2_1T;
+    let y0 = var r - w;
+    let y1 = var (r - *y0) - w;
+    let ay0 = @bitcast(u64, *y0) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (@bitcast(i64, ax) - @bitcast(i64, ay0) > 0x0100_0000_0000_0000_i64) {
+        let fixed = rem_pio2_cw_cancel(ax, fn_val, r);
+        set y0 = fixed.hi;
+        set y1 = fixed.lo;
     }
-    let rem = rem_pio2_f64(x);
-    let sc = k_sincos_f64(rem.hi, rem.lo);
-    let s = sc.sin;
-    let c = sc.cos;
-    if (rem.q == 0_i32) {
-        return SincosF64{ sin = s, cos = c };
-    }
-    if (rem.q == 1_i32) {
-        return SincosF64{ sin = c, cos = -s };
-    }
-    if (rem.q == 2_i32) {
-        return SincosF64{ sin = -s, cos = -c };
-    }
-    return SincosF64{ sin = -c, cos = s };
+    let sc = eval_sincos_estrin_f64(*y0, *y1);
+    return SincosF64{
+        sin = select_trig_f64(sc, ki),
+        cos = select_trig_f64(sc, ki + 1_u64),
+    };
 }
 
 /// 计算正切 `tan(x)`（`x` 为弧度）。
 @public
 func tan_f64(x: f64): f64 {
-    if (f64::is_nan(x) || f64::is_infinite(x)) {
-        return f64::NAN;
+    let ax = @bitcast(u64, x) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (ax - 0x3E40_0000_0000_0000_u64 >= 0x4129_21FB_0000_0000_u64 - 0x3E40_0000_0000_0000_u64) {
+        return tan_f64_slow(x);
     }
-    let ax = f64::abs(x);
-    if (ax <= TRIG_PIO4_HI) {
-        if (@bitcast(u64, ax) < 0x3E40_0000_0000_0000_u64) {
-            return x;
-        }
-        return k_tan_f64(x, 0.0_f64, false);
+    let z = Intrinsics::mul_add_f64(x, FRAC_2_PI_F64, TRIG_MAGIC_SHIFT);
+    let ki = @bitcast(u64, z);
+    let fn_val = z - TRIG_MAGIC_SHIFT;
+    let r = Intrinsics::mul_add_f64(-fn_val, TRIG_PIO2_1, x);
+    let w = fn_val * TRIG_PIO2_1T;
+    let y0 = var r - w;
+    let y1 = var (r - *y0) - w;
+    let ay0 = @bitcast(u64, *y0) & 0x7FFF_FFFF_FFFF_FFFF_u64;
+    if (@bitcast(i64, ax) - @bitcast(i64, ay0) > 0x0100_0000_0000_0000_i64) {
+        let fixed = rem_pio2_cw_cancel(ax, fn_val, r);
+        set y0 = fixed.hi;
+        set y1 = fixed.lo;
     }
-    let rem = rem_pio2_f64(x);
-    return k_tan_f64(rem.hi, rem.lo, (rem.q & 1_i32) != 0_i32);
+    return k_tan_f64(*y0, *y1, (ki & 1_u64) != 0_u64);
 }
 
 /// 计算精确半周期正弦 `sin(π * x)`（对任意整数 `n` 严格返回与 `n` 同号的 `±0.0`，无 π 截断误差）。

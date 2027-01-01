@@ -85,6 +85,19 @@ func test_sin_cos_sincos_tan() {
     testing::assert(sc32.sin == sin_f32(1.0_f32) && sc32.cos == cos_f32(1.0_f32), "sincos_f32 matches sin_f32/cos_f32");
     testing::assert_near_f32(sc32.sin * sc32.sin + sc32.cos * sc32.cos, 1.0_f32, 1.0e-6_f32, "sincos_f32 identity");
     testing::assert_near_f32(tan_f32(FRAC_PI_4_F32), 1.0_f32, 1.0e-6_f32, "tan_f32(pi/4)");
+    test_assert_bits_f32(tan_f32(-0.0_f32), 0x8000_0000_u32, "tan_f32(-0)");
+    testing::assert(sin_f32(1.0e-6_f32) == 1.0e-6_f32, "sin_f32 tiny");
+    testing::assert(cos_f32(1.0e-6_f32) == 1.0_f32, "cos_f32 tiny");
+    testing::assert(tan_f32(1.0e-6_f32) == 1.0e-6_f32, "tan_f32 tiny");
+    testing::assert_near_f32(sin_f32(-10.0_f32), @ftof(f32, sin_f64(-10.0_f64)), 1.0e-6_f32, "sin_f32(-10)");
+    testing::assert_near_f32(cos_f32(-10.0_f32), @ftof(f32, cos_f64(-10.0_f64)), 1.0e-6_f32, "cos_f32(-10)");
+    testing::assert_near_f32(tan_f32(-10.0_f32), @ftof(f32, tan_f64(-10.0_f64)), 1.0e-6_f32, "tan_f32(-10)");
+    testing::assert_near_f32(cos_f32(FRAC_PI_2_F32), @ftof(f32, cos_f64(@ftof(f64, FRAC_PI_2_F32))), 1.0e-12_f32, "cos_f32(pi/2) near zero");
+    testing::assert_near_f32(tan_f32(FRAC_PI_2_F32), @ftof(f32, tan_f64(@ftof(f64, FRAC_PI_2_F32))), 1.0_f32, "tan_f32(pi/2) near pole");
+    testing::assert_near_f32(sin_f32(1.0e20_f32), @ftof(f32, sin_f64(@ftof(f64, 1.0e20_f32))), 1.0e-6_f32, "sin_f32 huge PH");
+    testing::assert_near_f32(cos_f32(1.0e20_f32), @ftof(f32, cos_f64(@ftof(f64, 1.0e20_f32))), 1.0e-6_f32, "cos_f32 huge PH");
+    testing::assert_near_f32(tan_f32(1.0e20_f32), @ftof(f32, tan_f64(@ftof(f64, 1.0e20_f32))), 1.0e-5_f32, "tan_f32 huge PH");
+    testing::assert(f32::is_nan(tan_f32(f32::INF)), "tan_f32(inf)");
 
     // Cody-Waite 2nd/3rd cancellation branches, Payne-Hanek seam, k_tan large-angle even/odd/pole
     test_assert_ulp_f64(sin_f64(355.0_f64), 0xBEFF_9BD0_307D_1DE3_u64, 1_u64, "sin(355) CW2");
