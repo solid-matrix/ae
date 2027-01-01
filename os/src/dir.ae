@@ -15,14 +15,14 @@ struct Dir {
 func Dir::open(path: String): Result$[Dir] {
     let pv = fs_validate_path(path);
     if (pv is ::Error) {
-        return Result$[Dir]::Error{ pv as ::Error };
+        return Result$[Dir]::Error{ pv->error_or_trap() };
     }
     let res = os_dir_open(path);
     if (res is ::Error) {
-        return Result$[Dir]::Error{ res as ::Error };
+        return Result$[Dir]::Error{ res->error_or_trap() };
     }
     return Result$[Dir]::Value{
-        Dir{ inner = res as ::Value },
+        Dir{ inner = res->value_or_trap() },
     };
 }
 
@@ -35,12 +35,12 @@ func Dir::next(dir: &Dir, dst: &Buffer): Result$[DirEntry] {
     let kind_res = os_dir_next(dir.inner, dst);
     if (kind_res is ::Error) {
         Buffer::truncate(dst, start_len);
-        return Result$[DirEntry]::Error{ kind_res as ::Error };
+        return Result$[DirEntry]::Error{ kind_res->error_or_trap() };
     }
     return Result$[DirEntry]::Value{
         DirEntry{
             name = fs_buffer_tail_string(dst, start_len),
-            kind = kind_res as ::Value,
+            kind = kind_res->value_or_trap(),
         },
     };
 }

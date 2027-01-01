@@ -28,9 +28,9 @@ func os_process_exe_path(dst: &Buffer): Status {
     }
     let alloc_res = Allocator::alloc_raw(Page::allocator(), needed, 1u);
     if (alloc_res is ::Error) {
-        return Status::Error{ alloc_res as ::Error };
+        return Status::Error{ alloc_res->error_or_trap() };
     }
-    let ptr = alloc_res as ::Value;
+    let ptr = alloc_res->value_or_trap();
     defer {
         Allocator::free_raw(Page::allocator(), ptr, needed, 1u);
     }

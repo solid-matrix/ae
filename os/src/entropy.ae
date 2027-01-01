@@ -7,7 +7,7 @@ struct Entropy;
 func entropy_random_fill(ctx: &Opaque, dst: Slice$[u8]) {
     let st = Entropy::fill(dst);
     if (st is ::Error) {
-        trap_error("Entropy::random", st as ::Error);
+        trap_error("Entropy::random", st->error_or_trap());
     }
 }
 

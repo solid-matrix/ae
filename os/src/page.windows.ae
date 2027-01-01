@@ -126,7 +126,7 @@ func os_page_alloc_overaligned(aligned_len: usize, align: usize): &u8 {
     if (probe_res is ::Error) {
         return @null(&u8);
     }
-    let probe_len = probe_res as ::Value;
+    let probe_len = probe_res->value_or_trap();
 
     let attempt = var 0u;
     while (*attempt < 16u) {
@@ -145,7 +145,7 @@ func os_page_alloc_overaligned(aligned_len: usize, align: usize): &u8 {
         if (aligned_addr_res is ::Error) {
             return @null(&u8);
         }
-        let candidate = @bitcast(&Opaque, aligned_addr_res as ::Value);
+        let candidate = @bitcast(&Opaque, aligned_addr_res->value_or_trap());
         let raw = windows::VirtualAlloc(
             candidate,
             aligned_len,
@@ -167,7 +167,7 @@ func os_page_alloc_raw(len: usize, align: usize): &u8 {
     if (aligned_res is ::Error) {
         return @null(&u8);
     }
-    let aligned_len = aligned_res as ::Value;
+    let aligned_len = aligned_res->value_or_trap();
     if (align > os_page_granularity()) {
         return os_page_alloc_overaligned(aligned_len, align);
     }
@@ -196,8 +196,8 @@ func os_page_resize_raw(
     if (old_aligned_res is ::Error || new_aligned_res is ::Error) {
         return @null(&u8);
     }
-    let old_aligned = old_aligned_res as ::Value;
-    let new_aligned = new_aligned_res as ::Value;
+    let old_aligned = old_aligned_res->value_or_trap();
+    let new_aligned = new_aligned_res->value_or_trap();
     if (new_aligned > old_aligned) {
         return @null(&u8);
     }

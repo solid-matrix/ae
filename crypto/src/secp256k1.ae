@@ -596,12 +596,12 @@ func Secp256k1::xonly_public_from_keypair(kp: &readonly Secp256k1Keypair): Array
 func Secp256k1::keypair_from_secret(secret: &readonly Array$[u8, 32u]): Result$[Secp256k1Keypair] {
     let pub_res = Secp256k1::public_from_secret(secret);
     if ((pub_res is ::Error)) {
-        return Result$[Secp256k1Keypair]::Error{ (pub_res as ::Error) };
+        return Result$[Secp256k1Keypair]::Error{ pub_res->error_or_trap() };
     }
     return Result$[Secp256k1Keypair]::Value{
         Secp256k1Keypair{
             secret = *secret,
-            public = (pub_res as ::Value),
+            public = pub_res->value_or_trap(),
         },
     };
 }
@@ -611,9 +611,9 @@ func Secp256k1::keypair_from_secret(secret: &readonly Array$[u8, 32u]): Result$[
 func Secp256k1::compress_public(public_key: View$[u8]): Result$[Array$[u8, 33u]] {
     let pt_res = k1_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 33u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 33u]]::Error{ pt_res->error_or_trap() };
     }
-    return Result$[Array$[u8, 33u]]::Value{ k1_point_to_compressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 33u]]::Value{ k1_point_to_compressed(pt_res->value_or_trap()) };
 }
 
 /// 校验并转换 `secp256k1` 公钥（兼容 33/65 字节 SEC 1 格式）为 65 字节未压缩编码。
@@ -621,9 +621,9 @@ func Secp256k1::compress_public(public_key: View$[u8]): Result$[Array$[u8, 33u]]
 func Secp256k1::decompress_public(public_key: View$[u8]): Result$[Array$[u8, 65u]] {
     let pt_res = k1_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 65u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 65u]]::Error{ pt_res->error_or_trap() };
     }
-    return Result$[Array$[u8, 65u]]::Value{ k1_point_to_uncompressed((pt_res as ::Value)) };
+    return Result$[Array$[u8, 65u]]::Value{ k1_point_to_uncompressed(pt_res->value_or_trap()) };
 }
 
 /// 执行 `secp256k1` ECDH 密钥交换（按只读引用接收私钥），返回 32 字节共享点 `x` 坐标。
@@ -635,9 +635,9 @@ func Secp256k1::diffie_hellman(secret: &readonly Array$[u8, 32u], peer_public: V
     }
     let pt_res = k1_parse_public_point(peer_public);
     if ((pt_res is ::Error)) {
-        return Result$[Array$[u8, 32u]]::Error{ (pt_res as ::Error) };
+        return Result$[Array$[u8, 32u]]::Error{ pt_res->error_or_trap() };
     }
-    let shared_pt = k1_point_mul((pt_res as ::Value), d);
+    let shared_pt = k1_point_mul(pt_res->value_or_trap(), d);
     let x_out = var @uninit(Array$[u8, 32u]);
     let y_out = var @uninit(Array$[u8, 32u]);
     if (!k1_point_to_affine_bytes(shared_pt, x_out, y_out)) {
@@ -678,9 +678,9 @@ func Secp256k1::sign_with_random(secret: &readonly Array$[u8, 32u], message: Vie
 func Secp256k1::verify_prehashed(public_key: View$[u8], digest: Array$[u8, 32u], signature: Array$[u8, 64u]): Status {
     let pt_res = k1_parse_public_point(public_key);
     if ((pt_res is ::Error)) {
-        return Status::Error{ (pt_res as ::Error) };
+        return Status::Error{ pt_res->error_or_trap() };
     }
-    let q_pt = (pt_res as ::Value);
+    let q_pt = pt_res->value_or_trap();
 
     let sig_buf = var signature;
     let rb = var @uninit(Array$[u8, 32u]);
@@ -890,7 +890,7 @@ func Secp256k1::schnorr_verify(
     if ((p_res is ::Error)) {
         return Status::Error{ crypto_err(ERR_INVALID_PUBLIC_KEY, ErrorKind::InvalidData) };
     }
-    let p_pt = (p_res as ::Value);
+    let p_pt = p_res->value_or_trap();
 
     let sig_buf = var signature;
     let rb = var @uninit(Array$[u8, 32u]);

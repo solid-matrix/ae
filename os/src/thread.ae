@@ -63,7 +63,7 @@ func Thread::sleep_until(deadline: Instant) {
         if (rem_res is ::Error) {
             return;
         }
-        let rem = rem_res as ::Value;
+        let rem = rem_res->value_or_trap();
         if (Duration::is_zero(rem)) {
             return;
         }
@@ -105,10 +105,10 @@ func Thread::spawn_with_options_raw(
     }
     let res = os_thread_spawn(options.stack_size, entry, ctx);
     if (res is ::Error) {
-        return Result$[Thread]::Error{ res as ::Error };
+        return Result$[Thread]::Error{ res->error_or_trap() };
     }
     return Result$[Thread]::Value{
-        Thread{ inner = res as ::Value },
+        Thread{ inner = res->value_or_trap() },
     };
 }
 

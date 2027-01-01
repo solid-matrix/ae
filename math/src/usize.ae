@@ -84,7 +84,7 @@ func checked_pow_usize(base: usize, exp: u32): Result$[usize] {
             if (next is ::Error) {
                 return next;
             }
-            set acc = next as ::Value;
+            set acc = next->value_or_trap();
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
@@ -92,7 +92,7 @@ func checked_pow_usize(base: usize, exp: u32): Result$[usize] {
             if (sq is ::Error) {
                 return sq;
             }
-            set b = sq as ::Value;
+            set b = sq->value_or_trap();
         }
     }
     return Result$[usize]::Value{ *acc };

@@ -148,19 +148,19 @@ func test_int_math_regressions() {
     // checked_pow negative odd exponent underflow vs even exponent overflow
     let u32_err = checked_pow_i32(-46341_i32, 3_u32);
     testing::assert(u32_err is ::Error, "checked_pow_i32(-46341, 3) errs");
-    testing::assert_error_kind(u32_err as ::Error, ErrorKind::Underflow, "checked_pow_i32 underflow");
+    testing::assert_error_kind(u32_err->error_or_trap(), ErrorKind::Underflow, "checked_pow_i32 underflow");
 
     let o32_err = checked_pow_i32(-46341_i32, 2_u32);
     testing::assert(o32_err is ::Error, "checked_pow_i32(-46341, 2) errs");
-    testing::assert_error_kind(o32_err as ::Error, ErrorKind::Overflow, "checked_pow_i32 overflow");
+    testing::assert_error_kind(o32_err->error_or_trap(), ErrorKind::Overflow, "checked_pow_i32 overflow");
 
     let u64_err = checked_pow_i64(-3037000500_i64, 3_u32);
     testing::assert(u64_err is ::Error, "checked_pow_i64 underflow errs");
-    testing::assert_error_kind(u64_err as ::Error, ErrorKind::Underflow, "checked_pow_i64 underflow");
+    testing::assert_error_kind(u64_err->error_or_trap(), ErrorKind::Underflow, "checked_pow_i64 underflow");
 
     let uis_err = checked_pow_isize(-46341i, 5_u32);
     testing::assert(uis_err is ::Error, "checked_pow_isize underflow errs");
-    testing::assert_error_kind(uis_err as ::Error, ErrorKind::Underflow, "checked_pow_isize underflow");
+    testing::assert_error_kind(uis_err->error_or_trap(), ErrorKind::Underflow, "checked_pow_isize underflow");
 
     // isqrt_u32 / isqrt_u64 boundary precision around 2^27, 2^32 - 1, and MAX
     testing::assert_u64_eq(@itoi(u64, isqrt_u32(u32::MAX)), 65535_u64, "isqrt_u32(MAX)");

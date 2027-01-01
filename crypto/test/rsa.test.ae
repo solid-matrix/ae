@@ -31,15 +31,15 @@ func test_rsa2048_openssl_vectors() {
         Rsa::DEFAULT_EXPONENT
     );
     testing::assert((priv_der_res is ::Value), "rsa2048 DER padded primes ok");
-    let priv_der = var (priv_der_res as ::Value);
+    let priv_der = var priv_der_res->value_or_trap();
     testing::assert_u64_eq(@itoi(u64, RsaPrivateKey::modulus_bits(priv_der)), 2048_u64, "rsa2048 DER bits");
-    let priv = var (priv_res as ::Value);
+    let priv = var priv_res->value_or_trap();
     let pub_key = var RsaPrivateKey::public_key(priv);
     testing::assert_u64_eq(@itoi(u64, RsaPublicKey::modulus_bits(pub_key)), 2048_u64, "rsa2048 bits");
     testing::assert_u64_eq(@itoi(u64, RsaPublicKey::modulus_len(pub_key)), 256_u64, "rsa2048 bytes");
 
     let mod_bytes = var @uninit(Array$[u8, 256u]);
-    let _ml = (RsaPublicKey::to_modulus_bytes(pub_key, Slice$[u8]::from_array$[256u](mod_bytes)) as ::Value);
+    let _ml = RsaPublicKey::to_modulus_bytes(pub_key, Slice$[u8]::from_array$[256u](mod_bytes))->value_or_trap();
     assert_hex_eq(
         View$[u8]::from_array$[256u](mod_bytes),
         "c77fddba076332cb0ecbc3711650a65f947f0abff3a95961ffae6ba2a57e4efa79de2f6cdbeaf9008498b05c508b2d6e9182e4ed443092519c36eec180239e8ec5e7b57829044b459863053b594552a95d172b4da49b48e5ca6d5633428e9eb0619da6d3a0bc06ffeff7656a90444569abe38e80506f19870627084a6b24fba72f3440690f76ff325d2841dfbf9035923cd2e06e4b446933fd28fa472309fb0ddedac9cb2ceaa9c175c5e5095a0f9b06c46b423ac0b694c7bf831dc45a3338eb8539b070883c7311d64c82e64f50cda366494fd6ea4c2609884634f97334b17f47b59993c77ddc344003b27c463827f1ef78cda35b7eafabff405b2a1e35a3e7",
@@ -50,7 +50,7 @@ func test_rsa2048_openssl_vectors() {
 
     // 1. RSASSA-PKCS1-v1_5 SHA-256 & SHA-512
     let sig = var @uninit(Array$[u8, 256u]);
-    let _s1 = (Rsa::sign_pkcs1v15(priv, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig)) as ::Value);
+    let _s1 = Rsa::sign_pkcs1v15(priv, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig))->value_or_trap();
     assert_hex_eq(
         View$[u8]::from_array$[256u](sig),
         "9a99fe04f750adcf889d2b64213e17b1ee6111bee91811c397c5a945ab193db4589ea97e8e9de2e86213e24d1a85cddd3685b2744f97c4d255dcb43a66f752a527a4064510cdcce0fc28ff4f18c006626d0059f5e39febc726281f83a776227f24f22b056bf6a95be6758034280fa1e8472ee3a3cfba53163f847786d88fce5e19b7150e5019f59cd053db4808df331b5a580a4b3add9b7d9f12db705e01ae7d534988cc2bcf794181071068d7ad430e375198665d0a0d468b0f30a4875c3bc3e1eba912ef9fda85867064f631de27ae583899317688aa6e833c5a35bc8a31399548f3ea57ad608b224b848c2282dcd15e05fef124c51d89f07739926d80cd99",
@@ -61,7 +61,7 @@ func test_rsa2048_openssl_vectors() {
         "rsa2048 pkcs1v15 sha256 verify"
     );
 
-    let _s2 = (Rsa::sign_pkcs1v15(priv, RsaHash::Sha512, msg, Slice$[u8]::from_array$[256u](sig)) as ::Value);
+    let _s2 = Rsa::sign_pkcs1v15(priv, RsaHash::Sha512, msg, Slice$[u8]::from_array$[256u](sig))->value_or_trap();
     assert_hex_eq(
         View$[u8]::from_array$[256u](sig),
         "1efb26ba84884348315da836a8d0eb35362572556ed491e86baecf9e8cf2aa59c96095ea45e3fcd94b768e159618479bbf67b45900dd25888261b32d7cf07f9d7851a6795b3fcdbf4056114f951bf61761d2df35e4d03d604b1ff0edc72505cd6b00a1d80db2581985d170aec8a8f3d1f2eb53f78d954ec22c0d08925b99df559331209dd88d6598900f3d0c1ca98da94ac7657d3a5d5cd94f2879713ac80c90fb8041f825145f3276a20af0d1c91ed0833449f196280d26547567cfcd2f7a1844729e003dfbc9a7da92f5b2ff96d35a7e4284ea38146ab7f5f94a664490346951d736013ae60e17faad3f77d65ad93ed31cd0af580023e4ccfc8b88acac3f94",
@@ -80,7 +80,7 @@ func test_rsa2048_openssl_vectors() {
         set i = *i + 1u;
     }
     let _s3 = (
-        Rsa::sign_pss_with_salt(priv, RsaHash::Sha256, msg, View$[u8]::from_array$[32u](salt), Slice$[u8]::from_array$[256u](sig)) as ::Value
+        Rsa::sign_pss_with_salt(priv, RsaHash::Sha256, msg, View$[u8]::from_array$[32u](salt), Slice$[u8]::from_array$[256u](sig))->value_or_trap()
     );
     assert_hex_eq(
         View$[u8]::from_array$[256u](sig),
@@ -113,7 +113,7 @@ func test_rsa2048_openssl_vectors() {
             String::as_view("hello rsa-oaep-sha256!"),
             View$[u8]::from_array$[32u](oaep_seed),
             Slice$[u8]::from_array$[256u](ct)
-        ) as ::Value
+        )->value_or_trap()
     );
     assert_hex_eq(
         View$[u8]::from_array$[256u](ct),
@@ -123,7 +123,7 @@ func test_rsa2048_openssl_vectors() {
 
     let pt = var @uninit(Array$[u8, 256u]);
     let pt_len = (
-        Rsa::decrypt_oaep(priv, RsaHash::Sha256, String::as_view("ae-oaep"), View$[u8]::from_array$[256u](ct), Slice$[u8]::from_array$[256u](pt)) as ::Value
+        Rsa::decrypt_oaep(priv, RsaHash::Sha256, String::as_view("ae-oaep"), View$[u8]::from_array$[256u](ct), Slice$[u8]::from_array$[256u](pt))->value_or_trap()
     );
     testing::assert_str_eq(String{ data = pt[0u], len = pt_len }, "hello rsa-oaep-sha256!", "rsa2048 oaep decrypt matches");
     // Wrong label must fail
@@ -141,16 +141,16 @@ func test_rsa2048_openssl_vectors() {
         Slice$[u8]::from_array$[256u](ct_v15)
     );
     let v15_len = (
-        Rsa::decrypt_pkcs1v15(priv, View$[u8]::from_array$[256u](ct_v15), Slice$[u8]::from_array$[256u](pt)) as ::Value
+        Rsa::decrypt_pkcs1v15(priv, View$[u8]::from_array$[256u](ct_v15), Slice$[u8]::from_array$[256u](pt))->value_or_trap()
     );
     testing::assert_str_eq(String{ data = pt[0u], len = v15_len }, "legacy pkcs1v15", "rsa2048 pkcs1v15 decrypt matches");
 
     // 5. Swapped primes (q < p) & non-CRT from_components(n, e, d) must produce identical PKCS#1 v1.5 signature
     let priv_swapped = var (
-        RsaPrivateKey::from_primes(View$[u8]::from_array$[128u](q), View$[u8]::from_array$[128u](p), Rsa::DEFAULT_EXPONENT) as ::Value
+        RsaPrivateKey::from_primes(View$[u8]::from_array$[128u](q), View$[u8]::from_array$[128u](p), Rsa::DEFAULT_EXPONENT)->value_or_trap()
     );
     let sig_sw = var @uninit(Array$[u8, 256u]);
-    let _ssw = (Rsa::sign_pkcs1v15(priv_swapped, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig_sw)) as ::Value);
+    let _ssw = Rsa::sign_pkcs1v15(priv_swapped, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig_sw))->value_or_trap();
     assert_hex_eq(
         View$[u8]::from_array$[256u](sig_sw),
         "9a99fe04f750adcf889d2b64213e17b1ee6111bee91811c397c5a945ab193db4589ea97e8e9de2e86213e24d1a85cddd3685b2744f97c4d255dcb43a66f752a527a4064510cdcce0fc28ff4f18c006626d0059f5e39febc726281f83a776227f24f22b056bf6a95be6758034280fa1e8472ee3a3cfba53163f847786d88fce5e19b7150e5019f59cd053db4808df331b5a580a4b3add9b7d9f12db705e01ae7d534988cc2bcf794181071068d7ad430e375198665d0a0d468b0f30a4875c3bc3e1eba912ef9fda85867064f631de27ae583899317688aa6e833c5a35bc8a31399548f3ea57ad608b224b848c2282dcd15e05fef124c51d89f07739926d80cd99",
@@ -163,10 +163,10 @@ func test_rsa2048_openssl_vectors() {
         Slice$[u8]::from_array$[256u](d_bytes)
     );
     let priv_nocrt = var (
-        RsaPrivateKey::from_components(View$[u8]::from_array$[256u](mod_bytes), Rsa::DEFAULT_EXPONENT, View$[u8]::from_array$[256u](d_bytes)) as ::Value
+        RsaPrivateKey::from_components(View$[u8]::from_array$[256u](mod_bytes), Rsa::DEFAULT_EXPONENT, View$[u8]::from_array$[256u](d_bytes))->value_or_trap()
     );
     let sig_nc = var @uninit(Array$[u8, 256u]);
-    let _snc = (Rsa::sign_pkcs1v15(priv_nocrt, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig_nc)) as ::Value);
+    let _snc = Rsa::sign_pkcs1v15(priv_nocrt, RsaHash::Sha256, msg, Slice$[u8]::from_array$[256u](sig_nc))->value_or_trap();
     testing::assert(ct_equal(View$[u8]::from_array$[256u](sig_nc), View$[u8]::from_array$[256u](sig_sw)), "rsa2048 non-CRT matches CRT");
 
     // 6. Randomized Kocher blinding overloads (*_with_random) must yield bit-for-bit identical outputs
@@ -175,11 +175,11 @@ func test_rsa2048_openssl_vectors() {
     let blind_rng = var ChaCha20Rng::as_random(blind_csprng);
 
     let sig_rnd = var @uninit(Array$[u8, 256u]);
-    let _sr1 = (Rsa::sign_pkcs1v15_with_random(priv, RsaHash::Sha256, msg, blind_rng, Slice$[u8]::from_array$[256u](sig_rnd)) as ::Value);
+    let _sr1 = Rsa::sign_pkcs1v15_with_random(priv, RsaHash::Sha256, msg, blind_rng, Slice$[u8]::from_array$[256u](sig_rnd))->value_or_trap();
     testing::assert(ct_equal(View$[u8]::from_array$[256u](sig_rnd), View$[u8]::from_array$[256u](sig_sw)), "rsa2048 blinded CRT pkcs1v15 sig matches");
 
     let sig_nc_rnd = var @uninit(Array$[u8, 256u]);
-    let _sr2 = (Rsa::sign_pkcs1v15_with_random(priv_nocrt, RsaHash::Sha256, msg, blind_rng, Slice$[u8]::from_array$[256u](sig_nc_rnd)) as ::Value);
+    let _sr2 = Rsa::sign_pkcs1v15_with_random(priv_nocrt, RsaHash::Sha256, msg, blind_rng, Slice$[u8]::from_array$[256u](sig_nc_rnd))->value_or_trap();
     testing::assert(ct_equal(View$[u8]::from_array$[256u](sig_nc_rnd), View$[u8]::from_array$[256u](sig_sw)), "rsa2048 blinded non-CRT pkcs1v15 sig matches");
 
     let pt_rnd = var @uninit(Array$[u8, 256u]);
@@ -191,7 +191,7 @@ func test_rsa2048_openssl_vectors() {
             View$[u8]::from_array$[256u](ct),
             blind_rng,
             Slice$[u8]::from_array$[256u](pt_rnd)
-        ) as ::Value
+        )->value_or_trap()
     );
     testing::assert_str_eq(String{ data = pt_rnd[0u], len = pt_rnd_len }, "hello rsa-oaep-sha256!", "rsa2048 blinded oaep decrypt matches");
 
@@ -201,7 +201,7 @@ func test_rsa2048_openssl_vectors() {
             View$[u8]::from_array$[256u](ct_v15),
             blind_rng,
             Slice$[u8]::from_array$[256u](pt_rnd)
-        ) as ::Value
+        )->value_or_trap()
     );
     testing::assert_str_eq(String{ data = pt_rnd[0u], len = v15_rnd_len }, "legacy pkcs1v15", "rsa2048 blinded pkcs1v15 decrypt matches");
 }
@@ -216,13 +216,13 @@ func test_rsa_keygen_and_full_roundtrip() {
     testing::assert((RsaPrivateKey::generate(rng, 512u) is ::Error), "rsa keygen rejects 512");
 
     // Generate 1024-bit RSA keypair and test PSS, OAEP (SHA-384), and PKCS#1 v1.5 roundtrips
-    let priv = var (RsaPrivateKey::generate(rng, 1024u) as ::Value);
+    let priv = var RsaPrivateKey::generate(rng, 1024u)->value_or_trap();
     let pub_key = var RsaPrivateKey::public_key(priv);
     testing::assert_u64_eq(@itoi(u64, RsaPublicKey::modulus_bits(pub_key)), 1024_u64, "rsa1024 generated bits");
 
     let sig = var @uninit(Array$[u8, 128u]);
     let _sl = (
-        Rsa::sign_pss(priv, RsaHash::Sha256, String::as_view("generated-key-pss"), rng, Slice$[u8]::from_array$[128u](sig)) as ::Value
+        Rsa::sign_pss(priv, RsaHash::Sha256, String::as_view("generated-key-pss"), rng, Slice$[u8]::from_array$[128u](sig))->value_or_trap()
     );
     testing::assert_status_ok(
         Rsa::verify_pss(pub_key, RsaHash::Sha256, String::as_view("generated-key-pss"), View$[u8]::from_array$[128u](sig), 32u),
@@ -232,18 +232,18 @@ func test_rsa_keygen_and_full_roundtrip() {
     let ct = var @uninit(Array$[u8, 128u]);
     let pt = var @uninit(Array$[u8, 128u]);
     let _cl = (
-        Rsa::encrypt_oaep(pub_key, RsaHash::Sha384, String::as_view("lbl"), String::as_view("oaep-384"), rng, Slice$[u8]::from_array$[128u](ct)) as ::Value
+        Rsa::encrypt_oaep(pub_key, RsaHash::Sha384, String::as_view("lbl"), String::as_view("oaep-384"), rng, Slice$[u8]::from_array$[128u](ct))->value_or_trap()
     );
     let plen = (
-        Rsa::decrypt_oaep(priv, RsaHash::Sha384, String::as_view("lbl"), View$[u8]::from_array$[128u](ct), Slice$[u8]::from_array$[128u](pt)) as ::Value
+        Rsa::decrypt_oaep(priv, RsaHash::Sha384, String::as_view("lbl"), View$[u8]::from_array$[128u](ct), Slice$[u8]::from_array$[128u](pt))->value_or_trap()
     );
     testing::assert_str_eq(String{ data = pt[0u], len = plen }, "oaep-384", "rsa1024 oaep sha384 roundtrip");
 
     let _cl2 = (
-        Rsa::encrypt_pkcs1v15(pub_key, String::as_view("v15-rt"), rng, Slice$[u8]::from_array$[128u](ct)) as ::Value
+        Rsa::encrypt_pkcs1v15(pub_key, String::as_view("v15-rt"), rng, Slice$[u8]::from_array$[128u](ct))->value_or_trap()
     );
     let plen2 = (
-        Rsa::decrypt_pkcs1v15(priv, View$[u8]::from_array$[128u](ct), Slice$[u8]::from_array$[128u](pt)) as ::Value
+        Rsa::decrypt_pkcs1v15(priv, View$[u8]::from_array$[128u](ct), Slice$[u8]::from_array$[128u](pt))->value_or_trap()
     );
     testing::assert_str_eq(String{ data = pt[0u], len = plen2 }, "v15-rt", "rsa1024 pkcs1v15 roundtrip");
 }

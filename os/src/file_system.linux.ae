@@ -44,9 +44,9 @@ func linux_cpath_init(cp: &LinuxCPath, path: String): Status {
     if (total > LINUX_CPATH_STACK_CAP) {
         let res = Allocator::alloc_raw(Page::allocator(), total, 1u);
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let ptr = res as ::Value;
+        let ptr = res->value_or_trap();
         set cp.heap_ptr = ptr;
         set cp.heap_cap = total;
         set dst = ptr;
@@ -180,7 +180,7 @@ func os_fs_meta(path: String): Result$[FileMeta] {
     let stx = var @zeroed(linux::Statx);
     let st = linux_statx_path(path, 0_i32, stx);
     if (st is ::Error) {
-        return Result$[FileMeta]::Error{ st as ::Error };
+        return Result$[FileMeta]::Error{ st->error_or_trap() };
     }
     return Result$[FileMeta]::Value{ linux_meta_from_statx(stx) };
 }
@@ -190,7 +190,7 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta] {
     let stx = var @zeroed(linux::Statx);
     let st = linux_statx_path(path, linux::AT_SYMLINK_NOFOLLOW, stx);
     if (st is ::Error) {
-        return Result$[FileMeta]::Error{ st as ::Error };
+        return Result$[FileMeta]::Error{ st->error_or_trap() };
     }
     return Result$[FileMeta]::Value{ linux_meta_from_statx(stx) };
 }
@@ -217,18 +217,18 @@ func os_fs_copy(from: String, to: String): Status {
 
     let in_res = File::open(from, FileAccess::Read, FileCreate::OpenExisting);
     if (in_res is ::Error) {
-        return Status::Error{ in_res as ::Error };
+        return Status::Error{ in_res->error_or_trap() };
     }
-    let in_file = var in_res as ::Value;
+    let in_file = var in_res->value_or_trap();
     defer {
         let _c = File::close(in_file);
     }
 
     let out_res = File::open(to, FileAccess::Write, FileCreate::CreateTruncate);
     if (out_res is ::Error) {
-        return Status::Error{ out_res as ::Error };
+        return Status::Error{ out_res->error_or_trap() };
     }
-    let out_file = var out_res as ::Value;
+    let out_file = var out_res->value_or_trap();
 
     let chunk = var @uninit(Array$[u8, 16384u]);
     let chunk_slice = Slice$[u8]::from_array$[16384u](chunk);
@@ -236,16 +236,16 @@ func os_fs_copy(from: String, to: String): Status {
     while (true) {
         let rres = File::read(in_file, chunk_slice);
         if (rres is ::Error) {
-            set copy_err = Option$[Error]::Some{ rres as ::Error };
+            set copy_err = Option$[Error]::Some{ rres->error_or_trap() };
             break;
         }
-        let n = rres as ::Value;
+        let n = rres->value_or_trap();
         if (n == 0u) {
             break;
         }
         let wst = File::write_all(out_file, View$[u8]{ data = chunk[0u], len = n });
         if (wst is ::Error) {
-            set copy_err = Option$[Error]::Some{ wst as ::Error };
+            set copy_err = Option$[Error]::Some{ wst->error_or_trap() };
             break;
         }
     }
@@ -255,7 +255,7 @@ func os_fs_copy(from: String, to: String): Status {
     }
     let close_st = File::close(out_file);
     if (*copy_err is ::Some) {
-        return Status::Error{ *copy_err as ::Some };
+        return Status::Error{ (*copy_err)->value_or_trap() };
     }
     return close_st;
 }

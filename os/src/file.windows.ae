@@ -22,7 +22,7 @@ func os_file_open(
     let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
-        return Result$[OsFile]::Error{ st as ::Error };
+        return Result$[OsFile]::Error{ st->error_or_trap() };
     }
     defer {
         win_wide_path_destroy(wp);

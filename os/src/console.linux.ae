@@ -73,9 +73,9 @@ func os_console_write_all(stream: Console, data: View$[u8]): Status {
         let rem = View$[u8]::sub(data, *off, data.len - *off);
         let res = linux_console_write_once(fd, rem);
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }
@@ -91,9 +91,9 @@ func linux_console_drain(stream: Console, w: &Writer, data: View$[u8]): Status {
         let pending = Writer::buffered(w);
         let res = linux_console_write_once(fd, pending);
         if (res is ::Error) {
-            return Status::Error{ res as ::Error };
+            return Status::Error{ res->error_or_trap() };
         }
-        let n = res as ::Value;
+        let n = res->value_or_trap();
         if (n == 0u) {
             return Status::Error{ Error::from_kind(ErrorKind::WriteZero) };
         }

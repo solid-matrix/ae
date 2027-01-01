@@ -168,7 +168,7 @@ func Console::read_line(dst: &Buffer): Result$[String] {
         let pst = Buffer::push_byte(dst, b);
         if (pst is ::Error) {
             Buffer::truncate(dst, start_len);
-            return Result$[String]::Error{ pst as ::Error };
+            return Result$[String]::Error{ pst->error_or_trap() };
         }
     }
     return Result$[String]::Value{ fs_buffer_tail_string(dst, start_len) };

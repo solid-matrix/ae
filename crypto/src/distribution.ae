@@ -120,7 +120,7 @@ func sample_weighted_u64(rng: &Random, weights: View$[u64]): Result$[usize] {
         if (sum_res is ::Error) {
             return Result$[usize]::Error{ crypto_err(ERR_INVALID_PARAM, ErrorKind::InvalidArgument) };
         }
-        set total = sum_res as ::Value;
+        set total = sum_res->value_or_trap();
         set i = *i + 1u;
     }
     if (*total == 0_u64) {
@@ -222,14 +222,14 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
     if (prob_res is ::Error) {
         return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let prob = prob_res as ::Value;
+    let prob = prob_res->value_or_trap();
 
     let alias_res = Allocator::alloc$[usize](alloc, n);
     if (alias_res is ::Error) {
         Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let alias = alias_res as ::Value;
+    let alias = alias_res->value_or_trap();
 
     let scaled_res = Allocator::alloc$[f64](alloc, n);
     if (scaled_res is ::Error) {
@@ -237,7 +237,7 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
         Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let scaled = scaled_res as ::Value;
+    let scaled = scaled_res->value_or_trap();
 
     let small_res = Allocator::alloc$[usize](alloc, n);
     if (small_res is ::Error) {
@@ -246,7 +246,7 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
         Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let small = small_res as ::Value;
+    let small = small_res->value_or_trap();
 
     let large_res = Allocator::alloc$[usize](alloc, n);
     if (large_res is ::Error) {
@@ -256,7 +256,7 @@ func WeightedAliasTable::new(alloc: Allocator, weights: View$[f64]): Result$[Wei
         Allocator::free$[f64](alloc, prob, n);
         return Result$[WeightedAliasTable]::Error{ crypto_err(ERR_OUT_OF_MEMORY, ErrorKind::OutOfMemory) };
     }
-    let large = large_res as ::Value;
+    let large = large_res->value_or_trap();
 
     let n_f = @itof(f64, n);
     let small_len = var 0u;

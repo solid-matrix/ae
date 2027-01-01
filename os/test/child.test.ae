@@ -29,12 +29,12 @@ func test_exit_status_and_option_validation() {
 
     let c1 = ExitStatus::code(err_st);
     testing::assert(c1 is ::Some, @location());
-    testing::assert_eq_fmt$[i32](c1 as ::Some, 42_i32, @location());
+    testing::assert_eq_fmt$[i32](c1->value_or_trap(), 42_i32, @location());
     testing::assert(ExitStatus::signal(err_st) is ::None, @location());
 
     let s1 = ExitStatus::signal(sig_st);
     testing::assert(s1 is ::Some, @location());
-    testing::assert_eq_fmt$[i32](s1 as ::Some, 9_i32, @location());
+    testing::assert_eq_fmt$[i32](s1->value_or_trap(), 9_i32, @location());
     testing::assert(ExitStatus::code(sig_st) is ::None, @location());
 
     let raw = var @uninit(Array$[u8, 32u]);
@@ -163,7 +163,7 @@ func test_child_spawn_exit_codes_current_dir_and_env() {
         // Keep SystemRoot / PATH so cmd.exe starts reliably with custom env on Windows.
         let p_res = Env::get("PATH", win_path_buf);
         if (p_res is ::Value) {
-            set env_items[2u] = EnvEntry{ name = "PATH", value = p_res as ::Value };
+            set env_items[2u] = EnvEntry{ name = "PATH", value = p_res->value_or_trap() };
         }
         set env_view = View$[EnvEntry]::from_array$[3u](env_items);
     }
@@ -225,8 +225,8 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
     testing::assert(out_opt is ::Some, @location());
     testing::assert(Child::stderr(c1) is ::None, @location());
 
-    let in_pipe = in_opt as ::Some;
-    let out_pipe = out_opt as ::Some;
+    let in_pipe = in_opt->value_or_trap();
+    let out_pipe = out_opt->value_or_trap();
     testing::assert_status_ok(
         Pipe::write_all(in_pipe, String::as_view("alpha-line\nbeta-line\n")),
         @location()
@@ -335,7 +335,7 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
     defer {
         Buffer::destroy(pipe_out);
     }
-    let cons_stdout = Child::stdout(cons) as ::Some;
+    let cons_stdout = Child::stdout(cons)->value_or_trap();
     let _np = testing::assert_ok$[usize](Pipe::read_all(cons_stdout, pipe_out), @location());
     testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus](Child::join(prod), @location())), @location());
     testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus](Child::join(cons), @location())), @location());
@@ -374,8 +374,13 @@ func test_child_try_join_and_kill() {
     if (@target_os("windows")) {
         testing::assert(!ExitStatus::is_success(status), @location());
     } else {
-        testing::assert(status is ::Signaled, @location());
-        testing::assert_eq_fmt$[i32](status as ::Signaled, 9_i32, @location());
+        match (status)
+        ::Signaled as sig {
+            testing::assert_eq_fmt$[i32](sig, 9_i32, @location());
+        }
+        ::Exited {
+            testing::assert(false, @location());
+        }
     }
 }
 
@@ -453,7 +458,7 @@ func test_child_concurrent_worker(ctx: &ChildRaceWorkerCtx) {
         if (res is ::Error) {
             return;
         }
-        let st = res as ::Value;
+        let st = res->value_or_trap();
         if (!ExitStatus::is_success(st)) {
             return;
         }
@@ -520,23 +525,23 @@ func test_child_broken_stdin_and_sigpipe_default_restored() {
     }
     // Wait until child closes stdout (exiting) by reading EOF on stdout pipe.
     let drain_one = var @uninit(Array$[u8, 16u]);
-    let out_p = Child::stdout(c_exit) as ::Some;
+    let out_p = Child::stdout(c_exit)->value_or_trap();
     while (true) {
         let rd = Pipe::read(out_p, Slice$[u8]::from_array$[16u](drain_one));
         if (rd is ::Error) {
             break;
         }
-        if ((rd as ::Value) == 0u) {
+        if (rd->value_or_trap() == 0u) {
             break;
         }
     }
-    let in_p = Child::stdin(c_exit) as ::Some;
+    let in_p = Child::stdin(c_exit)->value_or_trap();
     let saw_broken = var false;
     let attempt = var 0u;
     while (*attempt < 16u) {
         let wr = Pipe::write(in_p, String::as_view("stdin-after-child-exit"));
         if (wr is ::Error) {
-            let err = wr as ::Error;
+            let err = wr->error_or_trap();
             testing::assert_error_kind(err, ErrorKind::BrokenPipe, @location());
             set saw_broken = true;
             break;
@@ -567,10 +572,15 @@ func test_child_broken_stdin_and_sigpipe_default_restored() {
                 let _j = Child::join(cat_child);
             }
         }
-        let cat_out = Child::stdout(cat_child) as ::Some;
+        let cat_out = Child::stdout(cat_child)->value_or_trap();
         testing::assert_status_ok(Pipe::shutdown_read(cat_out), @location());
         let cat_st = testing::assert_ok$[ExitStatus](Child::join(cat_child), @location());
-        testing::assert(cat_st is ::Signaled, @location());
-        testing::assert_eq_fmt$[i32](cat_st as ::Signaled, 13_i32, @location());
+        match (cat_st)
+        ::Signaled as sig {
+            testing::assert_eq_fmt$[i32](sig, 13_i32, @location());
+        }
+        ::Exited {
+            testing::assert(false, @location());
+        }
     }
 }

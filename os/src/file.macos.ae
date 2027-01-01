@@ -22,7 +22,7 @@ func os_file_open(
     let cp = var @uninit(MacosCPath);
     let st = macos_cpath_init(cp, path);
     if (st is ::Error) {
-        return Result$[OsFile]::Error{ st as ::Error };
+        return Result$[OsFile]::Error{ st->error_or_trap() };
     }
     defer {
         macos_cpath_destroy(cp);

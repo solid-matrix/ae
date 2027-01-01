@@ -104,7 +104,7 @@ func virtual_region_validate_range(
     if (end_res is ::Error) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
-    if ((end_res as ::Value) > *(r.byte_len)) {
+    if (end_res->value_or_trap() > *(r.byte_len)) {
         return Status::Error{ Error::from_kind(ErrorKind::OutOfRange) };
     }
     return Status::Success;
@@ -117,16 +117,16 @@ func VirtualRegion::reserve(len: usize): Result$[VirtualRegion] {
     }
     let aligned_res = Memory::align_up(len, Page::granularity());
     if (aligned_res is ::Error) {
-        return Result$[VirtualRegion]::Error{ aligned_res as ::Error };
+        return Result$[VirtualRegion]::Error{ aligned_res->error_or_trap() };
     }
-    let aligned = aligned_res as ::Value;
+    let aligned = aligned_res->value_or_trap();
     let base_res = os_region_reserve(aligned);
     if (base_res is ::Error) {
-        return Result$[VirtualRegion]::Error{ base_res as ::Error };
+        return Result$[VirtualRegion]::Error{ base_res->error_or_trap() };
     }
     return Result$[VirtualRegion]::Value{
         VirtualRegion{
-            base = base_res as ::Value,
+            base = base_res->value_or_trap(),
             byte_len = aligned,
         },
     };

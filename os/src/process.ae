@@ -23,7 +23,7 @@ func Process::exe_path(dst: &Buffer): Result$[String] {
     let st = os_process_exe_path(dst);
     if (st is ::Error) {
         Buffer::truncate(dst, start_len);
-        return Result$[String]::Error{ st as ::Error };
+        return Result$[String]::Error{ st->error_or_trap() };
     }
     return Result$[String]::Value{ fs_buffer_tail_string(dst, start_len) };
 }

@@ -1254,7 +1254,7 @@ func bcrypt_b64_decode_16(src: &readonly u8, dst: &Array$[u8, 16u]): bool {
         if (v_opt is ::None) {
             return false;
         }
-        set vals[*i] = v_opt as ::Some;
+        set vals[*i] = v_opt->value_or_trap();
         set i = *i + 1u;
     }
     // 16 bytes = 128 bits encoded into 22 * 6 = 132 bits: the trailing 4 padding bits must be zero.
@@ -1287,7 +1287,7 @@ func bcrypt_b64_validate_hash_31(src: &readonly u8): bool {
         if (v_opt is ::None) {
             return false;
         }
-        set last_val = v_opt as ::Some;
+        set last_val = v_opt->value_or_trap();
         set i = *i + 1u;
     }
     // 23 bytes = 184 bits encoded into 31 * 6 = 186 bits: the trailing 2 padding bits must be zero.
@@ -1366,9 +1366,9 @@ func Bcrypt::hash_raw(password: View$[u8], salt: Array$[u8, 16u], cost: u32): Re
 func Bcrypt::hash_mcf(password: View$[u8], salt: Array$[u8, 16u], cost: u32): Result$[Array$[u8, 60u]] {
     let raw_res = Bcrypt::hash_raw(password, salt, cost);
     if (raw_res is ::Error) {
-        return Result$[Array$[u8, 60u]]::Error{ raw_res as ::Error };
+        return Result$[Array$[u8, 60u]]::Error{ raw_res->error_or_trap() };
     }
-    let raw = var raw_res as ::Value;
+    let raw = var raw_res->value_or_trap();
     let salt_buf = var salt;
     let out = var @uninit(Array$[u8, 60u]);
     set out[0u] = 36_u8; // '$'
@@ -1426,9 +1426,9 @@ func Bcrypt::verify_mcf(password: View$[u8], mcf: String): Result$[bool] {
 
     let recomputed_res = Bcrypt::hash_mcf(password, *salt, cost);
     if (recomputed_res is ::Error) {
-        return Result$[bool]::Error{ recomputed_res as ::Error };
+        return Result$[bool]::Error{ recomputed_res->error_or_trap() };
     }
-    let recomputed = var recomputed_res as ::Value;
+    let recomputed = var recomputed_res->value_or_trap();
     // Compare the 53-byte salt+hash suffix (or full 60 bytes after matching prefix version)
     set recomputed[2u] = p2;
     let ok = ct_equal(View$[u8]::from_array$[60u](recomputed), b);

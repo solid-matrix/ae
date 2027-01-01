@@ -127,9 +127,9 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
         }
         // If total timeout exceeded one 49.7-day Win32 chunk, keep waiting until monotonic deadline.
         if (deadline_opt is ::Value) {
-            let left_res = Instant::duration_since(deadline_opt as ::Value, Instant::now());
+            let left_res = Instant::duration_since(deadline_opt->value_or_trap(), Instant::now());
             if (left_res is ::Value) {
-                let left = left_res as ::Value;
+                let left = left_res->value_or_trap();
                 if (!Duration::is_zero(left)) {
                     set rem = left;
                     continue;

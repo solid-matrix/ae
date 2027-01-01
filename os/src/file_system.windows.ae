@@ -148,9 +148,9 @@ func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): S
         if (total_units > WIN_WIDE_STACK_CAP) {
             let alloc_res = Allocator::alloc$[u16](Page::allocator(), total_units);
             if (alloc_res is ::Error) {
-                return Status::Error{ alloc_res as ::Error };
+                return Status::Error{ alloc_res->error_or_trap() };
             }
-            let ptr = alloc_res as ::Value;
+            let ptr = alloc_res->value_or_trap();
             set wp.heap_ptr = ptr;
             set wp.heap_cap = total_units;
             set dst = ptr;
@@ -186,9 +186,9 @@ func win_wide_path_init(wp: &WinWidePath, path: String, ascii_suffix: String): S
     if (total_units > WIN_WIDE_STACK_CAP) {
         let alloc_res = Allocator::alloc$[u16](Page::allocator(), total_units);
         if (alloc_res is ::Error) {
-            return Status::Error{ alloc_res as ::Error };
+            return Status::Error{ alloc_res->error_or_trap() };
         }
-        let ptr = alloc_res as ::Value;
+        let ptr = alloc_res->value_or_trap();
         set wp.heap_ptr = ptr;
         set wp.heap_cap = total_units;
         set dst = ptr;
@@ -290,7 +290,7 @@ func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String)
             win_wide_path_destroy(wp);
             return Status::Error{ Error::from_kind(ErrorKind::OutOfMemory) };
         }
-        let next_cap = cap_res as ::Value;
+        let next_cap = cap_res->value_or_trap();
         if (next_cap > @itoi(usize, u32::MAX)) {
             win_wide_path_destroy(wp);
             return Status::Error{ Error::from_kind(ErrorKind::NameTooLong) };
@@ -298,9 +298,9 @@ func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String)
         let alloc_res = Allocator::alloc$[u16](page_alloc, next_cap);
         if (alloc_res is ::Error) {
             win_wide_path_destroy(wp);
-            return Status::Error{ alloc_res as ::Error };
+            return Status::Error{ alloc_res->error_or_trap() };
         }
-        let buf = alloc_res as ::Value;
+        let buf = alloc_res->value_or_trap();
         let written = windows::GetFullPathNameW(
             wp_mut,
             @itoi(u32, next_cap),
@@ -361,9 +361,9 @@ func win_wide_fs_path_init(wp: &WinWidePath, path: String, ascii_suffix: String)
     let out_res = Allocator::alloc$[u16](page_alloc, out_cap);
     if (out_res is ::Error) {
         win_wide_path_destroy(wp);
-        return Status::Error{ out_res as ::Error };
+        return Status::Error{ out_res->error_or_trap() };
     }
-    let out_ptr = out_res as ::Value;
+    let out_ptr = out_res->value_or_trap();
 
     if (*prefix_len == 4u) {
         set @offset(out_ptr, 0i) = 92_u16; // '\'
@@ -545,7 +545,7 @@ func os_fs_symlink_meta(path: String): Result$[FileMeta] {
     let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
-        return Result$[FileMeta]::Error{ st as ::Error };
+        return Result$[FileMeta]::Error{ st->error_or_trap() };
     }
     defer {
         win_wide_path_destroy(wp);
@@ -579,7 +579,7 @@ func os_fs_meta(path: String): Result$[FileMeta] {
     let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
-        return Result$[FileMeta]::Error{ st as ::Error };
+        return Result$[FileMeta]::Error{ st->error_or_trap() };
     }
     defer {
         win_wide_path_destroy(wp);

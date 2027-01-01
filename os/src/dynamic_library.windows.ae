@@ -24,7 +24,7 @@ func os_dylib_open(path: String): Result$[OsDynamicLibrary] {
     let wp = var @uninit(WinWidePath);
     let st = win_wide_fs_path_init(wp, path, "");
     if (st is ::Error) {
-        return Result$[OsDynamicLibrary]::Error{ st as ::Error };
+        return Result$[OsDynamicLibrary]::Error{ st->error_or_trap() };
     }
     defer {
         win_wide_path_destroy(wp);
@@ -81,9 +81,9 @@ func os_dylib_get_symbol_raw(
 
     let alloc_res = Allocator::alloc_raw(Page::allocator(), total, 1u);
     if (alloc_res is ::Error) {
-        return Result$[&Opaque]::Error{ alloc_res as ::Error };
+        return Result$[&Opaque]::Error{ alloc_res->error_or_trap() };
     }
-    let heap_buf = alloc_res as ::Value;
+    let heap_buf = alloc_res->value_or_trap();
     defer {
         Allocator::free_raw(Page::allocator(), heap_buf, total, 1u);
     }

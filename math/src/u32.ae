@@ -101,7 +101,7 @@ func checked_pow_u32(base: u32, exp: u32): Result$[u32] {
             if (next is ::Error) {
                 return next;
             }
-            set acc = next as ::Value;
+            set acc = next->value_or_trap();
         }
         set e = *e >> 1u;
         if (*e > 0_u32) {
@@ -109,7 +109,7 @@ func checked_pow_u32(base: u32, exp: u32): Result$[u32] {
             if (sq is ::Error) {
                 return sq;
             }
-            set b = sq as ::Value;
+            set b = sq->value_or_trap();
         }
     }
     return Result$[u32]::Value{ *acc };

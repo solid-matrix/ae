@@ -598,9 +598,9 @@ func RsaPrivateKey::from_primes(p_be: View$[u8], q_be: View$[u8], e: u64): Resul
 func RsaPrivateKey::from_components(n_be: View$[u8], e: u64, d_be: View$[u8]): Result$[RsaPrivateKey] {
     let pub_res = RsaPublicKey::make(n_be, e);
     if ((pub_res is ::Error)) {
-        return Result$[RsaPrivateKey]::Error{ (pub_res as ::Error) };
+        return Result$[RsaPrivateKey]::Error{ pub_res->error_or_trap() };
     }
-    let pub_key = var (pub_res as ::Value);
+    let pub_key = var pub_res->value_or_trap();
     let n_limbs = *(pub_key.n_ctx.m.n);
     let d = var bn_zero(n_limbs);
     if (!bn_from_be_bytes_exact(d_be, n_limbs, d) || bn_is_zero(d) || bn_gte(d, pub_key.n_ctx.m)) {
@@ -718,12 +718,12 @@ func Rsa::sign_pkcs1v15(
     let em_slice = Slice$[u8]{ data = em[0u], len = k };
     let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
     if ((st_enc is ::Error)) {
-        return Result$[usize]::Error{ (st_enc as ::Error) };
+        return Result$[usize]::Error{ st_enc->error_or_trap() };
     }
     let st_op = rsa_private_op(priv, View$[u8]{ data = em[0u], len = k }, sig_out);
     secure_zero$[Array$[u8, 512u]](em);
     if ((st_op is ::Error)) {
-        return Result$[usize]::Error{ (st_op as ::Error) };
+        return Result$[usize]::Error{ st_op->error_or_trap() };
     }
     return Result$[usize]::Value{ k };
 }
@@ -745,12 +745,12 @@ func Rsa::sign_pkcs1v15_with_random(
     let em_slice = Slice$[u8]{ data = em[0u], len = k };
     let st_enc = rsa_emsa_pkcs1v15_encode(hash, message, em_slice);
     if ((st_enc is ::Error)) {
-        return Result$[usize]::Error{ (st_enc as ::Error) };
+        return Result$[usize]::Error{ st_enc->error_or_trap() };
     }
     let st_op = rsa_private_op_with_rng(priv, View$[u8]{ data = em[0u], len = k }, rng, sig_out);
     secure_zero$[Array$[u8, 512u]](em);
     if ((st_op is ::Error)) {
-        return Result$[usize]::Error{ (st_op as ::Error) };
+        return Result$[usize]::Error{ st_op->error_or_trap() };
     }
     return Result$[usize]::Value{ k };
 }
@@ -871,7 +871,7 @@ func rsa_sign_pss_core(
         set st_op = rsa_private_op_with_rng(
             priv,
             View$[u8]{ data = in_buf[0u], len = k },
-            rng_opt as ::Some,
+            rng_opt->value_or_trap(),
             sig_out
         );
     } else {
@@ -880,7 +880,7 @@ func rsa_sign_pss_core(
     secure_zero$[Array$[u8, 512u]](em);
     secure_zero$[Array$[u8, 512u]](in_buf);
     if (*st_op is ::Error) {
-        return Result$[usize]::Error{ *st_op as ::Error };
+        return Result$[usize]::Error{ (*st_op)->error_or_trap() };
     }
     return Result$[usize]::Value{ k };
 }
@@ -1057,7 +1057,7 @@ func Rsa::encrypt_oaep_with_seed(
     let st = rsa_public_op(pub_key, View$[u8]{ data = em[0u], len = k }, ct_out);
     secure_zero$[Array$[u8, 512u]](em);
     if ((st is ::Error)) {
-        return Result$[usize]::Error{ (st as ::Error) };
+        return Result$[usize]::Error{ st->error_or_trap() };
     }
     return Result$[usize]::Value{ k };
 }
@@ -1108,7 +1108,7 @@ func rsa_decrypt_oaep_core(
         set st_op = rsa_private_op_with_rng(
             priv,
             ciphertext,
-            rng_opt as ::Some,
+            rng_opt->value_or_trap(),
             Slice$[u8]{ data = em[0u], len = k }
         );
     } else {
@@ -1265,7 +1265,7 @@ func Rsa::encrypt_pkcs1v15(
     let st = rsa_public_op(pub_key, View$[u8]{ data = em[0u], len = k }, ct_out);
     secure_zero$[Array$[u8, 512u]](em);
     if ((st is ::Error)) {
-        return Result$[usize]::Error{ (st as ::Error) };
+        return Result$[usize]::Error{ st->error_or_trap() };
     }
     return Result$[usize]::Value{ k };
 }
@@ -1287,7 +1287,7 @@ func rsa_decrypt_pkcs1v15_core(
         set st_op = rsa_private_op_with_rng(
             priv,
             ciphertext,
-            rng_opt as ::Some,
+            rng_opt->value_or_trap(),
             Slice$[u8]{ data = em[0u], len = k }
         );
     } else {

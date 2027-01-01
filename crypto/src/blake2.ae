@@ -211,7 +211,7 @@ func Blake2b::with_len(out_len: usize, key: View$[u8]): Result$[Blake2b] {
 @public
 func Blake2b::make(): Blake2b {
     let r = Blake2b::with_len(64u, View$[u8]::empty());
-    return r as ::Value;
+    return r->value_or_trap();
 }
 
 /// 构造带密钥的 64 字节 BLAKE2b MAC 状态（密钥长度 `0..=64` 字节）。
@@ -332,9 +332,9 @@ func Blake2b::hash(data: View$[u8]): Array$[u8, 64u] {
 func Blake2b::hash_to(data: View$[u8], key: View$[u8], dst: Slice$[u8]): Status {
     let res = Blake2b::with_len(dst.len, key);
     if (res is ::Error) {
-        return Status::Error{ res as ::Error };
+        return Status::Error{ res->error_or_trap() };
     }
-    let s = var res as ::Value;
+    let s = var res->value_or_trap();
     Blake2b::update(s, data);
     let st = Blake2b::finish_to(s, dst);
     secure_zero$[Blake2b](s);
@@ -512,7 +512,7 @@ func Blake2s::with_len(out_len: usize, key: View$[u8]): Result$[Blake2s] {
 @public
 func Blake2s::make(): Blake2s {
     let r = Blake2s::with_len(32u, View$[u8]::empty());
-    return r as ::Value;
+    return r->value_or_trap();
 }
 
 /// 构造带密钥的 32 字节 BLAKE2s MAC 状态（密钥长度 `0..=32` 字节）。
@@ -633,9 +633,9 @@ func Blake2s::hash(data: View$[u8]): Array$[u8, 32u] {
 func Blake2s::hash_to(data: View$[u8], key: View$[u8], dst: Slice$[u8]): Status {
     let res = Blake2s::with_len(dst.len, key);
     if (res is ::Error) {
-        return Status::Error{ res as ::Error };
+        return Status::Error{ res->error_or_trap() };
     }
-    let s = var res as ::Value;
+    let s = var res->value_or_trap();
     Blake2s::update(s, data);
     let st = Blake2s::finish_to(s, dst);
     secure_zero$[Blake2s](s);
