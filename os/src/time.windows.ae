@@ -25,7 +25,7 @@ func os_qpc_frequency(): u64 {
     let raw_freq = var 0_i64;
     let ok = windows::QueryPerformanceFrequency(raw_freq);
     if (ok == 0_i32) {
-        trap_error("Instant::now", windows::last_error());
+        windows::last_error()->trap();
     }
     if (*raw_freq <= 0_i64) {
         trap("Instant::now: non-positive performance counter frequency");
@@ -76,7 +76,7 @@ func os_instant_now(): Instant {
     let raw_cnt = var 0_i64;
     let ok = windows::QueryPerformanceCounter(raw_cnt);
     if (ok == 0_i32) {
-        trap_error("Instant::now", windows::last_error());
+        windows::last_error()->trap();
     }
     if (*raw_cnt < 0_i64) {
         trap("Instant::now: negative performance counter");

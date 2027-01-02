@@ -11,55 +11,55 @@ func hash_instant(t: Instant): u64 {
 func test_clock_now_valid_utc() {
     let t = Clock::now();
     // 2020-01-01T00:00:00Z = 1577836800
-    testing::assert(Time::unix_seconds(t) >= 1_577_836_800_i64, @location());
-    testing::assert(Time::subsecond_nanoseconds(t) < 1_000_000_000_u32, @location());
+    testing::assert(Time::unix_seconds(t) >= 1_577_836_800_i64, "");
+    testing::assert(Time::subsecond_nanoseconds(t) < 1_000_000_000_u32, "");
 }
 
 @test
 func test_instant_monotonic_and_contracts() {
     let t0 = Instant::now();
     let t1 = Instant::now();
-    testing::assert(!(Instant::compare(t1, t0) is ::Less), @location());
-    testing::assert(Instant::equal(t0, t0), @location());
-    testing::assert_eq_fmt$[u64](hash_instant(t0), hash_instant(t0), @location());
+    testing::assert(!(Instant::compare(t1, t0) is ::Less), "");
+    testing::assert(Instant::equal(t0, t0), "");
+    testing::assert_eq_fmt$[u64](hash_instant(t0), hash_instant(t0), "");
 
     // Add and sub round-trip across second carry and borrow boundaries.
     let delta = Duration::make(2_u64, 750_000_000_u32);
-    let t_plus = testing::assert_ok$[Instant](Instant::checked_add(t0, delta), @location());
-    testing::assert(Instant::compare(t_plus, t0) is ::Greater, @location());
-    testing::assert(Instant::compare(t0, t_plus) is ::Less, @location());
-    testing::assert(!Instant::equal(t_plus, t0), @location());
+    let t_plus = testing::assert_ok$[Instant](Instant::checked_add(t0, delta), "");
+    testing::assert(Instant::compare(t_plus, t0) is ::Greater, "");
+    testing::assert(Instant::compare(t0, t_plus) is ::Less, "");
+    testing::assert(!Instant::equal(t_plus, t0), "");
 
     let diff = testing::assert_ok$[Duration](
         Instant::duration_since(t_plus, t0),
-        @location()
+        ""
     );
-    testing::assert(Duration::equal(diff, delta), @location());
+    testing::assert(Duration::equal(diff, delta), "");
 
-    let back = testing::assert_ok$[Instant](Instant::checked_sub(t_plus, delta), @location());
-    testing::assert(Instant::equal(back, t0), @location());
+    let back = testing::assert_ok$[Instant](Instant::checked_sub(t_plus, delta), "");
+    testing::assert(Instant::equal(back, t0), "");
 
     // Underflow on reversed duration_since and saturating_duration_since.
     let _uf1 = testing::assert_err_kind$[Duration](
         Instant::duration_since(t0, t_plus),
         ErrorKind::Underflow,
-        @location()
+        ""
     );
     testing::assert(
         Duration::is_zero(Instant::saturating_duration_since(t0, t_plus)),
-        @location()
+        ""
     );
 
     // Overflow and underflow on checked_add / checked_sub.
     let _ov = testing::assert_err_kind$[Instant](
         Instant::checked_add(t_plus, Duration::make(u64::MAX, 0_u32)),
         ErrorKind::Overflow,
-        @location()
+        ""
     );
     let _uf2 = testing::assert_err_kind$[Instant](
         Instant::checked_sub(t0, Duration::make(u64::MAX, 0_u32)),
         ErrorKind::Underflow,
-        @location()
+        ""
     );
 }
 
@@ -68,19 +68,19 @@ func test_thread_sleep_and_sleep_until() {
     // Zero duration is an immediate no-op.
     let z0 = Instant::now();
     Thread::sleep(Duration::zero());
-    testing::assert(Duration::to_milliseconds(Instant::elapsed(z0)) < 1000_u64, @location());
+    testing::assert(Duration::to_milliseconds(Instant::elapsed(z0)) < 1000_u64, "");
 
     // Non-zero sub-millisecond duration must still sleep (never degraded to Sleep(0)).
     let s0 = Instant::now();
     Thread::sleep(Duration::from_microseconds(200_u64));
     let sub_elapsed = Instant::elapsed(s0);
-    testing::assert(Duration::to_microseconds(sub_elapsed) >= 150_u64, @location());
+    testing::assert(Duration::to_microseconds(sub_elapsed) >= 150_u64, "");
 
     // Multi-millisecond sleep advances monotonic elapsed time.
     let m0 = Instant::now();
     Thread::sleep(Duration::from_milliseconds(20_u64));
     let m_elapsed = Instant::elapsed(m0);
-    testing::assert(Duration::to_milliseconds(m_elapsed) >= 10_u64, @location());
+    testing::assert(Duration::to_milliseconds(m_elapsed) >= 10_u64, "");
 
     // sleep_until with an already-passed deadline returns immediately.
     let past = Instant::now();
@@ -90,9 +90,9 @@ func test_thread_sleep_and_sleep_until() {
     let start = Instant::now();
     let deadline = testing::assert_ok$[Instant](
         Instant::checked_add(start, Duration::from_milliseconds(15_u64)),
-        @location()
+        ""
     );
     Thread::sleep_until(deadline);
     let after = Instant::now();
-    testing::assert(!(Instant::compare(after, deadline) is ::Less), @location());
+    testing::assert(!(Instant::compare(after, deadline) is ::Less), "");
 }

@@ -156,7 +156,7 @@ func aes_gcm_j0(nonce: Array$[u8, 12u]): Array$[u8, 16u] {
 @internal
 func aes_gcm_seal_in_place_core(c: &readonly AesGcmCore, nonce: Array$[u8, 12u], ad: View$[u8], buffer: Slice$[u8]): Array$[u8, 16u] {
     if (@itoi(u64, buffer.len) > AES_GCM_MAX_PT_LEN || @itoi(u64, ad.len) > AES_GCM_MAX_AD_LEN) {
-        trap(@location("AES-GCM input exceeds NIST SP 800-38D length limit"));
+        trap("AES-GCM input exceeds NIST SP 800-38D length limit");
     }
     let j0 = aes_gcm_j0(nonce);
     aes_gcm_gctr(c.rk, *(c.nr), j0, buffer);

@@ -154,7 +154,7 @@ func Aes128Ctr::apply_keystream(c: &Aes128Ctr, data: Slice$[u8]) {
 @public
 func Aes128Ctr::xor_bytes(c: &Aes128Ctr, src: View$[u8], dst: Slice$[u8]) {
     if (dst.len != src.len) {
-        trap(@location("Aes128Ctr::xor_bytes requires dst.len == src.len"));
+        trap("Aes128Ctr::xor_bytes requires dst.len == src.len");
     }
     if (src.len > 0u) {
         Slice$[u8]::copy_from_view(dst, src);
@@ -197,7 +197,7 @@ func Aes192Ctr::apply_keystream(c: &Aes192Ctr, data: Slice$[u8]) {
 @public
 func Aes192Ctr::xor_bytes(c: &Aes192Ctr, src: View$[u8], dst: Slice$[u8]) {
     if (dst.len != src.len) {
-        trap(@location("Aes192Ctr::xor_bytes requires dst.len == src.len"));
+        trap("Aes192Ctr::xor_bytes requires dst.len == src.len");
     }
     if (src.len > 0u) {
         Slice$[u8]::copy_from_view(dst, src);
@@ -240,7 +240,7 @@ func Aes256Ctr::apply_keystream(c: &Aes256Ctr, data: Slice$[u8]) {
 @public
 func Aes256Ctr::xor_bytes(c: &Aes256Ctr, src: View$[u8], dst: Slice$[u8]) {
     if (dst.len != src.len) {
-        trap(@location("Aes256Ctr::xor_bytes requires dst.len == src.len"));
+        trap("Aes256Ctr::xor_bytes requires dst.len == src.len");
     }
     if (src.len > 0u) {
         Slice$[u8]::copy_from_view(dst, src);

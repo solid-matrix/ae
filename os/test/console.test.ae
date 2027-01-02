@@ -2,38 +2,38 @@
 
 @test
 func test_console_variant_and_size_contracts() {
-    testing::assert(Console::equal(Console::Stdin, Console::Stdin), @location());
-    testing::assert(Console::equal(Console::Stdout, Console::Stdout), @location());
-    testing::assert(Console::equal(Console::Stderr, Console::Stderr), @location());
-    testing::assert(!Console::equal(Console::Stdin, Console::Stdout), @location());
-    testing::assert(!Console::equal(Console::Stdout, Console::Stderr), @location());
-    testing::assert(!Console::equal(Console::Stderr, Console::Stdin), @location());
+    testing::assert(Console::equal(Console::Stdin, Console::Stdin), "");
+    testing::assert(Console::equal(Console::Stdout, Console::Stdout), "");
+    testing::assert(Console::equal(Console::Stderr, Console::Stderr), "");
+    testing::assert(!Console::equal(Console::Stdin, Console::Stdout), "");
+    testing::assert(!Console::equal(Console::Stdout, Console::Stderr), "");
+    testing::assert(!Console::equal(Console::Stderr, Console::Stdin), "");
 
     let s1 = ConsoleSize{ columns = 120_u16, rows = 40_u16 };
     let s2 = ConsoleSize{ columns = 120_u16, rows = 40_u16 };
     let s3 = ConsoleSize{ columns = 80_u16, rows = 40_u16 };
-    testing::assert(ConsoleSize::equal(s1, s2), @location());
-    testing::assert(!ConsoleSize::equal(s1, s3), @location());
+    testing::assert(ConsoleSize::equal(s1, s2), "");
+    testing::assert(!ConsoleSize::equal(s1, s3), "");
 
     let raw = var @uninit(Array$[u8, 32u]);
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = var Writer::from_slice(slice);
 
-    testing::assert_status_ok(Console::Stdin->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "stdin", @location());
+    testing::assert_status_ok(Console::Stdin->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "stdin", "");
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Console::Stdout->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "stdout", @location());
+    testing::assert_status_ok(Console::Stdout->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "stdout", "");
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(Console::Stderr->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "stderr", @location());
+    testing::assert_status_ok(Console::Stderr->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "stderr", "");
 
     let _fmt_err = testing::assert_status_err_kind(
         Console::Stdout->format(w, "x"),
         ErrorKind::InvalidFormat,
-        @location()
+        ""
     );
 }
 
@@ -43,56 +43,56 @@ func test_console_terminal_capabilities() {
     let _in_sz = testing::assert_err_kind$[ConsoleSize](
         Console::size(Console::Stdin),
         ErrorKind::Unsupported,
-        @location()
+        ""
     );
 
     if (Console::is_terminal(Console::Stdin)) {
-        testing::assert_status_ok(Console::enable_vt(Console::Stdin), @location());
+        testing::assert_status_ok(Console::enable_vt(Console::Stdin), "");
     } else {
         let _e = testing::assert_status_err_kind(
             Console::enable_vt(Console::Stdin),
             ErrorKind::Unsupported,
-            @location()
+            ""
         );
     }
 
     if (Console::is_terminal(Console::Stdout)) {
-        testing::assert_status_ok(Console::enable_vt(Console::Stdout), @location());
+        testing::assert_status_ok(Console::enable_vt(Console::Stdout), "");
         let sz = testing::assert_ok$[ConsoleSize](
             Console::size(Console::Stdout),
-            @location()
+            ""
         );
-        testing::assert(sz.columns > 0_u16 && sz.rows > 0_u16, @location());
+        testing::assert(sz.columns > 0_u16 && sz.rows > 0_u16, "");
     } else {
         let _e1 = testing::assert_status_err_kind(
             Console::enable_vt(Console::Stdout),
             ErrorKind::Unsupported,
-            @location()
+            ""
         );
         let _e2 = testing::assert_err_kind$[ConsoleSize](
             Console::size(Console::Stdout),
             ErrorKind::Unsupported,
-            @location()
+            ""
         );
     }
 
     if (Console::is_terminal(Console::Stderr)) {
-        testing::assert_status_ok(Console::enable_vt(Console::Stderr), @location());
+        testing::assert_status_ok(Console::enable_vt(Console::Stderr), "");
         let sz = testing::assert_ok$[ConsoleSize](
             Console::size(Console::Stderr),
-            @location()
+            ""
         );
-        testing::assert(sz.columns > 0_u16 && sz.rows > 0_u16, @location());
+        testing::assert(sz.columns > 0_u16 && sz.rows > 0_u16, "");
     } else {
         let _e1 = testing::assert_status_err_kind(
             Console::enable_vt(Console::Stderr),
             ErrorKind::Unsupported,
-            @location()
+            ""
         );
         let _e2 = testing::assert_err_kind$[ConsoleSize](
             Console::size(Console::Stderr),
             ErrorKind::Unsupported,
-            @location()
+            ""
         );
     }
 }
@@ -100,40 +100,40 @@ func test_console_terminal_capabilities() {
 @test
 func test_console_io_and_adapters() {
     // Empty writes and reads are silent no-ops.
-    testing::assert_status_ok(Console::print(""), @location());
-    testing::assert_status_ok(Console::eprint(""), @location());
+    testing::assert_status_ok(Console::print(""), "");
+    testing::assert_status_ok(Console::eprint(""), "");
     testing::assert_eq_fmt$[usize](
-        testing::assert_ok$[usize](Console::read(Slice$[u8]::empty()), @location()),
+        testing::assert_ok$[usize](Console::read(Slice$[u8]::empty()), ""),
         0u,
-        @location()
+        ""
     );
 
     // Buffered stdout/stderr writers buffer locally without flushing until full or flush().
     let obuf = var @uninit(Array$[u8, 64u]);
     let ow = var Console::as_stdout_writer(Slice$[u8]::from_array$[64u](obuf));
-    testing::assert_eq_fmt$[usize](Writer::cap(ow), 64u, @location());
-    testing::assert_status_ok(Writer::write_string(ow, "local-buf"), @location());
-    testing::assert_str_eq(Writer::buffered_string(ow), "local-buf", @location());
+    testing::assert_eq_fmt$[usize](Writer::cap(ow), 64u, "");
+    testing::assert_status_ok(Writer::write_string(ow, "local-buf"), "");
+    testing::assert_str_eq(Writer::buffered_string(ow), "local-buf", "");
     Writer::clear(ow);
-    testing::assert_status_ok(Writer::flush(ow), @location());
+    testing::assert_status_ok(Writer::flush(ow), "");
 
     let ebuf = var @uninit(Array$[u8, 64u]);
     let ew = var Console::as_stderr_writer(Slice$[u8]::from_array$[64u](ebuf));
-    testing::assert_eq_fmt$[usize](Writer::cap(ew), 64u, @location());
-    testing::assert_status_ok(Writer::write_string(ew, "err-buf"), @location());
-    testing::assert_str_eq(Writer::buffered_string(ew), "err-buf", @location());
+    testing::assert_eq_fmt$[usize](Writer::cap(ew), 64u, "");
+    testing::assert_status_ok(Writer::write_string(ew, "err-buf"), "");
+    testing::assert_str_eq(Writer::buffered_string(ew), "err-buf", "");
     Writer::clear(ew);
-    testing::assert_status_ok(Writer::flush(ew), @location());
+    testing::assert_status_ok(Writer::flush(ew), "");
 
     // Unbuffered writers accept empty writes cleanly.
     let uw_out = var Console::as_stdout_writer(Slice$[u8]::empty());
-    testing::assert_status_ok(Writer::write_string(uw_out, ""), @location());
+    testing::assert_status_ok(Writer::write_string(uw_out, ""), "");
     let uw_err = var Console::as_stderr_writer(Slice$[u8]::empty());
-    testing::assert_status_ok(Writer::write_string(uw_err, ""), @location());
+    testing::assert_status_ok(Writer::write_string(uw_err, ""), "");
 
     // Stdin reader projection preserves buffer capacity.
     let ibuf = var @uninit(Array$[u8, 64u]);
     let ir = var Console::as_stdin_reader(Slice$[u8]::from_array$[64u](ibuf));
-    testing::assert_eq_fmt$[usize](Reader::cap(ir), 64u, @location());
-    testing::assert_eq_fmt$[usize](Reader::buffered(ir).len, 0u, @location());
+    testing::assert_eq_fmt$[usize](Reader::cap(ir), 64u, "");
+    testing::assert_eq_fmt$[usize](Reader::buffered(ir).len, 0u, "");
 }

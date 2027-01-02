@@ -88,7 +88,7 @@ func os_condition_destroy(inner: &OsCondition) {
 func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
     let ok = windows::SleepConditionVariableSRW(cv.raw, m.raw, windows::INFINITE, 0_u32);
     if (ok == 0_i32) {
-        trap_error("Condition::wait", windows::last_error());
+        windows::last_error()->trap();
     }
 }
 

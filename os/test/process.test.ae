@@ -4,8 +4,8 @@
 func test_process_id_and_exe_path() {
     let pid1 = Process::id();
     let pid2 = Process::id();
-    testing::assert(pid1 > 0_u32, @location());
-    testing::assert_eq_fmt$[u32](pid1, pid2, @location());
+    testing::assert(pid1 > 0_u32, "");
+    testing::assert_eq_fmt$[u32](pid1, pid2, "");
 
     let heap = var Heap::new();
     defer {
@@ -16,10 +16,10 @@ func test_process_id_and_exe_path() {
         Buffer::destroy(buf);
     }
 
-    testing::assert_status_ok(Buffer::push_string(buf, "prefix:"), @location());
-    let exe = testing::assert_ok$[String](Process::exe_path(buf), @location());
-    testing::assert(exe.len > 0u, @location());
-    testing::assert(String::start_with(Buffer::as_string(buf), "prefix:"), @location());
-    testing::assert_eq_fmt$[usize](Buffer::len(buf), 7u + exe.len, @location());
-    testing::assert(FileSystem::exist(exe), @location());
+    testing::assert_status_ok(Buffer::push_string(buf, "prefix:"), "");
+    let exe = testing::assert_ok$[String](Process::exe_path(buf), "");
+    testing::assert(exe.len > 0u, "");
+    testing::assert(String::start_with(Buffer::as_string(buf), "prefix:"), "");
+    testing::assert_eq_fmt$[usize](Buffer::len(buf), 7u + exe.len, "");
+    testing::assert(FileSystem::exist(exe), "");
 }

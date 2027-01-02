@@ -127,7 +127,7 @@ func ct_select_u64(cond: bool, when_true: u64, when_false: u64): u64 {
 @public
 func ct_copy_if(cond: bool, dst: Slice$[u8], src: View$[u8]) {
     if (dst.len != src.len) {
-        trap(@location("ct_copy_if requires dst.len == src.len"));
+        trap("ct_copy_if requires dst.len == src.len");
     }
     let m = ct_mask_u8(cond);
     let inv = ~m;

@@ -75,7 +75,7 @@ func os_mutex_destroy(inner: &OsMutex) {
 func os_mutex_lock(inner: &OsMutex) {
     let rc = macos::pthread_mutex_lock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("Mutex::lock", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -88,7 +88,7 @@ func os_mutex_try_lock(inner: &OsMutex): bool {
 func os_mutex_unlock(inner: &OsMutex) {
     let rc = macos::pthread_mutex_unlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("Mutex::unlock", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -101,7 +101,7 @@ func os_rwlock_destroy(inner: &OsRwLock) {
 func os_rwlock_lock_read(inner: &OsRwLock) {
     let rc = macos::pthread_rwlock_rdlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::lock_read", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -114,7 +114,7 @@ func os_rwlock_try_lock_read(inner: &OsRwLock): bool {
 func os_rwlock_unlock_read(inner: &OsRwLock) {
     let rc = macos::pthread_rwlock_unlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::unlock_read", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -122,7 +122,7 @@ func os_rwlock_unlock_read(inner: &OsRwLock) {
 func os_rwlock_lock_write(inner: &OsRwLock) {
     let rc = macos::pthread_rwlock_wrlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::lock_write", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -135,7 +135,7 @@ func os_rwlock_try_lock_write(inner: &OsRwLock): bool {
 func os_rwlock_unlock_write(inner: &OsRwLock) {
     let rc = macos::pthread_rwlock_unlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::unlock_write", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -148,7 +148,7 @@ func os_condition_destroy(inner: &OsCondition) {
 func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
     let rc = macos::pthread_cond_wait(cv.raw, m.raw);
     if (rc != 0_i32 && rc != macos::EINTR) {
-        trap_error("Condition::wait", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -179,7 +179,7 @@ func os_condition_wait_for(cv: &OsCondition, m: &OsMutex, timeout: Duration): St
 func os_condition_notify_one(cv: &OsCondition) {
     let rc = macos::pthread_cond_signal(cv.raw);
     if (rc != 0_i32) {
-        trap_error("Condition::notify_one", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
 
@@ -187,6 +187,6 @@ func os_condition_notify_one(cv: &OsCondition) {
 func os_condition_notify_all(cv: &OsCondition) {
     let rc = macos::pthread_cond_broadcast(cv.raw);
     if (rc != 0_i32) {
-        trap_error("Condition::notify_all", macos::error_from_code(rc));
+        macos::error_from_code(rc)->trap();
     }
 }
