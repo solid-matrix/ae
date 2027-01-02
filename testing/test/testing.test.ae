@@ -18,78 +18,78 @@ func demo_err_format(w: &Writer, kind: ErrorKind, code: u32): Status {
 
 @test
 func bool_and_equality() {
-    assert(true, @location());
-    expect(1_i32 + 2_i32 == 3_i32, @location("basic math"));
-    assert_eq$[i32](42_i32, 42_i32, @location());
-    expect_ne$[i32](1_i32, 2_i32, @location());
-    assert_eq_fmt$[i32](42_i32, 42_i32, @location());
-    expect_eq_fmt$[String]("ok", "ok", @location());
-    assert_ne_fmt$[u32](1_u32, 2_u32, @location());
-    expect_ne_fmt$[ErrorKind](ErrorKind::NotFound, ErrorKind::Overflow, @location());
+    assert(true, "");
+    expect(1_i32 + 2_i32 == 3_i32, "basic math");
+    assert_eq$[i32](42_i32, 42_i32, "");
+    expect_ne$[i32](1_i32, 2_i32, "");
+    assert_eq_fmt$[i32](42_i32, 42_i32, "");
+    expect_eq_fmt$[String]("ok", "ok", "");
+    assert_ne_fmt$[u32](1_u32, 2_u32, "");
+    expect_ne_fmt$[ErrorKind](ErrorKind::NotFound, ErrorKind::Overflow, "");
 
     let p1 = Point{ x = 3_i32, y = 4_i32 };
     let p2 = Point{ x = 3_i32, y = 4_i32 };
-    assert_eq$[Point](p1, p2, @location());
+    assert_eq$[Point](p1, p2, "");
 }
 
 @test
 func string_and_view_checks() {
-    assert_str_eq("aelang 0.1.5", "aelang 0.1.5", @location());
-    expect_str_eq("", "", @location());
+    assert_str_eq("aelang 0.1.5", "aelang 0.1.5", "");
+    expect_str_eq("", "", "");
 
     let a = var Array$[i32, 4u]{ 10_i32, 20_i32, 30_i32, 40_i32 };
     let b = var Array$[i32, 4u]{ 10_i32, 20_i32, 30_i32, 40_i32 };
-    assert_view_eq$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), @location());
-    expect_view_eq$[i32](View$[i32]::empty(), View$[i32]::empty(), @location());
-    assert_view_eq_fmt$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), @location());
-    expect_view_eq_fmt$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), @location());
+    assert_view_eq$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), "");
+    expect_view_eq$[i32](View$[i32]::empty(), View$[i32]::empty(), "");
+    assert_view_eq_fmt$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), "");
+    expect_view_eq_fmt$[i32](View$[i32]::from_array$[4u](a), View$[i32]::from_array$[4u](b), "");
 }
 
 @test
 func numeric_and_float_near() {
-    assert_i64_eq(-123456_i64, -123456_i64, @location());
-    expect_u64_eq(987654321_u64, 987654321_u64, @location());
-    assert_near_f64(0.1_f64 + 0.2_f64, 0.3_f64, 1.0e-12_f64, @location());
-    expect_near_f64(f64::INF, f64::INF, 0.0_f64, @location());
-    assert_near_f32(1.5_f32, 1.5001_f32, 0.001_f32, @location());
-    expect(!is_near_f64(f64::NAN, f64::NAN, 1.0_f64), @location("NaN never near"));
-    expect(!is_near_f32(f32::NAN, 0.0_f32, 1.0_f32), @location("f32 NaN never near"));
+    assert_i64_eq(-123456_i64, -123456_i64, "");
+    expect_u64_eq(987654321_u64, 987654321_u64, "");
+    assert_near_f64(0.1_f64 + 0.2_f64, 0.3_f64, 1.0e-12_f64, "");
+    expect_near_f64(f64::INF, f64::INF, 0.0_f64, "");
+    assert_near_f32(1.5_f32, 1.5001_f32, 0.001_f32, "");
+    expect(!is_near_f64(f64::NAN, f64::NAN, 1.0_f64), "NaN never near");
+    expect(!is_near_f32(f32::NAN, 0.0_f32, 1.0_f32), "f32 NaN never near");
 }
 
 @test
 func unwrap_variants_and_errors() {
     let ok_res: Result$[i32] = Result$[i32]::Value{ 99_i32 };
-    let v: i32 = assert_ok$[i32](ok_res, @location());
-    expect_i64_eq(@itoi(i64, v), 99_i64, @location());
+    let v: i32 = assert_ok$[i32](ok_res, "");
+    expect_i64_eq(@itoi(i64, v), 99_i64, "");
 
     let err_res: Result$[i32] = Result$[i32]::Error{ Error::from_kind(ErrorKind::NotFound) };
-    let e: Error = assert_err$[i32](err_res, @location());
-    assert_error_kind(e, ErrorKind::NotFound, @location());
-    expect_error_kind(e, ErrorKind::NotFound, @location());
+    let e: Error = assert_err$[i32](err_res, "");
+    assert_error_kind(e, ErrorKind::NotFound, "");
+    expect_error_kind(e, ErrorKind::NotFound, "");
 
     let dom_err = Error::make(demo_err_format, ErrorKind::InvalidData, 7_u32);
-    let e2 = assert_err_kind$[i32](Result$[i32]::Error{ dom_err }, ErrorKind::InvalidData, @location());
-    assert_eq_fmt$[Error](e2, dom_err, @location());
+    let e2 = assert_err_kind$[i32](Result$[i32]::Error{ dom_err }, ErrorKind::InvalidData, "");
+    assert_eq_fmt$[Error](e2, dom_err, "");
 
-    assert_status_ok(Status::Success, @location());
-    let se: Error = assert_status_err(Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) }, @location());
-    expect_error_kind(se, ErrorKind::InvalidArgument, @location());
-    let se2: Error = assert_status_err_kind(Status::Error{ dom_err }, ErrorKind::InvalidData, @location());
-    assert_eq_fmt$[u32](se2.code, 7_u32, @location());
+    assert_status_ok(Status::Success, "");
+    let se: Error = assert_status_err(Status::Error{ Error::from_kind(ErrorKind::InvalidArgument) }, "");
+    expect_error_kind(se, ErrorKind::InvalidArgument, "");
+    let se2: Error = assert_status_err_kind(Status::Error{ dom_err }, ErrorKind::InvalidData, "");
+    assert_eq_fmt$[u32](se2.code, 7_u32, "");
 
     // Custom error type variants (ResultWith / StatusWith)
-    let rw_v: i32 = assert_ok_with$[i32, u32](ResultWith$[i32, u32]::Value{ 11_i32 }, @location());
-    expect_eq_fmt$[i32](rw_v, 11_i32, @location());
-    let rw_e: u32 = assert_err_with$[i32, u32](ResultWith$[i32, u32]::Error{ 5_u32 }, @location());
-    expect_eq_fmt$[u32](rw_e, 5_u32, @location());
-    assert_status_ok_with$[u32](StatusWith$[u32]::Success, @location());
-    let sw_e: u32 = assert_status_err_with$[u32](StatusWith$[u32]::Error{ 8_u32 }, @location());
-    expect_eq_fmt$[u32](sw_e, 8_u32, @location());
+    let rw_v: i32 = assert_ok_with$[i32, u32](ResultWith$[i32, u32]::Value{ 11_i32 }, "");
+    expect_eq_fmt$[i32](rw_v, 11_i32, "");
+    let rw_e: u32 = assert_err_with$[i32, u32](ResultWith$[i32, u32]::Error{ 5_u32 }, "");
+    expect_eq_fmt$[u32](rw_e, 5_u32, "");
+    assert_status_ok_with$[u32](StatusWith$[u32]::Success, "");
+    let sw_e: u32 = assert_status_err_with$[u32](StatusWith$[u32]::Error{ 8_u32 }, "");
+    expect_eq_fmt$[u32](sw_e, 8_u32, "");
 
-    let some_v: i32 = assert_some$[i32](Option$[i32]::Some{ 7_i32 }, @location());
-    expect_eq_fmt$[i32](some_v, 7_i32, @location());
-    assert_none$[i32](Option$[i32]::None, @location());
-    expect_none$[i32](Option$[i32]::None, @location());
+    let some_v: i32 = assert_some$[i32](Option$[i32]::Some{ 7_i32 }, "");
+    expect_eq_fmt$[i32](some_v, 7_i32, "");
+    assert_none$[i32](Option$[i32]::None, "");
+    expect_none$[i32](Option$[i32]::None, "");
     log("unwrap_variants_and_errors finished");
 }
 
@@ -102,5 +102,5 @@ func view_oob_expect_trap() {
 
 @test @expect_trap
 func explicit_trap_no_msg() {
-    trap(@location("boom"));
+    trap("boom");
 }

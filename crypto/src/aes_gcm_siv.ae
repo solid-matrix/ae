@@ -196,7 +196,7 @@ func Aes128GcmSiv::make(key: Array$[u8, 16u]): Aes128GcmSiv {
 @public
 func Aes128GcmSiv::seal_in_place(aead: &readonly Aes128GcmSiv, nonce: Array$[u8, 12u], ad: View$[u8], buffer: Slice$[u8]): Array$[u8, 16u] {
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
-        trap(@location("AES-GCM-SIV input exceeds RFC 8452 length limit"));
+        trap("AES-GCM-SIV input exceeds RFC 8452 length limit");
     }
     let auth_key = var @uninit(Array$[u8, 16u]);
     let enc_rk = var @uninit(Array$[u32, 60u]);
@@ -309,7 +309,7 @@ func Aes256GcmSiv::make(key: &readonly Array$[u8, 32u]): Aes256GcmSiv {
 @public
 func Aes256GcmSiv::seal_in_place(aead: &readonly Aes256GcmSiv, nonce: Array$[u8, 12u], ad: View$[u8], buffer: Slice$[u8]): Array$[u8, 16u] {
     if (@itoi(u64, buffer.len) > AES_GCMSIV_MAX_LEN || @itoi(u64, ad.len) > AES_GCMSIV_MAX_LEN) {
-        trap(@location("AES-GCM-SIV input exceeds RFC 8452 length limit"));
+        trap("AES-GCM-SIV input exceeds RFC 8452 length limit");
     }
     let auth_key = var @uninit(Array$[u8, 16u]);
     let enc_rk = var @uninit(Array$[u32, 60u]);

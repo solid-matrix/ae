@@ -69,15 +69,15 @@ func test_mutex_static_try_lock_and_contention() {
     defer {
         Mutex::destroy(m);
     }
-    testing::assert(Mutex::try_lock(m), @location());
+    testing::assert(Mutex::try_lock(m), "");
     let try_ctx = var TestTryLockCtx{ lock = m, saw_busy = false };
     let probe = var testing::assert_ok$[Thread](
         Thread::spawn$[TestTryLockCtx](test_try_lock_worker, try_ctx),
-        @location()
+        ""
     );
-    testing::assert_status_ok(Thread::join(probe), @location());
+    testing::assert_status_ok(Thread::join(probe), "");
     Mutex::unlock(m);
-    testing::assert(*(try_ctx.saw_busy), @location());
+    testing::assert(*(try_ctx.saw_busy), "");
 
     // 3. 8 threads x 20,000 increments = exact 160,000 under contention.
     let shared = var TestMutexCtx{ lock = m, counter = 0_u64, iters = 20_000_u64 };
@@ -86,16 +86,16 @@ func test_mutex_static_try_lock_and_contention() {
     while (*i < 8u) {
         set threads[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestMutexCtx](test_mutex_worker, shared),
-            @location()
+            ""
         );
         set i = *i + 1u;
     }
     let j = var 0u;
     while (*j < 8u) {
-        testing::assert_status_ok(Thread::join(threads[*j]), @location());
+        testing::assert_status_ok(Thread::join(threads[*j]), "");
         set j = *j + 1u;
     }
-    testing::assert_eq_fmt$[u64](*(shared.counter), 160_000_u64, @location());
+    testing::assert_eq_fmt$[u64](*(shared.counter), 160_000_u64, "");
 }
 
 // =========================================================================
@@ -181,12 +181,12 @@ func test_rwlock_static_shared_readers_and_exclusive_writers() {
     let probe_ctx = var TestRwProbeCtx{ rw = rw, can_read = false, write_blocked = false };
     let probe = var testing::assert_ok$[Thread](
         Thread::spawn$[TestRwProbeCtx](test_rw_probe_worker, probe_ctx),
-        @location()
+        ""
     );
-    testing::assert_status_ok(Thread::join(probe), @location());
+    testing::assert_status_ok(Thread::join(probe), "");
     RwLock::unlock_read(rw);
-    testing::assert(*(probe_ctx.can_read), @location());
-    testing::assert(*(probe_ctx.write_blocked), @location());
+    testing::assert(*(probe_ctx.can_read), "");
+    testing::assert(*(probe_ctx.write_blocked), "");
 
     // 3. 4 writers x 5,000 + 4 readers verifying invariant b == 2 * a.
     let shared = var TestRwCtx{ rw = rw, a = 0_u64, b = 0_u64, bad_reads = 0_u32, iters = 5_000_u64 };
@@ -196,23 +196,23 @@ func test_rwlock_static_shared_readers_and_exclusive_writers() {
     while (*i < 4u) {
         set writers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestRwCtx](test_rw_writer_worker, shared),
-            @location()
+            ""
         );
         set readers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestRwCtx](test_rw_reader_worker, shared),
-            @location()
+            ""
         );
         set i = *i + 1u;
     }
     let j = var 0u;
     while (*j < 4u) {
-        testing::assert_status_ok(Thread::join(writers[*j]), @location());
-        testing::assert_status_ok(Thread::join(readers[*j]), @location());
+        testing::assert_status_ok(Thread::join(writers[*j]), "");
+        testing::assert_status_ok(Thread::join(readers[*j]), "");
         set j = *j + 1u;
     }
-    testing::assert_eq_fmt$[u64](*(shared.a), 20_000_u64, @location());
-    testing::assert_eq_fmt$[u64](*(shared.b), 40_000_u64, @location());
-    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](shared.bad_reads), 0_u32, @location());
+    testing::assert_eq_fmt$[u64](*(shared.a), 20_000_u64, "");
+    testing::assert_eq_fmt$[u64](*(shared.b), 40_000_u64, "");
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](shared.bad_reads), 0_u32, "");
 }
 
 // =========================================================================
@@ -281,17 +281,17 @@ func test_condition_timeout_notify_one_and_notify_all() {
     let _t0 = testing::assert_status_err_kind(
         Condition::wait_for(TEST_STATIC_COND, TEST_STATIC_MUTEX, Duration::zero()),
         ErrorKind::TimedOut,
-        @location()
+        ""
     );
     let before = Instant::now();
     let _t1 = testing::assert_status_err_kind(
         Condition::wait_for(TEST_STATIC_COND, TEST_STATIC_MUTEX, Duration::from_milliseconds(15_u64)),
         ErrorKind::TimedOut,
-        @location()
+        ""
     );
     let elapsed = Instant::elapsed(before);
     Mutex::unlock(TEST_STATIC_MUTEX);
-    testing::assert(Duration::to_milliseconds(elapsed) >= 5_u64, @location());
+    testing::assert(Duration::to_milliseconds(elapsed) >= 5_u64, "");
 
     // 2. Producer-consumer using notify_one (sum 1..=100 == 5050).
     let q = var TestProdCons{
@@ -310,7 +310,7 @@ func test_condition_timeout_notify_one_and_notify_all() {
     }
     let prod = var testing::assert_ok$[Thread](
         Thread::spawn$[TestProdCons](test_cond_producer, q),
-        @location()
+        ""
     );
     while (true) {
         Mutex::lock(q.lock);
@@ -327,8 +327,8 @@ func test_condition_timeout_notify_one_and_notify_all() {
             break;
         }
     }
-    testing::assert_status_ok(Thread::join(prod), @location());
-    testing::assert_eq_fmt$[u64](*(q.sum), 5050_u64, @location());
+    testing::assert_status_ok(Thread::join(prod), "");
+    testing::assert_eq_fmt$[u64](*(q.sum), 5050_u64, "");
 
     // 3. Broadcast using notify_all waking 4 waiting threads simultaneously.
     let bc = var TestBroadcastCtx{
@@ -347,7 +347,7 @@ func test_condition_timeout_notify_one_and_notify_all() {
     while (*i < 4u) {
         set workers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestBroadcastCtx](test_cond_broadcast_worker, bc),
-            @location()
+            ""
         );
         set i = *i + 1u;
     }
@@ -361,10 +361,10 @@ func test_condition_timeout_notify_one_and_notify_all() {
 
     let j = var 0u;
     while (*j < 4u) {
-        testing::assert_status_ok(Thread::join(workers[*j]), @location());
+        testing::assert_status_ok(Thread::join(workers[*j]), "");
         set j = *j + 1u;
     }
-    testing::assert_eq_fmt$[u32](*(bc.woke_count), 4_u32, @location());
+    testing::assert_eq_fmt$[u32](*(bc.woke_count), 4_u32, "");
 }
 
 // =========================================================================
@@ -408,7 +408,7 @@ func test_once_static_and_concurrent_race() {
     defer {
         Once::destroy(once);
     }
-    testing::assert(!Once::is_completed(once), @location());
+    testing::assert(!Once::is_completed(once), "");
 
     let ctx = var TestOnceCtx{
         once = once,
@@ -421,31 +421,31 @@ func test_once_static_and_concurrent_race() {
     while (*i < 8u) {
         set racers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestOnceCtx](test_once_racer, ctx),
-            @location()
+            ""
         );
         set i = *i + 1u;
     }
     let j = var 0u;
     while (*j < 8u) {
-        testing::assert_status_ok(Thread::join(racers[*j]), @location());
+        testing::assert_status_ok(Thread::join(racers[*j]), "");
         set j = *j + 1u;
     }
 
-    testing::assert(Once::is_completed(once), @location());
-    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.init_runs), 1_u32, @location());
-    testing::assert_eq_fmt$[u64](*(ctx.value), 0x1234_5678_9ABC_DEF0_u64, @location());
-    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.bad_observers), 0_u32, @location());
+    testing::assert(Once::is_completed(once), "");
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.init_runs), 1_u32, "");
+    testing::assert_eq_fmt$[u64](*(ctx.value), 0x1234_5678_9ABC_DEF0_u64, "");
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.bad_observers), 0_u32, "");
 
     // Fast path after completion does not re-run init_fn.
     Once::call$[TestOnceCtx](once, test_once_init_fn, ctx);
-    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.init_runs), 1_u32, @location());
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](ctx.init_runs), 1_u32, "");
 
     // 2. Global @static Once::INIT with call_raw.
     Once::call_raw(TEST_STATIC_ONCE, test_static_once_init, @null(&Opaque));
     Once::call_raw(TEST_STATIC_ONCE, test_static_once_init, @null(&Opaque));
-    testing::assert(Once::is_completed(TEST_STATIC_ONCE), @location());
-    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](TEST_STATIC_ONCE_RUNS), 1_u32, @location());
-    testing::assert_eq_fmt$[u64](*TEST_STATIC_ONCE_VAL, 0xDEAD_BEEF_u64, @location());
+    testing::assert(Once::is_completed(TEST_STATIC_ONCE), "");
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](TEST_STATIC_ONCE_RUNS), 1_u32, "");
+    testing::assert_eq_fmt$[u64](*TEST_STATIC_ONCE_VAL, 0xDEAD_BEEF_u64, "");
 }
 
 @internal
@@ -515,16 +515,16 @@ func test_condition_uninit_notify_destroy_and_concurrent_wait_for() {
     while (*i < 4u) {
         set racers[*i] = testing::assert_ok$[Thread](
             Thread::spawn$[TestLazyCondCtx](test_lazy_cond_timeout_racer, race),
-            @location()
+            ""
         );
         set i = *i + 1u;
     }
     let j = var 0u;
     while (*j < 4u) {
-        testing::assert_status_ok(Thread::join(racers[*j]), @location());
+        testing::assert_status_ok(Thread::join(racers[*j]), "");
         set j = *j + 1u;
     }
-    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](race.timed_out_count), 4_u32, @location());
+    testing::assert_eq_fmt$[u32](Atomic::load_acquire$[u32](race.timed_out_count), 4_u32, "");
 
     // 3. wait_for wakes early when notified before a long timeout expires.
     let wake = var TestLazyCondCtx{
@@ -540,17 +540,17 @@ func test_condition_uninit_notify_destroy_and_concurrent_wait_for() {
     let before = Instant::now();
     let waker = var testing::assert_ok$[Thread](
         Thread::spawn$[TestLazyCondCtx](test_lazy_cond_waker, wake),
-        @location()
+        ""
     );
     Mutex::lock(wake.lock);
     while (!(*(wake.signaled))) {
         testing::assert_status_ok(
             Condition::wait_for(wake.cond, wake.lock, Duration::from_seconds(5_u64)),
-            @location()
+            ""
         );
     }
     Mutex::unlock(wake.lock);
-    testing::assert_status_ok(Thread::join(waker), @location());
+    testing::assert_status_ok(Thread::join(waker), "");
     let elapsed = Instant::elapsed(before);
-    testing::assert(Duration::to_milliseconds(elapsed) < 2_000_u64, @location());
+    testing::assert(Duration::to_milliseconds(elapsed) < 2_000_u64, "");
 }

@@ -11,7 +11,7 @@ func hex_nibble_val(ch: u8): u8 {
     if (ch >= 65_u8 && ch <= 70_u8) {
         return ch - 65_u8 + 10_u8;
     }
-    trap(@location("invalid hex character in test vector"));
+    trap("invalid hex character in test vector");
 }
 
 @internal
@@ -25,11 +25,11 @@ func hex_digit_lower(v: u8): u8 {
 @internal
 func hex_decode_into(hex: String, dst: Slice$[u8]): usize {
     if ((hex.len & 1u) != 0u) {
-        trap(@location("odd hex length in test vector"));
+        trap("odd hex length in test vector");
     }
     let out_len = hex.len >> 1u;
     if (out_len > dst.len) {
-        trap(@location("hex_decode_into buffer too small"));
+        trap("hex_decode_into buffer too small");
     }
     let i = var 0u;
     while (*i < out_len) {
@@ -44,7 +44,7 @@ func hex_decode_into(hex: String, dst: Slice$[u8]): usize {
 @internal
 func assert_hex_eq(actual: View$[u8], expected_hex: String, msg: String) {
     if (actual.len > 512u) {
-        trap(@location("assert_hex_eq max 512 bytes"));
+        trap("assert_hex_eq max 512 bytes");
     }
     let buf = var @uninit(Array$[u8, 1024u]);
     let i = var 0u;

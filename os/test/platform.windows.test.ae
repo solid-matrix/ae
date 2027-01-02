@@ -10,39 +10,39 @@ func test_windows_reparse_tag_classification() {
     testing::assert_eq_fmt$[FileKind](
         win_file_kind_from_attrs_and_tag(rp_file, 0xA000_000C_u32), // IO_REPARSE_TAG_SYMLINK
         FileKind::Symlink,
-        @location()
+        ""
     );
     testing::assert_eq_fmt$[FileKind](
         win_file_kind_from_attrs_and_tag(rp_dir, 0xA000_0003_u32), // IO_REPARSE_TAG_MOUNT_POINT
         FileKind::Symlink,
-        @location()
+        ""
     );
     testing::assert_eq_fmt$[FileKind](
         win_file_kind_from_attrs_and_tag(rp_file, 0xA000_001D_u32), // IO_REPARSE_TAG_LX_SYMLINK (WSL)
         FileKind::Symlink,
-        @location()
+        ""
     );
 
     // Non-surrogate transparent filters (bit 29 == 0) must NOT be misclassified as Symlink.
     testing::assert_eq_fmt$[FileKind](
         win_file_kind_from_attrs_and_tag(rp_file, 0x9000_001A_u32), // IO_REPARSE_TAG_CLOUD (OneDrive)
         FileKind::File,
-        @location()
+        ""
     );
     testing::assert_eq_fmt$[FileKind](
         win_file_kind_from_attrs_and_tag(rp_dir, 0x9000_001A_u32), // Cloud folder
         FileKind::Directory,
-        @location()
+        ""
     );
     testing::assert_eq_fmt$[FileKind](
         win_file_kind_from_attrs_and_tag(rp_file, 0x8000_0013_u32), // IO_REPARSE_TAG_DEDUP
         FileKind::File,
-        @location()
+        ""
     );
     testing::assert_eq_fmt$[FileKind](
         win_file_kind_from_attrs_and_tag(rp_file, 0x8000_001B_u32), // IO_REPARSE_TAG_APPEXECLINK
         FileKind::File,
-        @location()
+        ""
     );
 }
 
@@ -53,42 +53,42 @@ func test_windows_error_code_formatting_and_fallback() {
 
     // Newly mapped ERROR_CANT_ACCESS_FILE (1920) & ERROR_CANT_RESOLVE_FILENAME (1921).
     let err1920 = windows::error_from_code(windows::ERROR_CANT_ACCESS_FILE);
-    testing::assert_error_kind(err1920, ErrorKind::IoFailed, @location());
-    testing::assert_eq_fmt$[u32](err1920.code, 1920_u32, @location());
+    testing::assert_error_kind(err1920, ErrorKind::IoFailed, "");
+    testing::assert_eq_fmt$[u32](err1920.code, 1920_u32, "");
     let w = var Writer::from_slice(slice);
-    testing::assert_status_ok(err1920->format(w, ""), @location());
+    testing::assert_status_ok(err1920->format(w, ""), "");
     testing::assert_str_eq(
         Writer::buffered_string(w),
         "windows: i/o failed: ERROR_CANT_ACCESS_FILE",
-        @location()
+        ""
     );
 
     let err1921 = windows::error_from_code(windows::ERROR_CANT_RESOLVE_FILENAME);
-    testing::assert_error_kind(err1921, ErrorKind::SymlinkLoop, @location());
+    testing::assert_error_kind(err1921, ErrorKind::SymlinkLoop, "");
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(err1921->format(w, ""), @location());
+    testing::assert_status_ok(err1921->format(w, ""), "");
     testing::assert_str_eq(
         Writer::buffered_string(w),
         "windows: symlink loop: ERROR_CANT_RESOLVE_FILENAME",
-        @location()
+        ""
     );
 
     // Unmapped non-zero Win32 error code deterministically formats with numeric code.
     let err_unmapped = windows::error_from_code(99_999_u32);
-    testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, @location());
+    testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, "");
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(err_unmapped->format(w, ""), @location());
+    testing::assert_status_ok(err_unmapped->format(w, ""), "");
     testing::assert_str_eq(
         Writer::buffered_string(w),
         "windows: unknown: code 99999",
-        @location()
+        ""
     );
 
     // Code 0 omits numeric suffix.
     let err_zero = windows::error_from_code(0_u32);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(err_zero->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "windows: unknown", @location());
+    testing::assert_status_ok(err_zero->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "windows: unknown", "");
 }
 
 @test
@@ -113,14 +113,14 @@ func test_windows_long_path_explicit_verbatim_prefix() {
     defer {
         Buffer::destroy(verb_buf);
     }
-    testing::assert_status_ok(Buffer::push_string(verb_buf, "\\\\?\\"), @location());
+    testing::assert_status_ok(Buffer::push_string(verb_buf, "\\\\?\\"), "");
     let i = var 0u;
     while (*i < root.len) {
         let b = *String::at(root, *i);
         if (b == 47_u8) {
-            testing::assert_status_ok(Buffer::push_byte(verb_buf, 92_u8), @location());
+            testing::assert_status_ok(Buffer::push_byte(verb_buf, 92_u8), "");
         } else {
-            testing::assert_status_ok(Buffer::push_byte(verb_buf, b), @location());
+            testing::assert_status_ok(Buffer::push_byte(verb_buf, b), "");
         }
         set i = *i + 1u;
     }
@@ -128,14 +128,14 @@ func test_windows_long_path_explicit_verbatim_prefix() {
     while (*seg < 6u) {
         testing::assert_status_ok(
             Buffer::push_string(verb_buf, "\\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
-            @location()
+            ""
         );
         set seg = *seg + 1u;
     }
     let verb_dir = Buffer::as_string(verb_buf);
-    testing::assert_status_ok(FileSystem::create_dir_all(verb_dir), @location());
-    let meta = testing::assert_ok$[FileMeta](FileSystem::meta(verb_dir), @location());
-    testing::assert_eq_fmt$[FileKind](meta.kind, FileKind::Directory, @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(verb_dir), "");
+    let meta = testing::assert_ok$[FileMeta](FileSystem::meta(verb_dir), "");
+    testing::assert_eq_fmt$[FileKind](meta.kind, FileKind::Directory, "");
 }
 
 @test
@@ -159,72 +159,72 @@ func test_windows_file_set_size_atomic_cursor_and_cpu_count() {
     defer {
         Buffer::destroy(path_buf);
     }
-    testing::assert_status_ok(Buffer::push_string(path_buf, root), @location());
-    testing::assert_status_ok(Buffer::push_string(path_buf, "\\eof.bin"), @location());
+    testing::assert_status_ok(Buffer::push_string(path_buf, root), "");
+    testing::assert_status_ok(Buffer::push_string(path_buf, "\\eof.bin"), "");
 
     let f = var testing::assert_ok$[File](
         File::open(Buffer::as_string(path_buf), FileAccess::ReadWrite, FileCreate::CreateTruncate),
-        @location()
+        ""
     );
     defer {
         let _cf = File::close(f);
     }
     testing::assert_status_ok(
         File::write_all(f, String::as_view("0123456789ABCDEF")),
-        @location()
+        ""
     );
 
     // Seek to offset 5 and truncate to 10 via SetFileInformationByHandle(FileEndOfFileInfo):
     // cursor must remain at 5 without any SetFilePointerEx round-trip.
-    let pos1 = testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 5_u64 }), @location());
-    testing::assert_eq_fmt$[u64](pos1, 5_u64, @location());
-    testing::assert_status_ok(File::set_size(f, 10_u64), @location());
+    let pos1 = testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 5_u64 }), "");
+    testing::assert_eq_fmt$[u64](pos1, 5_u64, "");
+    testing::assert_status_ok(File::set_size(f, 10_u64), "");
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64](File::size(f), @location()),
+        testing::assert_ok$[u64](File::size(f), ""),
         10_u64,
-        @location()
+        ""
     );
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64](File::seek(f, SeekPos::Current{ 0_i64 }), @location()),
+        testing::assert_ok$[u64](File::seek(f, SeekPos::Current{ 0_i64 }), ""),
         5_u64,
-        @location()
+        ""
     );
 
     let buf = var @uninit(Array$[u8, 16u]);
     let n = testing::assert_ok$[usize](
         File::read(f, Slice$[u8]::from_array$[16u](buf)),
-        @location()
+        ""
     );
-    testing::assert_eq_fmt$[usize](n, 5u, @location());
-    testing::assert_str_eq(String{ data = buf[0u], len = n }, "56789", @location());
+    testing::assert_eq_fmt$[usize](n, 5u, "");
+    testing::assert_str_eq(String{ data = buf[0u], len = n }, "56789", "");
 
     // Extend to 16 bytes while cursor is at offset 3; cursor stays 3 and grown tail is zeroed.
-    let _p2 = testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 3_u64 }), @location());
-    testing::assert_status_ok(File::set_size(f, 16_u64), @location());
+    let _p2 = testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 3_u64 }), "");
+    testing::assert_status_ok(File::set_size(f, 16_u64), "");
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64](File::size(f), @location()),
+        testing::assert_ok$[u64](File::size(f), ""),
         16_u64,
-        @location()
+        ""
     );
     testing::assert_eq_fmt$[u64](
-        testing::assert_ok$[u64](File::seek(f, SeekPos::Current{ 0_i64 }), @location()),
+        testing::assert_ok$[u64](File::seek(f, SeekPos::Current{ 0_i64 }), ""),
         3_u64,
-        @location()
+        ""
     );
-    let _p3 = testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 10_u64 }), @location());
+    let _p3 = testing::assert_ok$[u64](File::seek(f, SeekPos::Start{ 10_u64 }), "");
     let n2 = testing::assert_ok$[usize](
         File::read(f, Slice$[u8]::from_array$[16u](buf)),
-        @location()
+        ""
     );
-    testing::assert_eq_fmt$[usize](n2, 6u, @location());
+    testing::assert_eq_fmt$[usize](n2, 6u, "");
     let j = var 0u;
     while (*j < 6u) {
-        testing::assert_eq_fmt$[u8](*(buf[*j]), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*(buf[*j]), 0_u8, "");
         set j = *j + 1u;
     }
 
     // Verify GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) matches Thread::cpu_count().
     let active = windows::GetActiveProcessorCount(windows::ALL_PROCESSOR_GROUPS);
-    testing::assert(active >= 1_u32, @location());
-    testing::assert_eq_fmt$[usize](Thread::cpu_count(), @itoi(usize, active), @location());
+    testing::assert(active >= 1_u32, "");
+    testing::assert_eq_fmt$[usize](Thread::cpu_count(), @itoi(usize, active), "");
 }

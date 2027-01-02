@@ -69,7 +69,7 @@ func ChaCha20Poly1305::seal_in_place(
     buffer: Slice$[u8]
 ): Array$[u8, 16u] {
     if (@itoi(u64, buffer.len) > CHACHA_POLY1305_MAX_PT_LEN) {
-        trap(@location("ChaCha20Poly1305::seal_in_place plaintext exceeds RFC 8439 counter limit"));
+        trap("ChaCha20Poly1305::seal_in_place plaintext exceeds RFC 8439 counter limit");
     }
     let stream = var ChaCha20::make(aead.key, nonce, 1_u32);
     ChaCha20::apply_keystream(stream, buffer);

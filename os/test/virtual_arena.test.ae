@@ -5,22 +5,22 @@ func test_virtual_arena_validation() {
     let _e1 = testing::assert_err_kind$[VirtualArena](
         VirtualArena::new(0u),
         ErrorKind::InvalidArgument,
-        @location()
+        ""
     );
     let _e2 = testing::assert_err_kind$[VirtualArena](
         VirtualArena::new_with_step(0u, 4096u),
         ErrorKind::InvalidArgument,
-        @location()
+        ""
     );
     let _e3 = testing::assert_err_kind$[VirtualArena](
         VirtualArena::new_with_step(4096u, 0u),
         ErrorKind::InvalidArgument,
-        @location()
+        ""
     );
     let _e4 = testing::assert_err_kind$[VirtualArena](
         VirtualArena::new(usize::MAX),
         ErrorKind::Overflow,
-        @location()
+        ""
     );
 }
 
@@ -29,45 +29,45 @@ func test_virtual_arena_lazy_commit_and_alignment() {
     let ps = Page::size();
     let arena = var testing::assert_ok$[VirtualArena](
         VirtualArena::new_with_step(ps * 32u, ps * 2u),
-        @location()
+        ""
     );
     defer {
         VirtualArena::destroy(arena);
     }
 
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 0u, @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), 0u, @location());
-    testing::assert(VirtualArena::reserved(arena) >= ps * 32u, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 0u, "");
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), 0u, "");
+    testing::assert(VirtualArena::reserved(arena) >= ps * 32u, "");
     testing::assert_eq_fmt$[usize](
         VirtualArena::remaining(arena),
         VirtualArena::reserved(arena),
-        @location()
+        ""
     );
 
     let alloc = VirtualArena::as_allocator(arena);
 
-    let p1 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 13u, 1u), @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 2u, @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 13u, @location());
+    let p1 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 13u, 1u), "");
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 2u, "");
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 13u, "");
     Memory::fill_bytes(p1, 0x11_u8, 13u);
 
-    let p2 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 64u, 64u), @location());
-    testing::assert(Memory::is_aligned(@bitcast(usize, p2), 64u), @location());
+    let p2 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 64u, 64u), "");
+    testing::assert(Memory::is_aligned(@bitcast(usize, p2), 64u), "");
     Memory::fill_bytes(p2, 0x22_u8, 64u);
 
-    let p3 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, ps * 3u, ps), @location());
-    testing::assert(Memory::is_aligned(@bitcast(usize, p3), ps), @location());
-    testing::assert(VirtualArena::committed(arena) >= VirtualArena::used(arena), @location());
+    let p3 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, ps * 3u, ps), "");
+    testing::assert(Memory::is_aligned(@bitcast(usize, p3), ps), "");
+    testing::assert(VirtualArena::committed(arena) >= VirtualArena::used(arena), "");
     testing::assert_eq_fmt$[usize](
         VirtualArena::remaining(arena),
         VirtualArena::reserved(arena) - VirtualArena::used(arena),
-        @location()
+        ""
     );
     Memory::fill_bytes(p3, 0x33_u8, ps * 3u);
 
-    testing::assert_eq_fmt$[u8](*p1, 0x11_u8, @location());
-    testing::assert_eq_fmt$[u8](*p2, 0x22_u8, @location());
-    testing::assert_eq_fmt$[u8](*@offset(p3, ps * 3u - 1u), 0x33_u8, @location());
+    testing::assert_eq_fmt$[u8](*p1, 0x11_u8, "");
+    testing::assert_eq_fmt$[u8](*p2, 0x22_u8, "");
+    testing::assert_eq_fmt$[u8](*@offset(p3, ps * 3u - 1u), 0x33_u8, "");
 }
 
 @test
@@ -75,7 +75,7 @@ func test_virtual_arena_reset_rewind_reclaim_and_dirty_zeroing() {
     let ps = Page::size();
     let arena = var testing::assert_ok$[VirtualArena](
         VirtualArena::new_with_step(ps * 16u, ps),
-        @location()
+        ""
     );
     defer {
         VirtualArena::destroy(arena);
@@ -83,106 +83,106 @@ func test_virtual_arena_reset_rewind_reclaim_and_dirty_zeroing() {
     let alloc = VirtualArena::as_allocator(arena);
 
     // Dirty the first 2 pages.
-    let b1 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, ps * 2u, ps), @location());
+    let b1 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, ps * 2u, ps), "");
     Memory::fill_bytes(b1, 0xFE_u8, ps * 2u);
     let mark = VirtualArena::used(arena);
 
     // Allocate 3 more pages past mark.
-    let b2 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, ps * 3u, ps), @location());
+    let b2 = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, ps * 3u, ps), "");
     Memory::fill_bytes(b2, 0xCD_u8, ps * 3u);
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 5u, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 5u, "");
 
     // Rewind to mark and reclaim excess physical pages.
     VirtualArena::rewind(arena, mark);
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), mark, @location());
-    testing::assert_status_ok(VirtualArena::reclaim(arena), @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 2u, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), mark, "");
+    testing::assert_status_ok(VirtualArena::reclaim(arena), "");
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 2u, "");
 
     // Reset keeps committed pages warm; alloc_raw_zeroed spanning dirty + fresh pages must all be zero.
     VirtualArena::reset(arena);
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 0u, @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 2u, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 0u, "");
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps * 2u, "");
 
     let z = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, ps * 4u, ps),
-        @location()
+        ""
     );
     let i = var 0u;
     while (*i < ps * 4u) {
-        testing::assert_eq_fmt$[u8](*@offset(z, *i), 0_u8, @location());
+        testing::assert_eq_fmt$[u8](*@offset(z, *i), 0_u8, "");
         set i = *i + 1u;
     }
 
     // Reset + reclaim drops committed bytes to 0 while keeping reservation usable.
     VirtualArena::reset(arena);
-    testing::assert_status_ok(VirtualArena::reclaim(arena), @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), 0u, @location());
+    testing::assert_status_ok(VirtualArena::reclaim(arena), "");
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), 0u, "");
 
     let after = testing::assert_ok$[&u8](
         Allocator::alloc_raw_zeroed(alloc, ps, ps),
-        @location()
+        ""
     );
-    testing::assert_eq_fmt$[u8](*after, 0_u8, @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps, @location());
+    testing::assert_eq_fmt$[u8](*after, 0_u8, "");
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), ps, "");
 }
 
 @test
 func test_virtual_arena_lifo_resize_oom_and_destroy() {
-    let arena = var testing::assert_ok$[VirtualArena](VirtualArena::new(65536u), @location());
+    let arena = var testing::assert_ok$[VirtualArena](VirtualArena::new(65536u), "");
     let alloc = VirtualArena::as_allocator(arena);
 
-    let first = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 128u, 8u), @location());
+    let first = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 128u, 8u), "");
     let after_first = VirtualArena::used(arena);
 
-    let tail = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 256u, 8u), @location());
+    let tail = testing::assert_ok$[&u8](Allocator::alloc_raw(alloc, 256u, 8u), "");
     Memory::fill_bytes(tail, 0x44_u8, 256u);
 
     // Non-tail cannot grow in place.
-    testing::assert(!Allocator::resize_raw(alloc, first, 128u, 256u, 8u), @location());
+    testing::assert(!Allocator::resize_raw(alloc, first, 128u, 256u, 8u), "");
 
     // Tail grows and shrinks in place cleanly.
-    testing::assert(Allocator::resize_raw(alloc, tail, 256u, 1024u, 8u), @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first + 1024u, @location());
-    testing::assert(Allocator::resize_raw(alloc, tail, 1024u, 64u, 8u), @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first + 64u, @location());
+    testing::assert(Allocator::resize_raw(alloc, tail, 256u, 1024u, 8u), "");
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first + 1024u, "");
+    testing::assert(Allocator::resize_raw(alloc, tail, 1024u, 64u, 8u), "");
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first + 64u, "");
 
     // Tail free rewinds pos back to after_first; non-tail free is ignored.
     Allocator::free_raw(alloc, first, 128u, 8u);
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first + 64u, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first + 64u, "");
     Allocator::free_raw(alloc, tail, 64u, 8u);
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first, "");
 
     // Allocation exceeding reserved size returns OutOfMemory cleanly.
     let too_big = VirtualArena::reserved(arena) + 1u;
     let _oom = testing::assert_err_kind$[&u8](
         Allocator::alloc_raw(alloc, too_big, 8u),
         ErrorKind::OutOfMemory,
-        @location()
+        ""
     );
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), after_first, "");
 
     // Buffer growing at the top of VirtualArena reuses tail in place.
     let buf = var Buffer::new(alloc);
     let k = var 0u;
     while (*k < 4000u) {
-        testing::assert_status_ok(Buffer::push_byte(buf, 0x61_u8), @location());
+        testing::assert_status_ok(Buffer::push_byte(buf, 0x61_u8), "");
         set k = *k + 1u;
     }
-    testing::assert_eq_fmt$[usize](Buffer::len(buf), 4000u, @location());
+    testing::assert_eq_fmt$[usize](Buffer::len(buf), 4000u, "");
     Buffer::destroy(buf);
 
     // Destroy is idempotent and clears all counters.
     VirtualArena::destroy(arena);
-    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 0u, @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::reserved(arena), 0u, @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), 0u, @location());
-    testing::assert_eq_fmt$[usize](VirtualArena::remaining(arena), 0u, @location());
+    testing::assert_eq_fmt$[usize](VirtualArena::used(arena), 0u, "");
+    testing::assert_eq_fmt$[usize](VirtualArena::reserved(arena), 0u, "");
+    testing::assert_eq_fmt$[usize](VirtualArena::committed(arena), 0u, "");
+    testing::assert_eq_fmt$[usize](VirtualArena::remaining(arena), 0u, "");
     VirtualArena::destroy(arena);
 }
 
 @test @expect_trap("VirtualArena::rewind: out of range")
 func test_virtual_arena_rewind_oob_traps() {
-    let arena = var testing::assert_ok$[VirtualArena](VirtualArena::new(65536u), @location());
+    let arena = var testing::assert_ok$[VirtualArena](VirtualArena::new(65536u), "");
     defer {
         VirtualArena::destroy(arena);
     }

@@ -49,7 +49,7 @@ func os_mutex_destroy(inner: &OsMutex) {
 func os_mutex_lock(inner: &OsMutex) {
     let rc = linux::pthread_mutex_lock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("Mutex::lock", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -62,7 +62,7 @@ func os_mutex_try_lock(inner: &OsMutex): bool {
 func os_mutex_unlock(inner: &OsMutex) {
     let rc = linux::pthread_mutex_unlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("Mutex::unlock", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -75,7 +75,7 @@ func os_rwlock_destroy(inner: &OsRwLock) {
 func os_rwlock_lock_read(inner: &OsRwLock) {
     let rc = linux::pthread_rwlock_rdlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::lock_read", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -88,7 +88,7 @@ func os_rwlock_try_lock_read(inner: &OsRwLock): bool {
 func os_rwlock_unlock_read(inner: &OsRwLock) {
     let rc = linux::pthread_rwlock_unlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::unlock_read", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -96,7 +96,7 @@ func os_rwlock_unlock_read(inner: &OsRwLock) {
 func os_rwlock_lock_write(inner: &OsRwLock) {
     let rc = linux::pthread_rwlock_wrlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::lock_write", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -109,7 +109,7 @@ func os_rwlock_try_lock_write(inner: &OsRwLock): bool {
 func os_rwlock_unlock_write(inner: &OsRwLock) {
     let rc = linux::pthread_rwlock_unlock(inner.raw);
     if (rc != 0_i32) {
-        trap_error("RwLock::unlock_write", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -124,19 +124,19 @@ func linux_condition_ensure_init(cv: &OsCondition) {
         let rc1 = linux::pthread_condattr_init(attr);
         if (rc1 != 0_i32) {
             Atomic::store_release$[u32](cv.state, LINUX_COND_UNINIT);
-            trap_error("Condition::init", linux::error_from_code(rc1));
+            linux::error_from_code(rc1)->trap();
         }
         let rc2 = linux::pthread_condattr_setclock(attr, linux::CLOCK_MONOTONIC);
         if (rc2 != 0_i32) {
             let _d = linux::pthread_condattr_destroy(attr);
             Atomic::store_release$[u32](cv.state, LINUX_COND_UNINIT);
-            trap_error("Condition::init", linux::error_from_code(rc2));
+            linux::error_from_code(rc2)->trap();
         }
         let rc3 = linux::pthread_cond_init(cv.raw, @bitcast(&readonly Opaque, attr));
         let _d = linux::pthread_condattr_destroy(attr);
         if (rc3 != 0_i32) {
             Atomic::store_release$[u32](cv.state, LINUX_COND_UNINIT);
-            trap_error("Condition::init", linux::error_from_code(rc3));
+            linux::error_from_code(rc3)->trap();
         }
         Atomic::store_release$[u32](cv.state, LINUX_COND_READY);
         return;
@@ -159,7 +159,7 @@ func os_condition_wait(cv: &OsCondition, m: &OsMutex) {
     linux_condition_ensure_init(cv);
     let rc = linux::pthread_cond_wait(cv.raw, m.raw);
     if (rc != 0_i32 && rc != linux::EINTR) {
-        trap_error("Condition::wait", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -219,7 +219,7 @@ func os_condition_notify_one(cv: &OsCondition) {
     }
     let rc = linux::pthread_cond_signal(cv.raw);
     if (rc != 0_i32) {
-        trap_error("Condition::notify_one", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }
 
@@ -234,6 +234,6 @@ func os_condition_notify_all(cv: &OsCondition) {
     }
     let rc = linux::pthread_cond_broadcast(cv.raw);
     if (rc != 0_i32) {
-        trap_error("Condition::notify_all", linux::error_from_code(rc));
+        linux::error_from_code(rc)->trap();
     }
 }

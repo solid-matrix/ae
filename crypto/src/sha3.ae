@@ -190,7 +190,7 @@ func keccak_extract_block(state: &readonly Array$[u64, 25u], dst: &writeonly u8,
 @internal
 func keccak_sponge_absorb(sp: &KeccakSponge, data: View$[u8]) {
     if (*(sp.squeezed)) {
-        trap(@location("Keccak sponge absorb called after squeeze"));
+        trap("Keccak sponge absorb called after squeeze");
     }
     if (data.len == 0u) {
         return;

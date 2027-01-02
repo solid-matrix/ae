@@ -206,7 +206,7 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
         while (data.len - *i >= 64u) {
             if (*(c.exhausted)) {
                 secure_zero$[Array$[u8, 64u]](ks);
-                trap(@location("ChaCha20 32-bit block counter overflow"));
+                trap("ChaCha20 32-bit block counter overflow");
             }
             chacha_block_bytes(c.state, 10u, ks);
             chacha_advance_counter(c);
@@ -227,7 +227,7 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
     let rem = data.len - *i;
     if (rem > 0u) {
         if (*(c.exhausted)) {
-            trap(@location("ChaCha20 32-bit block counter overflow"));
+            trap("ChaCha20 32-bit block counter overflow");
         }
         chacha_block_bytes(c.state, 10u, c.buf);
         chacha_advance_counter(c);
@@ -245,7 +245,7 @@ func ChaCha20::apply_keystream(c: &ChaCha20, data: Slice$[u8]) {
 @public
 func ChaCha20::xor_bytes(c: &ChaCha20, src: View$[u8], dst: Slice$[u8]) {
     if (dst.len != src.len) {
-        trap(@location("ChaCha20::xor_bytes requires dst.len == src.len"));
+        trap("ChaCha20::xor_bytes requires dst.len == src.len");
     }
     if (src.len == 0u) {
         return;

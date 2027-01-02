@@ -312,7 +312,7 @@ func Blake2b::finish_to(s: &readonly Blake2b, dst: Slice$[u8]): Status {
 @public
 func Blake2b::finish(s: &readonly Blake2b): Array$[u8, 64u] {
     if (*(s.out_len) != 64u) {
-        trap(@location("Blake2b::finish requires out_len == 64; use finish_to for custom lengths"));
+        trap("Blake2b::finish requires out_len == 64; use finish_to for custom lengths");
     }
     let out = var @uninit(Array$[u8, 64u]);
     let _ = Blake2b::finish_to(s, Slice$[u8]::from_array$[64u](out));
@@ -613,7 +613,7 @@ func Blake2s::finish_to(s: &readonly Blake2s, dst: Slice$[u8]): Status {
 @public
 func Blake2s::finish(s: &readonly Blake2s): Array$[u8, 32u] {
     if (*(s.out_len) != 32u) {
-        trap(@location("Blake2s::finish requires out_len == 32; use finish_to for custom lengths"));
+        trap("Blake2s::finish requires out_len == 32; use finish_to for custom lengths");
     }
     let out = var @uninit(Array$[u8, 32u]);
     let _ = Blake2s::finish_to(s, Slice$[u8]::from_array$[32u](out));

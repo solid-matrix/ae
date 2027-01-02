@@ -18,62 +18,62 @@ func test_exit_status_and_option_validation() {
     let err_st = ExitStatus::Exited{ 42_i32 };
     let sig_st = ExitStatus::Signaled{ 9_i32 };
 
-    testing::assert(ExitStatus::is_success(ok_st), @location());
-    testing::assert(!ExitStatus::is_success(err_st), @location());
-    testing::assert(!ExitStatus::is_success(sig_st), @location());
+    testing::assert(ExitStatus::is_success(ok_st), "");
+    testing::assert(!ExitStatus::is_success(err_st), "");
+    testing::assert(!ExitStatus::is_success(sig_st), "");
 
-    testing::assert(ExitStatus::equal(ok_st, ExitStatus::Exited{ 0_i32 }), @location());
-    testing::assert(!ExitStatus::equal(ok_st, err_st), @location());
-    testing::assert(!ExitStatus::equal(ok_st, sig_st), @location());
-    testing::assert(ExitStatus::equal(sig_st, ExitStatus::Signaled{ 9_i32 }), @location());
+    testing::assert(ExitStatus::equal(ok_st, ExitStatus::Exited{ 0_i32 }), "");
+    testing::assert(!ExitStatus::equal(ok_st, err_st), "");
+    testing::assert(!ExitStatus::equal(ok_st, sig_st), "");
+    testing::assert(ExitStatus::equal(sig_st, ExitStatus::Signaled{ 9_i32 }), "");
 
     let c1 = ExitStatus::code(err_st);
-    testing::assert(c1 is ::Some, @location());
-    testing::assert_eq_fmt$[i32](c1->value_or_trap(), 42_i32, @location());
-    testing::assert(ExitStatus::signal(err_st) is ::None, @location());
+    testing::assert(c1 is ::Some, "");
+    testing::assert_eq_fmt$[i32](c1->value_or_trap(), 42_i32, "");
+    testing::assert(ExitStatus::signal(err_st) is ::None, "");
 
     let s1 = ExitStatus::signal(sig_st);
-    testing::assert(s1 is ::Some, @location());
-    testing::assert_eq_fmt$[i32](s1->value_or_trap(), 9_i32, @location());
-    testing::assert(ExitStatus::code(sig_st) is ::None, @location());
+    testing::assert(s1 is ::Some, "");
+    testing::assert_eq_fmt$[i32](s1->value_or_trap(), 9_i32, "");
+    testing::assert(ExitStatus::code(sig_st) is ::None, "");
 
     let raw = var @uninit(Array$[u8, 32u]);
     let slice = Slice$[u8]::from_array$[32u](raw);
     let w = var Writer::from_slice(slice);
-    testing::assert_status_ok(err_st->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "exited(42)", @location());
+    testing::assert_status_ok(err_st->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "exited(42)", "");
 
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(sig_st->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "signaled(9)", @location());
+    testing::assert_status_ok(sig_st->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "signaled(9)", "");
 
     let _bad_fmt = testing::assert_status_err_kind(
         ok_st->format(w, "x"),
         ErrorKind::InvalidFormat,
-        @location()
+        ""
     );
 
     // Invalid option validation.
     let _e1 = testing::assert_err_kind$[Child](
         Child::spawn("", View$[String]::empty()),
         ErrorKind::InvalidArgument,
-        @location()
+        ""
     );
     let _nf = testing::assert_err_kind$[Child](
         Child::spawn("__ae_os_no_such_program_xyz_98765__", View$[String]::empty()),
         ErrorKind::NotFound,
-        @location()
+        ""
     );
 
     // Closed Pipe passed to ChildIo::Pipe is rejected with Closed.
-    let closed_pipe = var testing::assert_ok$[Pipe](Pipe::open(), @location());
-    testing::assert_status_ok(Pipe::close(closed_pipe), @location());
+    let closed_pipe = var testing::assert_ok$[Pipe](Pipe::open(), "");
+    testing::assert_status_ok(Pipe::close(closed_pipe), "");
     let bad_opts = var ChildOptions::with_command("cmd.exe", View$[String]::empty());
     set bad_opts.stdout = ChildIo::Pipe{ closed_pipe };
     let _e2 = testing::assert_err_kind$[Child](
         Child::spawn_with_options(*bad_opts),
         ErrorKind::Closed,
-        @location()
+        ""
     );
 
     // capture_output rejects ChildIo::Piped on stdin.
@@ -92,7 +92,7 @@ func test_exit_status_and_option_validation() {
     let _e3 = testing::assert_err_kind$[ExitStatus](
         Child::capture_output(*bad_cap, out_b, err_b),
         ErrorKind::InvalidArgument,
-        @location()
+        ""
     );
 }
 
@@ -110,41 +110,41 @@ func test_child_spawn_exit_codes_current_dir_and_env() {
     set opts0.stdin = ChildIo::Null;
     set opts0.stdout = ChildIo::Null;
     set opts0.stderr = ChildIo::Null;
-    let c0 = var testing::assert_ok$[Child](Child::spawn_with_options(*opts0), @location());
-    testing::assert(Child::is_valid(c0), @location());
-    testing::assert(Child::id(c0) > 0_u32, @location());
-    let st0 = testing::assert_ok$[ExitStatus](Child::join(c0), @location());
-    testing::assert(ExitStatus::is_success(st0), @location());
-    testing::assert(!Child::is_valid(c0), @location());
-    testing::assert_eq_fmt$[u32](Child::id(c0), 0_u32, @location());
-    let _rejoin = testing::assert_err_kind$[ExitStatus](Child::join(c0), ErrorKind::Closed, @location());
+    let c0 = var testing::assert_ok$[Child](Child::spawn_with_options(*opts0), "");
+    testing::assert(Child::is_valid(c0), "");
+    testing::assert(Child::id(c0) > 0_u32, "");
+    let st0 = testing::assert_ok$[ExitStatus](Child::join(c0), "");
+    testing::assert(ExitStatus::is_success(st0), "");
+    testing::assert(!Child::is_valid(c0), "");
+    testing::assert_eq_fmt$[u32](Child::id(c0), 0_u32, "");
+    let _rejoin = testing::assert_err_kind$[ExitStatus](Child::join(c0), ErrorKind::Closed, "");
 
     let args42 = var Array$[String, 2u]{ "", "" };
     let opts42 = var test_child_shell_options("exit 42", args42);
     set opts42.stdin = ChildIo::Null;
     set opts42.stdout = ChildIo::Null;
     set opts42.stderr = ChildIo::Null;
-    let c42 = var testing::assert_ok$[Child](Child::spawn_with_options(*opts42), @location());
-    let st42 = testing::assert_ok$[ExitStatus](Child::join(c42), @location());
-    testing::assert(ExitStatus::equal(st42, ExitStatus::Exited{ 42_i32 }), @location());
+    let c42 = var testing::assert_ok$[Child](Child::spawn_with_options(*opts42), "");
+    let st42 = testing::assert_ok$[ExitStatus](Child::join(c42), "");
+    testing::assert(ExitStatus::equal(st42, ExitStatus::Exited{ 42_i32 }), "");
 
     // 2. Custom current_dir & custom env verified via capture_output.
     let tmp_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(tmp_buf);
     }
-    let tmp_root = testing::assert_ok$[String](Env::temp_dir(tmp_buf), @location());
+    let tmp_root = testing::assert_ok$[String](Env::temp_dir(tmp_buf), "");
     let dir_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(dir_buf);
     }
     let dw = var Buffer::as_writer(dir_buf);
-    testing::assert_status_ok(Writer::write_string(dw, tmp_root), @location());
-    testing::assert_status_ok(Writer::write_string(dw, "/ae_os_child_dir_"), @location());
-    testing::assert_status_ok(Process::id()->format(dw, ""), @location());
+    testing::assert_status_ok(Writer::write_string(dw, tmp_root), "");
+    testing::assert_status_ok(Writer::write_string(dw, "/ae_os_child_dir_"), "");
+    testing::assert_status_ok(Process::id()->format(dw, ""), "");
     let sub_dir = Buffer::as_string(dir_buf);
     let _rm_pre = FileSystem::remove_dir_all(sub_dir);
-    testing::assert_status_ok(FileSystem::create_dir_all(sub_dir), @location());
+    testing::assert_status_ok(FileSystem::create_dir_all(sub_dir), "");
     defer {
         let _rm = FileSystem::remove_dir_all(sub_dir);
     }
@@ -186,12 +186,12 @@ func test_child_spawn_exit_codes_current_dir_and_env() {
     }
     let st_env = testing::assert_ok$[ExitStatus](
         Child::capture_output(*env_opts, out_buf, err_buf),
-        @location()
+        ""
     );
-    testing::assert(ExitStatus::is_success(st_env), @location());
+    testing::assert(ExitStatus::is_success(st_env), "");
     let out_str = Buffer::as_string(out_buf);
-    testing::assert(String::contain(out_str, "sorted-ok|hello-child-env|"), @location());
-    testing::assert(String::contain(out_str, "ae_os_child_dir_"), @location());
+    testing::assert(String::contain(out_str, "sorted-ok|hello-child-env|"), "");
+    testing::assert(String::contain(out_str, "ae_os_child_dir_"), "");
 }
 
 @test
@@ -212,7 +212,7 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
     set echo_opts.stdout = ChildIo::Piped;
     set echo_opts.stderr = ChildIo::Null;
 
-    let c1 = var testing::assert_ok$[Child](Child::spawn_with_options(*echo_opts), @location());
+    let c1 = var testing::assert_ok$[Child](Child::spawn_with_options(*echo_opts), "");
     defer {
         if (Child::is_valid(c1)) {
             let _k = Child::kill(c1);
@@ -221,44 +221,44 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
     }
     let in_opt = Child::stdin(c1);
     let out_opt = Child::stdout(c1);
-    testing::assert(in_opt is ::Some, @location());
-    testing::assert(out_opt is ::Some, @location());
-    testing::assert(Child::stderr(c1) is ::None, @location());
+    testing::assert(in_opt is ::Some, "");
+    testing::assert(out_opt is ::Some, "");
+    testing::assert(Child::stderr(c1) is ::None, "");
 
     let in_pipe = in_opt->value_or_trap();
     let out_pipe = out_opt->value_or_trap();
     testing::assert_status_ok(
         Pipe::write_all(in_pipe, String::as_view("alpha-line\nbeta-line\n")),
-        @location()
+        ""
     );
-    testing::assert_status_ok(Pipe::shutdown_write(in_pipe), @location());
-    testing::assert(Child::stdin(c1) is ::None, @location());
+    testing::assert_status_ok(Pipe::shutdown_write(in_pipe), "");
+    testing::assert(Child::stdin(c1) is ::None, "");
 
     let cap1 = var Buffer::new(alloc);
     defer {
         Buffer::destroy(cap1);
     }
-    let _n1 = testing::assert_ok$[usize](Pipe::read_all(out_pipe, cap1), @location());
-    let st1 = testing::assert_ok$[ExitStatus](Child::join(c1), @location());
-    testing::assert(ExitStatus::is_success(st1), @location());
-    testing::assert(String::contain(Buffer::as_string(cap1), "alpha-line"), @location());
-    testing::assert(String::contain(Buffer::as_string(cap1), "beta-line"), @location());
+    let _n1 = testing::assert_ok$[usize](Pipe::read_all(out_pipe, cap1), "");
+    let st1 = testing::assert_ok$[ExitStatus](Child::join(c1), "");
+    testing::assert(ExitStatus::is_success(st1), "");
+    testing::assert(String::contain(Buffer::as_string(cap1), "alpha-line"), "");
+    testing::assert(String::contain(Buffer::as_string(cap1), "beta-line"), "");
 
     // 2. Borrowed File redirection: BOTH stdout and stderr -> SAME File (2>&1, zero ownership transfer).
     let tmp_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(tmp_buf);
     }
-    let tmp_root = testing::assert_ok$[String](Env::temp_dir(tmp_buf), @location());
+    let tmp_root = testing::assert_ok$[String](Env::temp_dir(tmp_buf), "");
     let log_path_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(log_path_buf);
     }
     let lw = var Buffer::as_writer(log_path_buf);
-    testing::assert_status_ok(Writer::write_string(lw, tmp_root), @location());
-    testing::assert_status_ok(Writer::write_string(lw, "/ae_os_child_log_"), @location());
-    testing::assert_status_ok(Process::id()->format(lw, ""), @location());
-    testing::assert_status_ok(Writer::write_string(lw, ".txt"), @location());
+    testing::assert_status_ok(Writer::write_string(lw, tmp_root), "");
+    testing::assert_status_ok(Writer::write_string(lw, "/ae_os_child_log_"), "");
+    testing::assert_status_ok(Process::id()->format(lw, ""), "");
+    testing::assert_status_ok(Writer::write_string(lw, ".txt"), "");
     let log_path = Buffer::as_string(log_path_buf);
     defer {
         let _rm = FileSystem::remove_file(log_path);
@@ -266,7 +266,7 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
 
     let log_file = var testing::assert_ok$[File](
         File::open(log_path, FileAccess::ReadWrite, FileCreate::CreateTruncate),
-        @location()
+        ""
     );
     defer {
         let _cf = File::close(log_file);
@@ -281,22 +281,22 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
     set file_opts.stdout = ChildIo::File{ log_file };
     set file_opts.stderr = ChildIo::File{ log_file };
 
-    let c2 = var testing::assert_ok$[Child](Child::spawn_with_options(*file_opts), @location());
-    let st2 = testing::assert_ok$[ExitStatus](Child::join(c2), @location());
-    testing::assert(ExitStatus::is_success(st2), @location());
-    testing::assert(File::is_valid(log_file), @location());
+    let c2 = var testing::assert_ok$[Child](Child::spawn_with_options(*file_opts), "");
+    let st2 = testing::assert_ok$[ExitStatus](Child::join(c2), "");
+    testing::assert(ExitStatus::is_success(st2), "");
+    testing::assert(File::is_valid(log_file), "");
 
     let log_content = var Buffer::new(alloc);
     defer {
         Buffer::destroy(log_content);
     }
-    let _rlog = testing::assert_ok$[usize](FileSystem::read_all(log_path, log_content), @location());
+    let _rlog = testing::assert_ok$[usize](FileSystem::read_all(log_path, log_content), "");
     let log_str = Buffer::as_string(log_content);
-    testing::assert(String::contain(log_str, "FROM_OUT"), @location());
-    testing::assert(String::contain(log_str, "FROM_ERR"), @location());
+    testing::assert(String::contain(log_str, "FROM_OUT"), "");
+    testing::assert(String::contain(log_str, "FROM_ERR"), "");
 
     // 3. External Pipe linking two child processes: prod | cons.
-    let link = var testing::assert_ok$[Pipe](Pipe::open(), @location());
+    let link = var testing::assert_ok$[Pipe](Pipe::open(), "");
     defer {
         let _cl = Pipe::close(link);
     }
@@ -314,14 +314,14 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
     set cons_opts.stdout = ChildIo::Piped;
     set cons_opts.stderr = ChildIo::Null;
 
-    let prod = var testing::assert_ok$[Child](Child::spawn_with_options(*prod_opts), @location());
+    let prod = var testing::assert_ok$[Child](Child::spawn_with_options(*prod_opts), "");
     defer {
         if (Child::is_valid(prod)) {
             let _k = Child::kill(prod);
             let _j = Child::join(prod);
         }
     }
-    let cons = var testing::assert_ok$[Child](Child::spawn_with_options(*cons_opts), @location());
+    let cons = var testing::assert_ok$[Child](Child::spawn_with_options(*cons_opts), "");
     defer {
         if (Child::is_valid(cons)) {
             let _k = Child::kill(cons);
@@ -329,17 +329,17 @@ func test_child_piped_stdin_stdout_file_borrow_and_pipeline() {
         }
     }
     // Parent closes both ends of external link pipe so consumer observes EOF when producer exits.
-    testing::assert_status_ok(Pipe::close(link), @location());
+    testing::assert_status_ok(Pipe::close(link), "");
 
     let pipe_out = var Buffer::new(alloc);
     defer {
         Buffer::destroy(pipe_out);
     }
     let cons_stdout = Child::stdout(cons)->value_or_trap();
-    let _np = testing::assert_ok$[usize](Pipe::read_all(cons_stdout, pipe_out), @location());
-    testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus](Child::join(prod), @location())), @location());
-    testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus](Child::join(cons), @location())), @location());
-    testing::assert(String::contain(Buffer::as_string(pipe_out), "PIPELINE_OK_123"), @location());
+    let _np = testing::assert_ok$[usize](Pipe::read_all(cons_stdout, pipe_out), "");
+    testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus](Child::join(prod), "")), "");
+    testing::assert(ExitStatus::is_success(testing::assert_ok$[ExitStatus](Child::join(cons), "")), "");
+    testing::assert(String::contain(Buffer::as_string(pipe_out), "PIPELINE_OK_123"), "");
 }
 
 @test
@@ -354,7 +354,7 @@ func test_child_try_join_and_kill() {
     set opts.stdout = ChildIo::Null;
     set opts.stderr = ChildIo::Null;
 
-    let child = var testing::assert_ok$[Child](Child::spawn_with_options(*opts), @location());
+    let child = var testing::assert_ok$[Child](Child::spawn_with_options(*opts), "");
     defer {
         if (Child::is_valid(child)) {
             let _k = Child::kill(child);
@@ -363,23 +363,23 @@ func test_child_try_join_and_kill() {
     }
 
     // Still running: try_join returns Value(None) without invalidating handle.
-    let probe = testing::assert_ok$[Option$[ExitStatus]](Child::try_join(child), @location());
-    testing::assert(probe is ::None, @location());
-    testing::assert(Child::is_valid(child), @location());
+    let probe = testing::assert_ok$[Option$[ExitStatus]](Child::try_join(child), "");
+    testing::assert(probe is ::None, "");
+    testing::assert(Child::is_valid(child), "");
 
     // Kill and join.
-    testing::assert_status_ok(Child::kill(child), @location());
-    let status = testing::assert_ok$[ExitStatus](Child::join(child), @location());
-    testing::assert(!Child::is_valid(child), @location());
+    testing::assert_status_ok(Child::kill(child), "");
+    let status = testing::assert_ok$[ExitStatus](Child::join(child), "");
+    testing::assert(!Child::is_valid(child), "");
     if (@target_os("windows")) {
-        testing::assert(!ExitStatus::is_success(status), @location());
+        testing::assert(!ExitStatus::is_success(status), "");
     } else {
         match (status)
         ::Signaled as sig {
-            testing::assert_eq_fmt$[i32](sig, 9_i32, @location());
+            testing::assert_eq_fmt$[i32](sig, 9_i32, "");
         }
         ::Exited {
-            testing::assert(false, @location());
+            testing::assert(false, "");
         }
     }
 }
@@ -409,18 +409,18 @@ func test_child_capture_output_deadlock_free_large_streams() {
     let opts = var test_child_shell_options(*script, args);
     set opts.stdin = ChildIo::Null;
 
-    testing::assert_status_ok(Buffer::push_string(out_buf, "H:"), @location());
-    testing::assert_status_ok(Buffer::push_string(err_buf, "E:"), @location());
+    testing::assert_status_ok(Buffer::push_string(out_buf, "H:"), "");
+    testing::assert_status_ok(Buffer::push_string(err_buf, "E:"), "");
 
     let st = testing::assert_ok$[ExitStatus](
         Child::capture_output(*opts, out_buf, err_buf),
-        @location()
+        ""
     );
-    testing::assert(ExitStatus::is_success(st), @location());
-    testing::assert(Buffer::len(out_buf) > 100_000u, @location());
-    testing::assert(Buffer::len(err_buf) > 100_000u, @location());
-    testing::assert(String::start_with(Buffer::as_string(out_buf), "H:OUT-"), @location());
-    testing::assert(String::start_with(Buffer::as_string(err_buf), "E:ERR-"), @location());
+    testing::assert(ExitStatus::is_success(st), "");
+    testing::assert(Buffer::len(out_buf) > 100_000u, "");
+    testing::assert(Buffer::len(err_buf) > 100_000u, "");
+    testing::assert(String::start_with(Buffer::as_string(out_buf), "H:OUT-"), "");
+    testing::assert(String::start_with(Buffer::as_string(err_buf), "E:ERR-"), "");
 }
 
 @internal
@@ -480,28 +480,28 @@ func test_child_concurrent_capture_output_no_handle_leak() {
     };
     let t0 = var testing::assert_ok$[Thread](
         Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[0u]),
-        @location()
+        ""
     );
     let t1 = var testing::assert_ok$[Thread](
         Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[1u]),
-        @location()
+        ""
     );
     let t2 = var testing::assert_ok$[Thread](
         Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[2u]),
-        @location()
+        ""
     );
     let t3 = var testing::assert_ok$[Thread](
         Thread::spawn$[ChildRaceWorkerCtx](test_child_concurrent_worker, ctxs[3u]),
-        @location()
+        ""
     );
-    testing::assert_status_ok(Thread::join(t0), @location());
-    testing::assert_status_ok(Thread::join(t1), @location());
-    testing::assert_status_ok(Thread::join(t2), @location());
-    testing::assert_status_ok(Thread::join(t3), @location());
-    testing::assert(*(ctxs[0u].ok), @location());
-    testing::assert(*(ctxs[1u].ok), @location());
-    testing::assert(*(ctxs[2u].ok), @location());
-    testing::assert(*(ctxs[3u].ok), @location());
+    testing::assert_status_ok(Thread::join(t0), "");
+    testing::assert_status_ok(Thread::join(t1), "");
+    testing::assert_status_ok(Thread::join(t2), "");
+    testing::assert_status_ok(Thread::join(t3), "");
+    testing::assert(*(ctxs[0u].ok), "");
+    testing::assert(*(ctxs[1u].ok), "");
+    testing::assert(*(ctxs[2u].ok), "");
+    testing::assert(*(ctxs[3u].ok), "");
 }
 
 @test
@@ -515,7 +515,7 @@ func test_child_broken_stdin_and_sigpipe_default_restored() {
 
     let c_exit = var testing::assert_ok$[Child](
         Child::spawn_with_options(*exit_opts),
-        @location()
+        ""
     );
     defer {
         if (Child::is_valid(c_exit)) {
@@ -542,16 +542,16 @@ func test_child_broken_stdin_and_sigpipe_default_restored() {
         let wr = Pipe::write(in_p, String::as_view("stdin-after-child-exit"));
         if (wr is ::Error) {
             let err = wr->error_or_trap();
-            testing::assert_error_kind(err, ErrorKind::BrokenPipe, @location());
+            testing::assert_error_kind(err, ErrorKind::BrokenPipe, "");
             set saw_broken = true;
             break;
         }
         Thread::sleep(Duration::from_milliseconds(5_u64));
         set attempt = *attempt + 1u;
     }
-    testing::assert(*saw_broken, @location());
-    let st_exit = testing::assert_ok$[ExitStatus](Child::join(c_exit), @location());
-    testing::assert(ExitStatus::is_success(st_exit), @location());
+    testing::assert(*saw_broken, "");
+    let st_exit = testing::assert_ok$[ExitStatus](Child::join(c_exit), "");
+    testing::assert(ExitStatus::is_success(st_exit), "");
 
     // 2. On POSIX, child processes must inherit default SIGPIPE termination semantics
     //    even after parent Pipe usage activated SIGPIPE protection.
@@ -564,7 +564,7 @@ func test_child_broken_stdin_and_sigpipe_default_restored() {
 
         let cat_child = var testing::assert_ok$[Child](
             Child::spawn_with_options(*cat_opts),
-            @location()
+            ""
         );
         defer {
             if (Child::is_valid(cat_child)) {
@@ -573,14 +573,14 @@ func test_child_broken_stdin_and_sigpipe_default_restored() {
             }
         }
         let cat_out = Child::stdout(cat_child)->value_or_trap();
-        testing::assert_status_ok(Pipe::shutdown_read(cat_out), @location());
-        let cat_st = testing::assert_ok$[ExitStatus](Child::join(cat_child), @location());
+        testing::assert_status_ok(Pipe::shutdown_read(cat_out), "");
+        let cat_st = testing::assert_ok$[ExitStatus](Child::join(cat_child), "");
         match (cat_st)
         ::Signaled as sig {
-            testing::assert_eq_fmt$[i32](sig, 13_i32, @location());
+            testing::assert_eq_fmt$[i32](sig, 13_i32, "");
         }
         ::Exited {
-            testing::assert(false, @location());
+            testing::assert(false, "");
         }
     }
 }

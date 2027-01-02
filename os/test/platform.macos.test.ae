@@ -6,29 +6,29 @@ func test_macos_error_code_formatting_and_fallback() {
     let slice = Slice$[u8]::from_array$[128u](raw);
 
     let err_noent = macos::error_from_code(macos::ENOENT);
-    testing::assert_error_kind(err_noent, ErrorKind::NotFound, @location());
+    testing::assert_error_kind(err_noent, ErrorKind::NotFound, "");
     let w = var Writer::from_slice(slice);
-    testing::assert_status_ok(err_noent->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "macos: not found: ENOENT", @location());
+    testing::assert_status_ok(err_noent->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "macos: not found: ENOENT", "");
 
     // Previously missing message table entry (ENXIO).
     let err_nxio = macos::error_from_code(macos::ENXIO);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(err_nxio->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: ENXIO", @location());
+    testing::assert_status_ok(err_nxio->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: ENXIO", "");
 
     // Unmapped non-zero errno deterministically formats with numeric code.
     let err_unmapped = macos::error_from_code(999_i32);
-    testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, @location());
+    testing::assert_error_kind(err_unmapped, ErrorKind::Unknown, "");
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(err_unmapped->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: errno 999", @location());
+    testing::assert_status_ok(err_unmapped->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown: errno 999", "");
 
     // Code 0 omits numeric suffix.
     let err_zero = macos::error_from_code(0_i32);
     set w = Writer::from_slice(slice);
-    testing::assert_status_ok(err_zero->format(w, ""), @location());
-    testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown", @location());
+    testing::assert_status_ok(err_zero->format(w, ""), "");
+    testing::assert_str_eq(Writer::buffered_string(w), "macos: unknown", "");
 }
 
 @test
@@ -49,34 +49,34 @@ func test_macos_dir_cloexec_and_file_sync() {
     }
 
     // 1. Verify Dir::open sets FD_CLOEXEC atomically via open(O_DIRECTORY | O_CLOEXEC) + fdopendir.
-    let dir = var testing::assert_ok$[Dir](Dir::open(root), @location());
+    let dir = var testing::assert_ok$[Dir](Dir::open(root), "");
     defer {
         let _cd = Dir::close(dir);
     }
     let dfd = macos::dirfd(*(dir.inner.dirp));
-    testing::assert(dfd >= 0_i32, @location());
+    testing::assert(dfd >= 0_i32, "");
     let fd_flags = macos::fcntl(dfd, macos::F_GETFD, 0i);
-    testing::assert(fd_flags >= 0_i32, @location());
-    testing::assert((fd_flags & macos::FD_CLOEXEC) != 0_i32, @location());
+    testing::assert(fd_flags >= 0_i32, "");
+    testing::assert((fd_flags & macos::FD_CLOEXEC) != 0_i32, "");
 
     // 2. Verify File::sync / File::sync_data (F_FULLFSYNC with fsync fallback).
     let path_buf = var Buffer::new(alloc);
     defer {
         Buffer::destroy(path_buf);
     }
-    testing::assert_status_ok(Buffer::push_string(path_buf, root), @location());
-    testing::assert_status_ok(Buffer::push_string(path_buf, "/sync.bin"), @location());
+    testing::assert_status_ok(Buffer::push_string(path_buf, root), "");
+    testing::assert_status_ok(Buffer::push_string(path_buf, "/sync.bin"), "");
     let f = var testing::assert_ok$[File](
         File::open(Buffer::as_string(path_buf), FileAccess::ReadWrite, FileCreate::CreateTruncate),
-        @location()
+        ""
     );
     defer {
         let _cf = File::close(f);
     }
     testing::assert_status_ok(
         File::write_all(f, String::as_view("darwin-fullfsync")),
-        @location()
+        ""
     );
-    testing::assert_status_ok(File::sync(f), @location());
-    testing::assert_status_ok(File::sync_data(f), @location());
+    testing::assert_status_ok(File::sync(f), "");
+    testing::assert_status_ok(File::sync_data(f), "");
 }

@@ -353,7 +353,7 @@ func Blake3Output::fill(o: &Blake3Output, dst: Slice$[u8]) {
         let take_u64 = @itoi(u64, take);
         if (u64::MAX - cur_pos < take_u64) {
             if (*offset + take < dst.len) {
-                trap(@location("Blake3Output::fill byte offset overflow"));
+                trap("Blake3Output::fill byte offset overflow");
             }
             set o.pos = u64::MAX;
         } else {
