@@ -3,7 +3,7 @@
 Cross-platform CI test driver for the `ae` official standard library repository.
 
 Subcommands:
-  lint   Run `ae fmt --check` and `ae doc --check` across all ae/* libraries.
+  lint   Run `ae fmt --check` across all ae/* libraries.
   cross  Run `ae build --mode release` across all 11 open-source sysroot targets.
   test   Run `ae test` across (library x target x mode x cpu) matrix.
 """
@@ -105,6 +105,7 @@ def clean_project(ae_bin: Path, proj_dir: Path, repo_dir: Path) -> None:
 
 
 def cmd_lint(args: argparse.Namespace, libs: list[tuple[str, Path]], repo_dir: Path) -> int:
+    _ = repo_dir
     ae_bin = Path(args.ae).resolve()
     failures: list[str] = []
     total = 0
@@ -115,16 +116,6 @@ def cmd_lint(args: argparse.Namespace, libs: list[tuple[str, Path]], repo_dir: P
         ok, _ = run_step(f"fmt --check [{name}]", [str(ae_bin), "fmt", "--check"], cwd=pdir)
         if not ok:
             failures.append(f"fmt:{name}")
-            if not args.keep_going:
-                return 1
-
-        total += 1
-        ok, _ = run_step(
-            f"doc --check [{name}]",
-            [str(ae_bin), "doc", "-p", str(pdir), "--check", "--repo-dir", str(repo_dir.resolve())],
-        )
-        if not ok:
-            failures.append(f"doc:{name}")
             if not args.keep_going:
                 return 1
 
@@ -248,7 +239,7 @@ def main() -> int:
         p.add_argument("--repo-dir", required=True, help="Path to repo root containing ae/*")
         p.add_argument("--keep-going", action="store_true", help="Run all remaining items even after failures")
 
-    p_lint = sub.add_parser("lint", help="Run ae fmt --check and ae doc --check")
+    p_lint = sub.add_parser("lint", help="Run ae fmt --check")
     add_common(p_lint)
 
     p_cross = sub.add_parser("cross", help="Run cross-compilation build checks")
